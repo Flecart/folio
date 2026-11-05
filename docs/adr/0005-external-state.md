@@ -1,0 +1,11 @@
+# ADR-0005: Unsafe code and on-disk state in dependencies
+Status: accepted (2026-11-05)
+
+**Context.** The workspace forbids `unsafe`. slimtex-kpse (its ls-R database) and slimtex-fonts (its map cache) use mmap and `unsafe impl Sync`. The fonts map cache writes to `$XDG_CACHE_HOME/slimtex`. `KpseResolver::new` enables mktexpk, which spawns a subprocess that writes into the TeX tree.
+
+**Decision.**
+- The mmap `unsafe` is accepted *in slimtex only*. It is confined to its `db.rs` and `mapcache.rs`, and read-only after creation. folio's own crates stay `forbid(unsafe_code)`.
+- Library defaults are hermetic: the map cache is off and mktexpk is off. The CLI opts in to both.
+- Tests never enable either. The one exception is a test that exercises them, and it must use a temporary cache directory.
+
+**Why.** Shared mutable caches and subprocesses make tests flaky and order-dependent, especially when several runners or agents run in parallel.

@@ -93,6 +93,7 @@ Gaps, by priority:
   ~/slimtex/bench/BASELINE.md).
 
 ## Session log
+- **2026-11-05:** Maintainability review (two reviewers) written up as docs/MAINTAINABILITY.md (waves 1–3) and ADR-0004..0009. Wave 1 starts after P5c/d/e land. The IR exhaustive-match fix and `LinkTarget` were handed to P5d immediately. Slimtex rustfmt churn (from `cargo fmt --all` over path deps) was stashed in slimtex as stash@{0}.
 - **2026-11-05:** P3 committed (8adf973).
   - Corpus: A 10, ≥B 13/28; geomean 10.8x faster than pdflatex; geomean RSS ratio 0.22.
   - Paper: 65 pages natively vs 49 in the reference; the layout stage takes 0.36 s and the pdf stage 8.9 s (images).
