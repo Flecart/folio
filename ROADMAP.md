@@ -57,6 +57,11 @@ macro-level design is not worth reproducing exactly.
   fallback-mode check from P6 on, and excluded from the P3–P5 targets.
 - 2026-11-05: The spec-coverage gate stays report-only until P1 lands; then `--fail-under` is added to ci.
 
+- 2026-11-05: **Every milestone report includes speed and peak-RSS numbers against pdflatex** (user request),
+  measured with `cargo xtask conform` / `bench`. Report per document and overall, and quote
+  pdflatex's own numbers (~0.51 s and ~68 MB for an empty article on this machine; see
+  ~/slimtex/bench/BASELINE.md).
+
 ## Session log
 - **2026-11-05:** ADRs 0001–0003, ENGINEERING.md (quality gates), and the workspace scaffold. Agents launched for P1 (syntax), P2 (layout+pdf) and infra (xtask, CI, conformance harness).
 - **2026-11-05:** Spec v0.1 and the deviations log (D-001..D-007) written; repo created.
