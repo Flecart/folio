@@ -273,6 +273,10 @@ pub struct Conditional {
     pub name: Sym,
     /// Its kind.
     pub kind: CondKind,
+    /// The operands of a structural test (§4.4): the control sequence after
+    /// `\ifdefined`, the material up to `\endcsname` after `\ifcsname`, the two
+    /// tokens after `\ifx`. Empty for other kinds.
+    pub test: Vec<NodeId>,
     /// The *true* branch, then one more per `\or` (`\ifcase`).
     pub branches: Vec<Vec<NodeId>>,
     /// The `\else` branch.
@@ -551,6 +555,34 @@ pub struct UnsupportedHit {
     pub name: Sym,
     /// Where.
     pub span: Span,
+    /// The executed package (§5.8) whose code contains it; such hits are skipped and do
+    /// not make the document need the fallback.
+    pub package: Option<Sym>,
+}
+
+/// `true` if a definition of `name` with this body declares a native table instead of
+/// a macro (SPEC §5.8): a sectioning command defined as a call of `\@startsection`, or a
+/// size command (`\normalsize`, ...) whose body sets the size with `\@setfontsize`,
+/// `\@setsize` or `\fontsize`. Such definitions are kept in the tree for the document
+/// stage, and the command keeps its built-in signature and meaning.
+pub fn native_redefinition(ast: &Ast, name: &str, body: &[NodeId]) -> bool {
+    let first = body
+        .iter()
+        .copied()
+        .find(|&n| !matches!(ast.kind(n), NodeKind::Space | NodeKind::Comment(_)));
+    let cmd_name = |n: NodeId| match ast.kind(n) {
+        NodeKind::Command(c) => Some(ast.str(c.name)),
+        _ => None,
+    };
+    match name {
+        "part" | "chapter" | "section" | "subsection" | "subsubsection" | "paragraph"
+        | "subparagraph" => first.and_then(cmd_name) == Some("@startsection"),
+        "tiny" | "scriptsize" | "footnotesize" | "small" | "normalsize" | "large" | "Large"
+        | "LARGE" | "huge" | "Huge" => body
+            .iter()
+            .any(|&n| matches!(cmd_name(n), Some("@setfontsize" | "@setsize" | "fontsize"))),
+        _ => false,
+    }
 }
 
 /// Statistics collected while parsing.
@@ -710,6 +742,7 @@ impl Ast {
                 }
             }
             NodeKind::Conditional(c) => {
+                out.extend_from_slice(&c.test);
                 for b in &c.branches {
                     out.extend_from_slice(b);
                 }
@@ -1037,6 +1070,9 @@ impl Dumper<'_> {
                     &format!("If \\{} {:?}{closed}", ast.str(c.name), c.kind),
                     Some(id),
                 );
+                if !c.test.is_empty() {
+                    self.list("test", &c.test, depth + 1);
+                }
                 for (i, b) in c.branches.iter().enumerate() {
                     self.list(&format!("branch {i}"), b, depth + 1);
                 }

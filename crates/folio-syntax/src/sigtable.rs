@@ -29,6 +29,7 @@
 //! | `@math` | only meaningful in math (informational) |
 //! | `@targ=1,2` / `@targ=all` | these (1-based) arguments are parsed in text mode |
 //! | `@marg=...` | these arguments are parsed in math mode |
+//! | `@alignarg=...` | these braced arguments are alignment bodies (rows split at `\\`) |
 //! | `@transparent` | arguments do not open a definition scope (§4.3) |
 //! | `@lenient` | arguments are key-value/code strings: no §2.2 mode errors inside |
 //! | `@name=N` | argument N is a command name (parsed without lookup) |
@@ -36,8 +37,8 @@
 //! | `@verbatim` / `@comment` | environment body is read raw (§2.5) |
 //! | `@unsupported=KIND` | §9.3 construct: `catcode expandafter csname edef noexpand delimiteddef primitiveif output box loop primitive` |
 //! | `@def=FORM` | a §4.1 definition form, parsed structurally |
-//! | `@kind=K` | `begin end else or fi left right middle rowend global limits nolimits usepackage documentclass iftrue iffalse ifprim` |
-//! | `@defenv=N:SIG` | argument N names a new environment with signature SIG (no spaces) |
+//! | `@kind=K` | `begin end else or fi left right middle rowend global limits nolimits usepackage documentclass iftrue iffalse ifprim ifdefined ifcsname ifx` |
+//! | `@defenv=N:SIG` | argument N names a new environment with signature SIG (no spaces); SIG `newcommand(A,D)` takes `\newcommand`'s signature from `[n]` in argument A and `[default]` in argument D |
 //! | `@defcmd=N:PREFIX:SIG` | argument N names a new command `\PREFIXname` with signature SIG |
 
 use crate::ast::AtomClass;
@@ -224,8 +225,14 @@ pub enum CondKind {
     True,
     /// `\iffalse`
     False,
-    /// A TeX primitive conditional (`\ifx`, `\ifnum`, ...): §9.3.
+    /// A TeX primitive conditional on tokens or numbers (`\ifnum`, `\if`, ...): §9.3.
     Primitive,
+    /// `\ifdefined\cs`, decided structurally (§4.4).
+    Defined,
+    /// `\ifcsname name\endcsname`, decided structurally (§4.4).
+    Csname,
+    /// `\ifx A B` on characters and macro meanings, decided structurally (§4.4).
+    Ifx,
     /// A control word starting with `if` that has no signature: treated as a conditional
     /// so that its `\fi` matches, and reported as unsupported (§4.4).
     Unknown,
@@ -389,6 +396,10 @@ pub struct DefineHook {
     pub prefix: Box<str>,
     /// The signature of the defined thing.
     pub sig: Signature,
+    /// `newcommand(N,D)`: the signature is `\newcommand`'s, with the number of
+    /// arguments in argument `N` and the optional first argument's default in argument
+    /// `D` (0-based indices), as `\newtcolorbox{name}[n][default]` (SPEC §5.8).
+    pub newcommand_args: Option<(usize, usize)>,
 }
 
 /// Where an entry came from.
@@ -411,6 +422,9 @@ pub struct Entry {
     pub text_args: u64,
     /// Bit `i` set: argument `i` is parsed in math mode.
     pub math_args: u64,
+    /// Bit `i` set: a braced argument `i` is an alignment body (`&` and `\\` separate
+    /// cells and rows), parsed into a single [`NodeKind::Rows`](crate::NodeKind::Rows) node.
+    pub align_args: u64,
     /// Arguments do not open a scope (`\AtBeginDocument`, `\ifthenelse`, ...).
     pub transparent: bool,
     /// Only meaningful in math (informational for later stages).
@@ -443,6 +457,7 @@ impl Entry {
             sig,
             text_args: 0,
             math_args: 0,
+            align_args: 0,
             transparent: false,
             math_only: false,
             lenient: false,
@@ -591,12 +606,57 @@ pub const SIG_FILES: &[SigFile] = &[
         text: include_str!("../signatures/url.sig"),
     },
     SigFile {
+        name: "tcolorbox",
+        requires: &[],
+        text: include_str!("../signatures/tcolorbox.sig"),
+    },
+    SigFile {
+        name: "adjustbox",
+        requires: &[],
+        text: include_str!("../signatures/adjustbox.sig"),
+    },
+    SigFile {
+        name: "wrapfig",
+        requires: &[],
+        text: include_str!("../signatures/wrapfig.sig"),
+    },
+    SigFile {
+        name: "subfigure",
+        requires: &[],
+        text: include_str!("../signatures/subfigure.sig"),
+    },
+    SigFile {
+        name: "algorithm",
+        requires: &["float"],
+        text: include_str!("../signatures/algorithm.sig"),
+    },
+    SigFile {
+        name: "comment",
+        requires: &[],
+        text: include_str!("../signatures/comment.sig"),
+    },
+    SigFile {
+        name: "nicefrac",
+        requires: &[],
+        text: include_str!("../signatures/nicefrac.sig"),
+    },
+    SigFile {
+        name: "tikz",
+        requires: &[],
+        text: include_str!("../signatures/tikz.sig"),
+    },
+    SigFile {
         name: "xcolor",
         requires: &[],
         text: include_str!("../signatures/xcolor.sig"),
     },
     SigFile {
         name: "color",
+        requires: &[],
+        text: include_str!("../signatures/xcolor.sig"),
+    },
+    SigFile {
+        name: "colortbl",
         requires: &[],
         text: include_str!("../signatures/xcolor.sig"),
     },
@@ -760,6 +820,71 @@ pub const SIG_FILES: &[SigFile] = &[
         requires: &[],
         text: "",
     },
+    SigFile {
+        name: "pifont",
+        requires: &[],
+        text: include_str!("../signatures/pifont.sig"),
+    },
+    SigFile {
+        name: "bbm",
+        requires: &[],
+        text: include_str!("../signatures/bbm.sig"),
+    },
+    SigFile {
+        name: "times",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "mathptmx",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "mathptm",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "helvet",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "courier",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "palatino",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "mathpazo",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "newcent",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "bookman",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "charter",
+        requires: &[],
+        text: "",
+    },
+    SigFile {
+        name: "avant",
+        requires: &[],
+        text: "",
+    },
 ];
 
 /// Looks up a built-in signature file by package name.
@@ -799,6 +924,7 @@ fn parse_index_list(v: &str) -> Result<u64, String> {
     Ok(bits)
 }
 
+#[allow(clippy::too_many_lines)] // one arm per flag
 fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
     for f in flags {
         let (key, val) = f.split_once('=').unwrap_or((f, ""));
@@ -823,6 +949,7 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
             "@math" => entry.math_only = true,
             "@targ" => entry.text_args = parse_index_list(val)?,
             "@marg" => entry.math_args = parse_index_list(val)?,
+            "@alignarg" => entry.align_args = parse_index_list(val)?,
             "@transparent" => entry.transparent = true,
             "@lenient" => entry.lenient = true,
             "@mathenv" => entry.body.math = true,
@@ -863,6 +990,9 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
                     "iftrue" => EntryKind::Conditional(CondKind::True),
                     "iffalse" => EntryKind::Conditional(CondKind::False),
                     "ifprim" => EntryKind::Conditional(CondKind::Primitive),
+                    "ifdefined" => EntryKind::Conditional(CondKind::Defined),
+                    "ifcsname" => EntryKind::Conditional(CondKind::Csname),
+                    "ifx" => EntryKind::Conditional(CondKind::Ifx),
                     other => return Err(format!("unknown kind `{other}`")),
                 };
             }
@@ -877,12 +1007,24 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
                 let env = key == "@defenv";
                 let prefix = if env { "" } else { parts.next().unwrap_or("") };
                 let sig_text = parts.next().unwrap_or("");
-                let sig = Signature::parse(sig_text).map_err(|e| e.to_string())?;
+                let newcommand_args = sig_text
+                    .strip_prefix("newcommand(")
+                    .and_then(|r| r.strip_suffix(')'))
+                    .and_then(|r| r.split_once(','))
+                    .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
+                    .filter(|&(a, b)| a >= 1 && b >= 1)
+                    .map(|(a, b)| (a - 1, b - 1));
+                let sig = if newcommand_args.is_some() {
+                    Signature::default()
+                } else {
+                    Signature::parse(sig_text).map_err(|e| e.to_string())?
+                };
                 entry.defines = Some(DefineHook {
                     arg: n - 1,
                     env,
                     prefix: prefix.into(),
                     sig,
+                    newcommand_args,
                 });
                 if !env {
                     entry.name_arg = Some(n - 1);

@@ -90,6 +90,12 @@ pub struct LexState {
     pub skip_ws: bool,
     /// The current line has had non-whitespace content (used to find blank lines).
     pub line_has_content: bool,
+    /// The `at_letter` values saved by the open `\FolioPackage` regions (a bit stack;
+    /// §5.8: package code is lexed with `@` as a letter, and the state outside is
+    /// restored at `\FolioEndPackage`).
+    pub pkg_saved: u32,
+    /// Number of open `\FolioPackage` regions.
+    pub pkg_depth: u8,
 }
 
 /// Initial configuration of a lexer.
@@ -342,6 +348,18 @@ impl<'s> Lexer<'s> {
                 "makeatother" => self.state.at_letter = false,
                 "ExplSyntaxOn" => self.state.expl = true,
                 "ExplSyntaxOff" => self.state.expl = false,
+                "FolioPackage" if self.state.pkg_depth < 32 => {
+                    let st = &mut self.state;
+                    st.pkg_saved = (st.pkg_saved << 1) | u32::from(st.at_letter);
+                    st.pkg_depth += 1;
+                    st.at_letter = true;
+                }
+                "FolioEndPackage" if self.state.pkg_depth > 0 => {
+                    let st = &mut self.state;
+                    st.at_letter = st.pkg_saved & 1 == 1;
+                    st.pkg_saved >>= 1;
+                    st.pkg_depth -= 1;
+                }
                 _ => {}
             }
             self.state.skip_ws = true;

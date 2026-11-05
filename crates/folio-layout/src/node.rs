@@ -258,6 +258,58 @@ pub enum Whatsit {
         /// Destination name.
         name: String,
     },
+    /// pdfTeX's `\pdfsave`: saves the graphics state (PDF `q`) (SPEC §6.1, §8).
+    Save,
+    /// pdfTeX's `\pdfsetmatrix{a b c d}` at the current point: the following material
+    /// is transformed by the matrix about the current position (SPEC §6.1, §8).
+    /// Entries are 16.16 fixed point (65536 = 1.0). Layout ignores it: boxes keep the
+    /// dimensions the document layer computed for the transformed result.
+    SetMatrix {
+        /// `a`
+        a: i32,
+        /// `b`
+        b: i32,
+        /// `c`
+        c: i32,
+        /// `d`
+        d: i32,
+    },
+    /// pdfTeX's `\pdfrestore` (PDF `Q`).
+    Restore,
+    /// An operation on the colour stack (SPEC §6.6), like pdfTeX's
+    /// `\pdfcolorstack 0 push/pop/set`.
+    Color(ColorOp),
+}
+
+/// A colour in a PDF device colour space (SPEC §6.6). Components are
+/// 16.16 fixed point in `0..=65536` (65536 = 1.0), the precision of
+/// xcolor's arithmetic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Color {
+    /// `/DeviceGray` (`g`/`G`): 0 is black.
+    Gray(u32),
+    /// `/DeviceRGB` (`rg`/`RG`).
+    Rgb(u32, u32, u32),
+    /// `/DeviceCMYK` (`k`/`K`).
+    Cmyk(u32, u32, u32, u32),
+}
+
+impl Color {
+    /// Black (`0 g 0 G`), the colour at the bottom of the stack.
+    pub const BLACK: Color = Color::Gray(0);
+}
+
+/// A colour stack operation (SPEC §6.6). The colour applies to both fill
+/// and stroke (text, rules, images masks); it lasts until the matching
+/// `Pop`, across line and page breaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorOp {
+    /// Push a colour (xcolor's `\set@color`).
+    Push(Color),
+    /// Pop back to the previous colour (`\reset@color`).
+    Pop,
+    /// Replace the colour on top of the stack.
+    Set(Color),
 }
 
 impl Node {

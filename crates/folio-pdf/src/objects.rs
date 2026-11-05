@@ -112,6 +112,26 @@ impl Objects {
         );
     }
 
+    /// Adds a stream object whose `data` is already encoded (`flate` says
+    /// whether `/Filter /FlateDecode` applies), with dictionary entries
+    /// `dict` (without `<<>>` and `/Length`).
+    pub fn add_encoded_stream(&mut self, n: i32, dict: &str, data: &[u8], flate: bool) {
+        let filter = if flate { "/Filter /FlateDecode " } else { "" };
+        let mut body = Vec::with_capacity(data.len() + dict.len() + 64);
+        body.extend_from_slice(
+            format!("<< {dict} {filter}/Length {} >>\nstream\n", data.len()).as_bytes(),
+        );
+        body.extend_from_slice(data);
+        body.extend_from_slice(b"\nendstream\n");
+        self.objs.insert(
+            n,
+            Obj {
+                body,
+                compressible: false,
+            },
+        );
+    }
+
     /// Assembles the file: header, objects (small ones in object streams),
     /// cross-reference stream and trailer.
     pub fn assemble(mut self, root: i32, info: i32, id: [u8; 16]) -> Vec<u8> {
@@ -200,7 +220,7 @@ impl Objects {
 
     /// The content of all objects, for computing a deterministic `/ID`.
     pub fn digest(&self) -> [u8; 16] {
-        let mut m = slimtex_fonts::md5::Md5::new();
+        let mut m = crate::md5::Md5::new();
         for (n, o) in &self.objs {
             m.update(&n.to_be_bytes());
             m.update(&o.body);

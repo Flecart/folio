@@ -206,6 +206,9 @@ pub(crate) struct Parser<'s> {
     unknown_env_index: FxHashMap<Box<str>, usize>,
     unknown_pkg_index: FxHashMap<Box<str>, usize>,
     nesting_reported: bool,
+    /// Open `\FolioPackage` regions (§5.8): name, offset of the package's first line,
+    /// number of skipped constructs reported.
+    pkgs: Vec<(Box<str>, u32, u32, u32)>,
 }
 
 fn is_word_name(name: &str) -> bool {
@@ -254,15 +257,25 @@ impl<'s> Parser<'s> {
             unknown_env_index: FxHashMap::default(),
             unknown_pkg_index: FxHashMap::default(),
             nesting_reported: false,
+            pkgs: Vec::new(),
         }
     }
 
     // ---- diagnostics -----------------------------------------------------------------
 
     fn emit(&mut self, d: Diagnostic) {
-        if self.silent == 0 {
-            self.diags.push(d);
+        if self.silent > 0 {
+            return;
         }
+        // in executed package code only the subset report is shown (§5.8); the other
+        // problems are counted and summarised at the end of the package
+        if d.code != codes::PACKAGE_CONSTRUCT_SKIPPED {
+            if let Some(p) = self.pkgs.last_mut() {
+                p.3 += 1;
+                return;
+            }
+        }
+        self.diags.push(d);
     }
 
     fn sp(&self, start: u32, end: u32) -> Span {
@@ -279,10 +292,46 @@ impl<'s> Parser<'s> {
 
     fn report_unsupported(&mut self, kind: Unsupported, name: &str, span: Span) {
         let sym = self.ast.intern(name);
+        if let Some((pkg, start, count, _)) = self.pkgs.last().cloned() {
+            let package = Some(self.ast.intern(&pkg));
+            self.ast.stats.unsupported.push(UnsupportedHit {
+                kind,
+                name: sym,
+                span,
+                package,
+            });
+            if let Some(p) = self.pkgs.last_mut() {
+                p.2 += 1;
+            }
+            // the first few are reported individually, the rest at the end of the package
+            if count < 3 {
+                let line = self
+                    .src
+                    .get(start as usize..span.start as usize)
+                    .map_or(0, |t| t.matches('\n').count())
+                    + 1;
+                self.emit(
+                    Diagnostic::new(
+                        codes::PACKAGE_CONSTRUCT_SKIPPED,
+                        format!(
+                            "`\\{name}` in package `{pkg}` (line {line} of its file) is outside \
+                             the class-author subset; skipped ({})",
+                            kind.describe()
+                        ),
+                    )
+                    .with_primary(span, "")
+                    .with_note(
+                        "SPEC §5.8: package code outside the subset never needs the fallback",
+                    ),
+                );
+            }
+            return;
+        }
         self.ast.stats.unsupported.push(UnsupportedHit {
             kind,
             name: sym,
             span,
+            package: None,
         });
         let msg = match kind {
             Unsupported::Catcode if name == "ExplSyntaxOn" || name == "ExplSyntaxOff" => {
@@ -299,7 +348,8 @@ impl<'s> Parser<'s> {
     }
 
     fn record_unknown(&mut self, ns: Ns, name: &str, span: Span) {
-        if self.in_template() || self.silent > 0 {
+        // package internals are reported when the document uses them (§5.8)
+        if self.in_template() || self.silent > 0 || !self.pkgs.is_empty() {
             return;
         }
         let (index, is_cmd) = match ns {
@@ -833,7 +883,7 @@ impl<'s> Parser<'s> {
         let Some(entry) = entry else {
             self.bump();
             if name.len() > 2 && name.starts_with("if") && is_word_name(name) {
-                self.report_unsupported(Unsupported::PrimitiveIf, name, span);
+                // decided by the expander if a `\newif` declares it later (§4.4)
                 self.parse_conditional(name, span, crate::sigtable::CondKind::Unknown, ctx, out);
                 return Ok(());
             }
@@ -946,9 +996,60 @@ impl<'s> Parser<'s> {
                 let node = self.normal_command(name, span, &entry, ctx);
                 out.push(node);
                 self.after_command(&entry, node);
+                if name == "FolioPackage" || name == "FolioEndPackage" {
+                    self.package_marker(name, node);
+                }
             }
         }
         Ok(())
+    }
+
+    /// `\FolioPackage{name}{options}` / `\FolioEndPackage{name}` (§5.8).
+    fn package_marker(&mut self, name: &str, node: NodeId) {
+        if name == "FolioEndPackage" {
+            if let Some((pkg, _, count, other)) = self.pkgs.pop() {
+                if other > 0 {
+                    let span = self.ast.span(node);
+                    self.emit(
+                        Diagnostic::new(
+                            codes::PACKAGE_CONSTRUCT_SKIPPED,
+                            format!(
+                                "{other} parse problem(s) in package `{pkg}` were ignored \
+                                 (package code is outside the document's diagnostics, §5.8)"
+                            ),
+                        )
+                        .with_primary(span, "end of the package"),
+                    );
+                }
+                if count > 3 {
+                    let span = self.ast.span(node);
+                    self.emit(
+                        Diagnostic::new(
+                            codes::PACKAGE_CONSTRUCT_SKIPPED,
+                            format!(
+                                "{} more constructs in package `{pkg}` are outside the \
+                                 class-author subset; skipped",
+                                count - 3
+                            ),
+                        )
+                        .with_primary(span, "end of the package"),
+                    );
+                }
+            }
+            return;
+        }
+        let NodeKind::Command(c) = self.ast.kind(node) else {
+            return;
+        };
+        let pkg = c
+            .args
+            .first()
+            .and_then(Arg::nodes)
+            .and_then(|n| self.ast.plain_text(n))
+            .unwrap_or_default();
+        // the package's first line follows the marker's `%` and line end
+        let start = self.ast.span(node).end + 2;
+        self.pkgs.push((pkg.trim().into(), start, 0, 0));
     }
 
     fn command_node(
@@ -1131,6 +1232,17 @@ impl<'s> Parser<'s> {
                 ArgKind::Mandatory => {
                     if entry.name_arg == Some(i) {
                         args.push(self.parse_name_arg(actx));
+                    } else if entry.align_args & (1u64 << i.min(63)) != 0 && {
+                        self.skip_spaces();
+                        self.peek().kind == TokenKind::BeginGroup
+                    } {
+                        let (nodes, span) = self.brace_rows(actx, scoped);
+                        args.push(Arg {
+                            shape: ArgShape::Brace,
+                            value: ArgValue::Nodes(nodes),
+                            math,
+                            span: Some(span),
+                        });
                     } else {
                         args.push(self.parse_mandatory(actx, scoped, cmd_span));
                     }
@@ -1285,6 +1397,30 @@ impl<'s> Parser<'s> {
         self.leave();
         let end = self.close_brace(stop, ospan, &body);
         (body, self.sp(open.start, end))
+    }
+
+    /// Parses `{..}` (the `{` is next) as an alignment body: the content is a single
+    /// [`NodeKind::Rows`] node (`@alignarg`, e.g. `\\substack`).
+    fn brace_rows(&mut self, ctx: Ctx, scoped: bool) -> (Vec<NodeId>, Span) {
+        let open = self.bump();
+        let ospan = self.tok_span(&open);
+        if !self.enter(ospan) {
+            let end = self.skip_balanced();
+            return (Vec::new(), self.sp(open.start, end));
+        }
+        self.brace_depth += 1;
+        if scoped {
+            self.table.push_scope();
+        }
+        let (rows, stop) = self.parse_rows(ctx.inner());
+        if scoped {
+            self.table.pop_scope();
+        }
+        self.brace_depth -= 1;
+        self.leave();
+        let body = [rows];
+        let end = self.close_brace(stop, ospan, &body);
+        (body.to_vec(), self.sp(open.start, end))
     }
 
     /// A single item as an argument (§3.4): one character, or a control sequence together
@@ -1592,7 +1728,36 @@ impl<'s> Parser<'s> {
                 return;
             }
             let span = arg.span.unwrap_or_else(|| self.ast.span(node));
-            let e = Entry::command(hook.sig.clone(), crate::sigtable::Origin::User(span));
+            let sig = match hook.newcommand_args {
+                Some((na, da)) => {
+                    let n = args
+                        .get(na)
+                        .and_then(|a| a.nodes())
+                        .and_then(|n| self.ast.plain_text(n))
+                        .and_then(|t| t.trim().parse::<usize>().ok())
+                        .unwrap_or(0)
+                        .min(9);
+                    // the default's source text, without its brackets
+                    let default = args
+                        .get(da)
+                        .filter(|a| a.nodes().is_some())
+                        .and_then(|a| a.span)
+                        .map(|sp| {
+                            let r = sp.range();
+                            let t = self
+                                .src
+                                .get(r.start + 1..r.end.saturating_sub(1))
+                                .unwrap_or("");
+                            crate::signature::Default {
+                                text: t.into(),
+                                range: (0, t.len() as u32),
+                            }
+                        });
+                    crate::signature::Signature::newcommand(n, default)
+                }
+                None => hook.sig.clone(),
+            };
+            let e = Entry::command(sig, crate::sigtable::Origin::User(span));
             if hook.env {
                 self.table.define(Ns::Env, &name, Some(Arc::new(e)), true);
             } else {

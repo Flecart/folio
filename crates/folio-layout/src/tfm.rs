@@ -77,14 +77,14 @@ impl Words<'_> {
 }
 
 /// TeX's `store_scaled` (§571–§572): scales a `fix_word` to size `z`.
-struct Scaler {
+pub(crate) struct Scaler {
     z: i32,
     alpha: i32,
     beta: i32,
 }
 
 impl Scaler {
-    fn new(size: i32) -> Scaler {
+    pub(crate) fn new(size: i32) -> Scaler {
         let mut z = size;
         let mut alpha = 16;
         while z >= 0o40_000_000 {
@@ -99,7 +99,12 @@ impl Scaler {
         }
     }
 
-    fn scale(&self, w: [u8; 4]) -> Result<Scaled, TfmError> {
+    /// Scales a `fix_word` given as a signed 32-bit value (VF packets, §6.4).
+    pub(crate) fn scale_signed(&self, v: i32) -> Result<Scaled, TfmError> {
+        self.scale(v.to_be_bytes())
+    }
+
+    pub(crate) fn scale(&self, w: [u8; 4]) -> Result<Scaled, TfmError> {
         let [a, b, c, d] = w.map(i32::from);
         let z = self.z;
         let sw = (((((d * z) / 0o400) + (c * z)) / 0o400) + (b * z)) / self.beta;
@@ -334,5 +339,6 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
         bchar_label,
         hyphen_char: i32::from(b'-'),
         skew_char: -1,
+        vf: None,
     })
 }

@@ -6,8 +6,10 @@
 \documentclass                 o m o @kind=documentclass @targ=all @lenient
 \usepackage \RequirePackage    o m o @kind=usepackage @targ=all @lenient
 \LoadClass                     o m o @kind=documentclass @targ=all @lenient
-\ProvidesPackage \ProvidesClass \ProvidesFile  m o @targ=all
-\NeedsTeXFormat                m o @targ=all
+\ProvidesPackage \ProvidesClass \ProvidesFile  m o @targ=all @lenient
+\NeedsTeXFormat                m o @targ=all @lenient
+\PackageWarning \PackageInfo \ClassWarning \ClassInfo \PackageError \ClassError  m m @targ=all @lenient
+\PackageWarningNoLine \ClassWarningNoLine  m m @targ=all @lenient
 \DeclareOption                 s m m @transparent
 \ExecuteOptions                m
 \ProcessOptions                s
@@ -27,7 +29,22 @@
 \@gobbletwo                    m m
 \@empty \@nil \relax \empty \null \@ehc \@eha
 \makeatletter \makeatother
-\@namedef \@nameuse            m @unsupported=csname
+# package regions inserted by the class-author-subset loader (§5.8)
+\FolioPackage                   m m @targ=all @lenient
+\FolioEndPackage                m @targ=all
+\CurrentOption \@currname \@currext
+\@startsection                  m m m m m m
+\@setfontsize                   m m m
+\@setsize                       m m m m
+\@float \@dblfloat              m o
+\end@float \end@dblfloat
+\@title \@author \@date \@thanks \@maketitle \@makefnmark \@thefnmark \footnoterule
+\@plus \@minus \sixt@@n \@m \@M \@MM
+\@vpt \@vipt \@viipt \@viiipt \@ixpt \@xpt \@xipt \@xiipt \@xivpt \@xviipt \@xxpt \@xxvpt
+\vpt \vipt \viipt \viiipt \ixpt \xpt \xipt \xiipt \xivpt \xviipt \xxpt \xxvpt
+\@namedef                       m m
+\@nameuse                       m
+\g@addto@macro \appto \gappto   m m
 \protect \leavevmode \ignorespaces \unskip \noindent \indent \par \endgraf
 \nobreak \allowbreak \break
 \linebreak \nolinebreak \pagebreak \nopagebreak  o @targ=all
@@ -133,6 +150,7 @@
 \fontsize                      m m @targ=all
 \fontfamily \fontseries \fontshape \fontencoding  m @targ=all
 \selectfont \usefont           -
+\rmdefault \sfdefault \ttdefault \familydefault \seriesdefault \shapedefault \encodingdefault \bfdefault \mddefault \itdefault \sldefault \scdefault \updefault
 \linespread                    m @targ=all
 \centering \raggedright \raggedleft
 \symbol                        m @targ=all
@@ -141,12 +159,12 @@
 \uppercase \lowercase \MakeUppercase \MakeLowercase \MakeTitlecase  m
 
 # ---- references, notes, bibliography --------------------------------------------
-\label \ref \pageref           m @targ=all
+\label \ref \pageref           m @targ=all @lenient
 \footnote \footnotetext        o m @targ=1
 \footnotemark                  o @targ=all
 \marginpar                     o m
-\cite                          o m @targ=all
-\nocite                        m @targ=all
+\cite                          o m @targ=all @lenient
+\nocite                        m @targ=all @lenient
 \bibliography \bibliographystyle  m @targ=all
 \bibitem                       o m @targ=2
 \newblock
@@ -220,7 +238,10 @@
 \else                          - @kind=else
 \or                            - @kind=or
 \fi                            - @kind=fi
-\ifx \ifnum \ifdim \ifodd \if \ifcat \ifcase \ifvmode \ifhmode \ifmmode \ifinner \ifvoid \ifhbox \ifvbox \ifeof \ifdefined \ifcsname \iffontchar \ifincsname \ifpdf  - @kind=ifprim @unsupported=primitiveif
+\ifnum \ifdim \ifodd \if \ifcat \ifcase \ifvmode \ifhmode \ifmmode \ifinner \ifvoid \ifhbox \ifvbox \ifeof \iffontchar \ifincsname \ifpdf  - @kind=ifprim @unsupported=primitiveif
+\ifdefined                     - @kind=ifdefined
+\ifcsname                      - @kind=ifcsname
+\ifx                           - @kind=ifx
 
 # ---- §9.3 unsupported -------------------------------------------------------------
 \catcode \lccode \uccode \sfcode \mathcode \delcode \obeyspaces \obeylines \active \ExplSyntaxOn \ExplSyntaxOff \dospecials \endlinechar \escapechar \newlinechar  - @unsupported=catcode

@@ -15,6 +15,7 @@ folio-syntax.workspace = true
 folio-layout.workspace = true
 folio-pdf.workspace = true
 folio-math.workspace = true
+folio-bib.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

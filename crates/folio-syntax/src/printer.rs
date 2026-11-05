@@ -261,6 +261,10 @@ impl Printer<'_> {
             }
             NodeKind::Conditional(c) => {
                 self.cs(ast.str(c.name));
+                self.nodes(&c.test);
+                if c.kind == crate::sigtable::CondKind::Csname {
+                    self.cs("endcsname");
+                }
                 for (i, b) in c.branches.iter().enumerate() {
                     if i > 0 {
                         self.cs("or");

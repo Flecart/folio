@@ -21,7 +21,11 @@
 //! The output keeps [`NodeKind::Definition`] and [`NodeKind::Let`] nodes (inert) so that
 //! the document stage can see redefinitions of built-ins such as `\thesection`.
 
+mod cond;
 mod glue;
+mod kernel;
+mod package;
+mod prim;
 
 use crate::ast::{
     Arg, ArgShape, ArgValue, AssignOp, AssignValue, Assignment, Ast, Command, Conditional,
@@ -33,13 +37,32 @@ use crate::sigtable::{CondKind, DefForm, FxHashMap};
 use folio_diag::{codes, DiagSink, Diagnostic, Span};
 use std::rc::Rc;
 
+/// A file-existence test: `true` if the named file can be found.
+pub type FileTest = std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// Answers `\IfFileExists` (§4.4).
+#[derive(Clone, Default)]
+pub struct FileOracle(pub Option<FileTest>);
+
+impl std::fmt::Debug for FileOracle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "FileOracle(..)"
+        } else {
+            "FileOracle(None)"
+        })
+    }
+}
+
 /// Options for [`expand_with`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ExpandOptions {
     /// Maximum macro expansion depth (§4.2: 1000).
     pub recursion_limit: u32,
     /// Maximum number of output nodes before expansion stops.
     pub node_budget: usize,
+    /// File lookup for `\IfFileExists`; without one every file is missing.
+    pub file_exists: FileOracle,
 }
 
 impl Default for ExpandOptions {
@@ -47,6 +70,7 @@ impl Default for ExpandOptions {
         ExpandOptions {
             recursion_limit: 1000,
             node_budget: 4_000_000,
+            file_exists: FileOracle::default(),
         }
     }
 }
@@ -88,7 +112,17 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         pending_global: false,
         unknown_seen: ast.stats.unknown_commands.iter().map(|u| u.name).collect(),
         diags: Vec::new(),
+        sigs: crate::sigtable::SignatureTable::kernel(),
+        declared: article_counters(),
+        loaded: Vec::new(),
+        at_begin: Vec::new(),
+        at_end: Vec::new(),
+        in_document: false,
+        pkgs: Vec::new(),
+        passed: FxHashMap::default(),
+        class_options: Vec::new(),
     };
+    ex.seed_constants();
     let mut root = Vec::new();
     let children = ast.root_children().to_vec();
     ex.expand_list(&children, &None, false, &mut root, &Ctxt::top());
@@ -98,7 +132,8 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
     sink.extend(ex.diags);
     let unsupported = ex.out.stats.unsupported.clone();
     Expansion {
-        needs_fallback: !unsupported.is_empty(),
+        // constructs skipped inside executed packages never need the fallback (§5.8)
+        needs_fallback: unsupported.iter().any(|u| u.package.is_none()),
         unsupported,
         unknown_commands: ex.out.stats.unknown_commands.clone(),
         ast: ex.out,
@@ -131,6 +166,8 @@ struct MacroDef {
     math_body: Option<Vec<NodeId>>,
     closure: EnvRef,
     level: u8,
+    /// Code appended by `\g@addto@macro`, each part with its own environment.
+    extra: Vec<(Vec<NodeId>, EnvRef)>,
 }
 
 #[derive(Debug)]
@@ -148,7 +185,12 @@ enum Meaning {
     Macro(Rc<MacroDef>),
     Alias(Sym),
     Char(char),
-    MathOp { body: Vec<NodeId>, star: bool },
+    /// Expands to fixed text (`\p@` → `pt`, `\CurrentOption`).
+    Text(String),
+    MathOp {
+        body: Vec<NodeId>,
+        star: bool,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -186,6 +228,38 @@ enum Item {
     Node(NodeId, EnvRef, Ctxt),
     /// A greedy argument that a macro's signature did not consume: re-emitted as content.
     Leftover(Arg, EnvRef, Ctxt),
+    /// Synthetic text (the rest of a text node after `\@ifstar` took the `*`).
+    Text(Sym, Span, Ctxt),
+}
+
+/// A hook collected by `\AtBeginDocument`/`\AtEndDocument`.
+type Hook = (Vec<NodeId>, EnvRef, Ctxt);
+
+/// Counter names (`c@x`, `\thex`) LaTeX's `article` defines.
+fn article_counters() -> std::collections::HashSet<String> {
+    let mut s = std::collections::HashSet::new();
+    for c in [
+        "part",
+        "section",
+        "subsection",
+        "subsubsection",
+        "paragraph",
+        "subparagraph",
+        "page",
+        "equation",
+        "figure",
+        "table",
+        "footnote",
+        "mpfootnote",
+        "enumi",
+        "enumii",
+        "enumiii",
+        "enumiv",
+    ] {
+        s.insert(format!("c@{c}"));
+        s.insert(format!("the{c}"));
+    }
+    s
 }
 
 const MAX_NESTING: u32 = 300;
@@ -204,6 +278,21 @@ struct Expander<'a> {
     pending_global: bool,
     unknown_seen: std::collections::HashSet<Sym>,
     diags: Vec<Diagnostic>,
+    /// Built-in signatures: the kernel plus the files of the loaded packages (§4.4).
+    sigs: crate::sigtable::SignatureTable,
+    /// Counters (`c@x`, `thex`) and lengths declared so far.
+    declared: std::collections::HashSet<String>,
+    /// Classes and packages loaded so far (`\@ifpackageloaded`).
+    loaded: Vec<String>,
+    at_begin: Vec<Hook>,
+    at_end: Vec<Hook>,
+    in_document: bool,
+    /// Executed packages being expanded (§5.8), innermost last.
+    pkgs: Vec<package::PkgFrame>,
+    /// `\PassOptionsToPackage` options per package.
+    passed: FxHashMap<String, Vec<String>>,
+    /// The `\documentclass` options (global options for `\ProcessOptions`).
+    class_options: Vec<String>,
 }
 
 fn shape_matches(kind: &ArgKind, shape: ArgShape) -> bool {
@@ -474,6 +563,9 @@ impl Expander<'_> {
             match item {
                 Item::Leftover(arg, env, cx) => self.leftover(&arg, &env, math, out, &cx),
                 Item::Node(id, env, cx) => self.item(id, &env, math, out, &cx, &mut stack),
+                Item::Text(sym, span, cx) => {
+                    out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
+                }
             }
         }
     }
@@ -736,6 +828,11 @@ impl Expander<'_> {
         if !d.effective {
             return;
         }
+        // `\renewcommand\section{\@startsection..}`, `\renewcommand\small{\@setfontsize..}`:
+        // declarations of the native heading and size tables, not macros (§5.8)
+        if crate::ast::native_redefinition(self.src, self.src.str(d.name), &d.body) {
+            return;
+        }
         match d.form {
             DefForm::NewIf => {
                 self.set_bool(d.name, false, true);
@@ -770,6 +867,7 @@ impl Expander<'_> {
                     math_body: d.math_body.clone(),
                     closure: env.clone(),
                     level: d.level,
+                    extra: Vec::new(),
                 };
                 self.define(d.name, Meaning::Macro(Rc::new(def)), global);
             }
@@ -859,6 +957,9 @@ impl Expander<'_> {
         };
         for a in rest.into_iter().rev() {
             stack.push(Item::Leftover(a, env.clone(), cx.clone()));
+        }
+        for (part, penv) in m.extra.iter().rev() {
+            Self::push_nodes(stack, part, penv, &ncx);
         }
         let body = if math {
             m.math_body.as_ref().unwrap_or(&m.body)
@@ -1005,6 +1106,13 @@ impl Expander<'_> {
                     out.push(self.emit_node(NodeKind::Text(s), span, origin));
                     return;
                 }
+                Meaning::Text(t) => {
+                    if !t.is_empty() {
+                        let s = self.sym(&t);
+                        out.push(self.emit_node(NodeKind::Text(s), span, origin));
+                    }
+                    return;
+                }
                 Meaning::MathOp { body, star } => {
                     let mut v = Vec::new();
                     self.expand_list(&body, env, false, &mut v, cx);
@@ -1044,6 +1152,12 @@ impl Expander<'_> {
                     return;
                 }
             }
+        }
+        if self.primitive_command(&nm, c, span, out, cx, stack)
+            || self.package_command(&nm, c, env, out, cx)
+            || self.kernel_command(&nm, c, env, out, cx, stack)
+        {
+            return;
         }
         match nm.as_str() {
             "global" if c.args.is_empty() => {
@@ -1134,7 +1248,10 @@ impl Expander<'_> {
             self.diags.push(d);
         }
         let args = self.expand_args(&c.args, env, !c.transparent, cx);
-        let cmd = Command { args, ..c.clone() };
+        let mut cmd = Command { args, ..c.clone() };
+        if matches!(nm.as_str(), "usepackage" | "RequirePackage") {
+            self.add_passed_options(&mut cmd);
+        }
         out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
     }
 
@@ -1318,7 +1435,23 @@ impl Expander<'_> {
             CondKind::True => Some(true),
             CondKind::False => Some(false),
             CondKind::Declared => self.lookup_bool(c.name),
-            CondKind::Primitive | CondKind::Unknown => None,
+            CondKind::Unknown => {
+                let b = self.lookup_bool(c.name);
+                if b.is_none() {
+                    let n = self.src.str(c.name).to_owned();
+                    self.report_undecidable(&n, self.src.span(id));
+                }
+                b
+            }
+            CondKind::Defined | CondKind::Csname | CondKind::Ifx => {
+                let b = self.decide_test(c.kind, &c.test, env, cx);
+                if b.is_none() {
+                    let n = self.src.str(c.name).to_owned();
+                    self.report_undecidable(&n, self.src.span(id));
+                }
+                b
+            }
+            CondKind::Primitive => None,
         };
         let empty = Vec::new();
         match decided {
@@ -1416,7 +1549,16 @@ impl Expander<'_> {
         self.push_scope();
         let args = self.expand_args(&e.args, env, true, cx);
         let mut body = Vec::new();
+        let is_document = cx.depth == 0 && !self.in_document && self.src.str(e.name) == "document";
+        if is_document {
+            // \AtBeginDocument code runs first (§5.8)
+            self.in_document = true;
+            self.run_hooks(false, false, &mut body);
+        }
         self.expand_list(&e.body, env, e.math, &mut body, cx);
+        if is_document {
+            self.run_hooks(true, false, &mut body);
+        }
         self.pop_scope();
         self.leave();
         let node = Environment {

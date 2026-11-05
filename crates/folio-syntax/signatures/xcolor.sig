@@ -10,3 +10,5 @@
 \rowcolor \cellcolor           o m @targ=all
 \rowcolors                     s o m m m @targ=all
 \columncolor                   o m @targ=all
+\arrayrulecolor \doublerulesepcolor  o m @targ=all
+\normalcolor

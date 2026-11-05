@@ -344,6 +344,67 @@ pub struct Tabular {
     pub head_rows: usize,
 }
 
+/// A `tcolorbox` with its options (SPEC §5.8). Lengths are expressions evaluated at
+/// layout; colours are xcolor expressions (`gray!5!white`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TcBox {
+    /// The title (with `fonttitle` applied first), if any.
+    pub title: Option<Vec<Node>>,
+    /// The upper part.
+    pub body: Vec<Node>,
+    /// `colback`
+    pub colback: String,
+    /// `colframe`
+    pub colframe: String,
+    /// `coltitle`
+    pub coltitle: String,
+    /// `colbacktitle` (default: the frame colour)
+    pub colbacktitle: Option<String>,
+    /// `coltext`/`colupper`
+    pub coltext: Option<String>,
+    /// `boxrule` (all rules, and `titlerule`)
+    pub boxrule: LengthExpr,
+    /// `titlerule`
+    pub titlerule: Option<LengthExpr>,
+    /// `arc`
+    pub arc: LengthExpr,
+    /// `boxsep`
+    pub boxsep: LengthExpr,
+    /// `left`, `right`, `top`, `bottom` (upper part)
+    pub pad: [LengthExpr; 4],
+    /// `lefttitle`, `righttitle`, `toptitle`, `bottomtitle`
+    pub pad_title: [LengthExpr; 4],
+    /// `before skip`, `after skip` (`beforeafter skip balanced` by default)
+    pub skips: (LengthExpr, LengthExpr),
+    /// The skips are the `balanced` kind (the default).
+    pub balanced: bool,
+    /// `width` (default `\linewidth`)
+    pub width: Option<LengthExpr>,
+    /// `sharp corners` (`all`, `south`, `north`, ...; empty: rounded)
+    pub sharp: String,
+    /// `breakable`
+    pub breakable: bool,
+    /// `halign=center` etc. for the upper part
+    pub center: bool,
+}
+
+/// `wrapfigure`/`wraptable` (SPEC §5.8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WrapFloat {
+    /// Float kind (for its caption).
+    pub kind: FloatKind,
+    /// `[lines]`: number of narrowed lines, if given.
+    pub lines: Option<u32>,
+    /// `r`/`l`/`i`/`o` (upper case: may float; treated alike).
+    pub side: char,
+    /// `[overhang]`
+    pub overhang: Option<LengthExpr>,
+    /// Width of the figure.
+    pub width: LengthExpr,
+    /// Content.
+    pub body: Vec<Node>,
+}
+
 /// A caption.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caption {
@@ -353,6 +414,8 @@ pub struct Caption {
     pub text: Vec<Node>,
     /// Sub-caption (`(a)`) style.
     pub sub: bool,
+    /// The float kind it numbers (for `\captionsetup[kind]`, SPEC §5.8).
+    pub kind: FloatKind,
 }
 
 /// What a display-math environment is.
@@ -412,8 +475,10 @@ pub enum BoxKind {
     Frame,
     /// `\colorbox`/`\fcolorbox` (padding like `\fbox`, frame only for `fcolorbox`)
     Color {
-        /// draw the frame
-        frame: bool,
+        /// The frame colour (`\fcolorbox`), or `None` for no frame.
+        frame: Option<folio_layout::Color>,
+        /// The background colour (`None`: the colour was undefined).
+        bg: Option<folio_layout::Color>,
     },
     /// `\raisebox{d}`
     Raise(LengthExpr),
@@ -430,6 +495,25 @@ pub enum BoxKind {
     Scale(i32, i32),
     /// `\rotatebox` (degrees, typeset unrotated with a warning)
     Rotate,
+    /// adjustbox (`\adjustbox{keys}{..}`, the `adjustbox` environment) (SPEC §5.8).
+    Adjust(Box<AdjustSpec>),
+}
+
+/// The adjustbox keys folio implements (SPEC §5.8).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AdjustSpec {
+    /// `width`
+    pub width: Option<LengthExpr>,
+    /// `height`/`totalheight`
+    pub height: Option<LengthExpr>,
+    /// `max width`
+    pub max_width: Option<LengthExpr>,
+    /// `max height`/`max totalheight`
+    pub max_height: Option<LengthExpr>,
+    /// `scale` (16.16 fixed point)
+    pub scale: Option<i32>,
+    /// `center`
+    pub center: bool,
 }
 
 /// Kind of a list of floats/sections.
@@ -569,6 +653,8 @@ pub enum Node {
     Url(String),
     /// `\hypertarget` / anchors: a named destination.
     Anchor(String),
+    /// A colour declaration (xcolor/colortbl, SPEC §5.9).
+    Color(ColorDecl),
     /// An image (`\includegraphics`).
     Image {
         /// Path as written.
@@ -640,6 +726,13 @@ pub enum Node {
     },
     /// Inline list (`enumerate*`) or an inline label sequence.
     Inline(Vec<Node>),
+    /// `\nicefrac{num}{den}` (SPEC §5.8).
+    NiceFrac {
+        /// Numerator.
+        num: Vec<Node>,
+        /// Denominator.
+        den: Vec<Node>,
+    },
 
     // ---- block (§5.1)
     /// A heading (`\section` etc.).
@@ -713,6 +806,10 @@ pub enum Node {
     },
     /// A theorem-like environment.
     Theorem(Box<Theorem>),
+    /// A `tcolorbox` (or an environment from `\newtcolorbox`) (SPEC §5.8).
+    TcBox(Box<TcBox>),
+    /// `wrapfigure`/`wraptable` (SPEC §5.8): a box the following paragraphs flow around.
+    Wrap(Box<WrapFloat>),
     /// `\maketitle`.
     TitleBlock(Box<TitleData>),
     /// `abstract`.
@@ -801,6 +898,34 @@ pub struct ClassInfo {
     pub openright: bool,
 }
 
+/// A colour declaration (SPEC §5.9). Colours are resolved when the document is built,
+/// in document order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColorDecl {
+    /// `\color`: the text colour until the end of the enclosing group.
+    Text(folio_layout::Color),
+    /// `\cellcolor` (colortbl): the background of the current tabular cell.
+    Cell(folio_layout::Color),
+    /// `\rowcolor`: the background of the current row.
+    Row(folio_layout::Color),
+    /// `\columncolor` (in `>{..}`): the background of the column's cells.
+    Column(folio_layout::Color),
+    /// `\rowcolors{start}{odd}{even}`: alternating backgrounds for the rows of the
+    /// following tabulars in the group, from row `start` (1-based).
+    RowColors {
+        /// First coloured row.
+        start: u32,
+        /// Colour of odd rows.
+        odd: Option<folio_layout::Color>,
+        /// Colour of even rows.
+        even: Option<folio_layout::Color>,
+    },
+    /// `\arrayrulecolor`: the colour of tabular rules.
+    ArrayRule(folio_layout::Color),
+    /// `\pagecolor` (`None`: `\nopagecolor`).
+    Page(Option<folio_layout::Color>),
+}
+
 /// Packages and preamble settings that influence layout.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
@@ -834,6 +959,44 @@ pub struct Settings {
     pub french_spacing: bool,
     /// `parskip` package.
     pub parskip: bool,
+    /// `\captionsetup[kind]{keys}` (kind `""` for all floats), in order (SPEC §5.8).
+    pub caption: Vec<(String, String, String)>,
+    /// Named colours and xcolor options, as defined at the end of the document
+    /// (layout-time colour expressions such as tcolorbox keys use it; SPEC §5.9).
+    pub colors: crate::color::ColorTable,
+    /// The bibliography request (SPEC §7.1).
+    pub bib: BibRequest,
+}
+
+/// What the document asks of the bibliography stage (SPEC §7.1): the `\citation`s,
+/// `\bibstyle` and `\bibdata` BibTeX would read from the `.aux`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BibRequest {
+    /// Cite keys in source order (`*` for `\nocite{*}`).
+    pub cites: Vec<String>,
+    /// The last `\bibliographystyle`.
+    pub style: Option<String>,
+    /// The `\bibliography{a,b}` databases.
+    pub files: Vec<String>,
+    /// Byte range of the `\bibliography` command in the source.
+    pub span: Option<(u32, u32)>,
+    /// The labels of `\bibitem`s, by key.
+    pub labels: BTreeMap<String, BibLabel>,
+    /// Every `\bibitem` had a natbib author–year label.
+    pub author_year: bool,
+}
+
+/// The label of one `\bibitem` (SPEC §7.1).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BibLabel {
+    /// The number (`1`) or the explicit label of a plain `\bibitem[..]`.
+    pub num: Vec<Node>,
+    /// natbib short author list (`Knuth`, `Akata et~al.`).
+    pub short: Vec<Node>,
+    /// natbib year (`2023`, `2025a`).
+    pub year: Vec<Node>,
+    /// natbib long author list.
+    pub long: Option<Vec<Node>>,
 }
 
 /// A document (the result of [`crate::build::build`]).

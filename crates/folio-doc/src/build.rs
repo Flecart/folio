@@ -19,6 +19,10 @@ use folio_syntax::ast::{Arg, ArgShape, ArgValue, AssignOp, Command, Environment,
 use folio_syntax::{Ast, NodeId, NodeKind};
 use std::collections::BTreeMap;
 
+mod bib;
+mod boxes;
+mod color;
+
 /// Options of the builder.
 #[derive(Clone, Debug)]
 pub struct BuildOptions {
@@ -87,6 +91,8 @@ struct Builder<'a> {
     subequation: Option<(String, u32)>,
     warned: std::collections::BTreeSet<String>,
     index: Vec<crate::tree::IndexEntry>,
+    /// tcolorbox/adjustbox/wrapfig/... state (SPEC §5.8, `build/boxes.rs`).
+    boxes: boxes::BoxState,
 }
 
 /// Builds the document tree from an expanded AST.
@@ -119,6 +125,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
         anchors: 0,
         title: TitleData::default(),
         theorems: BTreeMap::new(),
+        boxes: boxes::BoxState::default(),
         theorem_style: "plain".into(),
         list_defaults: ListDefaults::default(),
         new_lists: BTreeMap::new(),
@@ -194,6 +201,7 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
         anchors: 0,
         title: TitleData::default(),
         theorems: BTreeMap::new(),
+        boxes: boxes::BoxState::default(),
         theorem_style: String::new(),
         list_defaults: ListDefaults::default(),
         new_lists: BTreeMap::new(),
@@ -899,6 +907,13 @@ impl Builder<'_> {
             AssignOp::SetCounter => {
                 if target == "page" {
                     out.push(Node::SetPage(int.unwrap_or(1) as i32));
+                } else if matches!(
+                    target.as_str(),
+                    "topnumber" | "bottomnumber" | "totalnumber" | "dbltopnumber"
+                ) {
+                    // float placement counts (floats.md §F.1), read by the page builder
+                    let v = int.unwrap_or(0).to_string();
+                    self.settings.names.insert(format!("c@{target}"), v);
                 } else {
                     self.counters.set(&target, int.unwrap_or(0));
                 }
@@ -946,6 +961,15 @@ impl Builder<'_> {
         let span = self.ast.span(id);
         let args = &c.args;
         let a = |i: usize| args.get(i);
+        if self.boxes_command(&name, c, out) || self.bib_command(id, &name, c, out) {
+            return;
+        }
+        if bib::is_cite_command(&name) {
+            self.record_cites(c);
+        }
+        if self.color_command(&name, c, span, out) {
+            return;
+        }
         // font commands
         if let Some(decl) = text_font_command(&name) {
             let mut inner = vec![Node::Font(decl)];
@@ -1577,21 +1601,6 @@ impl Builder<'_> {
                     body,
                 });
             }
-            "colorbox" | "fcolorbox" => {
-                let body = self.conv_arg(args.last());
-                out.push(Node::Box {
-                    kind: BoxKind::Color {
-                        frame: name == "fcolorbox",
-                    },
-                    body,
-                });
-            }
-            "textcolor" => {
-                let body = self.conv_arg(args.last());
-                out.push(Node::Group(body));
-            }
-            "color" | "pagecolor" | "definecolor" | "colorlet" | "rowcolor" | "cellcolor"
-            | "rowcolors" | "arrayrulecolor" | "normalcolor" => {}
             "raisebox" => {
                 let d = self.arg_src(a(0)).unwrap_or_default();
                 let body = self.conv_arg(args.last());
@@ -1756,6 +1765,18 @@ impl Builder<'_> {
             | "widowpenalty" => {}
             "bibliography" | "printbibliography" => {
                 out.push(Node::Bibliography(Vec::new()));
+            }
+            "ding" | "Pisymbol" => {
+                // pifont (SPEC §5.3): \ding{n} = \Pisymbol{pzd}{n}
+                let (fam, num) = if name == "ding" {
+                    (Some("pzd".to_string()), self.arg_text(a(0)))
+                } else {
+                    (self.arg_text(a(0)), self.arg_text(a(1)))
+                };
+                let n = num.and_then(|s| s.trim().parse::<u8>().ok());
+                if let (Some("pzd"), Some(n)) = (fam.as_deref().map(str::trim), n) {
+                    self.push_text(out, &crate::encoding::ding(n).to_string());
+                }
             }
             "textsuperscript" => {
                 let body = self.conv_arg(a(0));
@@ -1971,6 +1992,7 @@ impl Builder<'_> {
                     .insert(k.to_string(), strip_braces(v).to_string());
             }
         }
+        self.color_package(name, &opts);
         self.settings.packages.insert(name.to_string(), opts);
     }
 
@@ -2060,6 +2082,7 @@ impl Builder<'_> {
                 label: format!("({sub})"),
                 text,
                 sub: true,
+                kind,
             }));
             self.float_has_caption = true;
             self.flush_pending_labels();
@@ -2080,6 +2103,7 @@ impl Builder<'_> {
                 label: String::new(),
                 text,
                 sub: false,
+                kind,
             }));
             return;
         }
@@ -2105,6 +2129,7 @@ impl Builder<'_> {
             label: format!("{name} {number}"),
             text,
             sub: false,
+            kind,
         }));
         self.float_has_caption = true;
         self.flush_pending_labels();
@@ -2239,6 +2264,9 @@ impl Builder<'_> {
         }
         if let Some(def) = self.theorems.get(&name).cloned() {
             self.theorem_env(&def, e, out);
+            return;
+        }
+        if self.boxes_environment(id, &name, e, out) {
             return;
         }
         match name.as_str() {
@@ -2387,6 +2415,7 @@ impl Builder<'_> {
                                 ),
                                 text: vec![Node::Text(v)],
                                 sub: false,
+                                kind: FloatKind::Listing,
                             }));
                         }
                     }
@@ -2450,11 +2479,7 @@ impl Builder<'_> {
                 self.list(&e.body, &mut body);
                 out.push(Node::MultiCols { n, pre, body });
             }
-            "thebibliography" => {
-                let mut body = Vec::new();
-                self.list(&e.body, &mut body);
-                out.push(Node::Bibliography(Vec::new()));
-            }
+            "thebibliography" => self.thebibliography(e, out),
             "tikzpicture" | "axis" | "pgfpicture" | "picture" => {
                 self.warn_once(
                     "tikz",
@@ -2688,6 +2713,7 @@ impl Builder<'_> {
             anchors: 0,
             title: TitleData::default(),
             theorems: BTreeMap::new(),
+            boxes: boxes::BoxState::default(),
             theorem_style: String::new(),
             list_defaults: ListDefaults::default(),
             new_lists: BTreeMap::new(),
@@ -2973,7 +2999,11 @@ impl Builder<'_> {
                     for id in content {
                         if leading {
                             match self.ast.kind(id) {
-                                NodeKind::Space | NodeKind::Comment(_) => continue,
+                                // a blank line in a tabular is `\@empty` until a cell
+                                // starts, so rules may follow it (SPEC §5.1)
+                                NodeKind::Space | NodeKind::Comment(_) | NodeKind::ParBreak => {
+                                    continue
+                                }
                                 NodeKind::Command(c) => {
                                     let cn = self.s(c.name).to_string();
                                     if ci == 0 {
@@ -3019,7 +3049,12 @@ impl Builder<'_> {
                                             self.bind_label(&key);
                                             continue;
                                         }
-                                        "rowcolor" | "rowcolors" | "count" | "noalign" => continue,
+                                        // colortbl: kept in the cell, read by the table code
+                                        "rowcolor" | "rowcolors" => {
+                                            ids.push(id);
+                                            continue;
+                                        }
+                                        "count" | "noalign" => continue,
                                         _ => {}
                                     }
                                     leading = false;
@@ -3056,8 +3091,8 @@ impl Builder<'_> {
                     } else {
                         let mut content = Vec::new();
                         self.list(&ids, &mut content);
-                        // trim spaces
-                        while matches!(content.last(), Some(Node::Space)) {
+                        // trim spaces and trailing blank lines
+                        while matches!(content.last(), Some(Node::Space | Node::ParBreak)) {
                             content.pop();
                         }
                         cells.push(Cell {

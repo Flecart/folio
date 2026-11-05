@@ -24,13 +24,13 @@ pub struct FloatParams {
     pub bottom_number: i32,
     /// `totalnumber`
     pub total_number: i32,
-    /// `\topfraction` ×1000
+    /// `\topfraction` as a fixed-point factor (65536 = 1.0, TeX's `0.7\@colht`)
     pub top_fraction: i32,
-    /// `\bottomfraction` ×1000
+    /// `\bottomfraction` (65536 = 1.0)
     pub bottom_fraction: i32,
-    /// `\textfraction` ×1000
+    /// `\textfraction` (65536 = 1.0)
     pub text_fraction: i32,
-    /// `\floatpagefraction` ×1000
+    /// `\floatpagefraction` (65536 = 1.0)
     pub float_page_fraction: i32,
     /// `\floatsep`
     pub float_sep: Glue,
@@ -48,10 +48,10 @@ impl Default for FloatParams {
             top_number: 2,
             bottom_number: 1,
             total_number: 3,
-            top_fraction: 700,
-            bottom_fraction: 300,
-            text_fraction: 200,
-            float_page_fraction: 500,
+            top_fraction: 45875,       // .7
+            bottom_fraction: 19661,    // .3
+            text_fraction: 13107,      // .2
+            float_page_fraction: 32768, // .5
             float_sep: Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)),
             text_float_sep: Glue::new(Scaled::pt(20), Scaled::pt(2), Scaled::pt(4)),
             in_text_sep: Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)),
@@ -63,6 +63,53 @@ impl Default for FloatParams {
             },
         }
     }
+}
+
+impl FloatParams {
+    /// The parameters in effect for a document: `\renewcommand{\topfraction}{..}` (and
+    /// the other fractions) and `\setlength{\floatsep}{..}` (and the other separators)
+    /// from the preamble, `\setcounter{topnumber}{..}` (and the other counts), over
+    /// the class defaults (floats.md §F.1).
+    pub(crate) fn from_engine(e: &Engine<'_>) -> FloatParams {
+        let mut p = FloatParams::default();
+        let names = &e.doc.settings.names;
+        let frac = |n: &str, d: i32| -> i32 {
+            names
+                .get(n)
+                .and_then(|v| crate::keyval::parse_factor(v))
+                .unwrap_or(d)
+        };
+        p.top_fraction = frac("topfraction", p.top_fraction);
+        p.bottom_fraction = frac("bottomfraction", p.bottom_fraction);
+        p.text_fraction = frac("textfraction", p.text_fraction);
+        p.float_page_fraction = frac("floatpagefraction", p.float_page_fraction);
+        let count = |n: &str, d: i32| -> i32 {
+            names
+                .get(&format!("c@{n}"))
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(d)
+        };
+        p.top_number = count("topnumber", p.top_number);
+        p.bottom_number = count("bottomnumber", p.bottom_number);
+        p.total_number = count("totalnumber", p.total_number);
+        if let Some(g) = e.register("floatsep") {
+            p.float_sep = g;
+        }
+        if let Some(g) = e.register("textfloatsep") {
+            p.text_float_sep = g;
+        }
+        if let Some(g) = e.register("intextsep") {
+            p.in_text_sep = g;
+        }
+        p
+    }
+}
+
+/// `f × x` for a fixed-point factor (TeX's `nx_plus_y(i, x, xn_over_d(x, frac, unity))`).
+fn scale(x: Scaled, f: i32) -> Scaled {
+    let int = f / 65536;
+    let fr = f % 65536;
+    x.mul_int(int) + x.xn_over_d(fr, 65536)
 }
 
 /// An output page before composition.
@@ -131,6 +178,8 @@ pub struct Placer<'f> {
     pub floats: &'f [FloatBox],
     /// State.
     pub s: FloatState,
+    /// Floats whose `h` was changed to `ht` when deferred (`\@resethfps`).
+    pub t_added: Vec<usize>,
 }
 
 /// What `add_to_current` decided.
@@ -152,9 +201,9 @@ impl Placer<'_> {
         let c = self.colht;
         self.s.colroom = c;
         self.s.topnum = self.p.top_number;
-        self.s.toproom = c.xn_over_d(self.p.top_fraction, 1000);
+        self.s.toproom = scale(c, self.p.top_fraction);
         self.s.botnum = self.p.bottom_number;
-        self.s.botroom = c.xn_over_d(self.p.bottom_fraction, 1000);
+        self.s.botroom = scale(c, self.p.bottom_fraction);
         self.s.colnum = self.p.total_number;
         self.s.textfloatsheight = Scaled::ZERO;
         self.s.toplist.clear();
@@ -179,7 +228,7 @@ impl Placer<'_> {
         if self.floats[f].bang {
             Scaled::ZERO
         } else {
-            self.colht.xn_over_d(self.p.text_fraction, 1000)
+            scale(self.colht, self.p.text_fraction)
         }
     }
 
@@ -203,7 +252,8 @@ impl Placer<'_> {
         blocked_by: &[usize],
     ) -> Placed {
         let fl = &self.floats[f];
-        let only_p = fl.p && !fl.h && !fl.t && !fl.b;
+        let fl_t = fl.t || self.t_added.contains(&f);
+        let only_p = fl.p && !fl.h && !fl_t && !fl.b;
         if only_p {
             return Placed::Deferred;
         }
@@ -238,7 +288,7 @@ impl Placer<'_> {
                 .chain(&self.s.botlist)
                 .copied()
                 .collect();
-            if fl.t
+            if fl_t
                 && topnum > 0
                 && self.check_space(f, self.s.toproom, self.s.toplist.is_empty(), reqroom)
                 && !self.blocked(f, &mid_bot)
@@ -277,8 +327,13 @@ impl Placer<'_> {
         Placed::Deferred
     }
 
-    /// `defer(F)` with `\@resethfps`.
+    /// `defer(F)` with `\@resethfps`: a float that may only go here (`h` or `!h`)
+    /// gets `t` added.
     pub fn defer(&mut self, f: usize) {
+        let fl = &self.floats[f];
+        if fl.h && !fl.t && !fl.b && !fl.p && !self.t_added.contains(&f) {
+            self.t_added.push(f);
+        }
         self.s.deferlist.push(f);
     }
 
@@ -288,7 +343,7 @@ impl Placer<'_> {
         let fpmin = if force {
             Scaled(-1)
         } else {
-            self.colht.xn_over_d(self.p.float_page_fraction, 1000)
+            scale(self.colht, self.p.float_page_fraction)
         };
         let mut failed: Vec<usize> = Vec::new();
         for (i, &f) in l.iter().enumerate() {
@@ -407,7 +462,12 @@ impl Loop<'_> {
     fn float(&mut self, f: usize) {
         let pageht = self.pageht();
         let deferred = self.placer.s.deferlist.clone();
-        match self.placer.add(f, pageht, false, &deferred) {
+        let dbg_r = self.placer.add(f, pageht, false, &deferred);
+        if std::env::var_os("FOLIO_DBG_FLOATS").is_some() { // DBGFLOAT
+            let fl = &self.placer.floats[f]; // DBGFLOAT
+            eprintln!("float {f} kind {} ht {} flags h{}t{}b{}p{}!{} page {} pageht {} colroom {} -> {:?} defer {:?}", fl.kind, ht(fl), fl.h, fl.t, fl.b, fl.p, fl.bang, self.out.len(), pageht, self.placer.s.colroom, dbg_r, self.placer.s.deferlist); // DBGFLOAT
+        } // DBGFLOAT
+        match dbg_r {
             Placed::Here => {
                 let sep = self.placer.p.in_text_sep;
                 let b = self.placer.floats[f].vbox.clone();
@@ -473,16 +533,18 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
     let mut out_pages: Vec<OutPage> = Vec::new();
     let mut geom = e.base_geom.clone();
     let mut items = main.into_iter().peekable();
+    let fparams = FloatParams::from_engine(e);
     // the double-clear placeholder `usize::MAX` marks "blank page if needed"
     while items.peek().is_some() {
         let params = page_params(e, &geom);
         let mut lp = Loop {
             pb: PageBuilder::new(params),
             placer: Placer {
-                p: FloatParams::default(),
+                p: fparams,
                 colht: geom.text_height,
                 floats: &floats,
                 s: FloatState::default(),
+                t_added: Vec::new(),
             },
             out: Vec::new(),
             seen: 0,
@@ -575,7 +637,7 @@ fn compose(
     let mut last_mark: Option<String> = None;
     let mut phys = 0usize;
     let twoside = e.doc.class.twoside;
-    let fp = FloatParams::default();
+    let fp = FloatParams::from_engine(e);
     for op in pages {
         // body and markers
         let (page, geom, is_blank) = match op {
@@ -664,9 +726,15 @@ fn compose(
         let even = twoside && phys % 2 == 0;
         let (head, foot) = e.head_foot(&st, &num, &left_mark, &right_mark, even, &geom);
         // pdfTeX's media box is its configured default (A4 in TeX Live) unless a
-        // package sets \pdfpagewidth/\pdfpageheight (geometry, hyperref) (SPEC §8)
-        let (mw, mh) = if e.doc.settings.packages.contains_key("geometry")
-            || e.doc.settings.packages.contains_key("hyperref")
+        // package sets \pdfpagewidth/\pdfpageheight: geometry, hyperref, and the
+        // packages that load the pdftex.def driver (graphics, color, tikz, ...) (SPEC §8)
+        let sets_media = [
+            "geometry", "hyperref", "graphicx", "graphics", "color", "xcolor", "colortbl",
+            "tikz", "pgfplots", "siunitx",
+        ];
+        let (mw, mh) = if sets_media
+            .iter()
+            .any(|p| e.doc.settings.packages.contains_key(*p))
         {
             (geom.paper_width, geom.paper_height)
         } else {
@@ -685,7 +753,15 @@ fn compose(
             ragged_bottom: !twoside,
             footins_skip: class::footins_skip(e.doc.class.size),
         };
-        boxes.push(compose_page(page, &layout, head, foot));
+        // \@outputpage sets the head and foot in \normalcolor (SPEC §6.6)
+        let (head, foot) = if e.doc.settings.colors.loaded {
+            (super::color::normal_color(head), super::color::normal_color(foot))
+        } else {
+            (head, foot)
+        };
+        let mut pb = compose_page(page, &layout, head, foot);
+        e.page_background(&mut pb);
+        boxes.push(pb);
         refs.insert("@lastpage".into(), num.clone());
     }
     (boxes, refs)
@@ -1049,6 +1125,7 @@ mod tests {
             colht: Scaled::pt(550),
             floats: fl,
             s: FloatState::default(),
+            t_added: Vec::new(),
         };
         p.reset();
         p

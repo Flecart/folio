@@ -1,0 +1,479 @@
+//! Builder cases for the box, float and table packages of P5e (SPEC §5.8): tcolorbox
+//! (`\newtcolorbox`, `\tcbset`, the `tcolorbox` environment), adjustbox, wrapfig,
+//! subfigure, algorithm, comment, nicefrac and tikz pictures.
+
+use super::Builder;
+use crate::keyval::{self, Item, Piece};
+use crate::tree::{BoxKind, FloatKind, LengthExpr, Node, TcBox, WrapFloat};
+use folio_syntax::ast::{ArgValue, Command, Environment};
+use folio_syntax::{NodeId, NodeKind};
+use std::collections::BTreeMap;
+
+/// A `\newtcolorbox` definition.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TcbDef {
+    /// The options template (with `#n` parameters as text).
+    template: Vec<NodeId>,
+    /// `[init options]` of `\newtcolorbox`.
+    init: Vec<NodeId>,
+}
+
+/// Package state kept by the builder.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BoxState {
+    tcb: BTreeMap<String, TcbDef>,
+    /// `\tcbset{..}` options, applied before each box's own.
+    tcbset: Vec<Piece<NodeId>>,
+}
+
+impl Builder<'_> {
+    /// Splits AST nodes into keyval pieces: text is scanned, groups are flattened
+    /// with their braces, comments dropped, anything else is opaque.
+    pub(super) fn kv_pieces(&self, ids: &[NodeId], out: &mut Vec<Piece<NodeId>>) {
+        for &id in ids {
+            match self.ast.kind(id) {
+                NodeKind::Text(t) => out.push(Piece::Text(self.s(*t).to_string())),
+                NodeKind::Space | NodeKind::ParBreak => out.push(Piece::Text(" ".into())),
+                NodeKind::Comment(_) => {}
+                NodeKind::Tilde => out.push(Piece::Text("~".into())),
+                NodeKind::Group(g) => {
+                    out.push(Piece::Text("{".into()));
+                    let g = g.clone();
+                    self.kv_pieces(&g, out);
+                    out.push(Piece::Text("}".into()));
+                }
+                _ => out.push(Piece::Opaque(id)),
+            }
+        }
+    }
+
+    fn arg_pieces(&self, a: Option<&folio_syntax::ast::Arg>) -> Vec<Piece<NodeId>> {
+        let mut v = Vec::new();
+        if let Some(ArgValue::Nodes(n)) = a.map(|a| &a.value) {
+            self.kv_pieces(n, &mut v);
+        }
+        v
+    }
+
+    /// The text of a value (opaque pieces printed as source).
+    fn kv_text(&self, v: &[Piece<NodeId>]) -> String {
+        let mut s = String::new();
+        for p in v {
+            match p {
+                Piece::Text(t) => s.push_str(t),
+                Piece::Opaque(id) => s.push_str(&self.src(&[*id])),
+            }
+        }
+        s.trim().to_string()
+    }
+
+    /// A value as document nodes (braces in text are dropped).
+    pub(super) fn kv_nodes(&mut self, v: &[Piece<NodeId>]) -> Vec<Node> {
+        let mut out = Vec::new();
+        for p in v {
+            match p {
+                Piece::Text(t) => {
+                    let mut buf = String::new();
+                    for c in t.chars() {
+                        match c {
+                            '{' | '}' => {}
+                            ' ' => {
+                                if !buf.is_empty() {
+                                    self.push_text(&mut out, &std::mem::take(&mut buf));
+                                }
+                                if !matches!(out.last(), Some(Node::Space) | None) {
+                                    out.push(Node::Space);
+                                }
+                            }
+                            '~' => buf.push('\u{a0}'),
+                            c => buf.push(c),
+                        }
+                    }
+                    if !buf.is_empty() {
+                        self.push_text(&mut out, &buf);
+                    }
+                }
+                Piece::Opaque(id) => self.list(&[*id], &mut out),
+            }
+        }
+        while matches!(out.last(), Some(Node::Space)) {
+            out.pop();
+        }
+        out
+    }
+
+    /// Replaces `#n` in text pieces by the pieces of argument `n`.
+    fn kv_subst(
+        pieces: Vec<Piece<NodeId>>,
+        args: &[Vec<Piece<NodeId>>],
+    ) -> Vec<Piece<NodeId>> {
+        let mut out = Vec::new();
+        for p in pieces {
+            let Piece::Text(t) = p else {
+                out.push(p);
+                continue;
+            };
+            let mut rest = t.as_str();
+            while let Some(i) = rest.find('#') {
+                let digit = rest[i + 1..].chars().next().and_then(|c| c.to_digit(10));
+                match digit {
+                    Some(d) if d >= 1 => {
+                        if i > 0 {
+                            out.push(Piece::Text(rest[..i].to_string()));
+                        }
+                        if let Some(a) = args.get(d as usize - 1) {
+                            out.extend(a.iter().cloned());
+                        }
+                        rest = &rest[i + 2..];
+                    }
+                    _ => {
+                        out.push(Piece::Text(rest[..=i].to_string()));
+                        rest = &rest[i + 1..];
+                    }
+                }
+            }
+            if !rest.is_empty() {
+                out.push(Piece::Text(rest.to_string()));
+            }
+        }
+        out
+    }
+
+    /// Commands of the P5e packages; `true` if handled.
+    pub(super) fn boxes_command(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) -> bool {
+        let args = &c.args;
+        match name {
+            "newtcolorbox" | "renewtcolorbox" => {
+                let env = self.arg_text(args.get(1)).unwrap_or_default();
+                let template = match args.get(4).map(|a| &a.value) {
+                    Some(ArgValue::Nodes(n)) => n.clone(),
+                    _ => Vec::new(),
+                };
+                let init = match args.first().map(|a| &a.value) {
+                    Some(ArgValue::Nodes(n)) => n.clone(),
+                    _ => Vec::new(),
+                };
+                self.boxes.tcb.insert(env, TcbDef { template, init });
+            }
+            "tcbset" => {
+                let p = self.arg_pieces(args.first());
+                if !self.boxes.tcbset.is_empty() {
+                    self.boxes.tcbset.push(Piece::Text(",".into()));
+                }
+                self.boxes.tcbset.extend(p);
+            }
+            "tcbuselibrary" | "usetikzlibrary" | "usepgflibrary" | "tikzset" | "pgfkeys"
+            | "includecomment" | "excludecomment" | "listofalgorithms" => {}
+            "captionsetup" => {
+                // \captionsetup[kind]{keys}
+                let kind = self.arg_text(args.first()).unwrap_or_default();
+                let items = keyval::parse(self.arg_pieces(args.get(1)));
+                for it in items {
+                    let v = it.value.as_deref().map(|v| self.kv_text(v)).unwrap_or_default();
+                    self.settings.caption.push((kind.clone(), it.key, v));
+                }
+            }
+            "captionof" => {
+                // \captionof*{kind}[short]{text}: a caption outside a float
+                let kind = match self.arg_text(args.get(1)).as_deref() {
+                    Some("table") => FloatKind::Table,
+                    _ => FloatKind::Figure,
+                };
+                let saved = self.in_float.replace(kind);
+                let mut fake = c.clone();
+                fake.args = [0, 2, 3]
+                    .iter()
+                    .filter_map(|&i| args.get(i).cloned())
+                    .collect();
+                self.caption(&fake, out);
+                self.in_float = saved;
+            }
+            "nicefrac" => {
+                // \nicefrac{a}{b}: raised small numerator, slash, small denominator
+                let num = self.conv_arg(args.get(1));
+                let den = self.conv_arg(args.get(2));
+                out.push(Node::NiceFrac { num, den });
+            }
+            "adjustbox" => {
+                let keys = self.adjust_keys(args.first());
+                let body = self.conv_arg(args.get(1));
+                out.push(Node::Box {
+                    kind: BoxKind::Adjust(Box::new(keys)),
+                    body,
+                });
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn adjust_keys(&mut self, a: Option<&folio_syntax::ast::Arg>) -> crate::tree::AdjustSpec {
+        let items = keyval::parse(self.arg_pieces(a));
+        let mut k = crate::tree::AdjustSpec::default();
+        for it in &items {
+            let v = it.value.as_deref().map(|v| self.kv_text(v));
+            match it.key.as_str() {
+                "width" => k.width = v.map(LengthExpr),
+                "height" | "totalheight" => k.height = v.map(LengthExpr),
+                "max width" => k.max_width = v.map(LengthExpr),
+                "max height" | "max totalheight" => k.max_height = v.map(LengthExpr),
+                "scale" => {
+                    // scale=f or scale={fx}{fy}: the horizontal factor
+                    let v = v.unwrap_or_default();
+                    let first = v
+                        .trim_start_matches('{')
+                        .split('}')
+                        .next()
+                        .unwrap_or("")
+                        .to_string();
+                    k.scale = keyval::parse_factor(&first);
+                }
+                "center" => k.center = true,
+                "keepaspectratio" | "valign" | "vspace" | "margin" | "padding" => {}
+                other => {
+                    if let Some(sp) = a.and_then(|a| a.span) {
+                        self.warn_once(
+                            &format!("adjustbox:{other}"),
+                            sp,
+                            format!("adjustbox key `{other}` is not supported; ignored"),
+                        );
+                    }
+                }
+            }
+        }
+        k
+    }
+
+    /// Environments of the P5e packages; `true` if handled.
+    pub(super) fn boxes_environment(
+        &mut self,
+        id: NodeId,
+        name: &str,
+        e: &Environment,
+        out: &mut Vec<Node>,
+    ) -> bool {
+        match name {
+            "tcolorbox" => {
+                let own = self.arg_pieces(e.args.first());
+                self.tcolorbox(id, Vec::new(), own, e, out);
+            }
+            "comment" => {}
+            "adjustbox" => {
+                let keys = self.adjust_keys(e.args.first());
+                let mut body = Vec::new();
+                self.list(&e.body, &mut body);
+                out.push(Node::Box {
+                    kind: BoxKind::Adjust(Box::new(keys)),
+                    body,
+                });
+            }
+            "wrapfigure" | "wraptable" => {
+                let kind = if name == "wrapfigure" {
+                    FloatKind::Figure
+                } else {
+                    FloatKind::Table
+                };
+                let lines = self
+                    .arg_text(e.args.first())
+                    .and_then(|s| s.trim().parse::<u32>().ok());
+                let side = self
+                    .arg_text(e.args.get(1))
+                    .and_then(|s| s.trim().chars().next())
+                    .unwrap_or('r');
+                let overhang = self
+                    .arg_src(e.args.get(2))
+                    .filter(|s| !s.is_empty())
+                    .map(LengthExpr);
+                let width = LengthExpr(self.arg_src(e.args.get(3)).unwrap_or_default());
+                let saved = (
+                    self.in_float.replace(kind),
+                    std::mem::take(&mut self.float_pending_labels),
+                    std::mem::replace(&mut self.float_has_caption, false),
+                );
+                let mut body = Vec::new();
+                self.list(&e.body, &mut body);
+                for (key, _) in std::mem::take(&mut self.float_pending_labels) {
+                    self.bind_label(&key);
+                }
+                self.in_float = saved.0;
+                self.float_pending_labels = saved.1;
+                self.float_has_caption = saved.2;
+                out.push(Node::Wrap(Box::new(WrapFloat {
+                    kind,
+                    lines,
+                    side,
+                    overhang,
+                    width,
+                    body,
+                })));
+            }
+            _ => {
+                let Some(def) = self.boxes.tcb.get(name).cloned() else {
+                    return false;
+                };
+                let args: Vec<Vec<Piece<NodeId>>> =
+                    e.args.iter().map(|a| self.arg_pieces(Some(a))).collect();
+                let mut t = Vec::new();
+                self.kv_pieces(&def.template, &mut t);
+                let t = Self::kv_subst(t, &args);
+                let mut init = Vec::new();
+                self.kv_pieces(&def.init, &mut init);
+                self.tcolorbox(id, init, t, e, out);
+            }
+        }
+        true
+    }
+
+    fn tcolorbox(
+        &mut self,
+        id: NodeId,
+        init: Vec<Piece<NodeId>>,
+        own: Vec<Piece<NodeId>>,
+        e: &Environment,
+        out: &mut Vec<Node>,
+    ) {
+        let mut all = self.boxes.tcbset.clone();
+        for part in [init, own] {
+            if !part.is_empty() {
+                all.push(Piece::Text(",".into()));
+                all.extend(part);
+            }
+        }
+        let items = keyval::parse(all);
+        let mut b = tcb_defaults();
+        let mut title: Option<Vec<Piece<NodeId>>> = None;
+        let mut fonttitle: Vec<Piece<NodeId>> = Vec::new();
+        let mut fontupper: Vec<Piece<NodeId>> = Vec::new();
+        for it in &items {
+            self.tcb_key(id, it, &mut b, &mut title, &mut fonttitle, &mut fontupper);
+        }
+        if let Some(t) = title {
+            let mut nodes = self.kv_nodes(&fonttitle);
+            nodes.extend(self.kv_nodes(&t));
+            b.title = Some(nodes);
+        }
+        let mut body = self.kv_nodes(&fontupper);
+        self.list(&e.body, &mut body);
+        b.body = body;
+        out.push(Node::TcBox(Box::new(b)));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tcb_key(
+        &mut self,
+        id: NodeId,
+        it: &Item<NodeId>,
+        b: &mut TcBox,
+        title: &mut Option<Vec<Piece<NodeId>>>,
+        fonttitle: &mut Vec<Piece<NodeId>>,
+        fontupper: &mut Vec<Piece<NodeId>>,
+    ) {
+        let v = it.value.clone().unwrap_or_default();
+        let text = self.kv_text(&v);
+        let len = || LengthExpr(text.clone());
+        match it.key.as_str() {
+            "colback" => b.colback = text,
+            "colframe" => b.colframe = text,
+            "coltitle" => b.coltitle = text,
+            "colbacktitle" => b.colbacktitle = Some(text),
+            "title" => *title = Some(v),
+            "fonttitle" => *fonttitle = v,
+            "fontupper" => *fontupper = v,
+            "boxrule" => {
+                b.boxrule = len();
+                b.titlerule = None;
+            }
+            "titlerule" => b.titlerule = Some(len()),
+            "arc" => b.arc = len(),
+            "boxsep" => b.boxsep = len(),
+            "left" => {
+                b.pad[0] = len();
+                b.pad_title[0] = len();
+            }
+            "right" => {
+                b.pad[1] = len();
+                b.pad_title[1] = len();
+            }
+            "leftupper" => b.pad[0] = len(),
+            "rightupper" => b.pad[1] = len(),
+            "top" => b.pad[2] = len(),
+            "bottom" => b.pad[3] = len(),
+            "lefttitle" => b.pad_title[0] = len(),
+            "righttitle" => b.pad_title[1] = len(),
+            "toptitle" => b.pad_title[2] = len(),
+            "bottomtitle" => b.pad_title[3] = len(),
+            "before skip" => {
+                b.skips.0 = len();
+                b.balanced = false;
+            }
+            "after skip" => {
+                b.skips.1 = len();
+                b.balanced = false;
+            }
+            "beforeafter skip" => {
+                b.skips = (len(), len());
+                b.balanced = false;
+            }
+            "before skip balanced" => b.skips.0 = len(),
+            "after skip balanced" => b.skips.1 = len(),
+            "beforeafter skip balanced" => {
+                b.skips = (len(), len());
+                b.balanced = true;
+            }
+            "nobeforeafter" => {
+                b.skips = (LengthExpr("0pt".into()), LengthExpr("0pt".into()));
+                b.balanced = false;
+            }
+            "width" => b.width = Some(len()),
+            "sharp corners" => {
+                b.sharp = if text.is_empty() { "all".into() } else { text };
+            }
+            "rounded corners" => b.sharp = String::new(),
+            "breakable" => b.breakable = text != "false",
+            "unbreakable" => b.breakable = false,
+            "halign" | "halign upper" => b.center = text == "center",
+            "coltext" | "colupper" => b.coltext = Some(text),
+            // drawing engines and skins do not change the layout of a standard box
+            "enhanced" | "standard" | "skin" | "frame hidden" | "boxed title" | "parbox"
+            | "autoparskip" | "noparskip" | "sharpish corners" | "drop shadow"
+            | "drop fuzzy shadow" | "shadow" | "opacityback" | "opacityframe" | "code"
+            | "label" | "nophantom" | "float" | "floatplacement" | "attach boxed title to top center"
+            | "attach boxed title to top left" | "boxed title style" | "pad at break"
+            | "pad at break*" | "segmentation style" | "colbacklower" | "fontlower" => {}
+            other => self.warn_once(
+                &format!("tcolorbox:{other}"),
+                self.ast.span(id),
+                format!("tcolorbox option `{other}` is not supported; ignored"),
+            ),
+        }
+    }
+}
+
+/// tcolorbox's defaults (`reset@core`, `size=normal`): SPEC §5.8.
+fn tcb_defaults() -> TcBox {
+    let l = |s: &str| LengthExpr(s.to_string());
+    TcBox {
+        title: None,
+        body: Vec::new(),
+        colback: "black!5!white".into(),
+        colframe: "black!75!white".into(),
+        coltitle: "white".into(),
+        colbacktitle: None,
+        coltext: None,
+        boxrule: l("0.5mm"),
+        titlerule: None,
+        arc: l("1mm"),
+        boxsep: l("1mm"),
+        pad: [l("4mm"), l("4mm"), l("2mm"), l("2mm")],
+        pad_title: [l("4mm"), l("4mm"), l("0pt"), l("0pt")],
+        skips: (
+            l("0.5\\baselineskip plus 2pt"),
+            l("0.5\\baselineskip plus 2pt"),
+        ),
+        balanced: true,
+        width: None,
+        sharp: String::new(),
+        breakable: false,
+        center: false,
+    }
+}

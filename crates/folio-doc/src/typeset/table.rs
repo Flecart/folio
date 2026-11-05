@@ -313,6 +313,7 @@ impl Engine<'_> {
         let total_w = natural + extra.mul_int(ncols.saturating_sub(1) as i32);
         let mut vlist: NodeList = Vec::new();
         let mut row_boxes: Vec<(NodeList, Option<BoxNode>)> = Vec::new();
+        let mut rownum = 0u32; // rows with cells, for \rowcolors
         for (ri, r) in t.rows.iter().enumerate() {
             let mut pre = Vec::new();
             let mut prev_booktabs = false;
@@ -396,6 +397,7 @@ impl Engine<'_> {
                 continue;
             }
             let row = &typed[ri];
+            rownum += 1;
             let mut h_list: NodeList = Vec::new();
             let mut ci = 0;
             let mut ht = strut_h;
@@ -455,6 +457,13 @@ impl Engine<'_> {
                     let align = first_col.map_or(ColAlign::Center, |f| f.align);
                     ht = ht.max(c.b.height);
                     dp = dp.max(c.b.depth);
+                    // colortbl background (SPEC §5.9)
+                    if let Some(bg) =
+                        self.cell_color(&r.cells[0].content, &r.cells[k].content, first_col, rownum)
+                    {
+                        let lo = if at { Scaled::ZERO } else { tabcolsep };
+                        h_list.extend(super::color::cell_backdrop(bg, lo, w, tabcolsep));
+                    }
                     h_list.push(aligned(c.b.clone(), align, w).into_hlist());
                     h_list.push(LNode::kern(tabcolsep));
                     for _ in 0..right_b.1 {
@@ -503,6 +512,16 @@ impl Engine<'_> {
                 ht = ht.max(c.b.height);
                 dp = dp.max(c.b.depth);
                 let align = t.columns.get(ci).map_or(ColAlign::Left, |c| c.align);
+                // colortbl background (SPEC §5.9)
+                if let Some(bg) = self.cell_color(
+                    &r.cells[0].content,
+                    &r.cells[k].content,
+                    t.columns.get(ci),
+                    rownum,
+                ) {
+                    let (lo, ro) = super::color::overhangs(t, ci, end, tabcolsep);
+                    h_list.extend(super::color::cell_backdrop(bg, lo, w, ro));
+                }
                 h_list.push(aligned(c.b.clone(), align, w).into_hlist());
                 ci = end;
                 if ci == ncols {
@@ -613,6 +632,7 @@ impl Engine<'_> {
                 vlist.push(rb.into_hlist());
             }
         }
+        self.color_table_rules(&mut vlist);
         let mut b = vbox_nat(vlist);
         b.width = total_w;
         let node = match t.pos {

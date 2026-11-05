@@ -4,7 +4,7 @@
 use crate::objects::Objects;
 use crate::PdfError;
 use folio_layout::{Font, FontId};
-use slimtex_fonts::{Config, FileKind, FontBackend, Host, TexFont};
+use slimtex_fonts::{Config, FileKind, FmId, FontBackend, Host, TexFont};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -28,11 +28,9 @@ impl FontFiles for folio_layout::KpseResolver {
             FileKind::OpenType => k.find_file(name, F::OpenType),
             FileKind::Sfd => k.find_file(name, F::Sfd),
             FileKind::MiscFonts => k.find_file(name, F::MiscFonts),
-            FileKind::Pk { dpi } => {
-                let mut n = name.to_vec();
-                n.extend_from_slice(format!(".{dpi}pk").as_bytes());
-                k.find_file(&n, F::Pk)
-            }
+            // kpathsea's glyph lookup: tolerance, fallback resolutions and mktexpk
+            // (enabled by `KpseResolver::new`, as in pdfTeX)
+            FileKind::Pk { dpi } => k.find_pk(name, dpi).map(|g| g.path),
         }
     }
     fn find_tex(&self, name: &str) -> Option<PathBuf> {
@@ -61,20 +59,61 @@ impl Host for HostAdapter<'_> {
     }
 }
 
-/// The fonts used by a document and their PDF object numbers.
-pub(crate) struct UsedFonts {
-    /// font id -> (object number, used characters)
-    pub fonts: BTreeMap<FontId, (i32, Vec<bool>)>,
+/// One PDF font: its object number, the characters used, and its map entry.
+pub(crate) struct PdfFont {
+    pub objnum: i32,
+    pub used: Vec<bool>,
+    fm: Option<FmId>,
+    /// No scalable map entry: a bitmap (PK) font, written as Type 3 (SPEC §6.4).
+    pub bitmap: bool,
+}
+
+/// The fonts used by a document and their PDF object numbers. Owns the font backend
+/// (with the map file loaded), because the content writer needs to know which fonts are
+/// bitmap fonts: their text advances by the PK widths (pdfTeX's `adv_char_width`).
+pub(crate) struct UsedFonts<'a> {
+    /// font id -> its PDF font
+    pub fonts: BTreeMap<FontId, PdfFont>,
     /// TFM name -> the font that carries the PDF font object. As in pdfTeX, the same
     /// TFM at several sizes is one PDF font, selected with different `Tf` sizes.
     base: BTreeMap<String, FontId>,
+    /// TFM name -> (map entry, is a bitmap font)
+    kinds: BTreeMap<String, (Option<FmId>, bool)>,
+    be: FontBackend,
+    host: HostAdapter<'a>,
+    err: Option<PdfError>,
 }
 
-impl UsedFonts {
-    pub fn new() -> UsedFonts {
+impl<'a> UsedFonts<'a> {
+    pub fn new(files: &'a dyn FontFiles, opts: &crate::PdfOptions) -> UsedFonts<'a> {
+        let mut be = FontBackend::new(Config {
+            gen_tounicode: i32::from(opts.tounicode),
+            ..Config::default()
+        });
+        if !opts.font_map_cache {
+            be.set_map_cache_dir(None);
+        }
+        be.init_map_file(opts.font_map.as_bytes());
+        let mut host = HostAdapter {
+            files,
+            log: Vec::new(),
+        };
+        let mut err = None;
+        if opts.tounicode {
+            if let Some(p) = files.find_tex("glyphtounicode.tex") {
+                match std::fs::read(&p) {
+                    Ok(s) => load_glyph_to_unicode(&mut be, &mut host, &s),
+                    Err(e) => err = Some(PdfError::Font(format!("glyphtounicode.tex: {e}"))),
+                }
+            }
+        }
         UsedFonts {
             fonts: BTreeMap::new(),
             base: BTreeMap::new(),
+            kinds: BTreeMap::new(),
+            be,
+            host,
+            err,
         }
     }
 
@@ -87,16 +126,69 @@ impl UsedFonts {
         f: FontId,
         c: u16,
     ) -> FontId {
-        let name = &store.get(f).name;
-        let base = *self.base.entry(name.clone()).or_insert(f);
-        let e = self
-            .fonts
-            .entry(base)
-            .or_insert_with(|| (objs.alloc(), vec![false; 256]));
-        if let Some(u) = e.1.get_mut(usize::from(c)) {
+        let font = store.get(f);
+        let name = &font.name;
+        let (fm, bitmap) = if let Some(&k) = self.kinds.get(name) {
+            k
+        } else {
+            let fm = match self.be.fm_lookup(&mut self.host, name.as_bytes()) {
+                Ok(fm) => fm,
+                Err(e) => {
+                    self.err.get_or_insert(PdfError::Font(e.to_string()));
+                    None
+                }
+            };
+            let k = (fm, !self.be.is_scalable(fm));
+            self.kinds.insert(name.clone(), k);
+            k
+        };
+        // a bitmap font is one PDF font per size (each size is its own PK file)
+        let key = if bitmap {
+            format!("{name} {}", font.size.0)
+        } else {
+            name.clone()
+        };
+        let base = *self.base.entry(key).or_insert(f);
+        let e = self.fonts.entry(base).or_insert_with(|| PdfFont {
+            objnum: objs.alloc(),
+            used: vec![false; 256],
+            fm,
+            bitmap,
+        });
+        if let Some(u) = e.used.get_mut(usize::from(c)) {
             *u = true;
         }
         base
+    }
+
+    /// Is the PDF font `base` (as returned by [`UsedFonts::mark`]) a bitmap font?
+    pub fn is_bitmap(&self, base: FontId) -> bool {
+        self.fonts.get(&base).is_some_and(|f| f.bitmap)
+    }
+
+    /// The advance of a bitmap font's character of TFM width `w` (pdfTeX's
+    /// `getpkcharwidth`), in sp.
+    pub fn pk_char_width(&self, size: i32, w: i32) -> i32 {
+        self.be.get_pk_char_width(size, w)
+    }
+}
+
+fn load_glyph_to_unicode(be: &mut FontBackend, host: &mut HostAdapter<'_>, s: &[u8]) {
+    for line in s.split(|&c| c == b'\n') {
+        let Some(rest) = line.strip_prefix(b"\\pdfglyphtounicode{") else {
+            continue;
+        };
+        let Some(a) = rest.iter().position(|&c| c == b'}') else {
+            continue;
+        };
+        let g = &rest[..a];
+        let Some(r2) = rest.get(a + 2..) else {
+            continue;
+        };
+        let Some(b) = r2.iter().position(|&c| c == b'}') else {
+            continue;
+        };
+        be.def_tounicode(host, g, &r2[..b]);
     }
 }
 
@@ -109,57 +201,23 @@ pub(crate) fn width_units(width: i32, size: i32) -> i64 {
 /// Writes all font objects.
 pub(crate) fn write_fonts(
     objs: &mut Objects,
-    used: &UsedFonts,
+    used: &mut UsedFonts<'_>,
     fonts: &folio_layout::FontStore,
-    files: &dyn FontFiles,
-    opts: &crate::PdfOptions,
 ) -> Result<(), PdfError> {
-    let mut be = FontBackend::new(Config {
-        gen_tounicode: i32::from(opts.tounicode),
-        ..Config::default()
-    });
-    if !opts.font_map_cache {
-        be.set_map_cache_dir(None);
-    }
-    be.init_map_file(opts.font_map.as_bytes());
-    let mut host = HostAdapter {
-        files,
-        log: Vec::new(),
-    };
-    if opts.tounicode {
-        if let Some(p) = files.find_tex("glyphtounicode.tex") {
-            let s = std::fs::read(&p)
-                .map_err(|e| PdfError::Font(format!("glyphtounicode.tex: {e}")))?;
-            for line in s.split(|&c| c == b'\n') {
-                let Some(rest) = line.strip_prefix(b"\\pdfglyphtounicode{") else {
-                    continue;
-                };
-                let Some(a) = rest.iter().position(|&c| c == b'}') else {
-                    continue;
-                };
-                let g = &rest[..a];
-                let Some(r2) = rest.get(a + 2..) else {
-                    continue;
-                };
-                let Some(b) = r2.iter().position(|&c| c == b'}') else {
-                    continue;
-                };
-                be.def_tounicode(&mut host, g, &r2[..b]);
-            }
-        }
+    if let Some(e) = used.err.take() {
+        return Err(e);
     }
     let err = |e: slimtex_fonts::FontError| PdfError::Font(e.to_string());
-    for (&fid, (objnum, chars)) in &used.fonts {
+    let UsedFonts {
+        fonts: pdf_fonts,
+        be,
+        host,
+        ..
+    } = used;
+    for (&fid, pf) in pdf_fonts.iter() {
         let f: &Font = fonts.get(fid);
-        let fm = be.fm_lookup(&mut host, f.name.as_bytes()).map_err(err)?;
-        if fm.is_none() {
-            return Err(PdfError::Font(format!(
-                "no map entry for font `{}` (bitmap fonts are not supported)",
-                f.name
-            )));
-        }
         let mut tf = TexFont::new(i32::from(fid.0) + 1, f.name.as_bytes(), f.size.0);
-        tf.fm = fm;
+        tf.fm = pf.fm;
         tf.dsize = f.design_size.0;
         tf.bc = i32::from(f.bc);
         tf.ec = i32::from(f.ec);
@@ -169,13 +227,24 @@ pub(crate) fn write_fonts(
                 tf.heights[usize::from(c)] = m.height.0;
                 tf.depths[usize::from(c)] = m.depth.0;
             }
-            tf.used[usize::from(c)] = chars[usize::from(c)] && c >= f.bc && c <= f.ec;
+            tf.used[usize::from(c)] = pf.used[usize::from(c)] && c >= f.bc && c <= f.ec;
         }
         tf.slant = f.slant().0;
         tf.x_height = f.x_height().0;
         tf.quad = f.quad().0;
-        be.do_pdf_font(&mut host, objs, *objnum, &tf).map_err(err)?;
+        let before = host.log.len();
+        be.do_pdf_font(host, objs, pf.objnum, &tf).map_err(err)?;
+        if pf.bitmap && pf.fm.is_none() {
+            // writet3 reports a missing PK file only as a warning; make it an error
+            let log = String::from_utf8_lossy(&host.log[before..]);
+            if log.contains("not found") {
+                return Err(PdfError::Font(format!(
+                    "font `{}` has no map entry and no PK file was found",
+                    f.name
+                )));
+            }
+        }
     }
-    be.write_font_stuff(&mut host, objs).map_err(err)?;
+    be.write_font_stuff(host, objs).map_err(err)?;
     Ok(())
 }

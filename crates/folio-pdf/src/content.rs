@@ -3,7 +3,7 @@
 
 use crate::fonts::{width_units, UsedFonts};
 use crate::objects::Objects;
-use folio_layout::{BoxNode, FontId, FontStore, GlueSet, Node, Scaled, Whatsit};
+use folio_layout::{BoxNode, FontId, FontStore, GlueSet, Node, Scaled, VfOp, Whatsit};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -32,6 +32,24 @@ fn bp(sp: i64) -> String {
     s
 }
 
+/// Formats a 16.16 fixed-point matrix entry with at most 5 decimals.
+fn fixed(v: i32) -> String {
+    let u = (i64::from(v) * 100_000 + if v < 0 { -32_768 } else { 32_768 }) / 65_536;
+    let neg = u < 0;
+    let u = u.unsigned_abs();
+    let (i, f) = (u / 100_000, u % 100_000);
+    let mut s = if neg && u != 0 {
+        format!("-{i}")
+    } else {
+        i.to_string()
+    };
+    if f != 0 {
+        s.push('.');
+        s.push_str(format!("{f:05}").trim_end_matches('0'));
+    }
+    s
+}
+
 /// A link rectangle collected while writing a page (P5 stub).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LinkRect {
@@ -40,9 +58,9 @@ pub(crate) struct LinkRect {
 }
 
 /// State of one page's content stream.
-pub(crate) struct PageWriter<'a> {
+pub(crate) struct PageWriter<'a, 'f> {
     fonts: &'a FontStore,
-    used: &'a mut UsedFonts,
+    used: &'a mut UsedFonts<'f>,
     objs: &'a mut Objects,
     page_height: i64,
     out: String,
@@ -60,12 +78,14 @@ pub(crate) struct PageWriter<'a> {
     pub images: BTreeSet<usize>,
     pub links: Vec<LinkRect>,
     open_link: Option<(String, i64, i64)>,
+    /// The colour stack (SPEC §6.6); carried from page to page by the caller.
+    pub colors: crate::color::ColorStack,
 }
 
-impl<'a> PageWriter<'a> {
+impl<'a, 'f> PageWriter<'a, 'f> {
     pub fn new(
         fonts: &'a FontStore,
-        used: &'a mut UsedFonts,
+        used: &'a mut UsedFonts<'f>,
         objs: &'a mut Objects,
         page_height: Scaled,
     ) -> Self {
@@ -85,6 +105,7 @@ impl<'a> PageWriter<'a> {
             images: BTreeSet::new(),
             links: Vec::new(),
             open_link: None,
+            colors: crate::color::ColorStack::default(),
         }
     }
 
@@ -114,8 +135,80 @@ impl<'a> PageWriter<'a> {
         }
     }
 
-    #[allow(clippy::many_single_char_names)] // h, v, d, f, b as in TeX §620
+    /// Typesets character `ch` of `font` with its reference point at (h, v). A
+    /// character of a virtual font is replaced by its packet (SPEC §6.4).
     fn glyph(&mut self, font: FontId, ch: u16, h: i64, v: i64) {
+        self.glyph_vf(font, ch, h, v, 0);
+    }
+
+    fn glyph_vf(&mut self, font: FontId, ch: u16, h: i64, v: i64, depth: u32) {
+        let fonts = self.fonts;
+        if let Some(vf) = fonts.get(font).vf.as_deref() {
+            if let Some(ops) = vf.packet(ch) {
+                if depth < 10 {
+                    self.vf_packet(vf, ops, h, v, depth);
+                }
+            }
+            // a character without a packet is dropped (pdfTeX's missing character)
+            return;
+        }
+        self.real_glyph(font, ch, h, v);
+    }
+
+    /// pdfTeX's `do_vf_packet`: runs a decoded packet from (h, v).
+    fn vf_packet(
+        &mut self,
+        vf: &folio_layout::VirtualFont,
+        ops: &[VfOp],
+        mut h: i64,
+        mut v: i64,
+        depth: u32,
+    ) {
+        let fonts = self.fonts;
+        let mut stack: Vec<(i64, i64)> = Vec::new();
+        for op in ops {
+            match op {
+                VfOp::Char { font, ch, advance } => {
+                    let Some(&fid) = vf.fonts.get(usize::from(*font)) else {
+                        continue;
+                    };
+                    let Some(m) = fonts.get(fid).char(*ch) else {
+                        continue;
+                    };
+                    let w = i64::from(m.width.0);
+                    self.glyph_vf(fid, *ch, h, v, depth + 1);
+                    if *advance {
+                        h += w;
+                    }
+                }
+                VfOp::Rule {
+                    height,
+                    width,
+                    advance,
+                } => {
+                    if *width > 0 && *height > 0 {
+                        self.rule(h, v, i64::from(*width), i64::from(*height));
+                        if *advance {
+                            h += i64::from(*width);
+                        }
+                    }
+                }
+                VfOp::Right(d) => h += i64::from(*d),
+                VfOp::Down(d) => v += i64::from(*d),
+                VfOp::Push => stack.push((h, v)),
+                VfOp::Pop => {
+                    if let Some((h0, v0)) = stack.pop() {
+                        h = h0;
+                        v = v0;
+                    }
+                }
+                VfOp::Special(_) => {}
+            }
+        }
+    }
+
+    #[allow(clippy::many_single_char_names)] // h, v, d, f, b as in TeX §620
+    fn real_glyph(&mut self, font: FontId, ch: u16, h: i64, v: i64) {
         let f = self.fonts.get(font);
         let size = i64::from(f.size.0);
         let base = self.used.mark(self.objs, self.fonts, font, ch);
@@ -123,6 +216,7 @@ impl<'a> PageWriter<'a> {
             self.out.push_str("BT\n");
             self.in_text = true;
         }
+        self.sync_color();
         if self.font != Some(font) {
             self.flush_tj();
             let _ = writeln!(self.out, "/F{} {} Tf", base.0 + 1, bp(size));
@@ -183,7 +277,23 @@ impl<'a> PageWriter<'a> {
         // the /Widths written are those of the base font (same TFM, its own size)
         let bf = self.fonts.get(base);
         let w = bf.char(ch).map_or(0, |m| m.width.0);
+        // a bitmap (Type 3) font advances by its PK width (pdfTeX's adv_char_width)
+        let w = if self.used.is_bitmap(base) {
+            self.used.pk_char_width(bf.size.0, w)
+        } else {
+            w
+        };
         self.pen += width_units(w, bf.size.0);
+    }
+
+    /// Writes the colour operators if the stream's colour is not the
+    /// current one (SPEC §6.6).
+    fn sync_color(&mut self) {
+        if let Some(ops) = self.colors.sync() {
+            self.flush_tj();
+            self.out.push_str(&ops);
+            self.out.push('\n');
+        }
     }
 
     fn rule(&mut self, h: i64, v: i64, w: i64, ht: i64) {
@@ -191,6 +301,7 @@ impl<'a> PageWriter<'a> {
             return;
         }
         self.end_text();
+        self.sync_color();
         let _ = writeln!(
             self.out,
             "{} {} {} {} re f",
@@ -278,6 +389,34 @@ impl<'a> PageWriter<'a> {
                             });
                         }
                     }
+                    Whatsit::Save => {
+                        self.end_text();
+                        self.out.push_str("q\n");
+                        self.colors.save();
+                    }
+                    Whatsit::SetMatrix { a, b, c, d } => {
+                        // pdfTeX's \pdfsetmatrix: about the current point
+                        self.end_text();
+                        let (x, y) = (*cur_h, self.page_height - base);
+                        let _ = writeln!(
+                            self.out,
+                            "1 0 0 1 {} {} cm {} {} {} {} 0 0 cm 1 0 0 1 {} {} cm",
+                            bp(x),
+                            bp(y),
+                            fixed(*a),
+                            fixed(*b),
+                            fixed(*c),
+                            fixed(*d),
+                            bp(-x),
+                            bp(-y)
+                        );
+                    }
+                    Whatsit::Restore => {
+                        self.end_text();
+                        self.out.push_str("Q\n");
+                        self.colors.restore();
+                    }
+                    Whatsit::Color(op) => self.colors.apply(*op),
                     _ => {}
                 },
                 Node::Penalty(_) | Node::Mark(_) | Node::Insert(_) => {}
@@ -323,6 +462,11 @@ impl<'a> PageWriter<'a> {
                 }
                 Node::Glue(g) => cur_v += glue.advance(&g.spec),
                 Node::Kern(k) => cur_v += i64::from(k.width.0),
+                Node::Whatsit(w) => {
+                    if let Whatsit::Color(op) = &**w {
+                        self.colors.apply(*op);
+                    }
+                }
                 _ => {}
             }
         }
@@ -380,7 +524,7 @@ impl GlueCursor {
 
 #[cfg(test)]
 mod tests {
-    use super::bp;
+    use super::{bp, fixed};
 
     // SPEC §8: deterministic number formatting.
     #[test]
@@ -389,5 +533,15 @@ mod tests {
         assert_eq!(bp(65_782), "1");
         assert_eq!(bp(655_360), "9.9626");
         assert_eq!(bp(-32_891), "-0.5");
+    }
+
+    #[test]
+    fn s8_matrix_entry_formatting() {
+        // SPEC §8: \pdfsetmatrix entries (16.16 fixed point)
+        assert_eq!(fixed(65_536), "1");
+        assert_eq!(fixed(32_768), "0.5");
+        assert_eq!(fixed(-65_536), "-1");
+        assert_eq!(fixed(0), "0");
+        assert_eq!(fixed(45_875), "0.7");
     }
 }

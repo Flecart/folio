@@ -225,6 +225,11 @@ codes! {
     UNSUPPORTED_PRIMITIVE = ("W0112", Warning, "unsupported: token-level primitive",
         "This TeX primitive manipulates tokens or the expansion process and is not part of \
          folio (SPEC §0, §9.3).");
+    /// §5.8: a construct outside the class-author subset inside an executed package.
+    PACKAGE_CONSTRUCT_SKIPPED = ("W0113", Warning, "package construct skipped",
+        "A package or class file without a native module is executed in the class-author \
+         subset (SPEC §5.8). This construct is outside the subset and was skipped; it does \
+         not send the document to the fallback engine.");
 
     // ---- E03xx / W03xx: document model, resolution and layout (SPEC §5–§7)
     /// §5: an image file could not be found or read.
@@ -272,6 +277,57 @@ codes! {
     /// §6.1: an overfull box.
     DOC_OVERFULL = ("W0309", Warning, "overfull box",
         "A line or box is wider than its target width (SPEC §6.1).");
+    /// §7.1: folio-bib `E0701`.
+    BIB_SYNTAX = ("E0701", Error, ".bib syntax error",
+        "A `.bib` entry or command is malformed; BibTeX's recovery skips the rest of it (SPEC §7.1).");
+    /// §7.1: folio-bib `E0702`.
+    BIB_REPEATED_ENTRY = ("E0702", Error, "repeated bibliography entry",
+        "A database entry repeats an earlier key (compared case-insensitively); the first one is used (SPEC §7.1).");
+    /// §7.1: folio-bib `E0703`.
+    BIB_BAD_CROSSREF = ("E0703", Error, "bad crossref",
+        "A `crossref` field names an entry that does not exist (SPEC §7.1).");
+    /// §7.1: folio-bib `E0704`.
+    BIB_CITATION = ("E0704", Error, "conflicting cite keys",
+        "Two cite keys differ only in case, or `\\nocite{*}` appears twice (SPEC §7.1).");
+    /// §7.1: folio-bib `E0710`.
+    BIB_BST_SYNTAX = ("E0710", Error, ".bst syntax error",
+        "The bibliography style has a syntax error; BibTeX skips to the next command (SPEC §7.1).");
+    /// §7.1: folio-bib `E0711`.
+    BIB_BST_EXEC = ("E0711", Error, ".bst execution error",
+        "A style function failed (wrong literal types, empty stack, ...) (SPEC §7.1).");
+    /// §7.1: folio-bib `E0712`.
+    BIB_LIMIT = ("E0712", Error, "bibliography style limit",
+        "The style exceeded the step, depth or string limit and was stopped (SPEC §7.1).");
+    /// §7.1: folio-bib `E0713`.
+    BIB_BST_STRUCTURE = ("E0713", Error, "bad style structure",
+        "The style has no `read` command or another structural problem (SPEC §7.1).");
+    /// §7.1: folio-bib `W0701`.
+    BIB_UNDEFINED_STRING = ("W0701", Warning, "undefined @string",
+        "An `@string` macro is undefined; it expands to nothing (SPEC §7.1).");
+    /// §7.1: folio-bib `W0702`.
+    BIB_UNKNOWN_ENTRY_TYPE = ("W0702", Warning, "unknown entry type",
+        "The style does not define this entry type; `default.type` is used (SPEC §7.1).");
+    /// §7.1: folio-bib `W0703`.
+    BIB_EXTRA_FIELD = ("W0703", Warning, "repeated field",
+        "A field is repeated in an entry; the first one wins (SPEC §7.1).");
+    /// §7.1: folio-bib `W0704`.
+    BIB_MISSING_ENTRY = ("W0704", Warning, "missing bibliography entry",
+        "A cite key has no database entry (SPEC §7.1).");
+    /// §7.1: folio-bib `W0705`.
+    BIB_NESTED_CROSSREF = ("W0705", Warning, "nested crossref",
+        "Nested cross references are not followed (SPEC §7.1).");
+    /// §7.1: folio-bib `W0706`.
+    BIB_RECURSIVE_STRING = ("W0706", Warning, "recursive @string",
+        "A `@string` macro is used in its own definition (SPEC §7.1).");
+    /// §7.1: folio-bib `W0710`.
+    BIB_BST_WARNING = ("W0710", Warning, "style warning",
+        "A warning from the style (`warning$`) or a harmless `.bst` problem (SPEC §7.1).");
+    /// §7.1: folio-bib `W0711`.
+    BIB_STRING_SIZE = ("W0711", Warning, "string truncated",
+        "An entry or global string variable was truncated to its maximum size (SPEC §7.1).");
+    /// §7.1: folio-bib `W0712`.
+    BIB_NO_STYLE = ("W0712", Warning, "bibliography style not found",
+        "The `\\bibliographystyle` or a `\\bibliography` database was not found; the bibliography is left out (SPEC §7.1).");
 
 }
 

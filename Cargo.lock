@@ -206,6 +206,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
+name = "folio-bib"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "proptest",
+ "slimtex-kpse",
+]
+
+[[package]]
 name = "folio-cli"
 version = "0.1.0"
 dependencies = [
@@ -227,6 +236,7 @@ dependencies = [
 name = "folio-doc"
 version = "0.1.0"
 dependencies = [
+ "folio-bib",
  "folio-diag",
  "folio-layout",
  "folio-math",
@@ -266,6 +276,7 @@ dependencies = [
  "criterion",
  "folio-layout",
  "insta",
+ "miniz_oxide",
  "proptest",
  "slimtex-fonts",
  "slimtex-images",

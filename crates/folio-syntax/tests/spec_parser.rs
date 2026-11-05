@@ -387,9 +387,10 @@ fn s4_4_conditionals_parse_structurally() {
 }
 
 #[test]
-fn s4_4_unknown_if_is_conditional_and_unsupported() {
+fn s4_4_unknown_if_is_conditional() {
+    // parsed as a conditional; reported by the expander when undecidable (§4.4)
     let p = parse(r"\ifpdfx a\else b\fi c");
-    assert_eq!(codes(&p.diags), vec!["W0107"]);
+    assert!(codes(&p.diags).is_empty());
     assert!(matches!(
         p.ast.kind(p.ast.root_children()[0]),
         NodeKind::Conditional(_)
@@ -406,4 +407,42 @@ fn nesting_limit_does_not_overflow() {
     assert!(codes(&p.diags).contains(&"E0117"));
     let deep = "$\\left(".repeat(300);
     let _ = parse(&deep);
+}
+
+#[test]
+fn s3_2_amsmath_fraction_and_sideset_arities() {
+    // \genfrac{ldelim}{rdelim}{thickness}{style}{num}{den}; \sideset{pre}{post}\op
+    let p = parse(r"\usepackage{amsmath}$\genfrac{(}{)}{0pt}{1}{a}{b}\sideset{_a}{'}\sum_{n}$");
+    assert!(p.diags.is_empty(), "{}", render(&p.sm, &p.diags));
+    let NodeKind::Math(m) = p.ast.kind(p.ast.root_children()[1]) else {
+        panic!()
+    };
+    let NodeKind::Command(g) = p.ast.kind(m.body[0]) else {
+        panic!()
+    };
+    assert_eq!(p.ast.str(g.name), "genfrac");
+    assert_eq!(g.args.len(), 6);
+    // the scripts after \sideset{..}{..}\sum attach to the whole \sideset
+    let NodeKind::Scripts(s) = p.ast.kind(m.body[1]) else {
+        panic!("{}", p.ast.dump(false))
+    };
+    let NodeKind::Command(sd) = p.ast.kind(s.base.expect("base")) else {
+        panic!()
+    };
+    assert_eq!(p.ast.str(sd.name), "sideset");
+    assert_eq!(sd.args.len(), 3);
+}
+
+#[test]
+fn s3_2_substack_argument_is_an_alignment() {
+    // `@alignarg`: `\\` inside \substack separates rows
+    let p = parse(r"\usepackage{amsmath}$\sum_{\substack{i<n\\j<m}}$");
+    assert!(p.diags.is_empty(), "{}", render(&p.sm, &p.diags));
+    let mut rows = None;
+    p.ast.walk(p.ast.root_children()[1], |id| {
+        if let NodeKind::Rows(r) = p.ast.kind(id) {
+            rows = Some(r.len());
+        }
+    });
+    assert_eq!(rows, Some(2));
 }

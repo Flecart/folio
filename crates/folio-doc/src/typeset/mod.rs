@@ -10,6 +10,8 @@
 //! `spec/floats.md` ([`pages`]).
 
 mod blocks;
+mod boxes;
+mod color;
 mod inline;
 pub mod pages;
 mod table;
@@ -55,6 +57,8 @@ pub struct State {
     /// `\sloppy` (as `\@arrayparboxrestore` sets in every parbox, minipage, float and
     /// footnote): `\tolerance` 9999 and `\emergencystretch` 3em.
     pub(crate) sloppy: Option<Scaled>,
+    /// Colour stack bookkeeping and colortbl settings (SPEC §5.9).
+    pub(crate) color: color::ColorState,
 }
 
 /// A vertical list under construction (with `\prevdepth`).
@@ -202,6 +206,8 @@ pub struct Engine<'a> {
     pub(crate) leader_box: Option<(FontId, Scaled, Scaled)>,
     pub(crate) pending_parfill: Option<Glue>,
     pub(crate) pending_floats: Vec<usize>,
+    /// An active `wrapfigure` (SPEC §5.8).
+    pub(crate) wrap: Option<boxes::WrapState>,
     pub(crate) resume_after_display: bool,
     pub(crate) clear_single: bool,
 }
@@ -272,7 +278,14 @@ impl<'a> Engine<'a> {
             opts,
             refs,
             fonts: FontStore::new(),
-            nfss: Nfss::new(),
+            nfss: Nfss::with_size_macros(
+                doc.settings
+                    .names
+                    .get("Hv@scale")
+                    .map(|f| ("Hv@@scale".to_string(), format!("s*[{}]", f.trim())))
+                    .into_iter()
+                    .collect(),
+            ),
             font_cache: BTreeMap::new(),
             raw_cache: BTreeMap::new(),
             hyph: Hyphenator::new(LcCodes::ascii()),
@@ -292,6 +305,7 @@ impl<'a> Engine<'a> {
                 lang: 0,
                 lang_name: "english".into(),
                 sloppy: None,
+                color: color::ColorState::default(),
             }],
             ctx: Vec::new(),
             floats: Vec::new(),
@@ -306,6 +320,7 @@ impl<'a> Engine<'a> {
             leader_box: None,
             pending_parfill: None,
             pending_floats: Vec::new(),
+            wrap: None,
             resume_after_display: false,
             clear_single: false,
         };
@@ -424,14 +439,17 @@ impl<'a> Engine<'a> {
     }
 
     pub(crate) fn push_state(&mut self) {
-        let s = self.st().clone();
+        let mut s = self.st().clone();
+        s.color.pushes = 0;
         self.stack.push(s);
     }
 
     pub(crate) fn pop_state(&mut self) {
         if self.stack.len() > 1 {
             let old_lang = self.st().lang;
+            let pushes = self.st().color.pushes;
             self.stack.pop();
+            self.end_group_colors(pushes);
             if self.st().lang != old_lang {
                 let l = self.st().lang;
                 self.push_language_whatsit(l);
@@ -476,7 +494,25 @@ impl<'a> Engine<'a> {
         Glue::fixed(b)
     }
 
-    fn family_name(&self, fam: Family) -> &'static str {
+    /// The NFSS family of `\rmfamily`/`\sffamily`/`\ttfamily`: `\rmdefault`,
+    /// `\sfdefault`, `\ttdefault` if the preamble (or a PSNFSS package) set them,
+    /// else Computer Modern / Latin Modern (SPEC §5.3).
+    fn family_name(&self, fam: Family) -> String {
+        let key = match fam {
+            Family::Roman => "rmdefault",
+            Family::Sans => "sfdefault",
+            Family::Mono => "ttdefault",
+        };
+        if let Some(v) = self.doc.settings.names.get(key) {
+            let v = v.trim().trim_matches(|c| c == '{' || c == '}').trim();
+            if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return v.to_string();
+            }
+        }
+        self.cm_family_name(fam).to_string()
+    }
+
+    fn cm_family_name(&self, fam: Family) -> &'static str {
         let lm = self.doc.settings.lmodern;
         match (self.enc, fam, lm) {
             (Encoding::T1, Family::Roman, true) => "lmr",
@@ -558,7 +594,8 @@ impl<'a> Engine<'a> {
         } else {
             "OT1"
         };
-        let fam = self.family_name(st.family);
+        let fam_s = self.family_name(st.family);
+        let fam = fam_s.as_str();
         let series = Self::series_name(st.series);
         let shape = Self::shape_name(st.shape);
         if let Some(id) = self.nfss_font(enc, fam, series, shape, size) {
@@ -566,12 +603,16 @@ impl<'a> Engine<'a> {
         }
         // NFSS substitution (as LaTeX's \@subst@...): the other shape, the other
         // series, then the default family; never fatal (warning W0310)
-        let roman = self.family_name(Family::Roman);
-        let tries: [(&str, &str, &str); 4] = [
+        let roman_s = self.family_name(Family::Roman);
+        let roman = roman_s.as_str();
+        let cm = self.cm_family_name(Family::Roman);
+        let tries: [(&str, &str, &str); 6] = [
             (fam, series, "n"),
             (fam, "m", "n"),
             (roman, series, shape),
             (roman, "m", "n"),
+            (cm, series, shape),
+            (cm, "m", "n"),
         ];
         for (f, se, sh) in tries {
             if let Some(id) = self.nfss_font(enc, f, se, sh, size) {
@@ -606,22 +647,29 @@ impl<'a> Engine<'a> {
     pub(crate) fn ts1_font(&mut self) -> Option<FontId> {
         let st = self.st().clone();
         let size = self.size_sp();
-        let fam = if self.doc.settings.lmodern {
-            match st.family {
-                Family::Roman => "lmr",
-                Family::Sans => "lmss",
-                Family::Mono => "lmtt",
+        let fam = self.family_name(st.family);
+        let fam = if fam.starts_with("cm") || fam.starts_with("lm") {
+            // the TS1 families of Computer Modern / Latin Modern follow `lmodern`
+            if self.doc.settings.lmodern {
+                match st.family {
+                    Family::Roman => "lmr",
+                    Family::Sans => "lmss",
+                    Family::Mono => "lmtt",
+                }
+            } else {
+                match st.family {
+                    Family::Roman => "cmr",
+                    Family::Sans => "cmss",
+                    Family::Mono => "cmtt",
+                }
             }
+            .to_string()
         } else {
-            match st.family {
-                Family::Roman => "cmr",
-                Family::Sans => "cmss",
-                Family::Mono => "cmtt",
-            }
+            fam
         };
         self.nfss_font(
             "TS1",
-            fam,
+            &fam,
             Self::series_name(st.series),
             Self::shape_name(st.shape),
             size,
@@ -631,6 +679,11 @@ impl<'a> Engine<'a> {
     /// A math symbol font (`cmsy`, `cmmi`, ...) at the current size.
     pub(crate) fn symbol_font(&mut self, name: &str) -> Option<FontId> {
         let size = self.size_sp();
+        if name == "pzd" {
+            // pifont's \Pifont{pzd}: U/pzd with the current series and shape
+            // (upzd.fd has only m/n, so NFSS substitutes silently, as LaTeX does)
+            return self.nfss_font("U", "pzd", "m", "n", size);
+        }
         let bold = self.st().series == Series::Bold;
         let (tfm, sz) = match name {
             "cmsy" => (if bold { "cmbsy10" } else { "cmsy10" }, size),

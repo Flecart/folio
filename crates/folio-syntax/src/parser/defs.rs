@@ -374,6 +374,8 @@ impl Parser<'_> {
             format!("`\\{name}`")
         };
         match form.existence() {
+            // which option code runs is decided when the package is expanded (§5.8)
+            Existence::MustNotExist if !self.pkgs.is_empty() => true,
             Existence::MustNotExist => {
                 if let Some(e) = existing {
                     let mut d = Diagnostic::new(
@@ -492,6 +494,10 @@ impl Parser<'_> {
             } else if tm == 1 && mm == 1 {
                 e.text_args |= 1 << i;
             }
+        }
+        if crate::ast::native_redefinition(&self.ast, name, &t.nodes) {
+            // keeps the built-in signature (§5.8)
+            return;
         }
         if !t.dangling.is_empty() || !t.closers.is_empty() {
             self.report_unsupported(Unsupported::UnbalancedBody, name, span);
@@ -1020,6 +1026,97 @@ impl Parser<'_> {
         out.push(self.def_node(d, span.start, end));
     }
 
+    /// One token as a test operand (§4.4): a control sequence becomes an argument-less
+    /// command node (`known` = it has a built-in signature here), a character a text
+    /// node, a parameter a parameter node. `None` at a brace, the end or a terminator.
+    fn test_operand(&mut self, ctx: Ctx) -> Option<NodeId> {
+        self.skip_spaces();
+        let t = self.peek();
+        let span = self.tok_span(&t);
+        match t.kind {
+            TokenKind::ControlWord(n) => {
+                self.bump();
+                let known = self
+                    .table
+                    .command(n)
+                    .is_some_and(|e| matches!(e.origin, Origin::Builtin(_)));
+                Some(self.command_node(n, Vec::new(), known, false, span))
+            }
+            TokenKind::ControlSymbol(c) => {
+                self.bump();
+                let n = c.to_string();
+                let known = self.table.command(&n).is_some();
+                Some(self.command_node(&n, Vec::new(), known, false, span))
+            }
+            TokenKind::Text(s) => {
+                let n = s.chars().next().map_or(1, char::len_utf8);
+                let t = self.split_text(n);
+                let sym = self.ast.intern(&s[..n]);
+                Some(self.push(NodeKind::Text(sym), self.tok_span(&t)))
+            }
+            TokenKind::Active => {
+                self.bump();
+                Some(self.push(NodeKind::Tilde, span))
+            }
+            TokenKind::Param { hashes, digit } => {
+                self.bump();
+                Some(self.param_node(hashes, digit, span, ctx))
+            }
+            _ => None,
+        }
+    }
+
+    /// Reads the operands of a structural conditional (§4.4).
+    fn conditional_test(&mut self, kind: CondKind, ctx: Ctx) -> Vec<NodeId> {
+        let mut test = Vec::new();
+        match kind {
+            CondKind::Defined => test.extend(self.test_operand(ctx)),
+            CondKind::Ifx => {
+                for _ in 0..2 {
+                    match self.test_operand(ctx) {
+                        Some(n) => test.push(n),
+                        None => break,
+                    }
+                }
+            }
+            CondKind::Csname => loop {
+                let t = self.peek();
+                match t.kind {
+                    TokenKind::ControlWord("endcsname") => {
+                        self.bump();
+                        break;
+                    }
+                    TokenKind::Space => {
+                        self.bump();
+                    }
+                    TokenKind::ControlWord(_)
+                    | TokenKind::ControlSymbol(_)
+                    | TokenKind::Text(_)
+                    | TokenKind::Active
+                    | TokenKind::Param { .. } => {
+                        if let Some(n) = self.whole_operand(ctx) {
+                            test.push(n);
+                        }
+                    }
+                    _ => break,
+                }
+            },
+            _ => {}
+        }
+        test
+    }
+
+    /// Like [`Self::test_operand`] but a text run is taken whole.
+    fn whole_operand(&mut self, ctx: Ctx) -> Option<NodeId> {
+        let t = self.peek();
+        if let TokenKind::Text(s) = t.kind {
+            self.bump();
+            let sym = self.ast.intern(s);
+            return Some(self.push(NodeKind::Text(sym), self.tok_span(&t)));
+        }
+        self.test_operand(ctx)
+    }
+
     /// Parses `\if.. branches \fi` (§4.4); the `\if..` token is consumed.
     pub(crate) fn parse_conditional(
         &mut self,
@@ -1034,6 +1131,7 @@ impl Parser<'_> {
             out.push(self.command_node(name, Vec::new(), true, false, span));
             return;
         }
+        let test = self.conditional_test(kind, ctx);
         let lenient = ctx.lenient() || matches!(kind, CondKind::Primitive | CondKind::Unknown);
         let cctx = Ctx::mode(ctx.math(), lenient).with(Ctx::COND);
         let mut branches = vec![Vec::new()];
@@ -1111,6 +1209,7 @@ impl Parser<'_> {
         let node = Conditional {
             name: sym,
             kind,
+            test,
             branches,
             else_branch,
             closed,

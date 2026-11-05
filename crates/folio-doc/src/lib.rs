@@ -48,10 +48,14 @@
     clippy::struct_field_names
 )]
 
+pub mod bib;
 pub mod build;
 pub mod class;
+pub mod color;
+mod color_names;
 pub mod counters;
 pub mod dims;
+pub mod keyval;
 pub mod encoding;
 pub mod math;
 pub mod nfss;

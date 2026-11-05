@@ -273,7 +273,22 @@ impl Engine<'_> {
             return;
         }
         let list = build_hlist(&self.fonts, items, true);
+        // wrapfig (SPEC §5.8): narrowed lines and the figure before the first line
+        let mut wrapped = false;
+        if self.is_main() {
+            let left = params.par_shape.first().map_or(Scaled::ZERO, |s| s.0);
+            if let Some((shape, fig)) = self.wrap_shape(params.hsize, left) {
+                params.par_shape = shape;
+                wrapped = true;
+                if let Some(f) = fig {
+                    self.vpush(f.into_hlist());
+                }
+            }
+        }
         let para = break_paragraph(list, &params, &self.fonts, Some(&self.hyph));
+        if wrapped {
+            self.wrap_consume(para.lines.len());
+        }
         let bskip = params.baseline_skip;
         for line in para.lines {
             self.append_box(line.hbox, bskip);
@@ -981,8 +996,9 @@ impl Engine<'_> {
                 self.push_node(b.into_hlist());
                 self.push_item(HItem::Sf(1000));
             }
-            BoxKind::Frame | BoxKind::Color { .. } => {
-                let frame = !matches!(kind, BoxKind::Color { frame: false });
+            BoxKind::Color { frame, bg } => self.color_box(*frame, *bg, body),
+            BoxKind::Frame => {
+                let frame = true;
                 let inner = self.hbox_of(body);
                 let sep = self.register("fboxsep").map_or(Scaled::pt(3), |g| g.width);
                 let rule = if frame {
@@ -1016,12 +1032,16 @@ impl Engine<'_> {
                 self.push_node(b);
                 self.push_item(HItem::Sf(1000));
             }
-            BoxKind::Scale(x, _) => {
-                self.push_state();
-                let s = self.size_sp();
-                self.st_mut().size_sp = Some(Scaled(s).xn_over_d(*x, 1000).0);
+            BoxKind::Scale(x, y) => {
+                // graphicx \scalebox through a transformation matrix (SPEC §6.1)
                 let b = self.hbox_of(body);
-                self.pop_state();
+                let f = |v: i32| (i64::from(v) * 65_536 / 1000) as i32;
+                let b = super::boxes::scaled_box(b, f(*x), f(*y));
+                self.push_node(b.into_hlist());
+            }
+            BoxKind::Adjust(k) => {
+                let b = self.hbox_of(body);
+                let b = self.adjust(b, k);
                 self.push_node(b.into_hlist());
             }
             BoxKind::Rotate => {

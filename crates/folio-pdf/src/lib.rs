@@ -11,8 +11,11 @@
 //! [`PdfOptions::creation_date`] is set (see [`PdfOptions::from_env`] for
 //! `SOURCE_DATE_EPOCH`), and the file `/ID` is a digest of the content.
 
+mod color;
 mod content;
 mod fonts;
+mod images;
+mod md5;
 mod objects;
 
 pub use fonts::FontFiles;
@@ -124,6 +127,9 @@ impl PdfOptions {
 #[derive(Clone, Debug, Default)]
 pub struct ImageStore {
     paths: Vec<PathBuf>,
+    /// Canonical path → index and size, so that a file referenced under
+    /// several names is included once.
+    seen: std::collections::HashMap<PathBuf, (usize, ImageInfo)>,
 }
 
 /// Natural size of an image: pixels and resolution (0 = unknown, 72 dpi
@@ -186,9 +192,15 @@ impl ImageStore {
     /// index to use in `Node::Image`, with its natural size.
     pub fn add(&mut self, path: impl Into<PathBuf>) -> Result<(usize, ImageInfo), PdfError> {
         let path = path.into();
+        let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if let Some(&r) = self.seen.get(&key) {
+            return Ok(r);
+        }
         let info = probe(&path)?;
         self.paths.push(path);
-        Ok((self.paths.len() - 1, info))
+        let r = (self.paths.len() - 1, info);
+        self.seen.insert(key, r);
+        Ok(r)
     }
 }
 
@@ -277,16 +289,21 @@ pub fn write_pdf(
     let catalog = objs.alloc();
     let pages_obj = objs.alloc();
     let info = objs.alloc();
-    let mut used = UsedFonts::new();
+    let mut used = UsedFonts::new(files, opts);
     let mut image_objs: Vec<Option<i32>> = vec![None; images.paths.len()];
     let mut page_objs = Vec::with_capacity(pages.len());
     let mut page_annots: Vec<Vec<content::LinkRect>> = Vec::new();
     let mut page_res: Vec<(Vec<folio_layout::FontId>, Vec<usize>)> = Vec::new();
+    let mut colors = color::ColorStack::default();
     for page in pages {
         let page_obj = objs.alloc();
         let content_obj = objs.alloc();
         let mut w = PageWriter::new(fonts, &mut used, &mut objs, page.height);
+        // the colour stack lives across pages (SPEC §6.6)
+        colors.begin_page();
+        w.colors = std::mem::take(&mut colors);
         w.vlist(&page.content, i64::from(page.x.0), i64::from(page.y.0));
+        colors = std::mem::take(&mut w.colors);
         let imgs: Vec<usize> = w
             .images
             .iter()
@@ -305,28 +322,60 @@ pub fn write_pdf(
     // per-page dictionaries contain only used fonts; sharing is valid PDF)
     let font_res_obj = objs.alloc();
     let mut fd = String::from("<<");
-    for (fid, (num, _)) in &used.fonts {
-        let _ = write!(fd, " /F{} {} 0 R", fid.0 + 1, num);
+    for (fid, pf) in &used.fonts {
+        let _ = write!(fd, " /F{} {} 0 R", fid.0 + 1, pf.objnum);
     }
     fd.push_str(" >>");
     objs.add(font_res_obj, fd);
-    // images
+    // images: PNGs are encoded natively on worker threads (SPEC §8), the
+    // rest through slimtex-images
+    let used_imgs: Vec<bool> = (0..images.paths.len())
+        .map(|i| page_res.iter().any(|(_, im)| im.contains(&i)))
+        .collect();
+    let jobs: Vec<Option<Vec<u8>>> = images
+        .paths
+        .iter()
+        .zip(&used_imgs)
+        .map(|(p, &u)| {
+            let png = p
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+            if u && png {
+                std::fs::read(p).ok()
+            } else {
+                None
+            }
+        })
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let encoded = images::encode_all(&jobs, threads);
+    drop(jobs);
     let mut img_lib = slimtex_images::Images::new();
     let mut ihost = ImgHost {
         log: Vec::new(),
         page_group: 0,
     };
     let cfg = slimtex_images::ImageConfig::default();
-    for (i, slot) in image_objs.iter_mut().enumerate() {
-        if !page_res.iter().any(|(_, im)| im.contains(&i)) {
+    for (i, (slot, enc)) in image_objs.iter_mut().zip(encoded).enumerate() {
+        if !used_imgs[i] {
             continue;
         }
-        let idx = read(&mut img_lib, &mut ihost, &mut objs, &images.paths[i])?;
         let n = objs.alloc();
-        slimtex_images::PdfOut::begin_dict(&mut objs, n, 0);
-        img_lib
-            .write_image(idx, &mut ihost, &cfg, &mut objs)
-            .map_err(|e| PdfError::Image(e.0))?;
+        if let Some(e) = enc {
+            let mut dict = e.dict;
+            if let Some((sd, sdata)) = e.smask {
+                let m = objs.alloc();
+                objs.add_encoded_stream(m, &sd, &sdata, true);
+                let _ = write!(dict, " /SMask {m} 0 R");
+            }
+            objs.add_encoded_stream(n, &dict, &e.data, e.flate);
+        } else {
+            let idx = read(&mut img_lib, &mut ihost, &mut objs, &images.paths[i])?;
+            slimtex_images::PdfOut::begin_dict(&mut objs, n, 0);
+            img_lib
+                .write_image(idx, &mut ihost, &cfg, &mut objs)
+                .map_err(|e| PdfError::Image(e.0))?;
+        }
         *slot = Some(n);
     }
     for (k, (page_obj, content_obj)) in page_objs.iter().enumerate() {
@@ -367,7 +416,7 @@ pub fn write_pdf(
             kids.join(" ")
         ),
     );
-    fonts::write_fonts(&mut objs, &used, fonts, files, opts)?;
+    fonts::write_fonts(&mut objs, &mut used, fonts)?;
     // outlines
     let mut cat = format!("<< /Type /Catalog /Pages {pages_obj} 0 R");
     if !opts.outlines.is_empty() {

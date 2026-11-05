@@ -34,6 +34,7 @@ folio-layout = { path = "crates/folio-layout" }
 folio-pdf = { path = "crates/folio-pdf" }
 folio-doc = { path = "crates/folio-doc" }
 folio-math = { path = "crates/folio-math" }
+folio-bib = { path = "crates/folio-bib" }
 slimtex-kpse = { path = "../slimtex/crates/kpse" }
 slimtex-fonts = { path = "../slimtex/crates/fonts" }
 slimtex-images = { path = "../slimtex/crates/images" }

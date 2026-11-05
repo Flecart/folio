@@ -20,6 +20,8 @@ enum Target {
     GenB(String),
     /// `sub*fam/ser/shape` / `ssub*`.
     Sub(String, String, String),
+    /// `fixed*[size]name`: the TFM at a fixed size (sp; `None` = design size).
+    Fixed(String, Option<i32>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +32,9 @@ struct SizeEntry {
     hi: Option<i32>,
     single: bool,
     target: Target,
+    /// The optional `[scale]` of the size function (`s*[0.95]phvr8t`): the font is
+    /// loaded at `scale × size`.
+    scale: Option<String>,
 }
 
 /// The parsed font shapes of one (encoding, family).
@@ -47,7 +52,10 @@ fn size_sp(s: &str) -> Option<i32> {
         return None;
     }
     let (i, f) = s.split_once('.').unwrap_or((s, ""));
-    let i: i32 = i.parse().ok()?;
+    let i: i32 = if i.is_empty() { 0 } else { i.parse().ok()? };
+    if !f.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     Some(Scaled::from_decimal(i, f).0)
 }
 
@@ -58,15 +66,58 @@ fn size_str(sp: i32) -> String {
     s.strip_suffix(".0").unwrap_or(s).to_string()
 }
 
-fn parse_size_function(body: &str) -> Vec<SizeEntry> {
+/// `scale × size` as TeX computes `\dimen = 0.95\dimen` (§455), then rounded through
+/// the printed `\f@size` as NFSS does.
+fn scaled_size(size: i32, scale: &str) -> i32 {
+    let (i, f) = scale.trim().split_once('.').unwrap_or((scale.trim(), ""));
+    let Ok(i) = (if i.is_empty() {
+        Ok(0)
+    } else {
+        i.parse::<i32>()
+    }) else {
+        return size;
+    };
+    if !f.bytes().all(|b| b.is_ascii_digit()) {
+        return size;
+    }
+    let frac = Scaled::from_decimal(0, f).0;
+    let v = Scaled(size);
+    let r = v.mul_int(i).0 + v.xn_over_d(frac, 65536).0;
+    size_sp(&size_str(r)).unwrap_or(r)
+}
+
+/// Parses a size function body. Spaces are ignored, as LaTeX ignores them in size
+/// functions; control sequences are replaced by `macros` (unknown ones vanish, like
+/// `\Hv@@scale` when `helvet` has no `scaled` option).
+fn parse_size_function(body: &str, macros: &BTreeMap<String, String>) -> Vec<SizeEntry> {
+    // expand control sequences, drop whitespace
+    let mut flat = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            let mut name = String::new();
+            while let Some(&d) = chars.peek() {
+                if d.is_ascii_alphabetic() || d == '@' {
+                    name.push(d);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if name.is_empty() {
+                chars.next();
+            }
+            if let Some(v) = macros.get(&name) {
+                flat.extend(v.chars().filter(|c| !c.is_whitespace()));
+            }
+        } else if !c.is_whitespace() && c != '%' {
+            flat.push(c);
+        }
+    }
     let mut out = Vec::new();
     let mut pending: Vec<(Option<i32>, Option<i32>, bool)> = Vec::new();
-    let mut rest = body;
-    loop {
-        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '%');
-        if rest.is_empty() {
-            break;
-        }
+    let mut rest = flat.as_str();
+    while !rest.is_empty() {
         if let Some(r) = rest.strip_prefix('<') {
             let Some(end) = r.find('>') else { break };
             let spec = &r[..end];
@@ -80,37 +131,48 @@ fn parse_size_function(body: &str) -> Vec<SizeEntry> {
             pending.push(entry);
             continue;
         }
-        // a target: up to whitespace or '<'
-        let end = rest
-            .find(|c: char| c.is_whitespace() || c == '<' || c == '%')
-            .unwrap_or(rest.len());
+        // a target: up to the next '<'
+        let end = rest.find('<').unwrap_or(rest.len());
         let tok = &rest[..end];
         rest = &rest[end..];
-        if tok.is_empty() {
-            break;
-        }
-        let target = if let Some(n) = tok.strip_prefix("gen*") {
-            Target::Gen(n.to_string())
-        } else if let Some(n) = tok.strip_prefix("genb*") {
-            Target::GenB(n.to_string())
-        } else if let Some(n) = tok
-            .strip_prefix("ssub*")
-            .or_else(|| tok.strip_prefix("sub*"))
-        {
-            let parts: Vec<&str> = n.split('/').collect();
-            if parts.len() == 3 {
-                Target::Sub(parts[0].into(), parts[1].into(), parts[2].into())
-            } else {
-                Target::Name(n.to_string())
+        let (func, arg) = match tok.split_once('*') {
+            Some((f, a)) => (f, a),
+            None => ("", tok),
+        };
+        let (scale, arg) = match arg.strip_prefix('[').and_then(|a| a.split_once(']')) {
+            Some((sc, a)) => (Some(sc.to_string()), a),
+            None => (None, arg),
+        };
+        // the silent variants (`s*`, `ssub*`, `sgen*`, ...) are the same functions
+        let func = match func {
+            "s" => "",
+            "sgen" => "gen",
+            "sgenb" => "genb",
+            "ssub" => "sub",
+            "ssubf" => "subf",
+            "sfixed" => "fixed",
+            f => f,
+        };
+        let (target, scale) = match func {
+            "gen" => (Target::Gen(arg.to_string()), scale),
+            "genb" => (Target::GenB(arg.to_string()), scale),
+            "sub" | "subf" => {
+                let parts: Vec<&str> = arg.split('/').collect();
+                if parts.len() == 3 {
+                    (
+                        Target::Sub(parts[0].into(), parts[1].into(), parts[2].into()),
+                        None,
+                    )
+                } else {
+                    (Target::Name(arg.to_string()), None)
+                }
             }
-        } else if let Some(n) = tok.strip_prefix("s*") {
-            Target::Name(
-                n.trim_start_matches(|c| c != ']')
-                    .trim_start_matches(']')
-                    .to_string(),
-            )
-        } else {
-            Target::Name(tok.to_string())
+            // `fixed*[size]`: the bracket is a size, not a scale
+            "fixed" => (
+                Target::Fixed(arg.to_string(), scale.as_deref().and_then(size_sp)),
+                None,
+            ),
+            _ => (Target::Name(arg.to_string()), scale),
         };
         for (lo, hi, single) in pending.drain(..) {
             out.push(SizeEntry {
@@ -118,6 +180,7 @@ fn parse_size_function(body: &str) -> Vec<SizeEntry> {
                 hi,
                 single,
                 target: target.clone(),
+                scale: scale.clone(),
             });
         }
     }
@@ -164,6 +227,12 @@ fn groups(src: &str, mut i: usize, n: usize) -> Option<(Vec<String>, usize)> {
 
 /// Parses the text of a `.fd` file for `(enc, family)`.
 pub fn parse_fd(src: &str) -> FamilyDefs {
+    parse_fd_with(src, &BTreeMap::new())
+}
+
+/// Parses a `.fd` file; `macros` gives the expansion of control sequences that may
+/// appear in size functions (`Hv@@scale` → `s*[0.95]`).
+pub fn parse_fd_with(src: &str, size_macros: &BTreeMap<String, String>) -> FamilyDefs {
     // strip comments
     let mut clean = String::with_capacity(src.len());
     for line in src.lines() {
@@ -209,7 +278,7 @@ pub fn parse_fd(src: &str) -> FamilyDefs {
             if let Some((g, end)) = groups(&src, at + "\\DeclareFontShape".len(), 6) {
                 defs.shapes.insert(
                     (g[2].trim().into(), g[3].trim().into()),
-                    parse_size_function(&g[4]),
+                    parse_size_function(&g[4], size_macros),
                 );
                 i = end;
                 continue;
@@ -233,7 +302,7 @@ pub fn parse_fd(src: &str) -> FamilyDefs {
                 let f = body.replace("#5", &g[4]);
                 defs.shapes.insert(
                     (g[2].trim().into(), g[3].trim().into()),
-                    parse_size_function(&f),
+                    parse_size_function(&f, size_macros),
                 );
                 i = end;
                 continue;
@@ -259,12 +328,22 @@ pub struct Resolved {
 #[derive(Debug, Default)]
 pub struct Nfss {
     families: BTreeMap<(String, String), Option<FamilyDefs>>,
+    size_macros: BTreeMap<String, String>,
 }
 
 impl Nfss {
     /// An empty cache.
     pub fn new() -> Nfss {
         Nfss::default()
+    }
+
+    /// A cache whose size functions expand the control sequences in `size_macros`
+    /// (e.g. `Hv@@scale` → `s*[0.95]` for `helvet` with `scaled=0.95`).
+    pub fn with_size_macros(size_macros: BTreeMap<String, String>) -> Nfss {
+        Nfss {
+            families: BTreeMap::new(),
+            size_macros,
+        }
     }
 
     fn family(&mut self, resolver: &dyn FileResolver, enc: &str, fam: &str) -> Option<&FamilyDefs> {
@@ -274,7 +353,7 @@ impl Nfss {
             let defs = resolver
                 .find(&file, FileKind::Tex)
                 .and_then(|p| resolver.read(&p).ok())
-                .map(|b| parse_fd(&String::from_utf8_lossy(&b)))
+                .map(|b| parse_fd_with(&String::from_utf8_lossy(&b), &self.size_macros))
                 .or_else(|| builtin(enc, fam));
             self.families.insert(key.clone(), defs);
         }
@@ -321,6 +400,10 @@ impl Nfss {
             };
             let entry = pick(entries, size)?;
             let hyphen_char = defs.hyphen_char.unwrap_or(45);
+            let at = |e: &SizeEntry| {
+                let s = entry_size(e, size);
+                e.scale.as_deref().map_or(s, |f| scaled_size(s, f))
+            };
             match &entry.target {
                 Target::Sub(f, se, sh) => {
                     fam.clone_from(f);
@@ -330,7 +413,14 @@ impl Nfss {
                 Target::Name(n) => {
                     return Some(Resolved {
                         tfm: n.clone(),
-                        size: entry_size(&entry, size),
+                        size: at(&entry),
+                        hyphen_char,
+                    })
+                }
+                Target::Fixed(n, fixed) => {
+                    return Some(Resolved {
+                        tfm: n.clone(),
+                        size: fixed.unwrap_or(size),
                         hyphen_char,
                     })
                 }
@@ -338,7 +428,7 @@ impl Nfss {
                     let s = entry_size(&entry, size);
                     return Some(Resolved {
                         tfm: format!("{n}{}", size_str(s)),
-                        size: s,
+                        size: at(&entry),
                         hyphen_char,
                     });
                 }
@@ -347,7 +437,7 @@ impl Nfss {
                     let hundredths = (i64::from(s) * 100 + 32768) / 65536;
                     return Some(Resolved {
                         tfm: format!("{n}{hundredths:04}"),
-                        size: s,
+                        size: at(&entry),
                         hyphen_char,
                     });
                 }
@@ -434,5 +524,37 @@ mod tests {
         let e = &ec.shapes[&("m".into(), "n".into())];
         let p = pick(e, Scaled::from_decimal(10, "95").0).expect("entry");
         assert_eq!(p.target, Target::GenB("ecrm".into()));
+    }
+
+    // SPEC §5.3: PSNFSS size functions: spaces ignored, `ssub *`, `gen *`, scale macros.
+    #[test]
+    fn s5_3_psnfss_size_functions() {
+        let src = r"\DeclareFontFamily{T1}{phv}{}
+\DeclareFontShape{T1}{phv}{m}{n}{
+   <-> \Hv@@scale phvr8t
+}{}
+\DeclareFontShape{T1}{phv}{bx}{n}{<->ssub * phv/b/n}{}
+\DeclareFontShape{U}{bbm}{m}{sl}
+   {  <5> <6> <7> <8> <9> <10> <12> gen * bbm
+      <10.95> bbm10%
+      <14.4>  bbm12}{}";
+        let plain = parse_fd(src);
+        let e = &plain.shapes[&("m".into(), "n".into())];
+        assert_eq!(e[0].target, Target::Name("phvr8t".into()));
+        assert_eq!(e[0].scale, None);
+        let e = &plain.shapes[&("bx".into(), "n".into())];
+        assert_eq!(
+            e[0].target,
+            Target::Sub("phv".into(), "b".into(), "n".into())
+        );
+        let bbm = pick(&plain.shapes[&("m".into(), "sl".into())], Scaled::pt(10).0);
+        assert_eq!(bbm.map(|e| e.target), Some(Target::Gen("bbm".into())));
+        let mut m = BTreeMap::new();
+        m.insert("Hv@@scale".to_string(), "s*[0.92]".to_string());
+        let scaled = parse_fd_with(src, &m);
+        let e = &scaled.shapes[&("m".into(), "n".into())];
+        assert_eq!(e[0].scale.as_deref(), Some("0.92"));
+        // 0.92 × 10pt as TeX computes it: xn_over_d(10pt, 60293, 65536) = 9.19998pt
+        assert_eq!(scaled_size(Scaled::pt(10).0, "0.92"), 602_930);
     }
 }

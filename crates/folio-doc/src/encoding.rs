@@ -321,9 +321,19 @@ fn t1_upper(c: char) -> Option<u16> {
     })
 }
 
+/// The private-use stand-in for `\ding{n}` (pifont): character `n` of the Zapf
+/// Dingbats font `U/pzd/m/n` (SPEC §5.3).
+pub fn ding(n: u8) -> char {
+    char::from_u32(0xF100 + u32::from(n)).unwrap_or('\u{F100}')
+}
+
 /// Maps a character to glyphs in `enc` (SPEC §5.3).
 pub fn encode(c: char, enc: Encoding) -> Glyphs {
     let u = c as u32;
+    // \ding stand-ins
+    if (0xF100..0xF200).contains(&u) {
+        return Glyphs::Symbol("pzd", (u - 0xF100) as u16);
+    }
     // LICR stand-ins
     if (0xF000..0xF080).contains(&u) {
         let a = (u - 0xF000) as u16;
@@ -477,6 +487,7 @@ mod tests {
         assert_eq!(encode('€', Encoding::T1), Glyphs::Ts1(191));
         assert_eq!(encode(licr('<'), Encoding::OT1), Glyphs::Symbol("cmmi", 60));
         assert_eq!(encode(licr('<'), Encoding::T1), Glyphs::Code(60));
+        assert_eq!(encode(ding(51), Encoding::T1), Glyphs::Symbol("pzd", 51));
     }
 
     #[test]

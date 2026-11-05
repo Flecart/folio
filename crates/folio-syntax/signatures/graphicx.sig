@@ -1,4 +1,4 @@
-\includegraphics               s o o m @targ=all
+\includegraphics               s o o m @targ=all @lenient
 \graphicspath                  m @targ=all
 \DeclareGraphicsExtensions     m @targ=all
 \scalebox                      m o m @targ=1,2

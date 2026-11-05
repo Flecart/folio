@@ -93,6 +93,8 @@ pub struct Font {
     pub hyphen_char: i32,
     /// `\skewchar` (math accents).
     pub skew_char: i32,
+    /// The virtual font (SPEC §6.4), if a `.vf` file exists for this TFM.
+    pub vf: Option<Box<crate::vf::VirtualFont>>,
 }
 
 impl Font {
@@ -199,6 +201,8 @@ pub enum FileKind {
     Tfm,
     /// TeX sources (hyphenation patterns, `.tex`).
     Tex,
+    /// Virtual fonts (`.vf`).
+    Vf,
 }
 
 /// File lookup used to find fonts and hyphenation patterns.
@@ -226,9 +230,16 @@ impl fmt::Debug for KpseResolver {
 impl KpseResolver {
     /// A resolver for program name `progname` (normally `pdflatex`).
     pub fn new(progname: &str) -> KpseResolver {
-        KpseResolver {
-            kpse: slimtex_kpse::Kpse::new(progname),
-        }
+        let kpse = slimtex_kpse::Kpse::new(progname);
+        // as pdfTeX: `kpse_init_prog("PDFTEX", 600, <default mode>, NULL)` so that PK
+        // fonts are found (and made by mktexpk) at \pdfpkresolution (SPEC §6.4)
+        kpse.init_prog("PDFTEX", 600, None, None);
+        kpse.set_program_enabled(
+            slimtex_kpse::FileFormat::Pk,
+            true,
+            slimtex_kpse::EnableSource::Compile,
+        );
+        KpseResolver { kpse }
     }
 
     /// The underlying kpse instance.
@@ -242,6 +253,7 @@ impl FileResolver for KpseResolver {
         let fmt = match kind {
             FileKind::Tfm => slimtex_kpse::FileFormat::Tfm,
             FileKind::Tex => slimtex_kpse::FileFormat::Tex,
+            FileKind::Vf => slimtex_kpse::FileFormat::Vf,
         };
         self.kpse.find_file(name, fmt)
     }
@@ -277,6 +289,7 @@ impl std::error::Error for LoadError {}
 #[derive(Clone, Debug, Default)]
 pub struct FontStore {
     fonts: Vec<Font>,
+    vf_warnings: Vec<String>,
 }
 
 impl FontStore {
@@ -299,12 +312,25 @@ impl FontStore {
         Ok(FontId(id))
     }
 
-    /// Loads TFM `name` at `size` through `resolver` (or reuses it).
+    /// Loads TFM `name` at `size` through `resolver` (or reuses it). If `name.vf`
+    /// exists the font is virtual (SPEC §6.4): its local fonts are loaded too and the
+    /// packets are attached as [`Font::vf`]. A malformed VF or a missing local font
+    /// leaves the font non-virtual (see [`FontStore::vf_warnings`]).
     pub fn load(
         &mut self,
         resolver: &dyn FileResolver,
         name: &str,
         size: FontSize,
+    ) -> Result<FontId, LoadError> {
+        self.load_depth(resolver, name, size, 0)
+    }
+
+    fn load_depth(
+        &mut self,
+        resolver: &dyn FileResolver,
+        name: &str,
+        size: FontSize,
+        depth: u32,
     ) -> Result<FontId, LoadError> {
         let file = format!("{name}.tfm");
         let path = resolver
@@ -313,9 +339,55 @@ impl FontStore {
         let data = resolver
             .read(&path)
             .map_err(|e| LoadError::Io(file.clone(), e))?;
-        let font =
+        let mut font =
             Font::from_tfm(name, &data, size).map_err(|e| LoadError::Tfm(name.to_string(), e))?;
+        if let Some(i) = self
+            .fonts
+            .iter()
+            .position(|f| f.name == font.name && f.size == font.size)
+        {
+            return Ok(FontId(i as u16));
+        }
+        if depth < 10 {
+            let vf_file = format!("{name}.vf");
+            if let Some(p) = resolver.find(&vf_file, FileKind::Vf) {
+                match resolver.read(&p) {
+                    Ok(bytes) => match self.load_vf(resolver, &bytes, font.size, depth) {
+                        Ok(v) => font.vf = Some(Box::new(v)),
+                        Err(e) => self.vf_warnings.push(format!("{vf_file}: {e}")),
+                    },
+                    Err(e) => self.vf_warnings.push(format!("{vf_file}: {e}")),
+                }
+            }
+        }
         self.add(font)
+    }
+
+    fn load_vf(
+        &mut self,
+        resolver: &dyn FileResolver,
+        bytes: &[u8],
+        size: Scaled,
+        depth: u32,
+    ) -> Result<crate::vf::VirtualFont, String> {
+        let raw = crate::vf::parse_vf(bytes).map_err(|e| e.to_string())?;
+        let sizes = raw.font_sizes(size).map_err(|e| e.to_string())?;
+        let mut ids = Vec::with_capacity(sizes.len());
+        for (d, s) in raw.fonts.iter().zip(sizes) {
+            if s.0 <= 0 {
+                return Err(format!("local font `{}` has a bad size", d.name));
+            }
+            let id = self
+                .load_depth(resolver, &d.name, FontSize::At(s), depth + 1)
+                .map_err(|e| format!("local font: {e}"))?;
+            ids.push(id);
+        }
+        raw.scale(size, ids).map_err(|e| e.to_string())
+    }
+
+    /// Problems met while reading virtual fonts (the fonts stay non-virtual).
+    pub fn vf_warnings(&self) -> &[String] {
+        &self.vf_warnings
     }
 
     /// The font with id `id`.

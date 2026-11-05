@@ -220,6 +220,20 @@ pub fn font_for(fam: Fam, size: Scaled, amssymb: bool) -> (&'static str, Scaled)
             ],
             s,
         ),
+        // ubbm.fd: <5>..<10><12> gen*bbm, <10.95> bbm10, <14.4> bbm12, larger bbm17
+        Fam::BBM => pick(
+            &[
+                (5 * PT, "bbm5"),
+                (6 * PT, "bbm6"),
+                (7 * PT, "bbm7"),
+                (8 * PT, "bbm8"),
+                (9 * PT, "bbm9"),
+                (717_619, "bbm10"),
+                (943_718, "bbm12"),
+                (i32::MAX, "bbm17"),
+            ],
+            s,
+        ),
         _ => pick(
             &[
                 (5 * PT, "cmbsy5"),

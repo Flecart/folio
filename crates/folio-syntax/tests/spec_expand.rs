@@ -330,9 +330,100 @@ fn s4_4_ifthenelse() {
 
 #[test]
 fn s4_4_primitive_conditionals_are_unsupported() {
-    let (p, e, _) = expand(r"\ifx\a\b x\fi \ifnum 1<2 y\fi");
+    let (p, e, _) = expand(r"\ifcat a b x\fi \ifnum 1<2 y\fi");
     assert_eq!(codes(&p.diags).iter().filter(|c| **c == "W0107").count(), 2);
     assert!(e.needs_fallback);
+    // an `\if..` nobody declares is reported when it is expanded
+    let (_, e, d) = expand(r"\ifmystery a\fi");
+    assert!(codes(&d).contains(&"W0107") && e.needs_fallback);
+}
+
+#[test]
+fn s4_4_ifdefined_and_ifcsname() {
+    assert_eq!(ex(r"\ifdefined\nope A\else B\fi"), "B");
+    assert_eq!(ex(r"\ifdefined\section A\else B\fi"), "A");
+    assert_eq!(ex(r"\newcommand\x{}\ifdefined\x A\else B\fi"), "A");
+    assert_eq!(
+        ex(r"\ifcsname x\endcsname A\else B\fi\def\x{}\ifcsname x\endcsname C\fi"),
+        "BC"
+    );
+    assert_eq!(ex(r"\newif\ifq\ifdefined\qtrue Y\fi"), "Y");
+    let (_, e, _) = expand(r"\ifdefined\icmltitle a\else b\fi");
+    assert!(!e.needs_fallback);
+}
+
+#[test]
+fn s4_4_ifundefined_and_counters() {
+    assert_eq!(
+        ex(r"\makeatletter\@ifundefined{c@chapter}{U}{D}"),
+        r"\makeatletter U"
+    );
+    assert_eq!(
+        ex(r"\makeatletter\newcounter{chapter}\@ifundefined{c@chapter}{U}{D}"),
+        r"\makeatletter\newcounter{chapter}D"
+    );
+    assert_eq!(
+        ex(r"\makeatletter\let\x\relax\@ifundefined{x}{U}{D}"),
+        r"\makeatletter U"
+    );
+}
+
+#[test]
+fn s4_4_ifx_on_meanings() {
+    assert_eq!(ex(r"\ifx\aaa\bbb T\else F\fi"), "T");
+    assert_eq!(ex(r"\def\a{x}\def\b{x}\ifx\a\b T\else F\fi"), "T");
+    assert_eq!(ex(r"\def\a{x}\def\b{y}\ifx\a\b T\else F\fi"), "F");
+    assert_eq!(
+        ex(r"\makeatletter\def\a{}\ifx\a\@empty T\else F\fi"),
+        r"\makeatletter T"
+    );
+    assert_eq!(ex(r"\let\a\relax\ifx\a\relax T\else F\fi"), "T");
+    assert_eq!(
+        ex(r"\newcommand\tst[1]{\ifx#1\relax R\else N\fi}\tst\relax\tst x"),
+        "RN"
+    );
+}
+
+#[test]
+fn s4_4_ifpackageloaded_ifnextchar_ifstar() {
+    assert_eq!(
+        ex(
+            r"\usepackage{amsmath}\makeatletter\@ifpackageloaded{amsmath}{Y}{N}\@ifpackageloaded{tikz}{Y}{N}"
+        ),
+        r"\usepackage{amsmath}\makeatletter YN"
+    );
+    assert_eq!(
+        ex(r"\makeatletter\def\f{\@ifnextchar[{O}{M}}\f[x] \f y"),
+        r"\makeatletter O[x] My"
+    );
+    assert_eq!(
+        ex(r"\makeatletter\def\f{\@ifstar{S}{N}}\f*x \f y"),
+        r"\makeatletter Sx Ny"
+    );
+}
+
+#[test]
+fn s4_4_iffileexists_uses_the_oracle() {
+    let p = common::parse(r"\IfFileExists{here.sty}{Y}{N}\IfFileExists{gone.sty}{Y}{N}");
+    let mut sink = folio_diag::DiagSink::new();
+    let opts = folio_syntax::ExpandOptions {
+        file_exists: folio_syntax::FileOracle(Some(std::sync::Arc::new(|f: &str| f == "here.sty"))),
+        ..Default::default()
+    };
+    let e = folio_syntax::expand_with(&p.ast, opts, &mut sink);
+    assert_eq!(folio_syntax::print(&e.ast, false).trim(), "YN");
+}
+
+#[test]
+fn s4_4_namedef_nameuse_and_addto() {
+    assert_eq!(
+        ex(r"\makeatletter\@namedef{foo}{F}\@nameuse{foo}\foo"),
+        r"\makeatletter FF"
+    );
+    assert_eq!(
+        ex(r"\makeatletter\def\h{A}\g@addto@macro\h{B}\h"),
+        r"\makeatletter AB"
+    );
 }
 
 // ---- §4.5 lengths and counters (parsed, not evaluated) ------------------------------------

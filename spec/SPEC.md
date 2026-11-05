@@ -267,9 +267,9 @@ the same scope rules.
 `\equal`, `\isodd`, `\value` comparisons, `\boolean`, `\newboolean`/`\setboolean`;
 `\IfBooleanTF` and `\IfValueTF`/`\IfNoValueTF` inside NewDocumentCommand bodies;
 `\newif\iffoo` + `\footrue`/`\foofalse` + `\iffoo...\else...\fi` where the condition is a
-*declared boolean*; and the constant conditionals `\iftrue`/`\iffalse` (common as block
-comments). Primitive token comparisons (`\ifx\a\b` on arbitrary tokens, `\if`, `\ifcat`)
-are §9.3.
+*declared boolean*; the constant conditionals `\iftrue`/`\iffalse` (common as block
+comments); and the structural definedness and meaning tests below. Other primitive
+conditionals (`\ifnum`, `\ifdim`, `\if`, `\ifcat`, `\ifcase`, ...) are §9.3.
 
 Details:
 - Conditionals are parsed structurally: `\if..` opens, `\else`/`\or` separate branches and
@@ -284,6 +284,36 @@ Details:
   `\isodd` and integer comparisons of literals, `\boolean`, `\not`, `\and`, `\or`
   (`\not` binds tightest, then `\and`). Tests that depend on counters or lengths
   (`\value`, `\lengthtest`) stay in the expanded tree for the document stage (P3).
+- *Defined* (at a point of the expansion) means: a built-in signature (the kernel and the
+  signature files of the classes and packages loaded so far), a user definition or `\let`
+  in scope, a `\newif` boolean (`\ifx`, `\xtrue`, `\xfalse`), a user environment
+  (`\x`, `\endx`), a counter (`\c@x`, `\thex`: the class's and `\newcounter`'s), or a
+  register from `\newlength`/`\newdimen`/`\newcount`/... .
+- `\ifdefined\cs` tests the control sequence that follows. `\ifcsname..\endcsname`
+  expands the material up to `\endcsname`, which must give plain text, and tests that
+  name. `\@ifundefined{name}{T}{F}` does the same with its argument, and also counts a
+  name `\let` to `\relax` as undefined (as LaTeX does).
+- `\ifx A B` compares the next two tokens (a `#n` stands for the first token of its
+  argument): two characters by equality; control sequences by meaning, following `\let`
+  aliases: both undefined → true; the same built-in → true; two macros → true if they
+  are the same definition or have equal signatures and equal bodies (the same AST);
+  a macro with no arguments and an empty body equals `\@empty`; a control sequence
+  `\let` to a character equals that character.
+- `\@ifpackageloaded{p}{T}{F}` (`\@ifclassloaded`) is true once `\usepackage`,
+  `\RequirePackage` or `\documentclass` of `p` has been expanded, including packages
+  executed in the class-author subset (§5.8). `\IfFileExists{f}{T}{F}` asks the file
+  oracle of the expansion options (the CLI: the document's directory, then kpathsea,
+  trying `f` and `f.tex`); without an oracle every file is missing.
+- `\@ifnextchar c{T}{F}` looks at the next item of the expanded sequence, skipping
+  spaces: T if it is text starting with `c` (or, for `[`, a left-over optional argument),
+  otherwise F; nothing is consumed. `\@ifstar{T}{F}` is the same test with `*`, and
+  consumes the star.
+- A control word that starts with `if` and has no signature is decided as a boolean if
+  a `\newif` declared it by the time it is expanded (package code often uses a boolean
+  before its declaration in the source order of definitions). A test the expander cannot
+  decide (an unknown `\if..`, `\ifcsname` on material that is not plain text) stays in
+  the tree and is reported as `W0107` when it is expanded; conditionals inside macro bodies
+  that are never used are not reported.
 
 **§4.5 Lengths and counters** are typed values, not registers. `\newlength`,
 `\setlength`, `\addtolength`, `\settowidth` (measured by layout and fed back through §7),
@@ -325,6 +355,20 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
 - Families: OT1 `cmr`/`cmss`/`cmtt`; T1 `cmr`/`cmss`/`cmtt` (EC/cm-super `ecrm1000`, ...),
   or `lmr`/`lmss`/`lmtt` with `lmodern`; TS1 (textcomp) for symbols outside the text
   encoding. `\bfseries` is `bx`; a missing `bx` shape tries `b`.
+- The family of `\rmfamily`/`\sffamily`/`\ttfamily` is `\rmdefault`/`\sfdefault`/
+  `\ttdefault` as defined in the preamble (`\renewcommand{\rmdefault}{ptm}`), else the
+  defaults above. The PSNFSS packages set them: `times` (ptm/phv/pcr), `mathptmx` (ptm;
+  its math fonts are not modelled), `helvet` (phv; option `scaled=f` sets the `s*[f]` scale
+  of `t1phv.fd`), `courier` (pcr), `palatino` (ppl/phv/pcr), `newcent`, `bookman`,
+  `charter`. Size functions are read with spaces removed (`ssub * ptm/b/n`), control
+  sequences in them (`\Hv@@scale`) expand to the scale `s*[f]` or to nothing, and a scale
+  multiplies the requested size (`s*[0.9]`).
+- Like LaTeX, math is unaffected: `operators` (and so `\mathrm` and operator names) keep
+  `cmr` unless a math package changes them, because `\DeclareSymbolFont{operators}` is
+  fixed to `OT1/cmr` by the kernel (`\rmdefault` is not consulted).
+- Symbol fonts in the U encoding: pifont's `\ding{n}` is character `n` of `U/pzd/m/n`
+  (Zapf Dingbats, `pzdr`) at the current size; `\mathbbm{X}` (bbm) is `U/bbm/m/n`
+  (`bbm10`, a METAFONT font embedded as Type 3 from its PK file, §6.4).
 - A missing shape is never fatal: NFSS substitution tries, in order, the upright shape,
   the medium series, the roman family with the same series and shape, and roman medium
   upright, with warning `W0310`; as a last resort `cmr10`. If the T1 fonts themselves
@@ -432,8 +476,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `bindingoffset` (mirrored on even pages with `twoside`); without layout options its
   default is a 0.7 scale. `\newgeometry` clears the page and keeps the paper and
   head/foot sizes; `\restoregeometry` returns to the preamble layout. As in pdfTeX's
-  default configuration, the PDF media box is A4 unless `geometry` or `hyperref` sets it
-  from `\paperwidth`/`\paperheight`.
+  default configuration, the PDF media box is A4 unless `geometry`, `hyperref` or a
+  package that loads the `pdftex.def` driver (graphics, graphicx, color, xcolor, colortbl,
+  tikz, pgfplots, siunitx) sets it from `\paperwidth`/`\paperheight`.
 
 **§5.8 Packages.** `\usepackage[opts]{name}` loads a **native package module**: Rust code
 that registers signatures, environments, counters and layout hooks. There is no `.sty`
@@ -477,6 +522,12 @@ results are deterministic across platforms. Normative details:
   the excess.
 - A discretionary owns its replacement text (TeX keeps it in the main list after the
   node); unbroken, it contributes the replacement's width.
+- **Box transformations** (P5e) are pdfTeX's `\pdfsave`/`\pdfsetmatrix`/`\pdfrestore`, as
+  graphicx's `pdftex.def` uses them: the whatsits `Save`, `SetMatrix{a, b, c, d}` (16.16
+  fixed point, applied about the current point) and `Restore`. Layout never looks inside
+  them; the document layer builds the box of the *transformed* result with the
+  dimensions graphicx computes (`\scalebox`, `\resizebox`, `\rotatebox`, adjustbox's
+  `width`/`max width`/`scale`), and the transformed material inside it has zero width.
 - Text becomes glyphs through the font's lig/kern program with left and right boundary
   characters (TeX's `reconstitute`, §905–§911), one run per font. After a ligature or
   character whose last input character is the font's `\hyphenchar`, an empty
@@ -556,6 +607,36 @@ cm-super, the standard 35 via the PSNFSS map entries). The existing kpse and fon
 do this. Phase 2 adds OpenType via `fontspec`. TFM files are validated with the checks of
 TeX's `read_font_info` (§560–§575) and scaled with TeX's `store_scaled` arithmetic; a
 malformed TFM is an error, never a crash. Fonts are found with kpathsea rules.
+Normative details (P5b, `crates/folio-layout/src/vf.rs`, `crates/folio-pdf/src/{fonts,content}.rs`):
+- **Virtual fonts.** When a TFM `<name>` is loaded, `<name>.vf` is looked up (kpathsea
+  format `vf`); if it exists the font is virtual, as in pdfTeX (a VF takes precedence over
+  a map entry). Layout uses only the virtual font's own TFM (widths, lig/kern program,
+  parameters), so line breaking does not depend on the VF. The VF is parsed when the font
+  is loaded (pdfTeX's `do_vf`): preamble (id 202), `fnt_def1..4` (local fonts at
+  `store_scaled(s, size)`), `short_char`/`long_char` packets. Packet commands `set_char`,
+  `set1..4`, `put1..4`, `set_rule`, `put_rule`, `right`, `w`, `x`, `down`, `y`, `z`
+  (with their registers), `push`/`pop`, `fnt_num`/`fnt1..4` and `xxx1..4` are decoded
+  into a linear list of operations; the `w`/`x`/`y`/`z` registers and the current local
+  font are resolved at load time (they are lexically determined, since `pop` restores
+  them). Dimensions are fix_words scaled with `store_scaled` by the size of the virtual
+  font. Local fonts are loaded into the font store (recursively, at most 10 levels deep).
+  A malformed VF (bad preamble, unbalanced `push`/`pop`, an undefined local font, a
+  truncated packet, a dimension outside ±16) makes the font non-virtual, with a warning;
+  it never panics.
+- **Expansion happens at ship-out** (as pdfTeX's `do_vf_packet`): the PDF writer replaces
+  a glyph of a virtual font by its packet, placing glyphs of the local fonts and rules at
+  the packet's positions relative to the glyph's reference point; `set` commands advance
+  by the local font's TFM width, and the whole virtual character advances by its own TFM
+  width. A character without a packet is dropped (pdfTeX's "missing character").
+  `xxx` specials in packets are ignored. Only real (non-virtual) fonts become PDF fonts;
+  e.g. T1 Times (`ptmr8t`) becomes `ptmr8r` (`NimbusRomNo9L-Regu`, re-encoded with
+  `8r.enc` per `pdftex.map`), and OT1 Times (`ptmr7t`) likewise.
+- **Embedding** is pdfTeX's through `slimtex-fonts`: map entries from `pdftex.map`,
+  `.enc` re-encoding (`/Encoding` with `/Differences`), Type 1 subsets with `/Widths` from
+  the TFM of the real font. A font without a map entry is a **bitmap font**: it is
+  embedded as Type 3 from the PK file at `\pdfpkresolution` 600 dpi (e.g. `bbm10`), and the
+  text pen advances by pdfTeX's PK character width (`get_pk_char_width`). A font with
+  neither map entry nor PK file is an error naming the font.
 
 **§6.5 Math layout** follows TeX's Appendix G rules (TeXbook ch. 17–18 and App. G), using
 the font parameters (`\fontdimen` of the symbol and extension fonts). This is a
@@ -595,6 +676,29 @@ specification we adopt verbatim, because it is well defined. Normative details:
   `fleqn`, `leqno` in `align` (tags are placed at the left margin without amsmath's
   own-line shifting), `\intertext` paragraphs (typeset by the document layer).
 
+**§6.6 Colour.** Colour is a stack, as pdfTeX's colour stack 0 that xcolor's pdftex driver
+uses. The layout IR carries it as whatsits (`folio_layout`):
+- `Whatsit::Color(ColorOp)` with `ColorOp::Push(Color)`, `ColorOp::Pop` and
+  `ColorOp::Set(Color)` (replace the top; on an empty stack it pushes).
+- `Color` is `Gray(g)`, `Rgb(r, g, b)` or `Cmyk(c, m, y, k)`; components are 16.16 fixed point
+  in `0..=65536` (the precision of xcolor's `\dimen` arithmetic). `Color::BLACK` is `Gray(0)`,
+  the colour when the stack is empty.
+- Colour whatsits are ordinary whatsits for layout: zero size, not breakpoints, kept at line
+  and page breaks (they are non-discardable), migrating with the material around them.
+- The document layer emits a balanced `Push … Pop` around coloured material (`\color` pushes and
+  its group end pops, `\textcolor{c}{x}` is `Push x Pop`). A coloured background (`\colorbox`,
+  table cells, tcolorbox) is `Push(bg)`, a rule of the box's size, `Pop`, then a kern back and the
+  content, so the rule paints underneath.
+- Pages are written in order with one stack for the whole document, so material continues in
+  its colour after a line or page break. Each page starts from the PDF default (black) and the
+  writer reinstates the current colour before the first painting operation. The head and foot
+  are set in `\normalcolor` (black) as LaTeX's `\@outputpage` does.
+- The writer emits colour operators lazily, immediately before a glyph or rule is painted when
+  the content stream's colour differs from the top of the stack: `g G`, `rg RG` or `k K` (fill
+  and stroke together, as xcolor does), each component printed as TeX's `print_scaled`
+  (`\strip@pt`). `Whatsit::Save`/`Restore` (`q`/`Q`) save and restore the stream's colour but
+  not the stack, so the colour is still correct after a `Q`.
+
 ---
 
 ## §7 Resolution (multi-pass, internal)
@@ -619,9 +723,46 @@ letter (`\indexspace`), merged per page, with `|textbf`/`|textit` encaps and
 `|see{..}`/`|seealso{..}`, and `\printindex` sets them as makeindex's default style writes
 `theindex`.
 
-Bibliography: `\bibliography{}` plus `.bst` style via a built-in BibTeX-compatible
-formatter for the standard styles (plain, unsrt, alpha, abbrv, and natbib's plainnat
-family). biblatex uses the `.bbl` biber produces, if present (phase 2: native).
+### §7.1 Bibliography (BibTeX)
+
+The bibliography is computed in-process by `folio-bib`, an exact port of BibTeX 0.99d
+(TeX Live's `bibtex`, with its 8-bit character classes and capacities). Folio never runs
+`bibtex` and never reads a `.aux` or `.bbl` from disk to decide its output (D-005).
+biblatex uses the `.bbl` biber produces, if present (phase 2: native).
+
+- **Commands.** `\bibliographystyle{s}` names the style (`s.bst`, found with kpathsea's
+  `BSTINPUTS`); the last one in the document wins. `\bibliography{a,b}` names the
+  databases (`a.bib`, `b.bib`, `BIBINPUTS`, current directory first) in order and marks
+  where `thebibliography` is typeset. Without `\bibliographystyle` there is no generated
+  bibliography (error); a missing style or database file is an error and that file is
+  skipped.
+- **Cite keys** are collected from the expanded document in source order: every key of
+  `\cite`, `\nocite` and the natbib/cleveref citation commands, whether or not the
+  citation is typeset (a key inside a `\nocite` in a float counts once, where it
+  appears). `\nocite{*}` includes every database entry. Repeated keys are recorded once;
+  keys that differ only in case are an error (`E0704`), as in BibTeX.
+- **When.** The cite-key list does not depend on layout, so the `.bbl` text is computed
+  once, after the first expansion and before the first layout pass of the fixpoint, and
+  is not recomputed by later iterations. Its `\bibitem` labels then take part in the
+  fixpoint like `\label`s (citations resolve to the labels; page-dependent content in
+  entries iterates normally).
+- **Semantics.** The style is interpreted exactly as BibTeX does: `.bib` parsing (white
+  space compression, `#` concatenation, `@string` macros including the style's `MACRO`s,
+  `crossref` inheritance with `min_crossrefs` = 2, error recovery that resumes at the
+  next `@`), all `.bst` commands and built-ins, sorting by `sort.key$` with ties in
+  citation order, and the 79-column line breaking of `write$`. The resulting text is
+  byte-identical to `bibtex`'s `.bbl` (conformance target: every case of
+  `crates/folio-bib/tests/oracle` and every installed style on `xampl.bib`).
+- **Typesetting.** The `.bbl` text is then parsed (as TeX source) where
+  `\bibliography` stood, giving the `thebibliography` environment; `folio-bib`'s
+  `.bbl` reader exposes its `\bibitem[label]{key}` items and natbib's
+  `Short(Year)Long` labels to the document layer.
+- **Errors.** Database and style problems are diagnostics (`E07xx`/`W07xx`) with
+  BibTeX's wording; they never stop compilation. A runaway style is stopped after a
+  fixed number of execution steps or nesting levels, or when it leaves as many strings
+  on the stack as BibTeX's `max_strings` (200000) (`E0712`); the text written up to
+  that point is kept. Undefined cite keys warn (`W0704`) and their citations render as
+  `[?]` (resolution follows the reference rules of this section).
 
 ---
 
@@ -645,8 +786,13 @@ timestamps unless requested. Normative details:
   Coordinates are in bp with at most 4 decimals.
 - Fonts are embedded by `slimtex-fonts` exactly as pdfTeX does (map file `pdftex.map`,
   Type 1 subsets with subset tags, `/Widths`, font descriptors, and `ToUnicode` maps from
-  `glyphtounicode.tex`). Fonts without a map entry (bitmap/PK fonts) are an error in P2.
+  `glyphtounicode.tex`). Virtual fonts are expanded at ship-out and fonts without a map
+  entry are Type 3 fonts from PK files (§6.4).
 - Images are referenced by `Image` nodes and written as XObjects by `slimtex-images`.
+- `Save`/`Restore` whatsits are `q`/`Q`; `SetMatrix{a,b,c,d}` at the current point
+  (x, y) is `1 0 0 1 x y cm a b c d 0 0 cm 1 0 0 1 −x −y cm` (pdfTeX's
+  `\pdfsetmatrix`), with the entries printed with at most 5 decimals. Text objects are
+  closed before each of them.
 - Links (`LinkStart`/`LinkEnd` whatsits → URI annotations) and bookmarks (outline
   entries with page destinations) are minimal stubs until P5.
 

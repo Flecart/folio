@@ -1,0 +1,308 @@
+//! Kernel commands the expander executes structurally (SPEC §4.4, §5.8): the
+//! `\@if..` tests, `\IfFileExists`, `\@namedef`/`\@nameuse`, `\g@addto@macro`,
+//! `\AtBeginDocument`/`\AtEndDocument`, and the bookkeeping of loaded packages.
+
+use super::{EnvRef, Expander, Item, MacroDef, Meaning};
+use crate::ast::{Arg, Command, NodeId, NodeKind};
+use crate::signature::Signature;
+use std::rc::Rc;
+
+/// Kernel registers and size macros that stand for fixed text (§5.8): `7\p@` is
+/// `7pt`, `\@xpt` is `10`.
+const CONSTANTS: &[(&str, &str)] = &[
+    ("p@", "pt"),
+    ("z@", "0pt"),
+    ("@plus", " plus "),
+    ("@minus", " minus "),
+    ("m@ne", "-1"),
+    ("@ne", "1"),
+    ("tw@", "2"),
+    ("thr@@", "3"),
+    ("sixt@@n", "16"),
+    ("@m", "1000"),
+    ("@M", "10000"),
+    ("@MM", "20000"),
+    ("@vpt", "5"),
+    ("@vipt", "6"),
+    ("@viipt", "7"),
+    ("@viiipt", "8"),
+    ("@ixpt", "9"),
+    ("@xpt", "10"),
+    ("@xipt", "10.95"),
+    ("@xiipt", "12"),
+    ("@xivpt", "14.4"),
+    ("@xviipt", "17.28"),
+    ("@xxpt", "20.74"),
+    ("@xxvpt", "24.88"),
+];
+
+impl Expander<'_> {
+    /// Defines [`CONSTANTS`] at document level.
+    pub(super) fn seed_constants(&mut self) {
+        for (n, t) in CONSTANTS {
+            let sym = self.sym(n);
+            self.define(sym, Meaning::Text((*t).to_owned()), true);
+        }
+    }
+
+    fn arg_text(
+        &mut self,
+        c: &Command,
+        i: usize,
+        env: &EnvRef,
+        cx: &super::Ctxt,
+    ) -> Option<String> {
+        let n = c.args.get(i).and_then(Arg::nodes)?;
+        let (_, t) = self.expanded_text(n, env, cx);
+        t.map(|t| t.trim().to_owned())
+    }
+
+    /// Pushes branch `i` (0-based argument index) of `c`, if present.
+    fn push_arg(c: &Command, i: usize, env: &EnvRef, cx: &super::Ctxt, stack: &mut Vec<Item>) {
+        if let Some(n) = c.args.get(i).and_then(Arg::nodes) {
+            Self::push_nodes(stack, n, env, cx);
+        }
+    }
+
+    /// Records `\usepackage`/`\RequirePackage`/`\documentclass` (the command is still
+    /// emitted for the document stage).
+    pub(super) fn note_load(&mut self, nm: &str, c: &Command, env: &EnvRef, cx: &super::Ctxt) {
+        let Some(names) = self.arg_text(c, 1, env, cx) else {
+            return;
+        };
+        for p in names.split(',') {
+            let p = p.trim();
+            if p.is_empty() {
+                continue;
+            }
+            self.sigs.load_package(p);
+            if matches!(nm, "documentclass" | "LoadClass") && matches!(p, "report" | "book") {
+                self.declared.insert("c@chapter".into());
+                self.declared.insert("thechapter".into());
+            }
+            self.loaded.push(p.to_owned());
+        }
+    }
+
+    /// Executes a kernel command structurally. Returns `true` if `c` was consumed.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one arm per command
+    pub(super) fn kernel_command(
+        &mut self,
+        nm: &str,
+        c: &Command,
+        env: &EnvRef,
+        out: &mut Vec<NodeId>,
+        cx: &super::Ctxt,
+        stack: &mut Vec<Item>,
+    ) -> bool {
+        let _ = out;
+        match nm {
+            "@ifundefined" => {
+                let Some(name) = self.arg_text(c, 0, env, cx) else {
+                    return false;
+                };
+                let undefined = !self.is_defined(&name, true);
+                Self::push_arg(c, if undefined { 1 } else { 2 }, env, cx, stack);
+                true
+            }
+            "@ifpackageloaded" | "@ifclassloaded" => {
+                let Some(name) = self.arg_text(c, 0, env, cx) else {
+                    return false;
+                };
+                let yes = self.loaded.iter().any(|p| *p == name);
+                Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
+                true
+            }
+            "IfFileExists" => {
+                let Some(name) = self.arg_text(c, 0, env, cx) else {
+                    return false;
+                };
+                let yes = self.opts.file_exists.0.as_ref().is_some_and(|f| f(&name));
+                Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
+                true
+            }
+            "@ifnextchar" => {
+                let Some(ch) = self.arg_text(c, 0, env, cx).and_then(|t| t.chars().next()) else {
+                    return false;
+                };
+                let yes = self.next_char_is(ch, stack, false);
+                Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
+                true
+            }
+            "@ifstar" => {
+                let yes = self.next_char_is('*', stack, true);
+                Self::push_arg(c, usize::from(!yes), env, cx, stack);
+                true
+            }
+            "@namedef" => {
+                let Some(name) = self.arg_text(c, 0, env, cx) else {
+                    return false;
+                };
+                let body = c.args.get(1).and_then(Arg::nodes).unwrap_or(&[]).to_vec();
+                let def = MacroDef {
+                    sig: Signature::empty(),
+                    defaults: Vec::new(),
+                    body,
+                    math_body: None,
+                    closure: env.clone(),
+                    level: env.as_ref().map_or(0, |b| b.level + 1),
+                    extra: Vec::new(),
+                };
+                let sym = self.sym(&name);
+                let global = std::mem::take(&mut self.pending_global);
+                self.define(sym, Meaning::Macro(Rc::new(def)), global);
+                true
+            }
+            "@nameuse" => {
+                let Some(name) = self.arg_text(c, 0, env, cx) else {
+                    return false;
+                };
+                let sym = self.sym(&name);
+                match self.lookup(sym).cloned() {
+                    Some(Meaning::Macro(m)) => {
+                        let span = self.src.span(
+                            c.args[0]
+                                .nodes()
+                                .and_then(|n| n.first().copied())
+                                .unwrap_or(self.src.root),
+                        );
+                        Self::call(sym, span, &m, &[], env, false, cx, stack);
+                    }
+                    Some(Meaning::Text(t)) => {
+                        let s = self.sym(&t);
+                        stack.push(Item::Text(
+                            s,
+                            folio_diag::Span::empty(self.src.file, 0),
+                            cx.clone(),
+                        ));
+                    }
+                    _ => {
+                        let cmd = Command {
+                            name: sym,
+                            args: Vec::new(),
+                            known: self.sigs.command(&name).is_some(),
+                            transparent: false,
+                        };
+                        let span = cx
+                            .origin
+                            .unwrap_or(folio_diag::Span::empty(self.src.file, 0));
+                        out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, cx.origin));
+                    }
+                }
+                true
+            }
+            "g@addto@macro" | "appto" | "gappto" | "addto" => {
+                let Some(target) = c.args.first().and_then(Arg::nodes) else {
+                    return false;
+                };
+                let Some(name) = self.name_of(target, env, cx) else {
+                    return false;
+                };
+                let code = c.args.get(1).and_then(Arg::nodes).unwrap_or(&[]).to_vec();
+                let new = match self.lookup(name).cloned() {
+                    Some(Meaning::Macro(m)) => {
+                        let mut extra = m.extra.clone();
+                        extra.push((code, env.clone()));
+                        MacroDef {
+                            sig: m.sig.clone(),
+                            defaults: m.defaults.clone(),
+                            body: m.body.clone(),
+                            math_body: m.math_body.clone(),
+                            closure: m.closure.clone(),
+                            level: m.level,
+                            extra,
+                        }
+                    }
+                    None if !self.is_defined(self.out.str(name), false) => MacroDef {
+                        sig: Signature::empty(),
+                        defaults: Vec::new(),
+                        body: Vec::new(),
+                        math_body: None,
+                        closure: env.clone(),
+                        level: 0,
+                        extra: vec![(code, env.clone())],
+                    },
+                    // a built-in (or an alias): its native meaning stays
+                    _ => return true,
+                };
+                let global = nm != "appto" || std::mem::take(&mut self.pending_global);
+                self.define(name, Meaning::Macro(Rc::new(new)), global);
+                true
+            }
+            "AtBeginDocument" | "AtEndDocument" | "AtEndPreamble" => {
+                let Some(code) = c.args.first().and_then(Arg::nodes) else {
+                    return true;
+                };
+                let hook = (code.to_vec(), env.clone(), cx.clone());
+                if self.in_document && nm != "AtEndDocument" {
+                    Self::push_nodes(stack, code, env, cx);
+                } else if nm == "AtEndDocument" {
+                    self.at_end.push(hook);
+                } else {
+                    self.at_begin.push(hook);
+                }
+                true
+            }
+            "newcounter" => {
+                if let Some(n) = self.arg_text(c, 0, env, cx) {
+                    self.declared.insert(format!("c@{n}"));
+                    self.declared.insert(format!("the{n}"));
+                }
+                false
+            }
+            "newlength" | "newdimen" | "newskip" | "newcount" | "newtoks" | "newbox" => {
+                if let Some(t) = c.args.first().and_then(Arg::nodes) {
+                    if let Some(n) = self.name_of(t, env, cx) {
+                        let n = self.out.str(n).to_owned();
+                        self.declared.insert(n);
+                    }
+                }
+                false
+            }
+            "usepackage" | "RequirePackage" | "documentclass" | "LoadClass" => {
+                if matches!(nm, "documentclass" | "LoadClass") {
+                    let o = self.arg_text(c, 0, env, cx).unwrap_or_default();
+                    self.class_options.extend(
+                        o.split(',')
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty()),
+                    );
+                }
+                self.note_load(nm, c, env, cx);
+                false
+            }
+            "title" | "author" | "date" | "thanks" => {
+                // the kernel's `\@title`, `\@author`, `\@date` for user title layouts
+                let Some(body) = c.args.iter().rev().find_map(Arg::nodes) else {
+                    return false;
+                };
+                let key = if nm == "thanks" { "@thanksbody" } else { nm };
+                let def = MacroDef {
+                    sig: Signature::empty(),
+                    defaults: Vec::new(),
+                    body: body.to_vec(),
+                    math_body: None,
+                    closure: env.clone(),
+                    level: env.as_ref().map_or(0, |b| b.level + 1),
+                    extra: Vec::new(),
+                };
+                let sym = self.sym(&format!("@{}", key.trim_start_matches('@')));
+                self.define(sym, Meaning::Macro(Rc::new(def)), true);
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Expands the collected `\AtBeginDocument` hooks (at `\begin{document}`).
+    pub(super) fn run_hooks(&mut self, end: bool, math: bool, out: &mut Vec<NodeId>) {
+        let hooks = if end {
+            std::mem::take(&mut self.at_end)
+        } else {
+            std::mem::take(&mut self.at_begin)
+        };
+        for (code, env, cx) in hooks {
+            self.expand_list(&code, &env, math, out, &cx);
+        }
+    }
+}

@@ -516,6 +516,17 @@ impl<'a> Builder<'a> {
     // ---- scripts ---------------------------------------------------------------
 
     fn scripts(&mut self, s: &folio_syntax::ast::Scripts, out: &mut MList) {
+        // `\sideset{..}{..}\op_{..}^{..}`: the scripts are the operator's limits
+        if let Some(b) = s.base {
+            if let NodeKind::Command(c) = self.ast.kind(b) {
+                if self.ast.str(c.name) == "sideset" {
+                    let c = c.as_ref().clone();
+                    let item = self.sideset_item(&c, Some(s));
+                    out.push(item);
+                    return;
+                }
+            }
+        }
         let mut base = match s.base {
             Some(b) => {
                 let mut tmp = MList::new();
@@ -568,6 +579,39 @@ impl<'a> Builder<'a> {
                 n.kind = NoadKind::Op(if l { Limits::Limits } else { Limits::NoLimits });
             }
         }
+    }
+
+    /// amsmath's `\sideset{pre}{post}\op`, with the limits `scripts` that follow it
+    /// (an operator argument with its own scripts supplies them otherwise).
+    fn sideset_item(&mut self, c: &Command, scripts: Option<&folio_syntax::ast::Scripts>) -> Item {
+        let pre = self.list(self.marg(c, 0));
+        let post = self.list(self.marg(c, 1));
+        let op_ids = self.marg(c, 2).to_vec();
+        let script_fields = |b: &mut Self, s: &folio_syntax::ast::Scripts| {
+            let sup = s.sup.as_ref().map_or(Field::Empty, |v| b.group_field(v));
+            let sub = s.sub.as_ref().map_or(Field::Empty, |v| b.group_field(v));
+            (sup, sub)
+        };
+        let (op, mut limits) = match op_ids.as_slice() {
+            [one] => match self.ast.kind(*one) {
+                NodeKind::Scripts(s) => {
+                    let s = s.as_ref().clone();
+                    let op = s.base.map(|b| self.list(&[b])).unwrap_or_default();
+                    (op, script_fields(self, &s))
+                }
+                _ => (self.list(&op_ids), (Field::Empty, Field::Empty)),
+            },
+            _ => (self.list(&op_ids), (Field::Empty, Field::Empty)),
+        };
+        if let Some(s) = scripts {
+            limits = script_fields(self, s);
+        }
+        Item::Deferred(Box::new(Deferred::Sideset {
+            pre,
+            post,
+            op,
+            limits,
+        }))
     }
 
     // ---- symbols ---------------------------------------------------------------
@@ -1229,17 +1273,12 @@ impl<'a> Builder<'a> {
                 return next;
             }
             "substack" => {
-                // \subarray{c}#1\endsubarray, rows split at \\
-                let mut rows: Vec<Vec<Vec<NodeId>>> = vec![vec![Vec::new()]];
-                for &n in self.marg(c, 0) {
-                    if matches!(self.ast.command_name(n), Some("\\" | "cr")) {
-                        rows.push(vec![Vec::new()]);
-                    } else if let Some(cell) = rows.last_mut().and_then(|r| r.last_mut()) {
-                        cell.push(n);
-                    }
-                }
-                if rows.len() > 1 && rows.last().is_some_and(|r| r.iter().all(Vec::is_empty)) {
-                    rows.pop();
+                // \subarray{c}#1\endsubarray: the argument is an alignment body
+                // (`@alignarg`), a single `Rows` node whose rows split at \\
+                let arg = self.marg(c, 0);
+                let mut rows = self.rows_of(arg);
+                if rows.is_empty() {
+                    rows.push(vec![arg.to_vec()]);
                 }
                 let spec = ArraySpec {
                     kind: ArrayKind::Sub,
@@ -1291,7 +1330,7 @@ impl<'a> Builder<'a> {
             }
             // ---- math alphabets ----
             "mathrm" | "mathbf" | "mathit" | "mathsf" | "mathtt" | "mathcal" | "mathnormal"
-            | "mathbb" | "mathfrak" | "mathscr" | "Bbb" | "frak" | "bold" => {
+            | "mathbb" | "mathfrak" | "mathscr" | "Bbb" | "frak" | "bold" | "mathbbm" => {
                 let fam = match name {
                     "mathrm" => Fam::RM,
                     "mathbf" | "bold" => Fam::BF,
@@ -1301,6 +1340,7 @@ impl<'a> Builder<'a> {
                     "mathcal" | "mathscr" => Fam::SY,
                     "mathnormal" => Fam::MI,
                     "mathbb" | "Bbb" => Fam::MSB,
+                    "mathbbm" => Fam::BBM,
                     _ => Fam::FRAK,
                 };
                 let f = self.fam_field(self.marg(c, 0), fam);
@@ -1437,31 +1477,10 @@ impl<'a> Builder<'a> {
                 ));
             }
             "sideset" => {
-                let pre = self.list(self.marg(c, 0));
-                let post = self.list(self.marg(c, 1));
-                // the operator is the next item; its scripts belong to the result
-                let mut next = i + 1;
-                while next < ids.len() && matches!(self.ast.kind(ids[next]), NodeKind::Space) {
-                    next += 1;
-                }
-                let (op, limits) = match ids.get(next).map(|&n| self.ast.kind(n)) {
-                    Some(NodeKind::Scripts(s)) => {
-                        let s = s.as_ref().clone();
-                        let op = s.base.map(|b| self.list(&[b])).unwrap_or_default();
-                        let sup = s.sup.as_ref().map_or(Field::Empty, |v| self.group_field(v));
-                        let sub = s.sub.as_ref().map_or(Field::Empty, |v| self.group_field(v));
-                        (op, (sup, sub))
-                    }
-                    Some(_) => (self.list(&ids[next..=next]), (Field::Empty, Field::Empty)),
-                    None => (Vec::new(), (Field::Empty, Field::Empty)),
-                };
-                out.push(Item::Deferred(Box::new(Deferred::Sideset {
-                    pre,
-                    post,
-                    op,
-                    limits,
-                })));
-                return (next + 1).min(ids.len()).max(i + 1);
+                // \sideset{pre}{post}\op; scripts after it attach to the result and are
+                // handled by `scripts`
+                let item = self.sideset_item(c, None);
+                out.push(item);
             }
             "dddot" | "ddddot" => {
                 let content = self.list(self.marg(c, 0));

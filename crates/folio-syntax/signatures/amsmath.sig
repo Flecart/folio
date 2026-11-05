@@ -8,14 +8,15 @@
 {cases} {matrix} {pmatrix} {bmatrix} {Bmatrix} {vmatrix} {Vmatrix} {smallmatrix}  - @mathenv @align
 {subarray}                     m @mathenv @align @targ=all
 {subequations}                 -
-\eqref                         m @targ=all
+\eqref                         m @targ=all @lenient
 \tag                           s m @targ=all
 \notag \nonumber
 \intertext \shortintertext     m @targ=all
-\dfrac \tfrac \cfrac \binom \dbinom \tbinom \genfrac  m m @math
+\dfrac \tfrac \cfrac \binom \dbinom \tbinom  m m @math
+\genfrac                       m m m m m m @math
 \overset \underset             m m @math
-\sideset                       m m @math
-\substack                      m @math
+\sideset                       m m m @math
+\substack                      m @math @alignarg=1
 \boldsymbol \pmb               m @math
 \operatorname                  s m @math
 \DeclareMathOperator           - @def=mathop

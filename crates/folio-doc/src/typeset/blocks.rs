@@ -53,6 +53,7 @@ impl Engine<'_> {
             Node::Group(c) => self.group(c),
             Node::Inline(c) => self.nodes(c),
             Node::Font(d) => self.font_decl(*d),
+            Node::Color(d) => self.color_decl(d),
             Node::Par(d) => {
                 let st = self.st_mut();
                 st.align = *d;
@@ -269,6 +270,9 @@ impl Engine<'_> {
             Node::DisplayMath(m) => self.display_math(m),
             Node::Env { kind, body } => self.env(*kind, body),
             Node::Theorem(t) => self.theorem(t),
+            Node::TcBox(b) => self.tcbox(b),
+            Node::Wrap(w) => self.wrap_float(w),
+            Node::NiceFrac { num, den } => self.nicefrac(num, den),
             Node::TitleBlock(t) => self.title(t),
             Node::Abstract(b) => self.abstract_env(b),
             Node::ListOf(l) => self.list_of(*l),
@@ -1467,10 +1471,23 @@ impl Engine<'_> {
     fn caption(&mut self, c: &Caption) {
         // \@makecaption: \vskip\abovecaptionskip \sbox{label: text} centred if it fits
         self.par_end();
-        let above = self
+        let mut above = self
             .register("abovecaptionskip")
             .unwrap_or(Glue::fixed(Scaled::pt(10)));
-        let below = self.register("belowcaptionskip").unwrap_or(Glue::ZERO);
+        let mut below = self.register("belowcaptionskip").unwrap_or(Glue::ZERO);
+        // caption package (SPEC §5.8): \captionsetup keys, and position=auto puts the
+        // skip between the caption and the float body
+        let copts = self.caption_opts(c.kind);
+        if let Some(g) = copts.skip {
+            above = g;
+        }
+        if copts.top {
+            std::mem::swap(&mut above, &mut below);
+        }
+        self.push_state();
+        for d in &copts.font {
+            self.font_decl(*d);
+        }
         if !c.sub {
             self.vskip(above);
         }
@@ -1513,6 +1530,7 @@ impl Engine<'_> {
         if c.sub {
             self.pop_state();
         }
+        self.pop_state();
         if !c.sub {
             self.vskip(below);
         }

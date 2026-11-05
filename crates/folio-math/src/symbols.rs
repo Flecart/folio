@@ -45,8 +45,10 @@ impl Fam {
     pub const BMI: Fam = Fam(11);
     /// Bold symbols (cmbsy), for `\boldsymbol`.
     pub const BSY: Fam = Fam(12);
+    /// `\mathbbm` (bbm, `U/bbm/m/n`; SPEC §5.3).
+    pub const BBM: Fam = Fam(13);
     /// Number of logical families.
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 14;
 }
 
 /// TeX's math classes as used in mathcodes (`\mathchar"cfxx`): 0 ord, 1 op,

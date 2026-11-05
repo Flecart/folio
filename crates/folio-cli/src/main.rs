@@ -273,17 +273,80 @@ fn run(args: &Args) -> u8 {
         }
         _ => bytes,
     };
-    let (file, d) = folio_syntax::load_source(&mut sm, &name, &bytes);
-    sink.extend(d);
-    let Some(file) = file else {
-        eprint!("{}", renderer.render_all(sink.diagnostics(), &sm));
+    // packages and classes without a native module run in the class-author subset
+    // (§5.8). A package run that exceeds the expansion limits is dropped: first the
+    // kpathsea packages, then all of them.
+    let kpse = std::sync::Arc::new(folio_layout::KpseResolver::new("pdflatex"));
+    let oracle = {
+        let k = kpse.clone();
+        let dir = base_dir.clone();
+        folio_syntax::FileOracle(Some(std::sync::Arc::new(move |f: &str| {
+            use folio_layout::FileResolver;
+            [f.to_string(), format!("{f}.tex")]
+                .iter()
+                .any(|n| dir.join(n).is_file() || k.find(n, folio_layout::FileKind::Tex).is_some())
+        })))
+    };
+    let pre = sink.clone();
+    let modes = [
+        folio_doc::packages::SpliceMode::All,
+        folio_doc::packages::SpliceMode::LocalOnly,
+        folio_doc::packages::SpliceMode::None,
+    ];
+    let mut attempt = None;
+    for (mi, mode) in modes.iter().enumerate() {
+        let mut s2 = pre.clone();
+        let mut sm2 = SourceMap::new();
+        let text = match std::str::from_utf8(&bytes) {
+            Ok(t) => {
+                let k = kpse.clone();
+                let find = move |f: &str| {
+                    use folio_layout::FileResolver;
+                    k.find(f, folio_layout::FileKind::Tex)
+                };
+                let (t, spliced) =
+                    folio_doc::packages::splice_packages(t, &base_dir, &find, *mode);
+                (t.into_bytes(), spliced)
+            }
+            Err(_) => (bytes.clone(), Vec::new()),
+        };
+        let (file, d) = folio_syntax::load_source(&mut sm2, &name, &text.0);
+        s2.extend(d);
+        let Some(file) = file else {
+            eprint!("{}", renderer.render_all(s2.diagnostics(), &sm2));
+            return 2;
+        };
+        let (ast, d) = folio_syntax::parse(&sm2, file);
+        s2.extend(d);
+        let ex = folio_syntax::expand_with(
+            &ast,
+            folio_syntax::ExpandOptions {
+                file_exists: oracle.clone(),
+                ..Default::default()
+            },
+            &mut s2,
+        );
+        let blown = s2
+            .diagnostics()
+            .iter()
+            .any(|d| d.code == codes::RECURSION_LIMIT || d.code == codes::EXPANSION_BUDGET);
+        if blown && !text.1.is_empty() && mi + 1 < modes.len() {
+            let names: Vec<&str> = text.1.iter().map(|p| p.name.as_str()).collect();
+            pre_note(&mut sink, &names);
+            continue;
+        }
+        attempt = Some((sm2, file, ex, s2));
+        break;
+    }
+    let Some((sm2, file, ex, s2)) = attempt else {
         return 2;
     };
+    let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
+    sm = sm2;
+    sink = s2;
+    sink.extend(notes);
     tm.lap("load");
-    let (ast, d) = folio_syntax::parse(&sm, file);
-    sink.extend(d);
     tm.lap("parse");
-    let ex = folio_syntax::expand(&ast, &mut sink);
     tm.lap("expand");
     let plain = !sm.file(file).text().contains("\\documentclass");
     if args.fallback == Fallback::Auto && (ex.needs_fallback || plain) {
@@ -293,6 +356,7 @@ fn run(args: &Args) -> u8 {
             let names: Vec<String> = ex
                 .unsupported
                 .iter()
+                .filter(|u| u.package.is_none())
                 .take(3)
                 .map(|u| format!("`\\{}`", ex.ast.str(u.name)))
                 .collect();
@@ -380,6 +444,17 @@ fn run(args: &Args) -> u8 {
         }
     }
     status as u8
+}
+
+/// Notes that executing these packages blew the expansion limits (§5.8).
+fn pre_note(sink: &mut DiagSink, names: &[&str]) {
+    sink.emit(Diagnostic::new(
+        codes::PACKAGE_CONSTRUCT_SKIPPED,
+        format!(
+            "executing package(s) {} exceeded the expansion limits; dropped (SPEC §5.8)",
+            names.join(", ")
+        ),
+    ));
 }
 
 fn print_timings(tm: &Timer, start: Instant) {

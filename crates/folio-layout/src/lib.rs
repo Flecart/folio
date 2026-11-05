@@ -46,6 +46,7 @@ pub mod page;
 pub mod scaled;
 pub mod text;
 pub mod tfm;
+pub mod vf;
 
 pub use font::{
     CharMetrics, FileKind, FileResolver, Font, FontId, FontStore, KpseResolver, LoadError,
@@ -57,7 +58,7 @@ pub use linebreak::{
     break_paragraph, BreakKind, Fitness, Line, ParParams, Paragraph, VListBuilder,
 };
 pub use node::{
-    BoxNode, Disc, GlueKind, GlueNode, Glyph, ImageNode, Insert, Kern, KernKind, Ligature, Mark,
+    BoxNode, Color, ColorOp, Disc, GlueKind, GlueNode, Glyph, ImageNode, Insert, Kern, KernKind, Ligature, Mark,
     MathNode, Node, NodeList, Rule, Whatsit,
 };
 pub use output::{compose_page, PageBox, PageLayout};
@@ -66,3 +67,4 @@ pub use page::{build_pages, make_insert, Page, PageBuilder, PageMarks, PageParam
 pub use scaled::{badness, Scaled, Unit};
 pub use text::{HListBuilder, SfCodes, TextParams};
 pub use tfm::{FontSize, TfmError};
+pub use vf::{VfOp, VirtualFont};
