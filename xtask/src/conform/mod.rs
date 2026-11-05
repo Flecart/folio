@@ -6,6 +6,7 @@
 //! in [`metrics`] grade the document A/B/C/F. Design notes: tests/conformance/README.md.
 
 mod metrics;
+mod perf;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -47,6 +48,10 @@ struct Options {
     deny_regressions: bool,
     /// Run the oracle as the candidate too: validates the harness (expect all A).
     self_test: bool,
+    /// Speed/memory runs per engine per doc (0 = no perf phase).
+    perf_runs: usize,
+    /// Only the perf phase: no quality checks, no grades.
+    perf_only: bool,
     verbose: bool,
 }
 
@@ -67,6 +72,8 @@ fn parse_args(args: &[String]) -> Result<Options> {
         record: None,
         deny_regressions: false,
         self_test: false,
+        perf_runs: 3,
+        perf_only: false,
         verbose: false,
     };
     let mut it = args.iter();
@@ -95,10 +102,19 @@ fn parse_args(args: &[String]) -> Result<Options> {
             "--no-record" => o.record = Some(false),
             "--deny-regressions" => o.deny_regressions = true,
             "--self-test" => o.self_test = true,
+            "--perf-runs" => {
+                o.perf_runs = val(a, &mut it)?
+                    .parse()
+                    .map_err(|_| "bad --perf-runs value")?;
+            }
+            "--perf-only" => o.perf_only = true,
             "-v" | "--verbose" => o.verbose = true,
             s if s.starts_with('-') => return Err(format!("conform: unknown option `{s}`")),
             s => o.filters.push(s.to_string()),
         }
+    }
+    if o.perf_only && o.perf_runs == 0 {
+        return Err("--perf-only needs --perf-runs ≥ 1".into());
     }
     if o.cand.is_relative() {
         o.cand = root.join(&o.cand);
@@ -235,7 +251,7 @@ impl Oracle {
     fn identity(&self) -> String {
         let bin = match self {
             Oracle::Slimtex(p) => p.clone(),
-            Oracle::TexLive => util::which("pdflatex").unwrap_or_default(),
+            Oracle::TexLive => texlive_bin("pdflatex"),
         };
         let meta = std::fs::metadata(&bin).ok();
         let mtime = meta
@@ -249,16 +265,26 @@ impl Oracle {
     fn command(&self, cfg: &DocCfg) -> Command {
         let mut cmd = match self {
             Oracle::Slimtex(p) => Command::new(p),
-            Oracle::TexLive => Command::new(if cfg.fmt == "pdftex" {
+            Oracle::TexLive => Command::new(texlive_bin(if cfg.fmt == "pdftex" {
                 "pdftex"
             } else {
                 "pdflatex"
-            }),
+            })),
         };
         cmd.arg(format!("-fmt={}", cfg.fmt))
             .arg(format!("-progname={}", cfg.fmt))
             .arg("-interaction=nonstopmode");
         cmd
+    }
+}
+
+/// The real TeX Live engine: `/usr/bin/<name>` if present, else `<name>` from `PATH`.
+fn texlive_bin(name: &str) -> PathBuf {
+    let sys = Path::new("/usr/bin").join(name);
+    if sys.is_file() {
+        sys
+    } else {
+        util::which(name).unwrap_or_else(|| PathBuf::from(name))
     }
 }
 
@@ -309,19 +335,30 @@ fn prepare_workdir(wd: &Path, doc: &Doc, corpus: &Path) -> Result<()> {
 }
 
 /// Run the oracle's full build (runs + bibtex/biber/makeindex after the first run).
-fn run_oracle(oracle: &Oracle, doc: &Doc, wd: &Path, timeout: Duration) -> (Exit, f64) {
+/// Returns the last engine run's exit, the build's wall time and its peak RSS (KiB, max
+/// over every process of the build).
+fn run_oracle(
+    oracle: &Oracle,
+    doc: &Doc,
+    wd: &Path,
+    timeout: Duration,
+    meter: &perf::Meter,
+) -> (Exit, f64, Option<u64>) {
     let t = Instant::now();
+    let mut peak: Option<u64> = None;
     let tex = format!("{}.tex", doc.name);
     let mut exit = Exit::SpawnError("not run".into());
     for i in 0..doc.cfg.runs {
         let mut cmd = oracle.command(&doc.cfg);
         cmd.arg(&tex);
         det_env(&mut cmd, wd);
-        exit = util::run_with_timeout(
+        let (e, _, rss) = meter.run(
             &mut cmd,
             &wd.join(format!("oracle-run{}.out", i + 1)),
             timeout,
         );
+        exit = e;
+        peak = peak.max(rss);
         if matches!(exit, Exit::Timeout | Exit::SpawnError(_)) {
             break;
         }
@@ -340,16 +377,14 @@ fn run_oracle(oracle: &Oracle, doc: &Doc, wd: &Path, timeout: Duration) -> (Exit
                     let mut cmd = Command::new(argv[0]);
                     cmd.args(&argv[1..]);
                     det_env(&mut cmd, wd);
-                    let _ = util::run_with_timeout(
-                        &mut cmd,
-                        &wd.join(format!("{}.out", argv[0])),
-                        timeout,
-                    );
+                    let (_, _, rss) =
+                        meter.run(&mut cmd, &wd.join(format!("{}.out", argv[0])), timeout);
+                    peak = peak.max(rss);
                 }
             }
         }
     }
-    (exit, t.elapsed().as_secs_f64())
+    (exit, t.elapsed().as_secs_f64(), peak)
 }
 
 /// Diagnostics counted from the candidate's stderr/stdout: rustc-style lines
@@ -474,7 +509,13 @@ fn oracle_outputs(doc: &Doc, ctx: &Ctx) -> Result<OracleOut> {
     }
     let wd = ctx.out.join("work").join(&doc.name).join("oracle");
     prepare_workdir(&wd, doc, &ctx.corpus)?;
-    let (exit, secs) = run_oracle(&ctx.oracle, doc, &wd, ctx.opts.timeout);
+    let (exit, secs, _) = run_oracle(
+        &ctx.oracle,
+        doc,
+        &wd,
+        ctx.opts.timeout,
+        &perf::Meter::time_only(),
+    );
     let pdf = wd.join(format!("{}.pdf", doc.name));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let ex = if pdf.is_file() {
@@ -574,7 +615,13 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
     } else if let Err(e) = prepare_workdir(&wd, doc, &ctx.corpus) {
         (Exit::SpawnError(e), String::new())
     } else if ctx.opts.self_test {
-        let (exit, _) = run_oracle(&ctx.oracle, doc, &wd, ctx.opts.timeout);
+        let (exit, _, _) = run_oracle(
+            &ctx.oracle,
+            doc,
+            &wd,
+            ctx.opts.timeout,
+            &perf::Meter::time_only(),
+        );
         // TeX reports errors as `! …` lines, not SPEC §10 diagnostics; map the exit code.
         let log = if exit.code() == Some(0) {
             String::new()
@@ -864,7 +911,7 @@ pub fn main(args: &[String]) -> Result<()> {
     let opts = parse_args(args)?;
     let root = util::root();
     for tool in ["pdftotext", "mutool"] {
-        if util::which(tool).is_none() && (tool != "mutool" || opts.visual) {
+        if !opts.perf_only && util::which(tool).is_none() && (tool != "mutool" || opts.visual) {
             return Err(format!(
                 "required tool `{tool}` not found (poppler-utils / mupdf-tools)"
             ));
@@ -911,6 +958,116 @@ pub fn main(args: &[String]) -> Result<()> {
         opts,
     };
     let t0 = Instant::now();
+    let results = if ctx.opts.perf_only {
+        Vec::new()
+    } else {
+        quality_phase(&docs, &ctx)
+    };
+    let wall = t0.elapsed().as_secs_f64();
+    let levels = level_counts(&results);
+    if !ctx.opts.perf_only {
+        print_quality(&results, &ctx, wall, &levels);
+    }
+
+    // Perf phase: serial, after the (parallel) quality phase so runs don't compete.
+    let perf_json = if ctx.opts.perf_runs > 0 {
+        let meter = perf::Meter::probe(&ctx.out.join("perf"));
+        let rows = run_perf(&docs, &ctx, &meter);
+        let ref_desc = texlive_bin("pdflatex").display().to_string() + " (pdftex for fmt=pdftex)";
+        perf::print_table(&rows, ctx.opts.perf_runs, &meter, &ref_desc);
+        Some(perf::to_json(&rows, ctx.opts.perf_runs, &meter, &ref_desc))
+    } else {
+        None
+    };
+
+    // Full report (overwritten every run).
+    let report = json!({
+        "ts": util::iso8601(util::unix_now()),
+        "oracle": ctx.oracle.describe(),
+        "candidate": util::rel(&ctx.opts.cand),
+        "thresholds": { "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold, "lines": LINE_TOLERANCE, "dpi": DPI },
+        "docs": results.iter().map(|r| json!({
+            "doc": r.name,
+            "grade": r.grade.to_string(),
+            "checks": r.checks.iter().map(|(k, c)| ((*k).to_string(), json!({"pass": c.pass, "cell": c.cell, "detail": c.detail}))).collect::<serde_json::Map<_, _>>(),
+            "oracle_secs": r.oracle_secs, "oracle_cached": r.oracle_cached, "cand_secs": r.cand_secs, "note": r.note,
+        })).collect::<Vec<_>>(),
+        "perf": perf_json,
+    });
+    let report_path = out.join("report.json");
+    std::fs::write(
+        &report_path,
+        serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    println!("report: {}", util::rel(&report_path));
+
+    // History: one line per full-corpus run (subset runs only with --record).
+    let full = ctx.opts.filters.is_empty()
+        && ctx.opts.stress
+        && (ctx.opts.visual || ctx.opts.perf_only)
+        && !ctx.opts.self_test
+        && ctx.opts.cand == root.join("target/release/folio");
+    let record = ctx.opts.record.unwrap_or(full);
+    let hist = root.join("tests/conformance/history.jsonl");
+    // Compare grades with the last line that has them (perf-only lines don't).
+    let prev: Option<Value> = std::fs::read_to_string(&hist).ok().and_then(|t| {
+        t.lines()
+            .rev()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| v["grades"].is_object())
+    });
+    let regressions = match (&prev, ctx.opts.perf_only) {
+        (Some(p), false) => diff_history(p, &results),
+        _ => 0,
+    };
+    if record {
+        let mut line = json!({
+            "ts": util::iso8601(util::unix_now()),
+            "git": util::git_rev(),
+            "oracle": match &ctx.oracle { Oracle::Slimtex(_) => "slimtex", Oracle::TexLive => "pdflatex" },
+            "candidate": util::rel(&ctx.opts.cand),
+            "candidate_present": ctx.cand_ok,
+            "subset": !full,
+            "docs": docs.len(),
+            "wall_secs": (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+        });
+        if ctx.opts.perf_only {
+            line["perf_only"] = Value::Bool(true);
+        } else {
+            line["levels"] = json!(levels);
+            line["thresholds"] =
+                json!({ "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold });
+            line["grades"] = results
+                .iter()
+                .map(|r| (r.name.clone(), Value::from(r.grade.to_string())))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+        }
+        if let Some(p) = perf_json {
+            line["perf"] = p;
+        }
+        if let Some(dir) = hist.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&hist)
+            .map_err(|e| format!("{}: {e}", hist.display()))?;
+        writeln!(f, "{line}").map_err(|e| e.to_string())?;
+        println!("history: appended to {}", util::rel(&hist));
+    } else {
+        println!("history: not recorded (--no-record, subset, self-test or custom --cand; --record forces)");
+    }
+    if ctx.opts.deny_regressions && regressions > 0 {
+        return Err(format!("{regressions} document(s) regressed"));
+    }
+    Ok(())
+}
+
+/// The quality checks, `jobs` documents in parallel.
+fn quality_phase(docs: &[Doc], ctx: &Ctx) -> Vec<DocResult> {
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<Option<DocResult>>> = Mutex::new(vec![None; docs.len()]);
     std::thread::scope(|s| {
@@ -918,7 +1075,7 @@ pub fn main(args: &[String]) -> Result<()> {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(doc) = docs.get(i) else { break };
-                let r = process(doc, &ctx);
+                let r = process(doc, ctx);
                 eprintln!("  {} {}", r.grade, r.name);
                 if let Ok(mut v) = results.lock() {
                     v[i] = Some(r);
@@ -926,16 +1083,16 @@ pub fn main(args: &[String]) -> Result<()> {
             });
         }
     });
-    let results: Vec<DocResult> = results
-        .into_inner()
-        .map_err(|_| "worker panicked")?
-        .into_iter()
-        .flatten()
-        .collect();
-    let wall = t0.elapsed().as_secs_f64();
+    // A poisoned lock means a worker panicked; keep whatever finished.
+    let v = match results.into_inner() {
+        Ok(v) => v,
+        Err(p) => p.into_inner(),
+    };
+    v.into_iter().flatten().collect()
+}
 
-    print!("{}", table(&results));
-    let levels = level_counts(&results);
+fn print_quality(results: &[DocResult], ctx: &Ctx, wall: f64, levels: &BTreeMap<String, usize>) {
+    print!("{}", table(results));
     let graded = results.iter().filter(|r| r.grade != '-').count().max(1);
     let at_least = |min: i32| {
         results
@@ -956,7 +1113,7 @@ pub fn main(args: &[String]) -> Result<()> {
         pct(levels["A"]),
     );
     if ctx.opts.verbose {
-        for r in &results {
+        for r in results {
             println!("\n=== {} ({})", r.name, r.grade);
             for (k, c) in &r.checks {
                 println!(
@@ -967,74 +1124,71 @@ pub fn main(args: &[String]) -> Result<()> {
             }
         }
     }
+}
 
-    // Full report (overwritten every run).
-    let report = json!({
-        "ts": util::iso8601(util::unix_now()),
-        "oracle": ctx.oracle.describe(),
-        "candidate": util::rel(&ctx.opts.cand),
-        "thresholds": { "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold, "lines": LINE_TOLERANCE, "dpi": DPI },
-        "docs": results.iter().map(|r| json!({
-            "doc": r.name,
-            "grade": r.grade.to_string(),
-            "checks": r.checks.iter().map(|(k, c)| ((*k).to_string(), json!({"pass": c.pass, "cell": c.cell, "detail": c.detail}))).collect::<serde_json::Map<_, _>>(),
-            "oracle_secs": r.oracle_secs, "oracle_cached": r.oracle_cached, "cand_secs": r.cand_secs, "note": r.note,
-        })).collect::<Vec<_>>(),
-    });
-    let report_path = out.join("report.json");
-    std::fs::write(
-        &report_path,
-        serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    println!("report: {}", util::rel(&report_path));
-
-    // History: one line per full-corpus run (subset runs only with --record).
-    let full = ctx.opts.filters.is_empty()
-        && ctx.opts.stress
-        && ctx.opts.visual
-        && !ctx.opts.self_test
-        && ctx.opts.cand == root.join("target/release/folio");
-    let record = ctx.opts.record.unwrap_or(full);
-    let hist = root.join("tests/conformance/history.jsonl");
-    let prev: Option<Value> = std::fs::read_to_string(&hist).ok().and_then(|t| {
-        t.lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .and_then(|l| serde_json::from_str(l).ok())
-    });
-    let regressions = prev.as_ref().map_or(0, |p| diff_history(p, &results));
-    if record {
-        let line = json!({
-            "ts": util::iso8601(util::unix_now()),
-            "git": util::git_rev(),
-            "oracle": match &ctx.oracle { Oracle::Slimtex(_) => "slimtex", Oracle::TexLive => "pdflatex" },
-            "candidate": util::rel(&ctx.opts.cand),
-            "candidate_present": ctx.cand_ok,
-            "subset": !full,
-            "docs": results.len(),
-            "levels": levels,
-            "thresholds": { "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold },
-            "wall_secs": (wall * 10.0).round() / 10.0,
-            "grades": results.iter().map(|r| (r.name.clone(), Value::from(r.grade.to_string()))).collect::<serde_json::Map<_, _>>(),
-        });
-        if let Some(dir) = hist.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+/// Speed and memory: reference = real TeX Live (never slimtex), candidate = folio
+/// (or slimtex under `--self-test`). One document at a time; see `perf.rs`.
+fn run_perf(docs: &[Doc], ctx: &Ctx, meter: &perf::Meter) -> Vec<perf::PerfRow> {
+    let n = ctx.opts.perf_runs;
+    let reference = Oracle::TexLive;
+    let mut rows = Vec::new();
+    for doc in docs {
+        let base = ctx.out.join("perf").join(&doc.name);
+        let pdf_name = format!("{}.pdf", doc.name);
+        let mut note = None;
+        let mut ref_samples = Vec::new();
+        for _ in 0..n {
+            let wd = base.join("ref");
+            if let Err(e) = prepare_workdir(&wd, doc, &ctx.corpus) {
+                note = Some(e);
+                break;
+            }
+            let (exit, secs, rss) = run_oracle(&reference, doc, &wd, ctx.opts.timeout, meter);
+            if matches!(exit, Exit::Timeout | Exit::SpawnError(_)) {
+                note = Some(format!("ref {}", exit.describe()));
+                break;
+            }
+            ref_samples.push(perf::Sample { secs, rss_kb: rss });
         }
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&hist)
-            .map_err(|e| format!("{}: {e}", hist.display()))?;
-        writeln!(f, "{line}").map_err(|e| e.to_string())?;
-        println!("history: appended to {}", util::rel(&hist));
-    } else {
-        println!("history: not recorded (--no-record, subset, self-test or custom --cand; --record forces)");
+        let mut cand_samples = Vec::new();
+        let mut valid = ctx.cand_ok;
+        if ctx.cand_ok {
+            for _ in 0..n {
+                let wd = base.join("cand");
+                if let Err(e) = prepare_workdir(&wd, doc, &ctx.corpus) {
+                    note = Some(e);
+                    valid = false;
+                    break;
+                }
+                let (exit, secs, rss) = if ctx.opts.self_test {
+                    run_oracle(&ctx.oracle, doc, &wd, ctx.opts.timeout, meter)
+                } else {
+                    let mut cmd = Command::new(&ctx.opts.cand);
+                    cmd.arg(format!("{}.tex", doc.name));
+                    det_env(&mut cmd, &wd);
+                    meter.run(&mut cmd, &wd.join("cand.out"), ctx.opts.timeout)
+                };
+                let has_pdf = wd.join(&pdf_name).is_file();
+                let ok_exit =
+                    exit.code() == Some(0) || (doc.cfg.expect_fail && exit.code() == Some(1));
+                valid &= ok_exit && has_pdf;
+                if matches!(exit, Exit::Timeout | Exit::SpawnError(_)) {
+                    note.get_or_insert(format!("cand {}", exit.describe()));
+                    break;
+                }
+                cand_samples.push(perf::Sample { secs, rss_kb: rss });
+            }
+        }
+        eprintln!("  perf {}", doc.name);
+        rows.push(perf::PerfRow {
+            name: doc.name.clone(),
+            reference: perf::median(&ref_samples),
+            cand: perf::median(&cand_samples),
+            cand_valid: valid && !cand_samples.is_empty(),
+            note,
+        });
     }
-    if ctx.opts.deny_regressions && regressions > 0 {
-        return Err(format!("{regressions} document(s) regressed"));
-    }
-    Ok(())
+    rows
 }
 
 #[cfg(test)]

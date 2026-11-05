@@ -35,6 +35,7 @@ Commands:
         [--oracle BIN] [--cand BIN] [--no-build] [-j N] [--no-stress] [--no-visual]
         [--text-threshold R] [--ssim S] [--timeout SECS] [--refresh-oracle]
         [--record|--no-record] [--self-test] [--deny-regressions] [-v|--verbose]
+        [--perf-runs N (default 3, 0 = off)] [--perf-only]
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
   bench [ARGS..]         run criterion benches, store + diff a summary

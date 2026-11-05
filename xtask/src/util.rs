@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Errors are plain messages: xtask prints them and exits non-zero.
 pub type Result<T, E = String> = std::result::Result<T, E>;
@@ -93,27 +93,45 @@ impl Exit {
 }
 
 /// Run `cmd` with stdout+stderr redirected to `log`, killing it after `timeout`.
+///
+/// The calling thread blocks in `wait()` (no polling), so a stopwatch around this call
+/// measures the child's wall time without poll-interval error. A watchdog thread kills
+/// the child's whole process group on timeout, which also reaches grandchildren such as
+/// the engine under a `/usr/bin/time` wrapper.
 pub fn run_with_timeout(cmd: &mut Command, log: &Path, timeout: Duration) -> Exit {
     let (out, err) = match File::create(log).and_then(|f| Ok((f.try_clone()?, f))) {
         Ok(p) => p,
         Err(e) => return Exit::SpawnError(format!("cannot create {}: {e}", log.display())),
     };
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     let mut child = match cmd.stdin(Stdio::null()).stdout(out).stderr(err).spawn() {
         Ok(c) => c,
         Err(e) => return Exit::SpawnError(e.to_string()),
     };
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Exit::Status(status),
-            Ok(None) if start.elapsed() > timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Exit::Timeout;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Exit::SpawnError(e.to_string()),
+    let pid = child.id();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let watchdog = std::thread::spawn(move || {
+        if done_rx.recv_timeout(timeout) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            // Negative pid = the process group created by `process_group(0)` above.
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &format!("-{pid}")])
+                .stderr(Stdio::null())
+                .status();
+            return true;
         }
+        false
+    });
+    let status = child.wait();
+    let _ = done_tx.send(());
+    let timed_out = watchdog.join().unwrap_or(false);
+    match status {
+        _ if timed_out => Exit::Timeout,
+        Ok(s) => Exit::Status(s),
+        Err(e) => Exit::SpawnError(e.to_string()),
     }
 }
 

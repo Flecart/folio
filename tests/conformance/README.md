@@ -10,7 +10,8 @@ cargo xtask conform -v              # per-check details
 Options: `--oracle BIN`, `--cand BIN` (default `target/release/folio`, built first
 unless `--no-build`), `-j N`, `--no-stress`, `--no-visual`, `--text-threshold R`
 (default 0.98), `--ssim S` (default 0.95), `--timeout SECS` (default 300),
-`--refresh-oracle`, `--record`/`--no-record`, `--deny-regressions`.
+`--refresh-oracle`, `--record`/`--no-record`, `--deny-regressions`, `--perf-runs N`
+(default 3, 0 disables the perf phase), `--perf-only` (perf phase only, no grades).
 
 Implementation: `xtask/src/conform/` (`mod.rs` runs the engines, caches and reports;
 `metrics.rs` holds the checks as pure, unit-tested functions).
@@ -90,6 +91,35 @@ invalidates only the affected entries. Stale entries for the same doc are delete
 run only runs the candidate and the comparison. Use `--refresh-oracle` to force a rebuild.
 The `oracle s` column shows the oracle time, with a `c` suffix when it came from cache.
 
+## Speed and memory vs pdflatex
+
+After the quality checks, a perf phase (`xtask/src/conform/perf.rs`) builds every doc
+`--perf-runs` times (default 3) with the **reference**, the real TeX Live
+`/usr/bin/pdflatex` (`pdftex` for `fmt=pdftex` docs). It never uses slimtex here, because
+slimtex is a separate engine; slimtex stays the oracle for the correctness checks. The
+**candidate** gets the same number of runs. The runs are fresh and uncached, one doc at a
+time, so runs don't compete for cores.
+
+- **What's timed.** For the reference, a "build" is the doc's whole sequence: every
+  engine run plus bibtex/biber/makeindex. For the candidate it's a single invocation,
+  because folio converges internally (SPEC §7). The time is wall-clock; the calling
+  thread blocks in `wait()`, so there's no polling error. The median over runs is reported.
+- **Peak RSS.** `ru_maxrss` from `wait4`, via GNU `/usr/bin/time -f %M`. The build's peak
+  is the max over its processes, and the median over runs is reported. Linux carries
+  `ru_maxrss` across `execve`, so forking directly from xtask could report xtask's own
+  size (the slimtex bench.py pitfall). `/usr/bin/time` is a ~1 MB process that does the
+  fork/exec itself. Its floor is measured on `/bin/true` at startup and printed as
+  `rss floor` (1.1 MB on croco). Without GNU time, RSS shows `-`.
+- **Table.** Per doc: ref s, cand s, speedup (ref/cand), ref MB, cand MB, ratio
+  (cand/ref). Totals give the summed reference time, and, over the docs where the
+  candidate exited 0 and wrote a PDF on every run, the summed times, the total speedup,
+  the **geomean speedup**, the candidate's peak RSS and the geomean RSS ratio. Docs the
+  candidate doesn't build are marked `*` and left out of the aggregates, because timing
+  a binary that does nothing is meaningless.
+- The numbers go into report.json and into the history line as `perf`.
+- `--self-test --perf-only` measures slimtex against pdflatex. That's a sanity check:
+  slimtex is about 1.5x faster at about 2.3x the RSS.
+
 ## History
 
 A full-corpus run (no doc filter, stress docs and visual check included, default
@@ -99,10 +129,16 @@ candidate, not `--self-test`) appends one JSON line to `tests/conformance/histor
 {"ts":"2026-11-05T11:20:00Z","git":"abc1234-dirty","oracle":"slimtex",
  "candidate":"target/release/folio","candidate_present":true,
  "subset":false,"docs":28,"levels":{"A":0,"B":0,"C":0,"F":28,"-":0},
- "thresholds":{"text":0.98,"ssim":0.95},"wall_secs":7.6,"grades":{"01_plain_hello":"F",...}}
+ "thresholds":{"text":0.98,"ssim":0.95},"wall_secs":7.6,"grades":{"01_plain_hello":"F",...},
+ "perf":{"reference":"/usr/bin/pdflatex ...","runs":3,"rss_floor_kb":1120,
+         "totals":{"ref_secs":44.8,"ref_peak_kb":93632,"cand_valid_docs":0,"geomean_speedup":null,...},
+         "docs":{"04_amsmath":{"ref_s":1.187,"ref_rss_kb":69760,"cand_s":0.004,"cand_rss_kb":1920,"cand_valid":false},...}}}
 ```
 
-Every run (recorded or not) prints the grade changes against the last recorded line:
+A `--perf-only` full run is recorded too, with `"perf_only":true` and no grades. The
+grade diff always compares against the last line that has grades.
+
+Every run (recorded or not) prints the grade changes against the last recorded line with grades:
 `+ doc F→C` (newly passing) and `- REGRESSED doc B→C`. Use `--deny-regressions` to make
 regressions fail the run. Commit history.jsonl together with the change that moved the
 numbers. The full per-check report of the latest run is in `target/conform/report.json`.
