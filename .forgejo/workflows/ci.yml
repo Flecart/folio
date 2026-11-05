@@ -23,9 +23,6 @@ jobs:
       image: rust:1.86-bookworm
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
-      # slimtex is a private GitHub repo pinned by rev (ADR-0004). This runner needs a
-      # credential for it (e.g. a git insteadOf with a read-only token, as in
-      # .github/workflows/ci.yml); GitHub Actions is the primary CI.
       - name: TeX Live
         # `cargo xtask ci` runs the tests with FOLIO_REQUIRE_TEXLIVE=1, so every TFM, PK,
         # .bst and pattern file a test needs must be here, or the test fails (R5).
@@ -77,9 +74,9 @@ jobs:
           key: conform-${{ hashFiles('Cargo.lock', 'tests/corpus/**') }}
           restore-keys: conform-
       - name: cargo xtask conform
-        # Oracle falls back to pdflatex when ../slimtex is absent; Debian bookworm ships
-        # TeX Live 2022, not slimtex's 2023 pdfTeX, so grades can differ slightly from local
-        # runs and --deny-regressions is not used here. --no-record: history.jsonl is
+        # The oracle is TeX Live's pdflatex (ADR-0011); Debian bookworm ships TeX Live 2022,
+        # not 2023 as locally, so grades can differ slightly from local runs and
+        # --deny-regressions is not used here. --no-record: history.jsonl is
         # committed by developers, not by the runner.
         run: cargo xtask conform --no-record
       - uses: https://data.forgejo.org/actions/upload-artifact@v3 # v4 is not supported by Forgejo

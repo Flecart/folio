@@ -1,5 +1,6 @@
 # ADR-0004: Consuming slimtex crates
-Status: accepted (2026-11-05)
+Status: superseded by ADR-0011 (2026-11-05): folio no longer depends on slimtex. Kept for
+the history of the alpha.1 build.
 
 **Decision.**
 - folio depends on `slimtex-kpse`, `slimtex-fonts` and `slimtex-images` through a git dependency pinned to a `rev`.

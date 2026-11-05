@@ -1,0 +1,58 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class llncs 10pt []
+Space
+Space
+Space
+Space
+TitleBlock(TitleData { title: Some([Text("An"), Space, Text("LNCS"), Space, Text("Paper")]), authors: [[Text("Ada"), Space, Text("Lovelace"), Group([Text("1")]), Space], [Text("Charles"), Space, Text("Babbage"), Group([Text("2")])]], date: None, thanks: [], affils: [(18446744073709551615, [Text("Analytical"), Space, Text("Engines"), Space, Text("Ltd."), Space, Text("Difference"), Space, Text("Engines")])], abstract_body: None, keywords: None })
+Abstract:
+  Text "Short"
+  Space
+  Text "abstract"
+  Space
+  Text "text."
+Space
+Heading 1 Some("1") "Introduction"
+Space
+Text "Body"
+Space
+Text "text"
+Space
+Text "with"
+Space
+Text "a"
+Space
+Text "footnote."
+Footnote 1:
+  Text "The"
+  Space
+  Text "note."
+Space
+Heading 2 Some("1.1") "Details"
+Space
+Text "More."
+Space
+Heading 3 Some("1.1.1") "Run-in"
+Space
+Text "Text"
+Space
+Text "after"
+Space
+Text "a"
+Space
+Text "run-in"
+Space
+Text "heading."
+Space
+Float Figure []:
+  Rule { raise: None, width: LengthExpr("2cm"), height: LengthExpr("1cm") }
+  ParBreak
+  Anchor("@a4")
+  Caption "Fig. 1" "A figure"
+Space
+toc Contents 1 "1" "Introduction"
+toc Contents 2 "1.1" "Details"
+toc Contents 3 "1.1.1" "Run-in"
+toc Figures 1 "1" "A figure"

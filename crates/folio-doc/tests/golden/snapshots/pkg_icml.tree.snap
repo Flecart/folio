@@ -1,0 +1,185 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages algorithm,algorithmic,caption,fancyhdr,icml2026,natbib,stfloats,todonotes,url,xcolor
+Space
+Columns(2):
+  Space
+  PageStyle { style: "plain", this_page: true }
+  ParBreak
+  VSpace { len: LengthExpr("4.98pt"), star: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("1pt") }
+  VSpace { len: LengthExpr("0.25in"), star: false }
+  Group:
+    Par(Centering)
+    Font(Size(Large2))
+    Font(Series(Bold))
+    SetLength { name: "baselineskip", value: LengthExpr("18pt"), add: false }
+    Text "An"
+    Space
+    Text "ICML"
+    Space
+    Text "Paper"
+    ParBreak
+  VSpace { len: LengthExpr("0.22in"), star: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("1pt") }
+  VSpace { len: LengthExpr("0.3in"), star: false }
+  Space
+  Space
+  ParBreak
+  Group:
+    Par(Centering)
+    SetLength { name: "parskip", value: LengthExpr("0pt"), add: false }
+    Space
+    Group:
+      Font(Series(Bold))
+      Text "Anonymous"
+      Space
+      Text "Authors"
+    Kern(LengthExpr("0.16667em"))
+    Box Sup:
+      Text "1"
+      Kern(LengthExpr("0.16667em"))
+    Space
+    Space
+    Space
+    ParBreak
+  Space
+  Space
+  Space
+  Space
+  ParBreak
+  VSkip { len: LengthExpr("0.3in"), add: false }
+  Space
+Space
+Footnote :
+  Box Sup:
+    Text "1"
+  Text "Anonymous"
+  Space
+  Text "Institution,"
+  Space
+  Text "Anonymous"
+  Space
+  Text "City,"
+  Space
+  Text "Anonymous"
+  Space
+  Text "Region,"
+  Space
+  Text "Anonymous"
+  Space
+  Text "Country"
+  Text "."
+  Space
+  Text "Correspondence"
+  Space
+  Text "to:"
+  Space
+  Text "Anonymous"
+  Space
+  Text "Author"
+  Space
+  Text "\u{f03c}anon.email@domain.com\u{f03e}"
+  Text "."
+  LineBreak { space: None, star: false }
+  Text "Preliminary"
+  Space
+  Text "work."
+  Space
+  Text "Under"
+  Space
+  Text "review"
+  Space
+  Text "by"
+  Space
+  Text "the"
+  Space
+  Text "International"
+  Space
+  Text "Conference"
+  Space
+  Text "on"
+  Space
+  Text "Machine"
+  Space
+  Text "Learning"
+  Space
+  Text "(ICML)."
+  Space
+  Text "Do"
+  Space
+  Text "not"
+  Space
+  Text "distribute."
+Space
+Abstract:
+  Text "A"
+  Space
+  Text "short"
+  Space
+  Text "abstract."
+Space
+Heading 1 Some("1") "Introduction"
+Space
+Text "Body"
+Space
+Text "text."
+Space
+Float Figure [b]:
+  Rule { raise: None, width: LengthExpr("4cm"), height: LengthExpr("1cm") }
+  ParBreak
+  Anchor("@a2")
+  Caption "Figure 1" "A wide figure"
+Space
+Group:
+  ParBreak
+  Anchor("@a3")
+  Caption "Figure 2" "An algorithm"
+  ParBreak
+  Group:
+    Space
+    ParBreak
+    NoIndent
+    Math display=false nodes=3
+    Space
+    ParBreak
+    NoIndent
+    Group:
+      Font(Series(Bold))
+      Text "for"
+    Space
+    Math display=false nodes=3
+    Space
+    Text "to"
+    Space
+    Math display=false nodes=1
+    Space
+    Group:
+      Font(Series(Bold))
+      Text "do"
+    ParBreak
+    NoIndent
+    Math display=false nodes=5
+    ParBreak
+    NoIndent
+    Group:
+      Font(Series(Bold))
+      Text "end"
+      Space
+      Text "for"
+    Space
+    ParBreak
+    NoIndent
+    Group:
+      Font(Series(Bold))
+      Text "return"
+    Space
+    Math display=false nodes=1
+    Space
+  ParBreak
+Space
+toc Contents 1 "1" "Introduction"
+toc Figures 1 "1" "A wide figure"
+toc Figures 1 "2" "An algorithm"

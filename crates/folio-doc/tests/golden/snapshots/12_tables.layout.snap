@@ -1,8 +1,9 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 274
 ---
 pages 2 iterations 2 converged true
-page 1 lines 45 text 4ceeee09762ca72e
+page 1 lines 45 text d5966263e66ade07
   first "Table 1: Booktabs"
   last  "1"
 page 2 lines 24 text 79ce942c7aa84ead

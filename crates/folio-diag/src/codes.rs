@@ -345,11 +345,10 @@ codes! {
     /// §9.3: the document needs the fallback engine, which needs TeX Live.
     FALLBACK_UNAVAILABLE = ("W0802", Warning, "fallback engine unavailable",
         "The document uses constructs outside folio's language (SPEC §9.3) and \
-         `--fallback=auto` would compile it with slimtex, but slimtex needs a TeX Live \
-         installation (its `pdflatex.fmt` format and `texmf.cnf`) or the slimtex binary, \
-         and one was not found. Folio compiles the document natively instead, skipping \
-         those constructs. Install TeX Live (`texlive-latex-base`) and slimtex to enable \
-         the fallback, or pass `--fallback=never` to silence this warning.");
+         `--fallback=auto` would hand it to an installed `pdflatex` (or `pdftex` for plain \
+         TeX), but none was found on `PATH`. Folio compiles the document natively instead, \
+         skipping those constructs. Install TeX Live (`texlive-latex-base`) to enable the \
+         fallback, or pass `--fallback=never` to silence this warning.");
 
     // ---- E09xx: internal errors (folio bugs, never the document's fault) -----------
     /// SPEC §10: an internal inconsistency, e.g. a stage reported a code that is not

@@ -290,6 +290,7 @@ MultiCols:
   Space
   Text "jump."
   Space
+  ColumnBreak
   Text "The"
   Space
   Text "quick"

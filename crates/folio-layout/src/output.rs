@@ -47,6 +47,9 @@ pub struct PageLayout {
     pub ragged_bottom: bool,
     /// `\skip\footins`.
     pub footins_skip: Glue,
+    /// The width of `\footnoterule` (`None`: LaTeX's 2in; zero: an empty rule, as
+    /// `IEEEtran`'s).
+    pub footnote_rule: Option<Scaled>,
 }
 
 impl PageLayout {
@@ -65,6 +68,7 @@ impl PageLayout {
             foot_skip: Scaled::pt(30),
             ragged_bottom: true,
             footins_skip: Glue::new(Scaled::pt(9), Scaled::pt(4), Scaled::pt(2)),
+            footnote_rule: None,
         }
     }
 }
@@ -80,6 +84,22 @@ fn quiet() -> PackParams {
         badness: INF_BAD,
         fuzz: Scaled::MAX_DIMEN,
         overfull_rule: Scaled::ZERO,
+    }
+}
+
+/// A class's `\footnoterule` of `width` (`\kern-3pt \hrule width w \kern2.6pt`);
+/// nothing for a zero width.
+pub fn footnote_rule_of(width: Option<Scaled>) -> NodeList {
+    match width {
+        None => footnote_rule(),
+        Some(w) if w == Scaled::ZERO => Vec::new(),
+        Some(w) => {
+            let mut r = footnote_rule();
+            if let Some(Node::Rule(rule)) = r.get_mut(1) {
+                rule.width = Some(w);
+            }
+            r
+        }
     }
 }
 
@@ -115,7 +135,7 @@ pub fn compose_page(page: Page, layout: &PageLayout, head: NodeList, foot: NodeL
     let mut col_depth = body.depth;
     if let Some(fn_box) = inserts.remove(&FOOTINS) {
         col.push(Node::glue(layout.footins_skip));
-        col.extend(footnote_rule());
+        col.extend(footnote_rule_of(layout.footnote_rule));
         col_depth = fn_box.depth;
         col.extend(fn_box.list);
     }

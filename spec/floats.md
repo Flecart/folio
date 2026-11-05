@@ -7,7 +7,7 @@ Status: **implemented** (P3, `crates/folio-doc/src/typeset/pages.rs`; tests
 `\@tryfcolumn`, `\@makefcolumn`, `\@doclearpage`, `\@makecol`, `\@cflt`, `\@cflb`) and
 restates its behaviour as explicit, deterministic steps over explicit state. Where LaTeX's
 behaviour depends on how the output routine happened to be triggered, the rule below
-names the observable condition instead. Two-column floats (`figure*`) are §F.9.
+names the observable condition instead. Two-column output and double-column floats (`figure*`) are §F.9.
 
 ## F.1 Parameters
 
@@ -214,10 +214,45 @@ the float environment was read (§5.4), so numbering never depends on placement.
 
 ## F.9 Two-column floats (`figure*`, `table*`)
 
-They use only `t` and `p` (`\@dbltopnum` = `dbltopnumber`, `\dbltopfraction`,
-`\dblfloatpagefraction`, `\dblfloatsep`, `\dbltextfloatsep`) and are placed at the top
-of the *next* page at the earliest; the algorithm is §F.5/§F.6 with these parameters,
-applied when a page (both columns) starts.
+In two-column mode (SPEC §6.3 item 5) every column is a page of this algorithm with
+`colht` = `\@colht` of its page, and the floats of a kind share one order whatever their
+width: a single-column float and a `figure*` of the same kind block each other
+(`\@bitor` on the one `\@deferlist`). A float has a *width* (`\@testwrongwidth`:
+LaTeX marks double-column boxes with depth 1sp); §F.4–§F.6 never place a double-column
+float, and the double-column steps below never place a single-column one.
+
+Parameters: `dbltopnumber` (2), `\dbltopfraction` (0.7), `\dblfloatpagefraction` (0.5),
+`\dblfloatsep`, `\dbltextfloatsep` (as `\floatsep`/`\textfloatsep`), `\@dblfpsep` = `\@fpsep`.
+
+- **Reading** (`\end@dblfloat`): a double-column float is always deferred; its default
+  specifier is `tp`, and `h` is ignored.
+- **Starting a page** (`\@outputdblcol` → `\@dblfloatplacement` + `\@startdblcolumn`),
+  after the second column of a page has been output, with `colht := \textheight`:
+
+  ```
+  dbltopnum := dbltopnumber; dbltoproom := dbltopfraction × colht
+  dbltextmin := colht − dbltoproom
+  if try_float_page over deferlist with the double-column floats, colht = \textheight,
+     fpmin = dblfloatpagefraction × \textheight: output that page, repeat
+  else for F in deferlist (in order): add_to_dbl(F), else re-defer F
+  ```
+
+  `add_to_dbl(F)` (`\@addtodblcol`): `F` must be double-column, have `t`, and
+  `relax(F, dbltopnum) > 0`; it fits if `dbltoproom > ht(F)`, or for `!` if
+  `dbltoproom + dbltextmin > ht(F)`; it must not be `blocked` by the floats re-deferred so
+  far. Then, with `sep` = `dbltextfloatsep` for the first and `dblfloatsep` for the others,
+  `dbltoproom −= ht(F) + sep`, `colht −= ht(F) + sep` (both columns of the page get
+  shorter), `dbltopnum −= 1`, and `F` joins the page's `dbltoplist`.
+- Then each column starts with §F.5 (`\@floatplacement` uses the reduced `colht`), and
+  a float column (§F.6) made there is a column of the page, not a page.
+- **Composition** (`\@combinedblfloats`): `\vbox to \textheight{F1 dblfloatsep F2 ..
+  Fk dblfloatsep −dblfloatsep dbltextfloatsep [columns]}`; a `\twocolumn[top]` box is the
+  first element (`\@topnewpage` puts it on `dbltoplist` with `dbltopnum := −1`).
+- **Clearing** (`\@doclearpage`): the column's top and bottom floats return to the
+  deferred list and single-column float columns are made (§F.7); if the page's second
+  column is empty it is output empty; then `deferlist := dbltoplist ++ deferlist` and
+  pages of double-column floats are made (`make_float_page`, double-column floats only)
+  until none is left.
 
 ## F.10 Determinism notes (choices made explicit)
 
@@ -250,8 +285,8 @@ applied when a page (both columns) starts.
    in the `empty` style.
 6. `H` floats and floats inside boxes (minipage, parbox) are set in place with
    `\intextsep` above and below.
-7. `figure*`/`table*` are treated as `figure`/`table` while two-column output is not
-   supported (§F.9 is not implemented yet).
+7. `figure*`/`table*` are treated as `figure`/`table` in one-column mode, as LaTeX's
+   `\@dblfloat` does; in two-column mode they follow §F.9.
 8. (P5e) The parameters of §F.1 are read from the preamble: `\renewcommand{\topfraction}`
    (and `\bottomfraction`, `\textfraction`, `\floatpagefraction`) as decimal factors
    scanned like TeX's `0.7\@colht` (`round_decimals`, then `nx_plus_y`),

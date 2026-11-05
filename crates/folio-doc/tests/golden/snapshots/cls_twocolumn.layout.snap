@@ -1,0 +1,13 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 3 iterations 2 converged true
+page 1 lines 87 text 18729c3879fc72f2
+  first "Top matter across both columns"
+  last  "1"
+page 2 lines 11 text 197ef48b8cfcd5e7
+  first "Figure 1: A double-column float"
+  last  "2"
+page 3 lines 3 text 1474e22ee5106b90
+  first "2 Two"
+  last  "3"

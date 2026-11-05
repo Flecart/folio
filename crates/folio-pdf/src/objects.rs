@@ -1,19 +1,21 @@
 //! The PDF object writer: indirect objects, object streams and the
 //! cross-reference stream (PDF 1.5, SPEC §8).
 //!
-//! The byte-level interface mirrors pdfTeX's `pdf_begin_dict`/
-//! `pdf_begin_stream`/... procedures so that `slimtex-fonts` and
-//! `slimtex-images` can write into it through their writer traits.
+//! Streams are compressed with zlib-format Flate (`miniz_oxide`).
 
-use slimtex_images::deflate::zlib_compress;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+/// zlib-format Flate compression of `data` at `level` (1–9).
+pub(crate) fn zlib_compress(data: &[u8], level: i32) -> Vec<u8> {
+    miniz_oxide::deflate::compress_to_vec_zlib(data, level.clamp(1, 9) as u8)
+}
 
 /// One finished object: its body without `N 0 obj`/`endobj`.
 #[derive(Debug, Clone)]
 struct Obj {
     body: Vec<u8>,
-    /// May go into an object stream (pdfTeX's `pdf_os_level > 0`, no stream).
+    /// May go into an object stream (not a stream itself).
     compressible: bool,
 }
 
@@ -22,13 +24,6 @@ struct Obj {
 pub(crate) struct Objects {
     next: i32,
     objs: BTreeMap<i32, Obj>,
-    cur: Option<(i32, Vec<u8>, i32)>,
-    is_stream: bool,
-    last_byte: u8,
-    zipping: bool,
-    zbuf: Vec<u8>,
-    length_offset: Option<usize>,
-    save_offset: usize,
     /// zlib level (0 = no compression).
     pub compress_level: i32,
     /// Put small objects into object streams.
@@ -40,13 +35,6 @@ impl Objects {
         Objects {
             next: 1,
             objs: BTreeMap::new(),
-            cur: None,
-            is_stream: false,
-            last_byte: 0,
-            zipping: false,
-            zbuf: Vec::new(),
-            length_offset: None,
-            save_offset: 0,
             compress_level,
             object_streams,
         }
@@ -56,22 +44,6 @@ impl Objects {
         let n = self.next;
         self.next += 1;
         n
-    }
-
-    fn push(&mut self, b: &[u8]) {
-        if self.zipping {
-            self.zbuf.extend_from_slice(b);
-        } else if let Some((_, buf, _)) = &mut self.cur {
-            buf.extend_from_slice(b);
-        }
-    }
-
-    fn finish(&mut self) {
-        if let Some((n, body, level)) = self.cur.take() {
-            let compressible = level > 0 && !self.is_stream;
-            self.objs.insert(n, Obj { body, compressible });
-        }
-        self.is_stream = false;
     }
 
     /// Adds a complete non-stream object (e.g. `<< /Type /Page ... >>`).
@@ -97,7 +69,6 @@ impl Objects {
         } else {
             (data.to_vec(), "")
         };
-        let _ = write!(String::new(), "{filter}");
         body.extend_from_slice(
             format!("<< {dict} {filter}/Length {} >>\nstream\n", data.len()).as_bytes(),
         );
@@ -226,117 +197,5 @@ impl Objects {
             m.update(&o.body);
         }
         m.finish()
-    }
-}
-
-impl slimtex_fonts::PdfWriter for Objects {
-    fn new_objnum(&mut self) -> i32 {
-        self.alloc()
-    }
-    fn begin_obj(&mut self, objnum: i32, os_level: i32) {
-        self.finish();
-        self.cur = Some((objnum, Vec::new(), os_level));
-    }
-    fn end_obj(&mut self) {
-        self.finish();
-    }
-    fn begin_dict(&mut self, objnum: i32, os_level: i32) {
-        self.finish();
-        self.cur = Some((objnum, b"<<\n".to_vec(), os_level));
-    }
-    fn end_dict(&mut self) {
-        self.push(b">>\n");
-        self.finish();
-    }
-    fn begin_stream(&mut self) {
-        slimtex_images::PdfOut::begin_stream(self);
-    }
-    fn end_stream(&mut self) {
-        slimtex_images::PdfOut::end_stream(self);
-    }
-    fn out(&mut self, bytes: &[u8]) {
-        slimtex_images::PdfOut::puts(self, bytes);
-    }
-}
-
-impl slimtex_images::PdfOut for Objects {
-    fn new_objnum(&mut self) -> i32 {
-        self.alloc()
-    }
-    fn puts(&mut self, s: &[u8]) {
-        self.push(s);
-        if let Some(&c) = s.last() {
-            self.last_byte = c;
-        }
-    }
-    fn out_raw(&mut self, s: &[u8]) {
-        self.push(s);
-    }
-    fn last_byte(&self) -> u8 {
-        self.last_byte
-    }
-    fn set_last_byte(&mut self, b: u8) {
-        self.last_byte = b;
-    }
-    fn begin_stream(&mut self) {
-        self.is_stream = true;
-        let level = self.compress_level;
-        if let Some((_, buf, _)) = &mut self.cur {
-            buf.extend_from_slice(b"/Length           \n");
-            self.length_offset = Some(buf.len() - 11);
-            if level > 0 {
-                buf.extend_from_slice(b"/Filter /FlateDecode\n>>\nstream\n");
-                self.zipping = true;
-                self.zbuf.clear();
-            } else {
-                buf.extend_from_slice(b">>\nstream\n");
-                self.save_offset = buf.len();
-            }
-        }
-        self.last_byte = b'\n';
-    }
-    fn end_stream(&mut self) {
-        self.is_stream = true;
-        let zipping = std::mem::replace(&mut self.zipping, false);
-        let z = if zipping {
-            Some(zlib_compress(&self.zbuf, self.compress_level))
-        } else {
-            None
-        };
-        self.zbuf.clear();
-        let length_offset = self.length_offset.take();
-        let save = self.save_offset;
-        if let Some((_, buf, _)) = &mut self.cur {
-            let len = if let Some(z) = z {
-                buf.extend_from_slice(&z);
-                z.len()
-            } else {
-                buf.len().saturating_sub(save)
-            };
-            if let Some(o) = length_offset {
-                let s = len.to_string();
-                if s.len() <= 10 {
-                    buf[o..o + s.len()].copy_from_slice(s.as_bytes());
-                }
-            }
-            buf.extend_from_slice(b"\nendstream\n");
-        }
-        self.finish();
-    }
-    fn begin_dict(&mut self, objnum: i32, os_level: i32) {
-        slimtex_fonts::PdfWriter::begin_dict(self, objnum, os_level);
-    }
-    fn end_dict(&mut self) {
-        slimtex_fonts::PdfWriter::end_dict(self);
-    }
-    fn begin_obj(&mut self, objnum: i32, os_level: i32) {
-        slimtex_fonts::PdfWriter::begin_obj(self, objnum, os_level);
-    }
-    fn end_obj(&mut self) {
-        self.finish();
-    }
-    fn flush(&mut self) {}
-    fn compress_level(&self) -> i32 {
-        self.compress_level
     }
 }

@@ -1,0 +1,30 @@
+\documentclass{article}
+\usepackage{icml2026}
+\usepackage{stfloats}
+\usepackage{algorithmic}
+\usepackage[textsize=tiny]{todonotes}
+\icmltitlerunning{A Running Title}
+\begin{document}
+\twocolumn[
+\icmltitle{An ICML Paper}
+\icmlsetsymbol{equal}{*}
+\begin{icmlauthorlist}
+\icmlauthor{First Author}{equal,uni}
+\icmlauthor{Second Author}{lab}
+\end{icmlauthorlist}
+\icmlaffiliation{uni}{A University}
+\icmlaffiliation{lab}{A Lab}
+\icmlcorrespondingauthor{First Author}{first@example.org}
+\vskip 0.3in
+]
+\printAffiliationsAndNotice{\icmlEqualContribution}
+\begin{abstract}A short abstract.\end{abstract}
+\section{Introduction}
+Body text.\todo{a note}
+\begin{figure*}[b]\rule{4cm}{1cm}\caption{A wide figure}\end{figure*}
+\begin{algorithm}[t]\caption{An algorithm}\begin{algorithmic}
+\STATE $x \gets 0$
+\FOR{$i = 1$ to $n$}\STATE $x \gets x + i$\ENDFOR
+\RETURN $x$
+\end{algorithmic}\end{algorithm}
+\end{document}

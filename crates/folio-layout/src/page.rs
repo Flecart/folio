@@ -160,6 +160,11 @@ pub struct PageBuilder {
     reserved: Scaled,
     /// LaTeX's `\@addtobot`: `\global\maxdepth\z@` for the page being built.
     zero_depth: bool,
+    /// Stop building after each fired page, so the caller can act as an output
+    /// routine (set the next `\vsize`, reserve float space) before [`Self::resume`].
+    pause: bool,
+    /// The builder stopped after a page with contributions left.
+    paused: bool,
 }
 
 impl PageBuilder {
@@ -185,7 +190,25 @@ impl PageBuilder {
             pages: Vec::new(),
             reserved: Scaled::ZERO,
             zero_depth: false,
+            pause: false,
+            paused: false,
         }
+    }
+
+    /// Makes the builder stop after every fired page (see [`Self::resume`]).
+    pub fn pause_after_pages(&mut self) {
+        self.pause = true;
+    }
+
+    /// `true` if contributions wait (the builder paused after a page).
+    pub fn has_pending(&self) -> bool {
+        self.paused
+    }
+
+    /// Continues building after a pause.
+    pub fn resume(&mut self) {
+        self.paused = false;
+        self.build();
     }
 
     /// `\pagegoal` (`\vsize` until the page receives its first box).
@@ -213,6 +236,27 @@ impl PageBuilder {
         }
     }
 
+    /// The breakpoint of LaTeX's float penalty (`\penalty-10004`, SPEC §6.3 item 2)
+    /// without the output-routine round trip: when the page is already overfull
+    /// there and an earlier break is feasible, TeX fires the page at that break
+    /// (§1005), so the float is placed on the next page; otherwise the page goes on.
+    pub fn float_point(&mut self) {
+        if self.contents == Contents::BoxThere
+            && self.page_badness() == AWFUL_BAD
+            && self.least_cost < AWFUL_BAD
+            && self.best_break.is_some()
+        {
+            self.fire_up();
+            self.build();
+        }
+    }
+
+    /// `\global\vsize` for the next page: the goal of a page that has not started
+    /// yet (two-column output sets it to `\@colht` for every column, SPEC §6.3).
+    pub fn set_vsize(&mut self, v: Scaled) {
+        self.params.vsize = v;
+    }
+
     /// Float hook: a bottom float was placed on the current page, so the page may not
     /// have depth (LaTeX's `\@addtobot` sets `\maxdepth` to 0 until the page is
     /// output, SPEC §6.3).
@@ -236,6 +280,9 @@ impl PageBuilder {
             self.contrib.push_back(Node::glue(Glue::fil()));
             self.contrib.push_back(Node::Penalty(EJECT_PENALTY));
             self.build();
+            while self.paused {
+                self.resume();
+            }
         }
         self.pages
     }
@@ -392,6 +439,10 @@ impl PageBuilder {
                     // p is not yet on the page
                     self.contrib.push_front(p);
                     self.fire_up();
+                    if self.pause {
+                        self.paused = true;
+                        return;
+                    }
                     continue;
                 }
             }

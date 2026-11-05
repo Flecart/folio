@@ -25,8 +25,8 @@ Conventions: **MUST**/**SHOULD**/**MAY** have their RFC 2119 meanings. `§n` ref
 **Non-goals**
 - Emulating TeX's token-level machinery: catcode changes, `\expandafter` puzzles,
   `\csname` tricks, the output routine. Packages that need it are out of scope (§9.3).
-  For those documents the `fallback` mode MAY delegate to a pdflatex-compatible engine
-  (slimtex).
+  For those documents the `fallback` mode MAY delegate to an installed `pdflatex`
+  (§9.3).
 - Byte-identical output to pdflatex. The target is visual equivalence (§9.2).
 
 ---
@@ -187,7 +187,10 @@ word that starts with `if` and has no signature is parsed as a conditional (§4.
 arguments* (`\sqrt\frac12` → `\sqrt{\frac{1}{2}}`, D-012). Whitespace (and comments) is
 skipped before `m`, `r`, `R` and `v` arguments and is never skipped before the optional
 kinds `o`, `O`, `d`, `D`, `s`, `t`, `e`, `g` (D-003); comments are skipped before every
-argument. `]` inside an optional argument is only allowed inside braces. Every argument,
+argument. `]` inside an optional argument is only allowed inside braces. An optional
+argument that is not closed at all is re-read up to the first `]` at brace level 0 after
+its `[` (comments and escaped characters skipped), which is where TeX's delimited scanning
+ends, with warning `E0108` (D-033); ICML's `\twocolumn[ .. % ]` relies on it. Every argument,
 braced or single, is a definition scope (§4.3) unless the command's signature says
 otherwise.
 
@@ -473,6 +476,73 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
 - The size tables, `\textwidth`, `\textheight` (whole baselines plus `\topskip`), the
   margins (`\@settopoint`), list parameters (`\@listi`..), `\parindent`, `\footnotesep` and
   `\skip\footins` are those of `size10/11/12.clo`. `amsart` is laid out as `article`.
+  With `twocolumn` the text width is at most twice the one-column maximum, the class
+  sets `\sloppy` and `\flushbottom`, `\parindent` is 1em, `\maketitle` is
+  `\twocolumn[\@maketitle]` (no `\@topnum` reset) and `abstract` is `\section*{Abstract}`
+  plus the text.
+- **Conference and journal classes** (`crates/folio-doc/src/classes.rs`,
+  `typeset/titles.rs`; D-032) are native class modules, registered in the package manifest
+  (kind `Class`, `module: true`, the class signature file and the packages the class
+  loads as `requires`) and never executed: IEEEtran (`conference`; 10pt Times, `ptm`/`phv`/
+  `pcr`), acmart (`sigconf`, `nonacm`: Linux Libertine/Biolinum through their `.fd`
+  files, inconsolata `zi4`, T1, with microtype, natbib `numbers,sort&compress,square`,
+  hyperref `hidelinks`, caption `labelfont=bf,textfont=bf`), llncs, elsarticle
+  (`preprint`, 10pt/12pt) and revtex4-2 (`aps,prl,twocolumn`, laid out as a two-column
+  article with revtex's parameters). Each module is data read off the class and checked
+  against pdflatex's values: the size table, `\textwidth`, `\textheight`, margins, head
+  and foot, `\columnsep`, `\parindent`, `\parskip`, `\topskip`, `\maxdepth`,
+  `\footnotesep`, `\skip\footins` and the `\footnoterule` width, list, display and float
+  parameters (fractions, counts, separators), the `\@startsection` styles (size, bold,
+  italic, sans, small capitals, centred, uppercase, the number's suffix and space, an
+  indented first paragraph after a positive beforeskip, unnumbered), `\the<counter>`
+  formats (IEEEtran's roman sections and tables), the font families and encoding and the
+  page style. At `\documentclass` the builder feeds the data into the channels a
+  class-author `.cls` uses (§5.8: preamble lengths, size overrides, heading styles,
+  counter formats, value macros) and loads the class's packages; a `10pt`/`11pt`/`12pt`
+  option is kept. The rest is a class style the typesetter reads:
+  - *title block*: IEEEtran (`\Huge` title, the author row in 11/13.4pt with
+    `\IEEEauthorblockN`/`A` lines side by side), acmart (`\Huge` sans bold title, authors
+    in `\LARGE` with their `\affiliation`'s `\institution`/`\country`.. lines in
+    `\large`; the abstract and `\keywords` follow in the first column under `ABSTRACT`
+    and `KEYWORDS` headings), llncs (`\Large` bold title, authors joined with `and`,
+    `\institute` lines in `\small`), elsarticle (`frontmatter`: `\Large` title, authors,
+    `\address` lines in `\footnotesize\itshape`, the abstract between two rules, the
+    `pprintTitle` page style with *Preprint submitted to Elsevier* and the date), revtex
+    (bold title, authors with italic affiliations, the abstract narrowed by 55.75pt); in
+    two columns the block is the `\@topnewpage` box. `\author` may be given once per
+    author (acmart, revtex, elsarticle); acmart's metadata commands (`\ccsdesc`,
+    `\settopmatter`, `\acmConference`, ..), `\email`, `\orcid` and the like are
+    accepted and print nothing;
+  - *abstract*: IEEEtran's run-in `\small\bfseries` *Abstract*— paragraph, llncs's
+    `\small` list narrowed by 1cm on each side after **Abstract.**, or kept for the title
+    block; `IEEEkeywords` is set as *Index Terms*—;
+  - *captions*: IEEEtran (figures `Fig. 1.~~text` in `\footnotesize`; tables `TABLE I`
+    and the text in small capitals, centred, above), llncs (`\small`, bold `Fig. 1.`),
+    elsarticle (`\footnotesize`), revtex (`\small`, `FIG. 1.`); acmart uses the caption
+    package settings;
+  - *bibliography* in the class's size (IEEEtran `\footnotesize`), IEEEtran's citations
+    `[1], [2]`; the bibliography styles (`IEEEtran`, `ACM-Reference-Format`, `splncs04`,
+    `elsarticle-num`, `apsrev4-2`) run in folio-bib (§7.1), and the `.bbl` setup lines that
+    are outside folio's language (IEEEtran's `\csname url@samestyle\endcsname`,
+    apsrev4-2's `\makeatletter` preamble) are replaced by definitions in it.
+- **ICML's style** (`icml2026`) is a package module with class data, applied at its
+  `\usepackage` (the same channels; `classes.rs` `PACKAGE_MODULES`): Times, two columns of
+  234.88pt, `\parindent` 0, `\parskip` 6pt, its geometry, sizes and heading styles
+  (`1. Introduction`), the caption settings (`skip=0.1in`, `\small`, italic label), the
+  `fancy` page style with the running title (`\icmltitlerunning`, else the title) in
+  `\small\bfseries` over a 1pt rule and the page number in the foot, and hyperref's
+  `colorlinks` in `mydarkblue`. `\icmltitle` is the title between 1pt rules (`.25in`,
+  `\Large\bfseries` on 18pt, `.22in`, rule, `.3in`); `icmlauthorlist` centres the
+  `\icmlauthor{name}{keys}` entries, bold names with superscript affiliation numbers in
+  order of first use (or the `\icmlsetsymbol` symbol); `\printAffiliationsAndNotice{t}`
+  is an unmarked footnote with `t`, the numbered `\icmlaffiliation`s, *Correspondence
+  to:* the `\icmlcorrespondingauthor`s and the notice (`accepted`: the proceedings
+  line; `preprint`: *Preprint* and the date; otherwise *Preliminary work* and
+  anonymous authors, institution and address, and the submission ruler, §6.3 item 6);
+  the abstract is a centred `\large\bfseries` *Abstract* over a `quote`. `stfloats` is
+  accepted (a `figure*[b]` goes to the top of a later page), `algorithmic` sets each
+  statement on its own line with its keyword in bold, and `todonotes`' `\todo` notes are
+  not drawn (`W0301`).
 - Headings follow an explicit `\@startsection` model: `\addpenalty{-300}` and
   `\addvspace{beforeskip}` (in ex of `\normalsize`; skipped right after another heading),
   the number box `\thesection\quad` as hanging indentation, `\interlinepenalty` 10000,
@@ -482,7 +552,8 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   style and allow no top floats on their first page. `\frontmatter`/`\mainmatter`/
   `\backmatter`, `\appendix` and `\part` (with the empty back page in two-sided books)
   are as in the classes; a `\cleardoublepage` blank page has the current page style.
-- `\maketitle` (a title page for report/book), `abstract`, `\tableofcontents`,
+- `\maketitle` (a title page for report/book; without `\date` it prints `\today`, the
+  build date: `SOURCE_DATE_EPOCH` under `FORCE_SOURCE_DATE=1`, else the current day), `abstract`, `\tableofcontents`,
   `\listoffigures`, `\listoftables` (`\l@section`, `\@dottedtocline` with aligned dot
   leaders), running heads from marks (`\sectionmark`/`\chaptermark` of the `headings`
   style; fancyhdr fields as `\parbox[b]{..}{..\strut}` with `\headrulewidth`/
@@ -521,8 +592,9 @@ Details (P3):
 - An unknown package, command or environment never stops page output: an unknown
   environment's body and an unknown command's last mandatory argument are typeset in the
   surrounding mode (D-007). Constructs recognised but not yet native (TikZ pictures,
-  `\marginpar`, two-column output, `multicols` balancing, bibliographies) give warning
-  `W0301` and are left out or set in one column. `figure*`/`table*` are `figure`/`table`.
+  `\marginpar`, bibliographies) give warning `W0301` and are left out. `figure*`/`table*`
+  are `figure`/`table` in one-column mode and double-column floats in two (§6.3 item 5);
+  `multicols` inside a box is set in one column (`W0301`).
 - **Class-author subset (P5c, D-025).** A `.sty` (`.cls` for `\documentclass`) with no native
   module — no `Package` module, no signature file, not on the loader's never-execute list
   (line numbers, `environ`, expl3/pgf/key-value internals, biblatex, ...) — is looked up
@@ -579,7 +651,15 @@ Details (P3):
   `\def`, `\loop`, undecidable `\if..`, ...) are skipped with warning `W0113` naming the
   construct and its line in the package file (the first three per package, then a count)
   and never make the document need the fallback (§9.3). Other parse diagnostics inside a
-  region (unknown commands, mode errors) are counted in one `W0113` summary. If expanding
+  region (unknown commands, mode errors) are counted in one `W0113` summary. Package code
+  has tighter limits than the document, so that a package the subset cannot run fails
+  fast: while a region is expanded, and while a macro or environment whose definition was
+  written inside a region is expanded anywhere (its body's source position is inside a
+  region), the recursion limit is 200 and the output budget is 200 000 nodes for the
+  regions, and 4 nodes per byte of executed package source (at least 50 000, at most
+  200 000) for the package-defined macros in the document. Every walk over package code
+  is bounded (printing a definition's source stops at 400 levels), so no package makes
+  folio abort. If expanding
   the spliced packages exceeds the recursion or node limits (§4.2), the document is
   re-read without the kpathsea packages, then without any, with a `W0113` note: a package
   the subset cannot run never makes a document worse than ignoring it.
@@ -591,22 +671,45 @@ Details (P3):
     once per key.
   - *tcolorbox*: `\newtcolorbox[init]{name}[n][default]{options}` defines an
     environment with `\newcommand`'s signature whose `#n` are substituted into the
-    options; `\tcbset` options apply first. Keys: `colback`, `colframe`, `coltitle`,
-    `colbacktitle`, `coltext`, `title`, `fonttitle`, `fontupper`, `boxrule`,
-    `titlerule`, `arc`, `boxsep`, `left`/`right`/`top`/`bottom` (and `*upper`,
-    `*title`), `width`, `before skip`/`after skip`/`beforeafter skip` (and `balanced`),
-    `nobeforeafter`, `sharp corners`, `rounded corners`, `halign`, `breakable` (set
-    unbroken); skins and drawing keys are accepted. Defaults are `reset@core` with
-    `size=normal` (rule .5mm, boxsep 1mm, left/right 4mm, top/bottom 2mm, arc 1mm,
-    `beforeafter skip balanced=.5\baselineskip plus 2pt`). The standard skin's box is
-    `rule | boxsep+lefttitle title righttitle+boxsep | titlerule | boxsep+top upper
-    bottom+boxsep | rule`, the upper part a minipage of `width − 2 rule − 2 boxsep −
-    left − right`. Balanced skips add `.3\baselineskip − \prevdepth` before and set
-    `\prevdepth` to `.3\baselineskip` after.
+    options (an omitted optional first argument is `default`); `\tcbset` options apply
+    first. pgfkeys styles: `name/.style={..}` (re)defines a style, `name/.append
+    style={..}` extends it, other handlers are skipped, and a style used as a key is
+    replaced by its keys with `#1` its value. Keys: `colback`, `colframe`, `coltitle`,
+    `colbacktitle` (sets `title filled`), `title filled`, `coltext`/`colupper`, `title`,
+    `fonttitle`, `fontupper`, `before upper`, `boxrule` (all four rules and
+    `titlerule`), `leftrule`/`rightrule`/`toprule`/`bottomrule`, `titlerule`, `arc`,
+    `outer arc`/`auto outer arc`, `sharpish corners`, `size=normal|title|small|fbox|
+    tight|minimal`, `boxsep`, `left`/`right`/`top`/`bottom` (and `*upper`, `*title`),
+    `width`, `before skip`/`after skip`/`beforeafter skip` (and `balanced`),
+    `nobeforeafter`, `sharp corners=..` and `rounded corners=..` (all, north, south,
+    east, west, northwest, .., downhill, uphill), `halign`, `breakable` (set unbroken);
+    skins and drawing keys are accepted. Defaults are `reset@core` with `size=normal`
+    (rules .5mm, boxsep 1mm, left/right 4mm, top/bottom 2mm, arc 1mm, auto outer arc,
+    `beforeafter skip balanced=.5\baselineskip plus 2pt`, `colbacktitle=black!50!white`
+    without `title filled`). The standard skin (`\tcb@drawcolorbox`) is a box of height
+    H = toprule + [boxsep + toptitle + title + bottomtitle + boxsep + titlerule] + boxsep
+    + top + upper + bottom + boxsep + bottomrule and depth 0, the title and upper parts
+    minipages (total height) of `width − rules − 2 boxsep − left − right`, set top-aligned
+    at their places; it draws, as filled paths (§6.1 `Whatsit::Fill`): the outer
+    boundary in `colframe` with the outer arc (arc + the thinnest rule unless given) at
+    its rounded corners, then the interior below the title (or all of it) in `colback`
+    with the arc at its rounded south (all) corners, then, if `title filled`, the title
+    area in `colbacktitle` with the arc at its rounded north corners; a rounded corner is
+    pgf's `\pgfsetcornersarced`: cut back by the radius on both sides and joined by a
+    Bézier curve whose control points lie 0.5522847 of the way to the corner. The box is
+    a `\noindent` paragraph (`\parskip` before it): balanced skips `\addvspace` the
+    skip − `\parskip` (+ .3`\baselineskip` − `\prevdepth` when the depth is between 0
+    and .3`\baselineskip`) before, with `\nointerlineskip` except right after a heading
+    (pdflatex then sets the interline glue), and set `\prevdepth` to .3`\baselineskip`
+    and `\addvspace` the skip − `\parskip` after.
   - *adjustbox*: `\adjustbox{keys}{..}` and the environment with `width`, `height`,
     `totalheight`, `max width`, `max height`, `scale`, `center`; graphicx's
     `\scalebox{h}[v]`, `\resizebox{w}{h}` (`!` keeps the ratio; `*` total height),
-    `\reflectbox` and `\rotatebox{deg}` build the transformed box of §6.1.
+    `\reflectbox` and `\rotatebox{deg}` build the transformed box of §6.1. The
+    environment's content is collected like collectbox does: leading spaces are
+    ignored (a space after definitions that typeset nothing, such as
+    `\newcolumntype{..}{..}`, is kept, since `\ignorespaces` stopped at them) and a
+    trailing space is removed (`\unskip`).
   - *wrapfig*: `wrapfigure`/`wraptable` `[lines]{r|l|i|o}[overhang]{width}` set the
     figure in a box of the width and narrow the following paragraphs' lines by width +
     `\columnsep` − overhang (`\parshape`): `[n]` narrows n lines (wrapfig's counter n + 1, less the line of its
@@ -619,16 +722,64 @@ Details (P3):
   - *caption*: `\captionsetup[kind]{..}` keys `font` (sizes, `it`, `bf`, `sc`, `sf`,
     ...), `labelfont`/`textfont` (as `font`), `skip`, `position`; with `position=auto`
     a caption with no box before it in its float is at the top, and `\abovecaptionskip`
-    and `\belowcaptionskip` swap. `\captionof{kind}` numbers a caption outside a float.
+    and `\belowcaptionskip` swap; a zero rule between the caption and the float body
+    (`\caption@rule`, next to the skip on that side) leaves no interline glue there.
+    `\captionof{kind}` numbers a caption outside a float.
   - *subcaption*: sub-captions only inside `subfigure`/`subtable`; letters restart in
     every float.
   - *url*: `\url` may break after url.sty's `\UrlBreaks` (`.@\/!_|;>])?,&'+=#`, penalty
     700, `\binoppenalty`) and `\UrlBigBreaks` (`:`, and `-` with the `hyphens` option,
     penalty 500), never after the last character. A package loaded twice keeps the
     union of its options.
-  - *multirow*: `\multirow{n}{w}{text}` (vpos `c`) is a box without height or depth
-    whose text (`*`: an hbox; else a ragged-right parbox of width `w`) is centred over
-    `n` rows of `\@arstrutbox` (scaled by `\arraystretch`), as `\@xmultirow`.
+  - *tabular* (array, booktabs, tabularx; `crates/folio-doc/src/typeset/table.rs`): a
+    table is array.sty's `\halign` in a `\vtop` (`[t]`: the first item's height), a
+    `\vbox` (`[b]`) or a `\vcenter` (on the math axis). Every column has a template:
+    its u-part (before the first column the `|` rules, then `@{x}`, `!{x}` and
+    `\tabcolsep` or `\tabcolsep` alone; elsewhere `\tabcolsep` unless `@{..}` precedes
+    it), the cell, and its v-part (`\tabcolsep` unless `@{..}` follows; then `x` of
+    `@{x}` or `!{x}`, then the `|` rules, `\doublerulesep` apart). A column is as wide
+    as its widest single cell; a `\multicolumn{n}{spec}` replaces the n templates by
+    the template of its spec (its own rules and separations) and, when wider than
+    them, widens the last spanned column (TeX §801, shorter spans first); a row that
+    ends early leaves the other columns, and their rules, empty. `tabularx` gives each
+    `X` (target − the other templates)/(number of `X`), truncated; `tabular*` spreads
+    the excess over the boundaries. `l`, `c`, `r` cells are hboxes; `p{w}`, `m{w}`,
+    `b{w}` and `X` cells are paragraphs of width w with `\@arrayparboxrestore`
+    (justified, `\sloppy`, hyphenated) whose first line starts with a strut of
+    `\ht\@arstrutbox` (`\everypar`) and whose last line ends with `\unskip`,
+    `\nobreak` and a strut of `\dp\@arstrutbox` (`\@finalstrut`, so its last word
+    can be hyphenated); `p` is a `\vtop`, `b` a `\vbox`, and `m` a `\vbox` lowered,
+    when taller than `\strutbox`, by (height − `\ht\@arstrutbox`)/2 (array 2.5's
+    `\ar@align@mcell`, `\baselineskip` being 0 in the alignment). `\@arstrutbox` is
+    `\arraystretch` × (`\ht\strutbox` + `\extrarowheight`) high and `\arraystretch`
+    × `\dp\strutbox` deep, with TeX's ⟨decimal⟩⟨dimen⟩ arithmetic (`\strutbox` is
+    .7 and .3 `\baselineskip`); every row is at least that high and deep, and rows
+    are stacked without interline glue. `\\[d]` makes the row at least
+    `\dp\@arstrutbox` + d deep (d > 0) or adds `\vskip d` (d < 0). `\hline` is a rule
+    of `\arrayrulewidth` across the table (`\doublerulesep` before a second one);
+    `\cline{a-b}` is a rule over the templates a..b followed by
+    `\vskip-\arrayrulewidth`. *booktabs*: `\heavyrulewidth`, `\lightrulewidth`,
+    `\cmidrulewidth`, `\aboverulesep`, `\belowrulesep`, `\cmidrulekern` and
+    `\defaultaddspace` are .08em, .05em, .03em, .4ex, .65ex, .5em and .5em of the
+    normal-size roman (`cmr`) font in the document's encoding, as when the package is
+    loaded (`\abovetopsep` and `\belowbottomsep` are 0); a rule follows
+    `\aboverulesep` (`\abovetopsep` for `\toprule`) after a row and `\doublerulesep`
+    after another rule, and is followed by `\belowrulesep` (`\belowbottomsep` for
+    `\bottomrule`) unless a booktabs rule or `\addlinespace` comes next (booktabs'
+    rule classes); `\cmidrule[w](lr){a-b}` is a rule over the templates a..b,
+    shortened by `\cmidrulekern` on the sides named, and consecutive `\cmidrule`s
+    share one line (`\vskip-w` between them); `\addlinespace[s]` is `\vskip s`.
+  - *makecell* (native; its `.sty` is not executed): `\makecell[pos]{a\\b}` stacks its
+    lines centred like `\shortstack` (`pos` t, b or c), `\thead` the same in
+    `\footnotesize`; `\setcellgapes`, `\makegapedcells`, `\Xhline` and `\Xcline` are
+    accepted and change nothing.
+  - *multirow*: `\multirow{n}{w}{text}` (vpos `c`) is multirow 2.8's `\@xmultirow`: the
+    text (`\strut text\strut`; `*`: an hbox, else a ragged-right paragraph of width
+    `w`) is centred by `\vfill`s in a box of |n| × (`\ht` + `\dp` of the table's
+    `\@arstrutbox`) whose top is at the top of the row's strut (n > 0) or which ends
+    at the strut's depth (n < 0); the result has no height or depth.
+  - `\shortstack[pos]{a\\b}` stacks the lines, each aligned by `pos` (`l`, `c`, `r`) in
+    the width of the widest, with `\lineskip` 3pt between them, in a `\vbox`.
   - *longtable*: the first head stays, the continuation head and foot are dropped and
     `\endlastfoot` rows go last (one-page mode); `\count255=0` in a row is dropped.
   - `\renewcommand{\arraystretch}{f}` is scoped like a length (the table in which it
@@ -644,8 +795,16 @@ Details (P3):
   directory when that differs. A name found in both resolves to the root. Within a
   directory the forms are tried in the order each command gives (`f`, then `f.tex` for
   `\input`); `\graphicspath` entries are tried after the name itself, each relative to
-  every document directory. Only then is kpathsea asked. The §9.3 fallback runs slimtex in
-  the main file's directory with the root first on `TEXINPUTS`, so it finds the same files.
+  every document directory. Only then are the data trees asked (§8.1). The §9.3 fallback
+  runs `pdflatex` in the main file's directory with the root first on `TEXINPUTS` (and on
+  `BIBINPUTS`/`BSTINPUTS` for BibTeX), so it finds the same files. For `\includegraphics`
+  a name that does not end in one of pdfTeX's graphics extensions (`.pdf .png .jpg .mps
+  .jpeg .jbig2 .jb2` and their capitals, in that order) is tried with each of them, then
+  as written; each name is looked for in the document directories, the `\graphicspath`
+  entries and the data trees (format `tex`, as graphicx's `\IfFileExists` does), so
+  `\includegraphics{example-image}` finds `example-image.pdf` from the `mwe` package.
+  `page=N` and `pagebox=mediabox|cropbox|bleedbox|trimbox|artbox` select the page and
+  box of a PDF (default page 1, `cropbox`).
 - `\input{f}`, `\input f` and `\include{f}` are spliced into the source before parsing,
   recursively, from the document directories (trying `f` and `f.tex`), so that
   definitions and scopes run across files as in LaTeX; `\include` adds `\clearpage` before
@@ -676,7 +835,8 @@ the end of the build is kept in the settings for colour keys read at layout (tco
 - colortbl: a cell's background is `\cellcolor` in the cell, else `\rowcolor` in the row's
   first cell or the `\rowcolors{start}{odd}{even}` alternation (rows with cells, from 1),
   else `\columncolor` in the column's `>{..}`. It is a running rule (the row's height and
-  depth) over the cell and its `\tabcolsep`s (none at an `@{..}` boundary), painted before
+  depth) over the cell and `\tabcolsep` on each side (colortbl's `\col@sep`, also at an
+  `@{..}` boundary, where it reaches over the neighbour or out of the table), painted before
   the content. `\arrayrulecolor` colours the table's rules. Overhang arguments are ignored.
 - Validation: on swatches of every model and mix form, and on the paper target's
   `\cellcolor[HTML]` tables, the colour operators are byte-identical to pdflatex's.
@@ -708,6 +868,12 @@ results are deterministic across platforms. Normative details:
   them; the document layer builds the box of the *transformed* result with the
   dimensions graphicx computes (`\scalebox`, `\resizebox`, `\rotatebox`, adjustbox's
   `width`/`max width`/`scale`), and the transformed material inside it has zero width.
+- **Filled paths** are the whatsit `Fill(FillPath{color, even_odd, segments})`: subpaths
+  of `MoveTo`, `LineTo`, `CurveTo` (a cubic Bézier, two control points) and `Close`, in
+  scaled points relative to the current point (x to the right, y upwards), filled in
+  their own colour with the nonzero (`f`) or even-odd (`f*`) rule, between `q` and `Q`
+  so the colour stack (§6.6) is unaffected. Layout treats it as a zero-size whatsit;
+  the document layer reserves the room (tcolorbox; later TikZ).
 - Text becomes glyphs through the font's lig/kern program with left and right boundary
   characters (TeX's `reconstitute`, §905–§911), one run per font. After a ligature or
   character whose last input character is the font's `\hyphenchar`, an empty
@@ -821,11 +987,53 @@ expansion when the `microtype` package is loaded (below). Normative details:
    `vert_break`, §1018–§1021 with `\splittopskip` via `prune_page_top`). Held-over
    insertions go back to the front of the contribution list (LaTeX's `\@reinserts`).
 4. Marks give running heads (fancyhdr semantics: first, last and top marks per page).
-5. Two-column mode and `multicols` balancing.
+5. **Two-column mode** (`twocolumn` class option, `\twocolumn[top]`, `\onecolumn`),
+   as LaTeX's `\@outputdblcol` and `\@topnewpage`: `\columnwidth` is
+   `(\textwidth − \columnsep)/2` (truncated); paragraphs, footnotes and single-column
+   floats are set at `\columnwidth`, `figure*`/`table*` and the top matter at
+   `\textwidth`. The page builder fires *columns*: every column has the height `\@colht`,
+   footnotes go under the column they belong to (`\@makecol`, `\footnoterule` of the
+   class), and the first column is kept until the second completes the page:
+   `\hbox to\textwidth{column \hfil \vrule width \columnseprule \hfil column}`, under
+   the `\@topnewpage` box and the double-column top floats (`\@combinedblfloats`: each
+   float followed by `\dblfloatsep`, then `\dbltextfloatsep` in place of the last one,
+   in a `\vbox to\textheight`). `\twocolumn` and `\onecolumn` clear the page first;
+   `\twocolumn[top]` sets `top` in a `\vbox` of `\textwidth` with `\@parboxrestore`,
+   followed by `\vskip-\dbltextfloatsep`, and the columns of its page are shorter by its
+   height and `\dbltextfloatsep`. After each fired column the builder stops, so the next
+   column's goal (`\@colht`) and float reservations are set before its first item, as
+   TeX runs `\output` there (D-030). A float's `\penalty-10004` is a breakpoint: if the
+   page is already overfull where a float ends and an earlier break was feasible, the
+   page is fired there first and the float is placed on the next page or column, as TeX's
+   `build_page` does. Double-column floats follow floats.md §F.9. `\clearpage` in two
+   columns outputs the pending single-column floats as float columns, fills an empty
+   second column, then outputs the double-column floats on float pages
+   (`\@doclearpage`).
+   **`multicols`** (multicol): the text before it (`[\section{..}]`) is set in full width;
+   the body is set as one vertical list at `(\linewidth − (n−1)\columnsep)/n` with
+   multicol's `\tolerance` 9999, `\pretolerance` −1 and `\emergencystretch` 4pt·n,
+   between `\addvspace\multicolsep` (12pt plus 4pt minus 3pt) skips; it continues the
+   paragraph state of the text before it (no indentation after a heading). The page
+   builder splits it with `vert_break` (TeX's `\vsplit`, `\splittopskip` = `\topskip`)
+   into `n` columns of the room left on the page, page after page; the last part is
+   balanced at the least column height, in 1pt steps from the even share, at which the
+   last column takes the rest (D-031), unless `multicols*`, whose last columns fill the
+   page. Each row of columns is an `\hbox` of `\linewidth` with `\columnsep` between the
+   columns. Footnotes in the region go to the foot of the page. A region that starts with
+   less than `\premulticols` (50pt) left on the page starts a new page. `\columnbreak`
+   ends a column (after the current line in a paragraph).
+6. **Submission rulers.** When a conference style's own switch says the copy is not final
+   (`\iclrfinal` false for iclr20xx_conference.sty, `\icmlshowauthors` false for ICML;
+   the expander reports the final value of every `\newif` boolean), every page gets the
+   style's `\makevruler`, as its `\AddToShipoutPicture` puts it: gray .7 numbers with
+   three digits, right-aligned 35pt left of the text block, one per 12pt from `1ex` below
+   the ruler's top, `h/12pt + 1` of them for a ruler of height `h` (`0.993\textheight`
+   with its bottom 3.7pt above the text block's in `phvb` at 8pt for ICLR; `\textheight`
+   with its bottom 5.2pt below in the text font for ICML), numbered on from the previous
+   page; it is drawn after the page's material.
 
 **§6.4 Fonts.** Phase 1 uses TFM metrics with Type 1 embedding (CM, Latin Modern,
-cm-super, the standard 35 via the PSNFSS map entries). The existing kpse and fonts crates
-do this. Phase 2 adds OpenType via `fontspec`. TFM files are validated with the checks of
+cm-super, the standard 35 via the PSNFSS map entries), embedded as §8.2 says. Phase 2 adds OpenType via `fontspec`. TFM files are validated with the checks of
 TeX's `read_font_info` (§560–§575) and scaled with TeX's `store_scaled` arithmetic; a
 malformed TFM is an error, never a crash. Fonts are found with kpathsea rules.
 Normative details (P5b, `crates/folio-layout/src/vf.rs`, `crates/folio-pdf/src/{fonts,content}.rs`):
@@ -852,12 +1060,11 @@ Normative details (P5b, `crates/folio-layout/src/vf.rs`, `crates/folio-pdf/src/{
   `xxx` specials in packets are ignored. Only real (non-virtual) fonts become PDF fonts;
   e.g. T1 Times (`ptmr8t`) becomes `ptmr8r` (`NimbusRomNo9L-Regu`, re-encoded with
   `8r.enc` per `pdftex.map`), and OT1 Times (`ptmr7t`) likewise.
-- **Embedding** is pdfTeX's through `slimtex-fonts`: map entries from `pdftex.map`,
-  `.enc` re-encoding (`/Encoding` with `/Differences`), Type 1 subsets with `/Widths` from
-  the TFM of the real font. A font without a map entry is a **bitmap font**: it is
-  embedded as Type 3 from the PK file at `\pdfpkresolution` 600 dpi (e.g. `bbm10`), and the
-  text pen advances by pdfTeX's PK character width (`get_pk_char_width`). A font with
-  neither map entry nor PK file is an error naming the font.
+- **Embedding** (§8.2): map entries from `pdftex.map`, `.enc` re-encoding (`/Encoding`
+  with `/Differences`), Type 1 subsets with `/Widths` from the TFM of the real font. A
+  font without a map entry is a **bitmap font**: it is embedded as Type 3 from the PK file
+  at `\pdfpkresolution` 600 dpi (e.g. `bbm10`), and the text pen advances by the font's
+  Type 3 widths. A font with neither map entry nor PK file is an error naming the font.
 
 **§6.5 Math layout** follows TeX's Appendix G rules (TeXbook ch. 17–18 and App. G), using
 the font parameters (`\fontdimen` of the symbol and extension fonts). This is a
@@ -991,7 +1198,9 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   built again with the `.bbl` text in place of the `\bibliography` command (style and
   databases are looked up in the document directories of §5.8, then through kpathsea). Before
   parsing, the styles' `\expandafter\ifx\csname urlstyle\endcsname ..\fi` setup (§9.3)
-  becomes `\providecommand{\doi}[1]{doi: #1}` and `\penalty0` becomes `\allowbreak`.
+  is dropped and `\penalty0` becomes `\allowbreak`. `\doi{id}` is built in, with a
+  verbatim argument like `\url`'s: natbib's `doi: \Url` in roman, linked to
+  `https://doi.org/id` when the `doi` package is loaded.
   `thebibliography` splits its body at `\bibitem`; an item's label is its number, or
   natbib's `Short(Year)Long` split at the first `(` and the following `)`. The list is
   LaTeX's (`\section*{\refname}`, labels `[n]` in a box of the widest label's width
@@ -1017,13 +1226,13 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
 ## §8 Output
 
 PDF 1.5+ with object streams, compressed. It includes fonts (subset), images
-(PNG/JPEG/PDF via the images crate), links and bookmarks (hyperref), document info, and
+(PNG, JPEG and PDF pages), links and bookmarks (hyperref), document info, and
 PDF/A later. Output is deterministic: `SOURCE_DATE_EPOCH` is honoured, and there are no
 timestamps unless requested. Normative details:
 - Structure: header `%PDF-1.5`, indirect objects, non-stream objects packed into object
-  streams of at most 100 objects, a cross-reference stream (`/W [1 4 2]`), Flate
-  compression with the zlib-identical deflate of `slimtex-images` (level 9 by default;
-  level 0 disables compression and object streams).
+  streams of at most 100 objects, a cross-reference stream (`/W [1 4 2]`), zlib-format
+  Flate compression (`miniz_oxide`, level 9 by default; level 0 disables compression and
+  object streams). The compressed bytes differ from pdfTeX's zlib; the content does not.
 - `/ID` is the MD5 of the objects' content, so identical input gives identical bytes.
   `/CreationDate`/`/ModDate` are written only when a date is given; `SOURCE_DATE_EPOCH`
   (seconds, UTC) supplies it. The writer itself reads no environment.
@@ -1032,10 +1241,10 @@ timestamps unless requested. Normative details:
   the difference, in 1/1000 em with one decimal, between TeX's position and the PDF pen
   (computed from the `/Widths` values actually written), so no drift accumulates.
   Coordinates are in bp with at most 4 decimals.
-- Fonts are embedded by `slimtex-fonts` exactly as pdfTeX does (map file `pdftex.map`,
-  Type 1 subsets with subset tags, `/Widths`, font descriptors, and `ToUnicode` maps from
-  `glyphtounicode.tex`). Virtual fonts are expanded at ship-out and fonts without a map
-  entry are Type 3 fonts from PK files (§6.4).
+- Fonts are embedded as §8.2 says (map file `pdftex.map`, Type 1 subsets with subset
+  tags, `/Widths`, font descriptors, and `ToUnicode` maps from `glyphtounicode.tex`).
+  Virtual fonts are expanded at ship-out and fonts without a map entry are Type 3 fonts
+  from PK files (§6.4).
 - Images are referenced by `Image` nodes (an `ImageId` into the image store) and each file
   is written once, however often and under whatever name it is used. PNGs are written
   natively: gray, RGB and palette images without transparency are copied (the IDAT stream with
@@ -1046,19 +1255,49 @@ timestamps unless requested. Normative details:
   are inflated and unfiltered row by row, split into colour and alpha, refiltered with each
   row's PNG filter and deflated (miniz level 1) as they go, so no decoded bitmap is held, and a
   fully opaque alpha channel is dropped. PNGs are encoded on worker threads, largest first,
-  and written in image order (the output does not depend on scheduling). Interlaced PNGs,
-  JPEG, JBIG2 and PDF go through `slimtex-images`; a PDF page is a Form XObject placed with
+  and written in image order (the output does not depend on scheduling). An interlaced PNG
+  is inflated whole, its seven Adam7 passes are put back into rows, and it is then written
+  as above. 16-bit samples are kept (`/BitsPerComponent 16`). The resolution is the `pHYs`
+  chunk's (pixels per metre × 0.0254, rounded), 72 dpi without one.
+  A **JPEG** is copied as a `/DCTDecode` stream; its size, components (1 gray, 3 RGB,
+  4 CMYK) and precision come from the start-of-frame marker, its resolution from the JFIF
+  `APP0` density (dots per cm × 2.54), and a CMYK image with an Adobe `APP14` marker gets
+  `/Decode [1 0 1 0 1 0 1 0]`. Only 8-bit JPEGs are accepted.
+  A **PDF page** becomes a Form `XObject` (ISO 32000-1 §8.10): `/BBox` is the chosen page
+  box (`/CropBox` by default, clipped to the `/MediaBox`; bleed, trim and art boxes default
+  to the crop box) and `/Matrix` moves its lower-left corner to the origin and applies the
+  page's `/Rotate`; its natural size is the box's (rotated) size. The page's content stream
+  is copied with its filters (several streams are decoded and joined), and its
+  `/Resources` (fonts, images, patterns, graphics states, ...) and `/Group` are copied deep
+  with new object numbers, once per included file; references to pages are dropped. The
+  reader handles cross-reference tables and streams, object streams, the Flate, LZW,
+  ASCIIHex, ASCII85 and RunLength filters and PNG/TIFF predictors, and rebuilds a damaged
+  cross-reference by scanning for objects; encrypted files are rejected. JBIG2 files are
+  rejected with a diagnostic (convert them to PNG or PDF). A form is placed with
   `w/width 0 0 h/height x y cm` (six decimals), other images as the unit square.
 - `Save`/`Restore` whatsits are `q`/`Q`; `SetMatrix{a,b,c,d}` at the current point
   (x, y) is `1 0 0 1 x y cm a b c d 0 0 cm 1 0 0 1 −x −y cm` (pdfTeX's
   `\pdfsetmatrix`), with the entries printed with at most 5 decimals. Text objects are
   closed before each of them.
-- Links: `LinkStart{target}`…`LinkEnd` whatsits give one `/Link` annotation, its rectangle
-  from the start to the end point on the end's line (height and depth of that line) grown by
-  `\pdflinkmargin` (1pt). `LinkTarget::Uri` is a `/URI` action; `LinkTarget::Dest(name)` is a
-  `/GoTo` to the anchor whatsit `Dest{"\u{1}name"}` (`/XYZ` at its position), and no
-  annotation is written when the anchor does not exist. With hyperref the document layer
-  links `\ref`-like references to `L:key` and citations to `cite.key` (the first key); the
+- Links: `LinkStart{target}`…`LinkEnd` whatsits give a `/Link` annotation for each line
+  the link occupies, as pdfTeX breaks links: when the hlist in which a link started ends
+  with the link still open, that line's rectangle runs to the box's right edge and the link
+  continues at the left edge of the next hlist at the same nesting depth. Each rectangle
+  has the height and depth of its line and grows by `\pdflinkmargin` (1pt).
+  `LinkTarget::Uri` is a `/URI` action; `LinkTarget::Dest(name)` is a `/GoTo` to the
+  *named destination* of the anchor whatsit `Dest{name}`, and no annotation is written when
+  the anchor does not exist. Every anchor is a named destination: the catalog's
+  `/Names << /Dests >>` name tree maps it to `[page /XYZ x y null]` at the top of the
+  anchor's line (the first anchor of a name wins). Anchors are named as hyperref names
+  them where the counter is known: the anchor of a labelled counter is `<counter>.<value>`
+  (`section.2`, `subsection.3.1`, `figure.1`, `table.2`, `equation.4`), footnotes
+  `Hfootnote.<n>`, citations `cite.<key>`; other anchors keep folio's names (D-029). With
+  hyperref the document layer links `\ref`-like references to the anchor of the counter
+  the label refers to (the heading, the caption, the theorem head; `L:key`, the label's own
+  position, in the first layout iteration or when no counter was stepped), each name, year
+  or number of a citation to `cite.key` separately (natbib's links), and footnote marks to
+  their text; with the caption package a float's anchors are also placed at the float's top
+  (hypcap), which is where its links go. The
   border is hyperref's default (`/Border [0 0 1]`, `/C` red for internal links, green for
   citations, cyan for URIs) unless `colorlinks`, `hidelinks` or `pdfborder={0 0 0}`;
   `colorlinks` instead colours the link text with `linkcolor`/`citecolor`/`urlcolor` (red,
@@ -1077,9 +1316,57 @@ directory first) in an ordered list of **trees** (ADR-0010, `crates/folio-data`)
    it works on a system without TeX Live. Add-on trees installed next to it (siblings
    named `texmf-*` that are data trees, e.g. `texmf-extra` of `folio-fonts-extra`) follow
    it;
-2. the **system tree**: an installed TeX Live, through its own `texmf.cnf`, as a fallback
-   for the long tail. It is skipped with `--no-system-texmf` or `FOLIO_SYSTEM_TEXMF=never`,
-   and when no `texmf.cnf` is found.
+2. the **system tree**: an installed TeX Live, as a fallback for the long tail. It is
+   skipped with `--no-system-texmf` or `FOLIO_SYSTEM_TEXMF=never`, and when no TeX
+   installation is found.
+
+**The search rules** (folio's own implementation of the documented kpathsea behaviour,
+`crates/folio-data`; no kpathsea code or library is used):
+- *Configuration.* A tree is a set of `texmf.cnf`-style variables. The bundle's are built
+  in (`bundle_cnf_lines`). The system tree reads every `texmf.cnf` on `$TEXMFCNF`, else in
+  `/etc/texmf/web2c`, `/usr/local/share/texmf/web2c`, `/usr/share/texmf/web2c`,
+  `/usr/share/texlive/texmf-dist/web2c` and the TeX Live layout around the `kpsewhich`
+  or `pdftex` on `PATH` (`<bin>/../../texmf-dist/web2c`, `<bin>/../../../texmf-dist/web2c`,
+  with `SELFAUTOLOC`, `SELFAUTODIR`, `SELFAUTOPARENT` and `SELFAUTOGRANDPARENT` set from that
+  binary; `/usr/bin` otherwise). Lines are `VAR[.progname] [=] value`, `%`/`#` comment lines
+  and `\`-continued lines; the first definition of a variable wins, a `VAR.progname`
+  definition beats `VAR`. If no `texmf.cnf` is found but `kpsewhich` is on `PATH`, the
+  root list comes from one `kpsewhich -var-value=TEXMF` call (made lazily, at the first
+  lookup that reaches the system tree) and the per-format paths are the built-in defaults
+  below; with neither, the roots are `$TEXMFHOME` (else `~/texmf`), `/usr/local/share/texmf`,
+  `/var/lib/texmf`, `/usr/share/texmf` and `/usr/share/texlive/texmf-dist`.
+- *Variables.* `$VAR` and `${VAR}` expand to the environment variable (`VAR_progname`,
+  then `VAR`), else the configuration value; `~` at the start of an element is `$HOME`;
+  `{a,b}` is brace expansion. In a value from the environment an empty element (a leading,
+  trailing or doubled `:`) is replaced by the configuration value (kpathsea's "extra
+  colon").
+- *Formats.* Each format has its path variables, tried in order, and its suffixes:
+  `tfm` (`TFMFONTS`, `TEXFONTS`; `.tfm`), `vf` (`VFFONTS`, `TEXFONTS`; `.vf`), `type1`
+  (`T1FONTS`, `T1INPUTS`, `TEXFONTS`, `TEXPSHEADERS`; `.pfb`, `.pfa`), `enc` (`ENCFONTS`,
+  `TEXFONTS`; `.enc`), `map` (`TEXFONTMAPS`, `TEXFONTS`; `.map`), `misc` (`MISCFONTS`,
+  `TEXFONTS`), `pk` (`<PREFIX>FONTS`, `PKFONTS`, `TEXPKS`, `GLYPHFONTS`, `TEXFONTS`),
+  `truetype`/`opentype` (`TTFONTS`/`OPENTYPEFONTS`, `TEXFONTS`), `tex` (`TEXINPUTS`;
+  `.tex`, with `.sty .cls .fd .aux .bbl .def .clo .ldf` as known suffixes), `bst`
+  (`BSTINPUTS`; `.bst`) and `bib` (`BIBINPUTS`, `TEXBIB`; `.bib`). A name that ends in one
+  of its format's suffixes is looked up as is. Otherwise a name that has a `.` in its last
+  component is tried as is and then with the suffix appended; a name without one is tried
+  with the suffix appended and then as is.
+- *Paths.* A path is a `:`-separated (or `;`-separated) list of elements. `dir//` searches
+  `dir` and all its subdirectories; `!!dir` is searched only through an `ls-R` database. The
+  databases are the `ls-R` files at the roots listed in `TEXMFDBS` (the bundle's root for a
+  data tree). Elements are searched in order, each with every candidate name: an element
+  below a database root is looked up in the database (in `ls-R` order); any other element
+  is searched on disk (subdirectories depth first, in name order). If nothing is found,
+  the elements below a database root that are not `!!` are searched on disk too. Absolute
+  names and names starting with `./` or `../` are not searched: they are used if they exist.
+  A name with a directory part (`a/b.sty`) matches files whose directory ends in that part.
+- *PK fonts.* `<name>.<dpi>pk` is searched with the `pk` path, `$MAKETEX_MODE` defaulting to
+  `ljfour` and `$MAKETEX_BASE_DPI` to 600 (pdfTeX's `kpse_init_prog("PDFTEX", 600, ...)`):
+  first at `dpi`, then at every resolution within `dpi / 500 + 1`, then at the
+  resolutions of `$TEXSIZES` (`:`-separated; none by default). When mktexpk is enabled (the
+  CLI, system tree only, ADR-0005) and the `mktexpk` program is on `PATH`, a PK font that is
+  still missing is made by `mktexpk --mfmode <mode> --bdpi <base> --mag <dpi>/<base> --dpi
+  <dpi> <name>`, whose last line of output names the file.
 
 A file is taken from the first tree that has it. The CLI finds the data tree as the first
 of: `--data-dir DIR`; `$FOLIO_DATA`; `<exe>/../share/folio/texmf` (the canonical path of
@@ -1096,6 +1383,52 @@ with how to get them; packages and `\IfFileExists` probes may miss by design.
 `trace<TAB>format<TAB>name<TAB>tree<TAB>path` (`-` for a miss); `folio --version` and
 `folio doctor` print the data tree and the fallback tree and engine in use.
 
+
+### §8.2 Font embedding
+Folio writes fonts itself (`crates/folio-fonts`, from the published format
+specifications; ADR-0012):
+- **Map files.** `pdftex.map` lines follow the pdfTeX manual's syntax: the TFM name, an
+  optional PostScript name and numeric flags, a quoted PostScript instruction string
+  (`.167 SlantFont`, `1.2 ExtendFont`, `Enc ReEncodeFont`) and file fields: `<x.enc` or
+  `<[x` an encoding, `<x` a font file to subset, `<<x` one to embed whole; `%`, `#`, `*`
+  and `;` start comment lines; the first line for a TFM name wins. A map is indexed by TFM
+  name and a line is parsed only when its font is used. `.enc` files are PostScript
+  encoding vectors (`/Name [ /glyph ... ] def`, `%` comments).
+- **Type 1 fonts** (PFB or PFA; Adobe's *Type 1 Font Format*). The `eexec` part is
+  decrypted (key 55665) and its `Subrs` and `CharStrings` parsed (charstring key 4330,
+  `lenIV`). A subset keeps `.notdef`, the glyphs used and the base and accent glyphs of
+  their `seac` composites, and the `Subrs` they call: directly, through other subrs (which
+  share the caller's operand stack) and through hint replacement (`callothersubr` 3 and
+  `pop`); subrs 0–3 are always kept. The `Subrs` array ends after the last kept subr and
+  the others in it become a bare `return`. A font's own encoding is reduced to the used
+  codes (`StandardEncoding` when the map gives an encoding). The private part is encrypted
+  again; the `FontFile` stream has `/Length1` (clear text), `/Length2` (encrypted part) and
+  `/Length3 0`. All TFMs that use the same font file and PostScript name share one
+  embedded subset (the union of their glyphs) and one descriptor.
+- **Font dictionaries.** `/BaseFont` is the PostScript name with a six-letter subset tag
+  derived from the name and the glyphs. `/FirstChar`–`/LastChar` span the used codes and
+  `/Widths` are the TFM widths in thousandths of the size with one decimal (divided by the
+  `ExtendFont` factor). A font with a map encoding has an `/Encoding` dictionary whose
+  `/Differences` list the codes used by all fonts with that encoding. The descriptor has
+  `/Flags` from the map (4 otherwise), `/FontBBox`, `/ItalicAngle` (rounded) and `/StemV`
+  (`StdVW`) from the font program, and `/Ascent`, `/CapHeight`, `/Descent` and `/XHeight`
+  from the TFM: the height of `h`, the height of `H`, minus the depth of `y` and the
+  `x_height` parameter, in thousandths. `SlantFont` and `ExtendFont` are applied through
+  the text matrix. An entry without a font file is written as a reference to an installed
+  font; TrueType and OpenType font files are not embedded.
+- **`ToUnicode`.** Each code of the font's encoding whose glyph has a Unicode value gets one
+  in a CMap (Adobe Technical Note #5014; `bfrange` runs where codes and values both
+  increase by one, at most 100 entries per block). The value comes from
+  `glyphtounicode.tex`: the font-specific entry `tfm:<tfm>/<glyph>` first, then `<glyph>`;
+  otherwise from the Adobe Glyph List rules (a suffix after `.` is dropped, `_` joins
+  ligature components, `uniXXXX…` and `uXXXX[XX]` name code points).
+- **PK fonts** (`pktype.web`'s format: run counts packed in nybbles with repeat counts, or
+  raw bitmaps) become Type 3 fonts at the PK file's resolution: one glyph procedure per
+  used character, `wx 0 llx lly urx ury d1` with an image mask in pixel units (the
+  reference point `hoff` pixels right of the bitmap's left edge and `voff + 1` below its
+  top); `/FontMatrix` scales pixels to the font size and `/Widths` are the TFM widths in
+  pixels with two decimals, which is also how the text pen advances.
+
 ---
 
 ## §9 Compatibility
@@ -1111,7 +1444,7 @@ with how to get them; packages and `\IfFileExists` probes may miss by design.
 
 **§9.2 Conformance measurement.** The corpus is `tests/corpus`. For each document:
 - `compiles`: no errors;
-- `text`: word-level diff of `pdftotext` output against pdflatex (or slimtex), within a threshold;
+- `text`: word-level diff of `pdftotext` output against pdflatex, within a threshold;
 - `layout`: page count equal, with per-page line counts within ±1;
 - `visual`: per-page image similarity, SSIM ≥ 0.95 at 72 dpi;
 - `structure`: headings, TOC entries, refs and cites resolve to the same strings.
@@ -1130,37 +1463,20 @@ specific message:
 - low-level `\vsplit` and `\lastbox`;
 - `\loop...\repeat`.
 
-In `--fallback=auto` mode, if any of these is hit the whole document is compiled with
-slimtex instead, and folio says so. The fallback needs slimtex and a TeX Live with
-`pdflatex.fmt` (the system tree of §8.1); when they are missing (a folio installed
-without TeX Live) it is unavailable: folio reports warning `W0802` with the reason and
-compiles the document natively, exactly as with `--fallback=never`. Hits inside executed package code (§5.8) do not count:
-they are skipped. A source without `\documentclass` (plain TeX, out of
-scope by §0) also takes the fallback. `auto` is the CLI's default (`--fallback=never` or
-`FOLIO_FALLBACK=never` disables it); the fallback reruns slimtex while its log asks for a
-rerun (at most 4 runs) and writes the PDF where folio would have.
-
-**§9.4 SyncTeX.** With `--synctex` (pdflatex's `-synctex=1` is accepted too) the CLI also
-writes `<output stem>.synctex.gz` next to the PDF, in the format pdfTeX writes, so editors
-and viewers (the `synctex` tool) map PDF positions to source lines and back. It never
-changes the PDF: the output is byte-identical with and without it.
-- *Origins.* Each rewrite of the source before parsing (§5.8 `\input` splicing, the package
-  splice, the §7.1 `.bbl`) records which runs of its output are verbatim copies of its
-  input; the chain maps a byte of the parsed text to a document file and line. Package
-  text and the rewritten `\usepackage`s map to nothing; the `.bbl` text maps to its
-  `\bibliography` command. Input files are named as opened, relative paths with `./`.
-- *Points.* The builder records a sync point (tree `Sync`, layout `Whatsit::Source`) before
-  each word that follows a space, a paragraph break or a heading, and at the start of
-  each heading title: the byte of the word, or of the outermost macro call that produced
-  it. Points are never inserted elsewhere (a stage may inspect a node's neighbours or a
-  list's shape). They are zero-width, ignored by line breaking, hyphenation, protrusion
-  and packing, and only present with `--synctex`.
-- *Records.* Every placed hlist that holds glyphs is an hbox record `(` with its reference
-  point, width, height and depth (sp, from the page's top-left corner), tagged with the
-  first point in it, else the last point before it (continuation lines); each point in it
-  is a `g` record. Each page is a `{n` … `}n` section holding one page-sized vbox `[`.
-  Boxes whose source maps to nothing are left out.
-- The §9.3 fallback writes no SyncTeX file.
+In `--fallback=auto` mode, if any of these is hit the whole document is handed to an
+installed **`pdflatex`** (the first on `PATH`, or `$FOLIO_PDFLATEX`), and folio says so. A
+source without `\documentclass` (plain TeX, out of scope by §0) also takes the fallback,
+with `pdftex`. When the engine is not installed (a folio installed without TeX Live) the
+fallback is unavailable: folio reports warning `W0802` with the reason and compiles the
+document natively, exactly as with `--fallback=never`. Hits inside executed package code
+(§5.8) do not count: they are skipped. `auto` is the CLI's default (`--fallback=never` or
+`FOLIO_FALLBACK=never` disables it); `--fallback=pdflatex` (or `FOLIO_FALLBACK=pdflatex`)
+hands every document to the engine and is a fatal error when it is not installed. The
+engine runs in the main file's directory with `-interaction=nonstopmode` and its output in
+a temporary directory: after the first run BibTeX runs once when the `.aux` names
+databases (with the document directories on `BIBINPUTS`/`BSTINPUTS`), and the engine runs
+again while its log asks for a rerun (at most 4 runs). The PDF is copied where folio would
+have written it; the auxiliary files are discarded.
 
 ---
 

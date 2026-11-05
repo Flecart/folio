@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 9 iterations 2 converged true
-page 1 lines 3 text ccee0ad11f1e6005
+page 1 lines 3 text 2c67e76fe9b00fba
   first "A Report"
   last  "1 January 1970"
 page 2 lines 4 text 306bfead4e35d294

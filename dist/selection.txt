@@ -76,3 +76,21 @@ core tex/latex/microtype/{microtype,mt-*}.cfg
 
 # ---- pdfTeX's glyph-to-Unicode table (ToUnicode maps, SPEC §8)
 core tex/generic/pdftex/glyphtounicode.tex
+
+# ---- the native conference/journal class modules (SPEC §5.7): their bibliography
+# ---- styles (LPPL; ACM's is public domain) and acmart's text fonts: Linux Libertine and
+# ---- Biolinum (libertine: GPL/OFL fonts, LPPL support files), Inconsolata (zi4: OFL)
+core bibtex/bst/ieeetran/IEEEtran.bst
+core bibtex/bst/acmart/ACM-Reference-Format.bst
+core bibtex/bst/llncs/splncs04.bst
+core bibtex/bst/elsarticle/elsarticle-num.bst
+core bibtex/bst/revtex/apsrev4-2.bst
+core tex/latex/libertine/{T1,TS1}Linux{Libertine,Biolinum}T-TLF.fd
+core fonts/tfm/public/libertine/Lin{Libertine,Biolinum}T*-tlf-{t1,ts1}*.tfm
+core fonts/vf/public/libertine/Lin{Libertine,Biolinum}T*-tlf-{t1,ts1}.vf
+core fonts/type1/public/libertine/Lin{Libertine,Biolinum}T*.pfb
+core fonts/enc/dvips/libertine/*.enc
+core tex/latex/inconsolata/{t1,ts1,ot1}zi4.fd
+core fonts/tfm/public/inconsolata/{t1,ts1,ot1}-zi4*.tfm
+core fonts/type1/public/inconsolata/Inconsolata-zi4*.pfb
+core fonts/enc/dvips/inconsolata/*.enc

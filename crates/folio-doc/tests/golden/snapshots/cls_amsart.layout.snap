@@ -1,9 +1,8 @@
 ---
 source: crates/folio-doc/tests/golden.rs
-assertion_line: 275
 ---
 pages 1 iterations 2 converged true
-page 1 lines 8 text a651b16ba872d953
+page 1 lines 8 text 366f333ebe87fd9d
   first "An amsart"
   last  "1"
 diag Warning W0001 x1

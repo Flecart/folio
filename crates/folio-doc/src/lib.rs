@@ -51,6 +51,7 @@
 pub mod bib;
 pub mod build;
 pub mod class;
+pub mod classes;
 pub mod color;
 mod color_names;
 pub mod counters;
@@ -61,7 +62,6 @@ pub mod language;
 pub mod math;
 pub mod microtype;
 pub mod nfss;
-pub mod origin;
 pub mod packages;
 pub mod paths;
 pub mod resolve;
@@ -69,7 +69,6 @@ pub mod tree;
 pub mod typeset;
 
 pub use build::{build, BuildOptions};
-pub use origin::OriginMap;
 pub use paths::SearchDirs;
 pub use resolve::{fixpoint, Resolved};
 pub use tree::Document;
@@ -85,24 +84,14 @@ pub fn write_pdf(
     write_pdf_with(doc, r, files, folio_pdf::PdfOptions::from_env())
 }
 
-/// [`write_pdf`] starting from the caller's `opts` (e.g. with `font_map_cache` turned
-/// on, as the CLI does); the document's info, outlines and link style are filled in.
+/// [`write_pdf`] starting from the caller's `opts` (e.g. with a creation date); the
+/// document's info, outlines and link style are filled in.
 pub fn write_pdf_with(
     doc: &Document,
     r: &Resolved,
     files: &dyn folio_pdf::FontFiles,
-    opts: folio_pdf::PdfOptions,
-) -> Result<Vec<u8>, folio_pdf::PdfError> {
-    write_pdf_synced(doc, r, files, opts).map(|(pdf, _)| pdf)
-}
-
-/// [`write_pdf_with`], also returning the `SyncTeX` boxes of every page (SPEC §9.4).
-pub fn write_pdf_synced(
-    doc: &Document,
-    r: &Resolved,
-    files: &dyn folio_pdf::FontFiles,
     mut opts: folio_pdf::PdfOptions,
-) -> Result<(Vec<u8>, Vec<folio_pdf::synctex::SyncPage>), folio_pdf::PdfError> {
+) -> Result<Vec<u8>, folio_pdf::PdfError> {
     let info = &doc.settings.pdf_info;
     opts.info.title = info.get("pdftitle").cloned();
     opts.info.author = info.get("pdfauthor").cloned();
@@ -110,7 +99,8 @@ pub fn write_pdf_synced(
     opts.info.keywords = info.get("pdfkeywords").cloned();
     opts.outlines.clone_from(&r.laid.outlines);
     opts.link_borders = typeset::link_borders(&doc.settings);
-    folio_pdf::write_pdf_synced(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
+    opts.dest_names = typeset::dest_names(doc);
+    folio_pdf::write_pdf(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
 }
 
 /// Splices `\input{file}`, `\input file` and `\include{file}` (with its `\clearpage`s)
@@ -122,55 +112,16 @@ pub fn write_pdf_synced(
 /// definitions and scopes run across files as in LaTeX. Diagnostics in included
 /// files point into the combined text.
 pub fn inline_inputs(text: &str, dirs: &SearchDirs) -> (String, Vec<String>) {
-    inline_inputs_mapped(
-        text,
-        std::path::Path::new(""),
-        dirs,
-        &mut OriginMap::default(),
-    )
-}
-
-/// [`inline_inputs`] for the main file `main` (with text `text`), recording in `map`
-/// where each byte of the result came from (SPEC §9.4): `main` and every spliced file
-/// are registered, and one stage is pushed.
-pub fn inline_inputs_mapped(
-    text: &str,
-    main: &std::path::Path,
-    dirs: &SearchDirs,
-    map: &mut OriginMap,
-) -> (String, Vec<String>) {
     let mut missing = Vec::new();
-    let mut out = String::with_capacity(text.len());
-    let mut stage = origin::Stage::default();
-    let file = map.add_file(main, text);
-    let mut cx = InlineCx {
-        dirs,
-        missing: &mut missing,
-        map,
-        stage: &mut stage,
-    };
-    inline_rec(text, file, 0, &mut cx, &mut out);
-    map.push_stage(stage);
+    let out = inline_rec(text, dirs, 0, &mut missing);
     (out, missing)
 }
 
-struct InlineCx<'a> {
-    dirs: &'a SearchDirs,
-    missing: &'a mut Vec<String>,
-    map: &'a mut OriginMap,
-    stage: &'a mut origin::Stage,
-}
-
-/// Appends `text` (file `file` of the origin map) to `out` with its inputs spliced.
-/// Between splice points the text is copied verbatim, which is recorded as one run.
-fn inline_rec(text: &str, file: u32, depth: u32, cx: &mut InlineCx<'_>, out: &mut String) {
+fn inline_rec(text: &str, dirs: &SearchDirs, depth: u32, missing: &mut Vec<String>) -> String {
     if depth > 16 || !(text.contains("\\input") || text.contains("\\include")) {
-        cx.stage.copy_file(out.len(), text.len(), file, 0);
-        out.push_str(text);
-        return;
+        return text.to_string();
     }
-    // the current verbatim run: (start in `out`, start in `text`)
-    let mut run = (out.len(), 0usize);
+    let mut out = String::with_capacity(text.len());
     let b = text.as_bytes();
     let mut i = 0;
     let mut in_comment = false;
@@ -226,28 +177,24 @@ fn inline_rec(text: &str, file: u32, depth: u32, cx: &mut InlineCx<'_>, out: &mu
                     (trimmed[..e].to_string(), skipped + e)
                 };
                 if !name.is_empty() {
-                    cx.stage.copy_file(run.0, out.len() - run.0, file, run.1);
-                    let found = cx
-                        .dirs
+                    let found = dirs
                         .find(&[name.clone(), format!("{name}.tex")])
-                        .and_then(|p| std::fs::read(&p).ok().map(|b| (p, b)));
+                        .and_then(|p| std::fs::read(p).ok());
                     match found {
-                        Some((path, bytes)) => {
+                        Some(bytes) => {
                             let t = String::from_utf8_lossy(&bytes).into_owned();
                             if clear {
                                 out.push_str("\\clearpage ");
                             }
-                            let id = cx.map.add_file(&path, &t);
-                            inline_rec(&t, id, depth + 1, cx, out);
+                            out.push_str(&inline_rec(&t, dirs, depth + 1, missing));
                             out.push(if clear { ' ' } else { '\n' });
                             if clear {
                                 out.push_str("\\clearpage ");
                             }
                         }
-                        None => cx.missing.push(name),
+                        None => missing.push(name),
                     }
                     i += k.len() + used;
-                    run = (out.len(), i);
                     continue;
                 }
             }
@@ -265,7 +212,7 @@ fn inline_rec(text: &str, file: u32, depth: u32, cx: &mut InlineCx<'_>, out: &mu
         out.push(ch);
         i += ch.len_utf8();
     }
-    cx.stage.copy_file(run.0, out.len() - run.0, file, run.1);
+    out
 }
 
 #[cfg(test)]

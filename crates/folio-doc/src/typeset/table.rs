@@ -1,30 +1,213 @@
-//! `tabular`, `tabular*`, `tabularx`, `longtable` and booktabs rules (SPEC §5.1).
+//! `tabular`, `tabular*`, `tabularx`, `longtable` and booktabs rules (SPEC §5.8, *tabular*).
 //!
-//! Cells are typeset as boxes (`l`/`c`/`r`) or top-aligned paragraphs (`p{}`, `X`),
-//! column widths are the maxima of the cells, `@{}` and `|` follow the array package's
-//! preamble rules, and rows get the `\@arstrut` height and depth.
+//! A table is array.sty's `\halign`: every column has a template (left material, the cell,
+//! right material: `\tabcolsep`s, `@{..}` and `|` rules), a `\multicolumn` replaces the
+//! templates it spans by its own, cells of `l`/`c`/`r` are hboxes and `p`/`m`/`b` cells
+//! are paragraphs in a `\vtop`/lowered `\vbox`/`\vbox` with the `\@arstrutbox` struts,
+//! and rows are stacked without interline glue between the `\noalign` rules.
 
 use super::{hbox_nat, hbox_to, vbox_nat, Engine, VItem};
 use crate::class;
 use crate::tree::{Cell, ColAlign, Column, HRule, Node, ParDecl, Tabular, TabularKind};
-use folio_layout::{BoxNode, Glue, Node as LNode, NodeList, Order, Rule, Scaled};
+use folio_layout::{BoxNode, Glue, Node as LNode, NodeList, Rule, Scaled};
 
+/// A typeset cell: its content box, the columns it spans and, for a `\multicolumn`, its
+/// own template sides.
 struct Typed {
     b: BoxNode,
     span: usize,
-    cols: Option<(Vec<Column>, u8)>,
+    own: Option<(Vec<Bit>, Vec<Bit>, Option<Column>)>,
 }
 
-fn fil() -> Glue {
-    Glue {
-        stretch: Scaled::pt(1),
-        stretch_order: Order::Fil,
-        ..Glue::ZERO
+/// The material at a column boundary.
+enum Sep {
+    None,
+    /// `@{x}`: replaces both `\tabcolsep`s
+    At(BoxNode),
+    /// `!{x}`: between the `\tabcolsep`s, like a rule
+    Bang(BoxNode),
+}
+
+/// One piece of a template side.
+#[derive(Clone)]
+enum Bit {
+    /// `\hskip\tabcolsep` (or `\doublerulesep` between rules)
+    Kern(Scaled),
+    /// `\vline`: a rule of `\arrayrulewidth` and the row's height and depth
+    VRule,
+    /// `@{..}` material
+    Sep(BoxNode),
+}
+
+fn bits_width(bits: &[Bit], arw: Scaled) -> Scaled {
+    bits.iter().fold(Scaled::ZERO, |a, b| {
+        a + match b {
+            Bit::Kern(k) => *k,
+            Bit::VRule => arw,
+            Bit::Sep(s) => s.width,
+        }
+    })
+}
+
+fn emit(bits: &[Bit], arw: Scaled, out: &mut NodeList) {
+    for b in bits {
+        out.push(match b {
+            Bit::Kern(k) => LNode::kern(*k),
+            Bit::VRule => LNode::Rule(Rule {
+                width: Some(arw),
+                height: None,
+                depth: None,
+            }),
+            Bit::Sep(s) => s.clone().into_hlist(),
+        });
     }
 }
 
+/// `n` `|` rules, `\doublerulesep` apart.
+fn rules(n: u8, drs: Scaled, out: &mut Vec<Bit>) {
+    for k in 0..n {
+        if k > 0 {
+            out.push(Bit::Kern(drs));
+        }
+        out.push(Bit::VRule);
+    }
+}
+
+/// `d` times the factor `f` (16.16), as TeX scans `⟨decimal⟩⟨internal dimen⟩`
+/// (§455: `nx_plus_y(n, d, xn_over_d(d, frac, 2^16))`).
+pub(crate) fn tex_factor(d: Scaled, f: i32) -> Scaled {
+    let neg = f < 0;
+    let f = f.unsigned_abs();
+    let (n, frac) = ((f >> 16) as i32, (f & 0xFFFF) as i32);
+    let v = d.mul_int(n) + d.xn_over_d(frac, 65_536);
+    if neg {
+        -v
+    } else {
+        v
+    }
+}
+
+/// LaTeX's `\strutbox` for a `\baselineskip`: `.7\baselineskip` high, `.3\baselineskip`
+/// deep (TeX's decimal factors: `.7` is 45875/2^16, `.3` is 19661/2^16).
+pub(crate) fn strutbox(bs: Scaled) -> (Scaled, Scaled) {
+    (tex_factor(bs, 45_875), tex_factor(bs, 19_661))
+}
+
+/// TeX's `half`.
+fn half(x: Scaled) -> Scaled {
+    if x.0 % 2 != 0 {
+        Scaled((x.0 + 1).div_euclid(2))
+    } else {
+        Scaled(x.0 / 2)
+    }
+}
+
+/// The booktabs dimensions, evaluated when the package is loaded (SPEC §5.8).
+#[derive(Clone, Copy)]
+struct Booktabs {
+    heavy: Scaled,
+    light: Scaled,
+    cmid: Scaled,
+    above: Scaled,
+    below: Scaled,
+    kern: Scaled,
+    addspace: Scaled,
+}
+
+/// The vertical material of the rules above a row (SPEC §5.8, booktabs' rule classes).
+struct RuleState {
+    /// booktabs' `\@lastruleclass`: 0 after a row, 1 after a rule, 2 after a space
+    last: u8,
+}
+
 impl Engine<'_> {
-    fn cell_box(&mut self, col: &Column, cell: &Cell, width: Option<Scaled>) -> BoxNode {
+    /// The material of a boundary: `@{x}`, `!{x}` (stored as `\tabcolsep x \tabcolsep`)
+    /// or nothing.
+    fn sep_of(&mut self, nodes: Option<&Vec<Node>>) -> Sep {
+        let Some(n) = nodes else { return Sep::None };
+        let is_sep = |x: Option<&Node>| matches!(x, Some(Node::Kern(l)) if l.0 == "\\tabcolsep");
+        if n.len() >= 2 && is_sep(n.first()) && is_sep(n.last()) {
+            Sep::Bang(self.hbox_of(&n[1..n.len() - 1]))
+        } else {
+            Sep::At(self.hbox_of(n))
+        }
+    }
+
+    /// The template sides of column `j` of the table's preamble: the material at
+    /// boundary `j` that array.sty puts in the column's u-part and the material at
+    /// boundary `j + 1` that goes in its v-part.
+    fn column_sides(
+        t: &Tabular,
+        j: usize,
+        seps: &[Sep],
+        tabcolsep: Scaled,
+        drs: Scaled,
+    ) -> (Vec<Bit>, Vec<Bit>) {
+        let ncols = t.columns.len().max(1);
+        let nrules = |i: usize| {
+            if i < t.columns.len() {
+                t.columns[i].rules_before
+            } else {
+                t.trailing_rules
+            }
+        };
+        let mut left = Vec::new();
+        if j == 0 {
+            rules(nrules(0), drs, &mut left);
+            match &seps[0] {
+                Sep::None => left.push(Bit::Kern(tabcolsep)),
+                Sep::At(b) => left.push(Bit::Sep(b.clone())),
+                Sep::Bang(b) => left.extend([Bit::Sep(b.clone()), Bit::Kern(tabcolsep)]),
+            }
+        } else if !matches!(seps[j], Sep::At(_)) {
+            left.push(Bit::Kern(tabcolsep));
+        }
+        let mut right = Vec::new();
+        match &seps[j + 1] {
+            Sep::None => right.push(Bit::Kern(tabcolsep)),
+            Sep::At(b) => right.push(Bit::Sep(b.clone())),
+            Sep::Bang(b) => right.extend([Bit::Kern(tabcolsep), Bit::Sep(b.clone())]),
+        }
+        let _ = ncols;
+        rules(nrules(j + 1), drs, &mut right);
+        (left, right)
+    }
+
+    /// The template sides of a `\multicolumn`'s own spec.
+    fn multicolumn_sides(
+        &mut self,
+        spec: &(Vec<Column>, u8, Option<Vec<Node>>),
+        tabcolsep: Scaled,
+        drs: Scaled,
+    ) -> (Vec<Bit>, Vec<Bit>) {
+        let (cols, trailing, tsep) = spec;
+        let first = cols.first();
+        let mut left = Vec::new();
+        rules(first.map_or(0, |f| f.rules_before), drs, &mut left);
+        match self.sep_of(first.and_then(|f| f.sep_before.as_ref())) {
+            Sep::None => left.push(Bit::Kern(tabcolsep)),
+            Sep::At(b) => left.push(Bit::Sep(b)),
+            Sep::Bang(b) => left.extend([Bit::Sep(b), Bit::Kern(tabcolsep)]),
+        }
+        let mut right = Vec::new();
+        match self.sep_of(tsep.as_ref()) {
+            Sep::None => right.push(Bit::Kern(tabcolsep)),
+            Sep::At(b) => right.push(Bit::Sep(b)),
+            Sep::Bang(b) => right.extend([Bit::Kern(tabcolsep), Bit::Sep(b)]),
+        }
+        rules(*trailing, drs, &mut right);
+        (left, right)
+    }
+
+    /// A cell's content box: an hbox for `l`/`c`/`r`, a paragraph box of `width` for
+    /// `p`/`m`/`b`/`X`, with the `\@arstrutbox` struts `ar` (SPEC §5.8).
+    fn cell_box(
+        &mut self,
+        col: &Column,
+        cell: &Cell,
+        width: Option<Scaled>,
+        ar: (Scaled, Scaled),
+    ) -> BoxNode {
         let mut nodes: Vec<Node> = col.before.clone();
         // siunitx `S` column: a bare number is formatted like \num
         let plain: Option<String> = if col.numeric && cell.spec.is_none() {
@@ -46,85 +229,134 @@ impl Engine<'_> {
             None => nodes.extend(cell.content.iter().cloned()),
         }
         nodes.extend(col.after.iter().cloned());
-        match (col.align, width) {
-            (ColAlign::Para | ColAlign::X, Some(w)) => {
-                self.push_state();
-                self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
-                self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
-                self.st_mut().align = ParDecl::Justified;
-                self.parbox_restore();
-                let bs = self.baselineskip().width;
-                let strut_h = bs.xn_over_d(7, 10);
-                let strut_d = bs.xn_over_d(3, 10);
-                let mut inner = vec![Node::NoIndent];
-                inner.extend(nodes);
-                let mut c = super::Ctx::new(super::CtxKind::VBox, w, Scaled::ZERO);
-                c.no_indent_next = true;
-                self.ctx.push(c);
-                self.ensure_par();
-                self.push_node(LNode::Rule(Rule {
-                    width: Some(Scaled::ZERO),
-                    height: Some(strut_h),
-                    depth: Some(Scaled::ZERO),
-                }));
-                self.nodes(&inner[1..]);
-                if self.cur_par().is_some() {
-                    self.push_node(LNode::Rule(Rule {
-                        width: Some(Scaled::ZERO),
-                        height: Some(Scaled::ZERO),
-                        depth: Some(strut_d),
-                    }));
+        let para = matches!(
+            col.align,
+            ColAlign::Para | ColAlign::ParaMiddle | ColAlign::ParaBottom | ColAlign::X
+        );
+        let Some(w) = width.filter(|_| para) else {
+            return self.hbox_of(&nodes);
+        };
+        // \@startpbox: \hsize w, \@arrayparboxrestore, \everypar{\vrule height \ht\@arstrutbox}
+        self.push_state();
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
+        self.st_mut().align = ParDecl::Justified;
+        self.parbox_restore();
+        let mut c = super::Ctx::new(super::CtxKind::VBox, w, Scaled::ZERO);
+        c.no_indent_next = true;
+        c.runin = Some(vec![super::HItem::Node(LNode::Rule(Rule {
+            width: Some(Scaled::ZERO),
+            height: Some(ar.0),
+            depth: Some(Scaled::ZERO),
+        }))]);
+        self.ctx.push(c);
+        self.nodes(&nodes);
+        // \@endpbox: \@finalstrut\@arstrutbox (\unskip, \nobreak, a strut of the depth)
+        let open = if let Some(p) = self.cur_par() {
+            while matches!(
+                p.items.last(),
+                Some(super::HItem::Space(_) | super::HItem::CtrlSpace(_))
+            ) {
+                p.items.pop();
+            }
+            true
+        } else {
+            false
+        };
+        if open {
+            self.push_node(LNode::Penalty(10_000));
+            self.push_node(LNode::Rule(Rule {
+                width: Some(Scaled::ZERO),
+                height: Some(Scaled::ZERO),
+                depth: Some(ar.1),
+            }));
+        }
+        self.par_end();
+        let c = self.ctx.pop();
+        self.pop_state();
+        let list: NodeList = c
+            .map(|c| c.v.items)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| match i {
+                VItem::N(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        let mut b = vbox_nat(list);
+        b.width = w;
+        match col.align {
+            ColAlign::ParaBottom => {}
+            ColAlign::ParaMiddle => {
+                // array 2.5 \ar@align@mcell: taller than \strutbox, lowered by
+                // (height - \ht\@arstrutbox + \baselineskip)/2, \baselineskip being 0
+                // in the alignment
+                let (sh, _) = strutbox(self.baselineskip().width);
+                if b.height > sh {
+                    let s = tex_factor(b.height - ar.0, 32_768);
+                    b.height -= s;
+                    b.depth += s;
                 }
-                self.par_end();
-                let c = self.ctx.pop();
-                self.pop_state();
-                let list: NodeList = c
-                    .map(|c| c.v.items)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|i| match i {
-                        VItem::N(n) => Some(n),
-                        _ => None,
-                    })
-                    .skip_while(|n| matches!(n, LNode::Glue(_)))
-                    .collect();
-                let mut b = vbox_nat(list);
-                b.width = w;
-                // \vtop: the height is the first line's
-                let first = b
-                    .list
-                    .iter()
-                    .find_map(|n| match n {
-                        LNode::HList(x) | LNode::VList(x) => Some(x.height),
-                        _ => None,
-                    })
-                    .unwrap_or(Scaled::ZERO);
+            }
+            _ => {
+                // \vtop: the height is the first item's (a box or rule), else 0
+                let first = match b.list.first() {
+                    Some(LNode::HList(x) | LNode::VList(x)) => x.height,
+                    Some(LNode::Rule(r)) => r.height.unwrap_or(Scaled::ZERO),
+                    _ => Scaled::ZERO,
+                };
                 let total = b.height + b.depth;
                 b.height = first;
                 b.depth = total - first;
-                hbox_nat(vec![b.into_vlist()])
             }
-            _ => self.hbox_of(&nodes),
         }
+        hbox_nat(vec![b.into_vlist()])
     }
 
-    fn rule_heights(&mut self) -> (Scaled, Scaled, Scaled, Scaled, Scaled) {
-        // booktabs: \heavyrulewidth .08em, \lightrulewidth .05em, \cmidrulewidth .03em,
-        // \aboverulesep .4ex, \belowrulesep .65ex
-        let em = self.em();
-        let ex = self.ex();
-        (
-            em.xn_over_d(8, 100),
-            em.xn_over_d(5, 100),
-            em.xn_over_d(3, 100),
-            ex.xn_over_d(4, 10),
-            ex.xn_over_d(65, 100),
-        )
+    /// booktabs' dimensions: .08em, .05em, .03em, .4ex, .65ex and .5em of the roman font
+    /// of the normal size, as when the package is loaded.
+    fn booktabs_dims(&mut self) -> Booktabs {
+        let (size, _) = class::sized(
+            self.doc.class.size,
+            crate::tree::Size::Normal,
+            &self.doc.settings.size_overrides,
+        );
+        let enc = if self.enc == crate::encoding::Encoding::T1 {
+            "T1"
+        } else {
+            "OT1"
+        };
+        let (em, ex) = match self.nfss_font(enc, "cmr", "m", "n", size.0) {
+            Some(f) => (self.fonts.get(f).quad(), self.fonts.get(f).x_height()),
+            None => (self.em(), self.ex()),
+        };
+        // TeX's decimal factors: .08 → 5243, .05 → 3277, .03 → 1966, .4 → 26214,
+        // .65 → 42598, .5 → 32768 (round_decimals); `\defaultaddspace` is .5em
+        let reg = |e: &Self, n: &str, d: Scaled| e.register(n).map_or(d, |g| g.width);
+        Booktabs {
+            heavy: reg(self, "heavyrulewidth", tex_factor(em, 5243)),
+            light: reg(self, "lightrulewidth", tex_factor(em, 3277)),
+            cmid: reg(self, "cmidrulewidth", tex_factor(em, 1966)),
+            above: reg(self, "aboverulesep", tex_factor(ex, 26_214)),
+            below: reg(self, "belowrulesep", tex_factor(ex, 42_598)),
+            kern: reg(self, "cmidrulekern", tex_factor(em, 32_768)),
+            addspace: tex_factor(em, 32_768),
+        }
     }
 
     /// Typesets a tabular into a box (or, for `longtable`, into the vertical list).
     #[allow(clippy::too_many_lines)]
     pub(crate) fn tabular(&mut self, t: &Tabular) {
+        self.push_state();
+        self.tabular_in(t);
+        self.pop_state();
+        if t.kind != TabularKind::Long {
+            self.push_item(super::HItem::Sf(1000));
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn tabular_in(&mut self, t: &Tabular) {
         let ncols = t.columns.len().max(1);
         let tabcolsep = self
             .register("tabcolsep")
@@ -132,77 +364,67 @@ impl Engine<'_> {
         let arw = self
             .register("arrayrulewidth")
             .map_or(class::pt("0.4"), |g| g.width);
-        // \arraystretch in effect here (a scoped pseudo-length set by \renewcommand;
+        let drs = self
+            .register("doublerulesep")
+            .map_or(Scaled::pt(2), |g| g.width);
+        // \@arstrutbox: \arraystretch × (\ht\strutbox + \extrarowheight) high and
+        // \arraystretch × \dp\strutbox deep (\arraystretch is a scoped pseudo-length,
         // 1pt = 1.0)
-        let stretch = self
-            .register("@arraystretch")
-            .map_or(1.0, |g| f64::from(g.width.0) / 65_536.0);
-        let bs = self.baselineskip().width;
-        let strut_h = Scaled((f64::from(bs.xn_over_d(7, 10).0) * stretch).round() as i32)
-            + self
-                .register("extrarowheight")
-                .map_or(Scaled::ZERO, |g| g.width);
-        let strut_d = Scaled((f64::from(bs.xn_over_d(3, 10).0) * stretch).round() as i32);
-        // fixed widths of p columns
-        let mut pw: Vec<Option<Scaled>> = t
-            .columns
+        let stretch = self.register("@arraystretch").map_or(65_536, |g| g.width.0);
+        let (sh, sd) = strutbox(self.baselineskip().width);
+        let erh = self
+            .register("extrarowheight")
+            .map_or(Scaled::ZERO, |g| g.width);
+        let ar = (tex_factor(sh + erh, stretch), tex_factor(sd, stretch));
+        // for \multirow in the cells
+        self.st_mut()
+            .lengths
+            .insert("@arstrutht".into(), Glue::fixed(ar.0));
+        self.st_mut()
+            .lengths
+            .insert("@arstrutdp".into(), Glue::fixed(ar.1));
+        let bt = self.booktabs_dims();
+        // the @{..} material at every boundary
+        let mut seps: Vec<Sep> = Vec::new();
+        for i in 0..=ncols {
+            let sep = match i.cmp(&t.columns.len()) {
+                std::cmp::Ordering::Less => t.columns[i].sep_before.as_ref(),
+                std::cmp::Ordering::Equal => t.trailing_sep.as_ref(),
+                std::cmp::Ordering::Greater => None,
+            };
+            let s = self.sep_of(sep);
+            seps.push(s);
+        }
+        let sides: Vec<(Vec<Bit>, Vec<Bit>)> = (0..ncols)
+            .map(|j| Self::column_sides(t, j, &seps, tabcolsep, drs))
+            .collect();
+        let side_w: Vec<Scaled> = sides
             .iter()
-            .map(|c| c.width.as_ref().map(|w| self.dimen_of(&w.0)))
+            .map(|(l, r)| bits_width(l, arw) + bits_width(r, arw))
+            .collect();
+        let default_col = Column {
+            align: ColAlign::Left,
+            width: None,
+            before: Vec::new(),
+            after: Vec::new(),
+            rules_before: 0,
+            sep_before: None,
+            numeric: false,
+        };
+        // fixed widths of p/m/b columns
+        let mut pw: Vec<Option<Scaled>> = (0..ncols)
+            .map(|j| {
+                t.columns
+                    .get(j)
+                    .and_then(|c| c.width.as_ref())
+                    .map(|w| self.dimen_of(&w.0))
+            })
             .collect();
         let target = t.width.as_ref().map(|w| self.dimen_of(&w.0));
-        // first pass: natural widths of non-X cells
-        let boundary = |i: usize,
-                        cols: &[Column],
-                        trailing_rules: u8,
-                        trailing_sep: &Option<Vec<Node>>|
-         -> (bool, u8) {
-            // (has @-sep, rules) at boundary i
-            if i < cols.len() {
-                (cols[i].sep_before.is_some(), cols[i].rules_before)
-            } else {
-                (trailing_sep.is_some(), trailing_rules)
-            }
-        };
-        let mut sep_boxes: Vec<Option<BoxNode>> = Vec::new();
-        for i in 0..=ncols {
-            let sep = if i < t.columns.len() {
-                t.columns[i].sep_before.clone()
-            } else {
-                t.trailing_sep.clone()
-            };
-            sep_boxes.push(sep.map(|n| self.hbox_of(&n)));
-        }
-        let mut bw = Scaled::ZERO; // width of all boundaries
-        let mut bwidths = Vec::new();
-        for i in 0..=ncols {
-            let (has_at, rules) = boundary(i, &t.columns, t.trailing_rules, &t.trailing_sep);
-            let mut w = Scaled::ZERO;
-            if has_at {
-                w += sep_boxes[i].as_ref().map_or(Scaled::ZERO, |b| b.width);
-            } else {
-                if i > 0 {
-                    w += tabcolsep;
-                }
-                if i < ncols {
-                    w += tabcolsep;
-                }
-            }
-            w += Scaled(arw.0 * i32::from(rules));
-            if rules > 1 {
-                w += Scaled::pt(2).mul_int(i32::from(rules) - 1);
-            }
-            bwidths.push(w);
-            bw += w;
-        }
-        // X columns: width so that the total is the target
-        let nx = t.columns.iter().filter(|c| c.align == ColAlign::X).count();
+        // tabularx: X = (target - the other templates) / (number of X columns)
+        let is_x = |j: usize| t.columns.get(j).is_some_and(|c| c.align == ColAlign::X);
+        let nx = (0..ncols).filter(|&j| is_x(j)).count();
         if let (Some(tw), true) = (target, nx > 0) {
-            let fixed: Scaled = pw
-                .iter()
-                .flatten()
-                .copied()
-                .fold(Scaled::ZERO, |a, b| a + b);
-            // natural widths of l/c/r columns
             let mut nat = vec![Scaled::ZERO; ncols];
             for r in &t.rows {
                 let mut ci = 0;
@@ -210,18 +432,25 @@ impl Engine<'_> {
                     if ci >= ncols {
                         break;
                     }
-                    if cell.span == 1 && pw[ci].is_none() && t.columns[ci].align != ColAlign::X {
-                        let b = self.cell_box(&t.columns[ci], cell, None);
+                    if cell.span == 1 && cell.spec.is_none() && pw[ci].is_none() && !is_x(ci) {
+                        let col = t.columns[ci].clone();
+                        let b = self.cell_box(&col, cell, None, ar);
                         nat[ci] = nat[ci].max(b.width);
                     }
                     ci += cell.span;
                 }
             }
-            let nat_sum: Scaled = nat.iter().copied().fold(Scaled::ZERO, |a, b| a + b);
-            let xw = (tw - bw - fixed - nat_sum).div_int(nx as i32);
-            for (i, c) in t.columns.iter().enumerate() {
-                if c.align == ColAlign::X {
-                    pw[i] = Some(xw.max(Scaled::pt(1)));
+            let mut others = Scaled::ZERO;
+            for j in 0..ncols {
+                others += side_w[j];
+                if !is_x(j) {
+                    others += pw[j].unwrap_or(nat[j]);
+                }
+            }
+            let xw = (tw - others).div_int(nx as i32);
+            for (j, w) in pw.iter_mut().enumerate() {
+                if is_x(j) {
+                    *w = Some(xw.max(Scaled::pt(1)));
                 }
             }
         }
@@ -231,468 +460,405 @@ impl Engine<'_> {
             let mut row = Vec::new();
             let mut ci = 0;
             for cell in &r.cells {
-                let col = if let Some((cols, _)) = &cell.spec {
-                    cols.first().cloned()
+                if let Some(spec) = &cell.spec {
+                    let col = spec.0.first().cloned();
+                    let (l, rr) = self.multicolumn_sides(spec, tabcolsep, drs);
+                    let c = col.clone().unwrap_or_else(|| default_col.clone());
+                    let w = c.width.as_ref().map(|w| self.dimen_of(&w.0));
+                    let b = self.cell_box(&c, cell, w, ar);
+                    row.push(Typed {
+                        b,
+                        span: cell.span,
+                        own: Some((l, rr, col)),
+                    });
                 } else {
-                    t.columns.get(ci).cloned()
-                };
-                let col = col.unwrap_or(Column {
-                    align: ColAlign::Left,
-                    width: None,
-                    before: Vec::new(),
-                    after: Vec::new(),
-                    rules_before: 0,
-                    sep_before: None,
-                    numeric: false,
-                });
-                let w = if cell.span == 1 && cell.spec.is_none() {
-                    pw.get(ci).copied().flatten()
-                } else {
-                    col.width.as_ref().map(|w| self.dimen_of(&w.0))
-                };
-                let b = self.cell_box(&col, cell, w);
-                row.push(Typed {
-                    b,
-                    span: cell.span,
-                    cols: cell.spec.clone(),
-                });
+                    let col = t.columns.get(ci).unwrap_or(&default_col).clone();
+                    let w = pw.get(ci).copied().flatten();
+                    let b = self.cell_box(&col, cell, w, ar);
+                    row.push(Typed {
+                        b,
+                        span: 1,
+                        own: None,
+                    });
+                }
                 ci += cell.span;
             }
             typed.push(row);
         }
-        // column widths
-        let mut widths = vec![Scaled::ZERO; ncols];
-        for (i, w) in pw.iter().enumerate() {
-            if let Some(w) = w {
-                widths[i] = *w;
-            }
-        }
+        // column widths: the widest single cell, or the fixed width
+        let mut widths: Vec<Scaled> = pw.iter().map(|w| w.unwrap_or(Scaled::ZERO)).collect();
         for row in &typed {
             let mut ci = 0;
             for c in row {
-                if c.span == 1 && ci < ncols && pw[ci].is_none() {
+                if c.own.is_none() && ci < ncols && pw[ci].is_none() {
                     widths[ci] = widths[ci].max(c.b.width);
                 }
                 ci += c.span;
             }
         }
-        // spanning cells widen the last spanned column
+        // tabular* with \extracolsep{\fill}: the tabskip glue between columns
+        let natural_of = |widths: &[Scaled]| {
+            widths
+                .iter()
+                .zip(&side_w)
+                .fold(Scaled::ZERO, |a, (w, s)| a + *w + *s)
+        };
+        // a \multicolumn wider than its columns widens the last one (TeX §801), shorter
+        // spans first
+        let mut spans: Vec<(usize, usize, Scaled)> = Vec::new();
         for row in &typed {
             let mut ci = 0;
             for c in row {
-                if c.span > 1 && ci < ncols {
-                    let end = (ci + c.span).min(ncols);
-                    let mut avail = Scaled::ZERO;
-                    for k in ci..end {
-                        avail += widths[k];
-                    }
-                    for k in ci + 1..end {
-                        avail += bwidths[k];
-                    }
-                    // the multicolumn's own seps replace the outer boundaries' seps
-                    let need = c.b.width + tabcolsep.mul_int(2) - tabcolsep.mul_int(2);
-                    if need > avail && end > ci {
-                        widths[end - 1] += need - avail;
+                if let Some((l, r, _)) = &c.own {
+                    if ci < ncols {
+                        let end = (ci + c.span).min(ncols);
+                        spans.push((ci, end, bits_width(l, arw) + c.b.width + bits_width(r, arw)));
                     }
                 }
                 ci += c.span;
             }
         }
-        // tabular* with \extracolsep{\fill}: stretch the boundaries
-        let natural: Scaled = widths.iter().copied().fold(bw, |a, b| a + b);
+        spans.sort_by_key(|s| s.1 - s.0);
+        // the tabskip of tabular* is known only after the columns; spans are measured
+        // without it, as TeX does (tabskip glue is set after the column widths)
+        for &(a, b, need) in &spans {
+            let mut avail = Scaled::ZERO;
+            for k in a..b {
+                avail += widths[k] + side_w[k];
+            }
+            if need > avail {
+                widths[b - 1] += need - avail;
+            }
+        }
+        let natural = natural_of(&widths);
         let extra = match (t.kind, target, nx) {
             (TabularKind::Wide, Some(tw), 0) if tw > natural && ncols > 1 => {
                 (tw - natural).div_int(ncols as i32 - 1)
             }
             _ => Scaled::ZERO,
         };
-        // build rows
-        let (heavy, light, cmid, above_sep, below_sep) = self.rule_heights();
-        let total_w = natural + extra.mul_int(ncols.saturating_sub(1) as i32);
-        let mut vlist: NodeList = Vec::new();
-        let mut row_boxes: Vec<(NodeList, Option<BoxNode>)> = Vec::new();
-        let mut rownum = 0u32; // rows with cells, for \rowcolors
-        for (ri, r) in t.rows.iter().enumerate() {
-            let mut pre = Vec::new();
-            let mut prev_booktabs = false;
-            for (k, rule) in r.rules_above.iter().enumerate() {
-                match rule {
-                    HRule::Hline => {
-                        if k > 0 && matches!(r.rules_above[k - 1], HRule::Hline) {
-                            pre.push(LNode::kern(Scaled::pt(2)));
-                        }
-                        pre.push(LNode::Rule(Rule {
-                            width: None,
-                            height: Some(arw),
-                            depth: Some(Scaled::ZERO),
-                        }));
-                    }
-                    HRule::Top | HRule::Mid | HRule::Bottom => {
-                        let h = if matches!(rule, HRule::Mid) {
-                            light
-                        } else {
-                            heavy
-                        };
-                        if !matches!(rule, HRule::Top) && !prev_booktabs {
-                            pre.push(LNode::kern(above_sep));
-                        }
-                        pre.push(LNode::Rule(Rule {
-                            width: None,
-                            height: Some(h),
-                            depth: Some(Scaled::ZERO),
-                        }));
-                        if !matches!(rule, HRule::Bottom) {
-                            pre.push(LNode::kern(below_sep));
-                        }
-                        prev_booktabs = true;
-                    }
-                    HRule::Space(len) => {
-                        let d = self.dimen_of(&len.0);
-                        pre.push(LNode::kern(d));
-                        prev_booktabs = false;
-                    }
-                    HRule::Partial { from, to, booktabs } => {
-                        let (a, b) = ((*from).max(1) - 1, (*to).min(ncols).max(1) - 1);
-                        let mut x0 = Scaled::ZERO;
-                        for k in 0..a {
-                            x0 += bwidths[k] + widths[k] + extra;
-                        }
-                        let mut w = Scaled::ZERO;
-                        for k in a..=b.max(a) {
-                            w += widths[k];
-                            if k > a {
-                                w += bwidths[k] + extra;
-                            }
-                        }
-                        // the column's own tabcolseps
-                        x0 += bwidths[a] - tabcolsep;
-                        w += tabcolsep.mul_int(2);
-                        let (h, trim) = if *booktabs {
-                            (cmid, tabcolsep)
-                        } else {
-                            (arw, Scaled::ZERO)
-                        };
-                        if *booktabs && !prev_booktabs {
-                            pre.push(LNode::kern(above_sep));
-                        }
-                        let line = hbox_to(
-                            vec![
-                                LNode::kern(x0 + trim),
-                                LNode::Rule(Rule {
-                                    width: Some(w - trim.mul_int(2)),
-                                    height: Some(h),
-                                    depth: Some(Scaled::ZERO),
-                                }),
-                                LNode::glue(Glue::fil()),
-                            ],
-                            total_w,
-                        );
-                        pre.push(line.into_hlist());
-                        if *booktabs {
-                            pre.push(LNode::kern(below_sep));
-                        }
-                        prev_booktabs = *booktabs;
-                    }
+        let tpl: Vec<Scaled> = (0..ncols).map(|j| widths[j] + side_w[j]).collect();
+        // x of the template start of column j and the width of the templates a..b
+        let x_of = |j: usize| -> Scaled {
+            let mut x = Scaled::ZERO;
+            for k in 0..j {
+                x += tpl[k] + extra;
+            }
+            x
+        };
+        let span_w = |a: usize, b: usize| -> Scaled {
+            let mut w = Scaled::ZERO;
+            for k in a..b {
+                w += tpl[k];
+                if k > a {
+                    w += extra;
                 }
             }
+            w
+        };
+        let total_w = natural + extra.mul_int(ncols.saturating_sub(1) as i32);
+        // build rows
+        let mut row_boxes: Vec<(NodeList, Option<BoxNode>, NodeList)> = Vec::new();
+        let mut rownum = 0u32; // rows with cells, for \rowcolors
+        let mut rs = RuleState { last: 0 };
+        for (ri, r) in t.rows.iter().enumerate() {
+            let next_is_row = !r.cells.is_empty();
+            let pre = self.rules_above(
+                &r.rules_above,
+                next_is_row,
+                &mut rs,
+                (arw, drs, bt),
+                &x_of,
+                &span_w,
+                ncols,
+                total_w,
+            );
             if r.cells.is_empty() {
-                row_boxes.push((pre, None));
+                row_boxes.push((pre, None, Vec::new()));
                 continue;
             }
+            rs.last = 0;
             let row = &typed[ri];
             rownum += 1;
             let mut h_list: NodeList = Vec::new();
             let mut ci = 0;
-            let mut ht = strut_h;
-            let mut dp = strut_d;
+            let mut ht = ar.0;
+            let mut dp = ar.1;
             for (k, c) in row.iter().enumerate() {
                 if ci >= ncols {
                     break;
                 }
                 let end = (ci + c.span).min(ncols);
-                // left boundary of this cell
-                let (left_b, right_b) = if let Some((cols, trailing)) = &c.cols {
-                    // \multicolumn: its own rules and seps
-                    let first = cols.first();
-                    let lr = first.map_or(0, |f| f.rules_before);
-                    let rr = *trailing;
-                    let l_has_at = first.is_some_and(|f| f.sep_before.is_some());
-                    let lw = Scaled(arw.0 * i32::from(lr))
-                        + if l_has_at { Scaled::ZERO } else { tabcolsep };
-                    let rw = Scaled(arw.0 * i32::from(rr)) + tabcolsep;
-                    let _ = k;
-                    (
-                        (lw, lr, if ci == 0 { None } else { Some(tabcolsep) }),
-                        (rw, rr),
-                    )
-                } else {
-                    ((Scaled::ZERO, 0, None), (Scaled::ZERO, 0))
-                };
-                if c.cols.is_some() {
-                    // multicolumn: material = [prev right sep (if not first)] [rules] [sep] cell [sep] [rules]
-                    if ci > 0 {
-                        h_list.push(LNode::kern(left_b.2.unwrap_or(Scaled::ZERO) + extra));
-                    }
-                    for _ in 0..left_b.1 {
-                        h_list.push(LNode::Rule(Rule {
-                            width: Some(arw),
-                            height: None,
-                            depth: None,
-                        }));
-                    }
-                    let first_col = c.cols.as_ref().and_then(|x| x.0.first());
-                    let at = first_col.is_some_and(|f| f.sep_before.is_some());
-                    if !at {
-                        h_list.push(LNode::kern(tabcolsep));
-                    }
-                    // width: spanned columns + their inner boundaries + outer seps minus own seps
-                    let mut w = Scaled::ZERO;
-                    for kk in ci..end {
-                        w += widths[kk];
-                        if kk > ci {
-                            w += bwidths[kk] + extra;
-                        }
-                    }
-                    let lb = bwidths[ci] - if ci > 0 { tabcolsep } else { Scaled::ZERO };
-                    let rb = bwidths[end] - if end < ncols { tabcolsep } else { Scaled::ZERO };
-                    let own = left_b.0;
-                    let w = w + lb + rb - own - right_b.0;
-                    let align = first_col.map_or(ColAlign::Center, |f| f.align);
-                    ht = ht.max(c.b.height);
-                    dp = dp.max(c.b.depth);
-                    // colortbl background (SPEC §5.9)
-                    if let Some(bg) =
-                        self.cell_color(&r.cells[0].content, &r.cells[k].content, first_col, rownum)
-                    {
-                        let lo = if at { Scaled::ZERO } else { tabcolsep };
-                        h_list.extend(super::color::cell_backdrop(bg, lo, w, tabcolsep));
-                    }
-                    h_list.push(aligned(c.b.clone(), align, w).into_hlist());
-                    h_list.push(LNode::kern(tabcolsep));
-                    for _ in 0..right_b.1 {
-                        h_list.push(LNode::Rule(Rule {
-                            width: Some(arw),
-                            height: None,
-                            depth: None,
-                        }));
-                    }
-                    if end < ncols {
-                        // the next column's left sep
-                        h_list.push(LNode::kern(
-                            bwidths[end]
-                                - tabcolsep
-                                - Scaled(arw.0 * i32::from(t.columns[end].rules_before)),
-                        ));
-                        for _ in 0..t.columns[end].rules_before {
-                            h_list.push(LNode::Rule(Rule {
-                                width: Some(arw),
-                                height: None,
-                                depth: None,
-                            }));
-                        }
-                    } else {
-                        h_list.push(LNode::kern(
-                            rb - Scaled(arw.0 * i32::from(t.trailing_rules)),
-                        ));
-                    }
-                    ci = end;
-                    continue;
-                }
-                // ordinary cell: boundary ci, then cell
-                if ci == 0 || row.get(k.wrapping_sub(1)).is_none_or(|p| p.cols.is_none()) {
-                    self.boundary_nodes(&mut h_list, ci, t, &sep_boxes, tabcolsep, arw, ncols);
-                }
                 if ci > 0 {
                     h_list.push(LNode::kern(extra));
                 }
-                let mut w = Scaled::ZERO;
-                for kk in ci..end {
-                    w += widths[kk];
-                    if kk > ci {
-                        w += bwidths[kk];
-                    }
-                }
+                let (left, right, col) = match &c.own {
+                    Some((l, r, col)) => (l, r, col.as_ref()),
+                    None => (&sides[ci].0, &sides[ci].1, t.columns.get(ci)),
+                };
+                let w = span_w(ci, end) - bits_width(left, arw) - bits_width(right, arw);
                 ht = ht.max(c.b.height);
                 dp = dp.max(c.b.depth);
-                let align = t.columns.get(ci).map_or(ColAlign::Left, |c| c.align);
-                // colortbl background (SPEC §5.9)
-                if let Some(bg) = self.cell_color(
-                    &r.cells[0].content,
-                    &r.cells[k].content,
-                    t.columns.get(ci),
-                    rownum,
-                ) {
-                    let (lo, ro) = super::color::overhangs(t, ci, end, tabcolsep);
-                    h_list.extend(super::color::cell_backdrop(bg, lo, w, ro));
+                emit(left, arw, &mut h_list);
+                // colortbl background (SPEC §5.9): the cell plus \tabcolsep each side
+                if let Some(bg) =
+                    self.cell_color(&r.cells[0].content, &r.cells[k].content, col, rownum)
+                {
+                    h_list.extend(super::color::cell_backdrop(bg, tabcolsep, w, tabcolsep));
                 }
+                let align = col.map_or(ColAlign::Left, |c| c.align);
                 h_list.push(aligned(c.b.clone(), align, w).into_hlist());
+                emit(right, arw, &mut h_list);
                 ci = end;
-                if ci == ncols {
-                    self.boundary_nodes(&mut h_list, ncols, t, &sep_boxes, tabcolsep, arw, ncols);
-                }
             }
-            // missing cells: fill the remaining width
-            if ci < ncols {
-                let mut w = Scaled::ZERO;
-                for kk in ci..ncols {
-                    w += widths[kk] + bwidths[kk + 1] + extra;
-                }
-                h_list.push(LNode::kern(w));
-            }
+            // a row that ends early: the remaining columns stay empty (the box has the
+            // table's width)
             let mut rb = hbox_nat(h_list);
             rb.width = total_w;
+            // \\[d]: a strut of \dp\@arstrutbox + d, or \vskip d after the row
+            let mut post = Vec::new();
+            if let Some(e) = r.extra.as_ref().map(|e| self.dimen_of(&e.0)) {
+                match e.cmp(&Scaled::ZERO) {
+                    std::cmp::Ordering::Greater => dp = dp.max(ar.1 + e),
+                    std::cmp::Ordering::Less => post.push(LNode::kern(e)),
+                    std::cmp::Ordering::Equal => {}
+                }
+            }
             rb.height = ht;
             rb.depth = dp;
-            // vertical rules extend over the row (running rules take the box height)
-            let extra_space = r.extra.as_ref().map(|e| self.dimen_of(&e.0));
-            if let Some(e) = extra_space {
-                rb.depth += e;
-            }
-            row_boxes.push((pre, Some(rb)));
+            row_boxes.push((pre, Some(rb), post));
         }
-        let longtable = t.kind == TabularKind::Long;
-        if longtable {
-            self.par_end();
-            let pad_left = Glue::fil();
-            // \LTpre = \bigskipamount
-            self.vskip(Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)));
-            let lw = self.line_width();
-            if let Some(cap) = &t.caption {
-                let nodes = vec![
-                    Node::Text(cap.label.clone()),
-                    Node::Text(":".into()),
-                    Node::Space,
-                ];
-                let mut all = nodes;
-                all.extend(cap.text.iter().cloned());
-                let b = self.hbox_of(&all);
-                let line = hbox_to(
-                    vec![
-                        LNode::glue(pad_left),
-                        b.into_hlist(),
-                        LNode::glue(Glue::fil()),
-                    ],
-                    lw,
-                );
-                self.ctx_last().v.prev_depth = None;
-                self.vpush(line.into_hlist());
-                self.vpush(LNode::Penalty(10_000));
-                self.vskip(Glue::fixed(class::pt("6")));
-            }
-            for (pre, rb) in row_boxes {
-                for p in pre {
-                    let n = match p {
-                        LNode::HList(b) => {
-                            let b = *b;
-                            hbox_to(
-                                vec![
-                                    LNode::glue(Glue::fil()),
-                                    b.into_hlist(),
-                                    LNode::glue(Glue::fil()),
-                                ],
-                                lw,
-                            )
-                            .into_hlist()
-                        }
-                        LNode::Rule(r) => hbox_to(
-                            vec![
-                                LNode::glue(Glue::fil()),
-                                LNode::Rule(Rule {
-                                    width: Some(total_w),
-                                    ..r
-                                }),
-                                LNode::glue(Glue::fil()),
-                            ],
-                            lw,
-                        )
-                        .into_hlist(),
-                        other => other,
-                    };
-                    self.vpush(n);
-                }
-                if let Some(rb) = rb {
-                    let line = hbox_to(
-                        vec![
-                            LNode::glue(Glue::fil()),
-                            rb.into_hlist(),
-                            LNode::glue(Glue::fil()),
-                        ],
-                        lw,
-                    );
-                    self.vpush(line.into_hlist());
-                    self.vpush(LNode::Penalty(0));
-                }
-            }
-            self.vskip(Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)));
-            if let Some(c) = self.ctx.last_mut() {
-                c.endpe = true;
-            }
+        if t.kind == TabularKind::Long {
+            self.longtable_out(t, row_boxes, total_w);
             return;
         }
-        for (pre, rb) in row_boxes {
+        let mut vlist: NodeList = Vec::new();
+        for (pre, rb, post) in row_boxes {
             vlist.extend(pre);
             if let Some(rb) = rb {
                 vlist.push(rb.into_hlist());
             }
+            vlist.extend(post);
         }
         self.color_table_rules(&mut vlist);
+        let first = match vlist.first() {
+            Some(LNode::HList(x) | LNode::VList(x)) => x.height,
+            Some(LNode::Rule(r)) => r.height.unwrap_or(Scaled::ZERO),
+            _ => Scaled::ZERO,
+        };
         let mut b = vbox_nat(vlist);
         b.width = total_w;
-        let node = match t.pos {
-            't' => super::inline::align_vbox(b, 't'),
-            'b' => b.into_vlist(),
+        let total = b.height + b.depth;
+        match t.pos {
+            // \vtop: the first item's height
+            't' => {
+                b.height = first;
+                b.depth = total - first;
+            }
+            'b' => {}
             _ => {
                 // \vcenter: centred on the math axis
-                let total = b.height + b.depth;
                 let size = self.size_sp();
                 let axis = Scaled(size).xn_over_d(25, 100);
-                b.height = total.div_int(2) + axis;
+                b.height = half(total) + axis;
                 b.depth = total - b.height;
-                b.into_vlist()
             }
-        };
-        self.push_node(node);
-        self.push_item(super::HItem::Sf(1000));
-        let _ = fil;
+        }
+        self.push_node(b.into_vlist());
     }
 
+    /// The vertical material of the rules above a row: `\hline`, `\cline`, booktabs
+    /// rules and spaces (SPEC §5.8). `row_follows`: a row comes after the last rule.
     #[allow(clippy::too_many_arguments)]
-    fn boundary_nodes(
+    fn rules_above(
         &mut self,
-        out: &mut NodeList,
-        i: usize,
-        t: &Tabular,
-        sep_boxes: &[Option<BoxNode>],
-        tabcolsep: Scaled,
-        arw: Scaled,
+        list: &[HRule],
+        row_follows: bool,
+        rs: &mut RuleState,
+        (arw, drs, bt): (Scaled, Scaled, Booktabs),
+        x_of: &dyn Fn(usize) -> Scaled,
+        span_w: &dyn Fn(usize, usize) -> Scaled,
         ncols: usize,
-    ) {
-        let (has_at, rules) = if i < t.columns.len() {
-            (t.columns[i].sep_before.is_some(), t.columns[i].rules_before)
-        } else {
-            (t.trailing_sep.is_some(), t.trailing_rules)
+        total_w: Scaled,
+    ) -> NodeList {
+        let _ = row_follows;
+        let mut pre = Vec::new();
+        let full = |h: Scaled| {
+            LNode::Rule(Rule {
+                width: None,
+                height: Some(h),
+                depth: Some(Scaled::ZERO),
+            })
         };
-        if has_at {
-            if let Some(b) = sep_boxes.get(i).cloned().flatten() {
-                out.push(b.into_hlist());
+        // is the item after k a booktabs rule (booktabs' \@BTendrule look-ahead)?
+        let next_bt = |k: usize| {
+            matches!(
+                list.get(k + 1),
+                Some(
+                    HRule::Top
+                        | HRule::Mid
+                        | HRule::Bottom
+                        | HRule::Space(_)
+                        | HRule::Partial { booktabs: true, .. }
+                )
+            )
+        };
+        for (k, rule) in list.iter().enumerate() {
+            match rule {
+                HRule::Hline => {
+                    pre.push(full(arw));
+                    if matches!(list.get(k + 1), Some(HRule::Hline)) {
+                        pre.push(LNode::kern(drs));
+                    }
+                    rs.last = 0;
+                }
+                HRule::Top | HRule::Mid | HRule::Bottom => {
+                    let (h, above, below) = match rule {
+                        HRule::Top => (bt.heavy, Scaled::ZERO, bt.below),
+                        HRule::Mid => (bt.light, bt.above, bt.below),
+                        _ => (bt.heavy, bt.above, Scaled::ZERO),
+                    };
+                    match rs.last {
+                        0 => pre.push(LNode::kern(above)),
+                        1 => pre.push(LNode::kern(drs)),
+                        _ => {}
+                    }
+                    pre.push(full(h));
+                    if next_bt(k) {
+                        rs.last = 1;
+                    } else {
+                        rs.last = 0;
+                        pre.push(LNode::kern(below));
+                    }
+                }
+                HRule::Space(len) => {
+                    // \defaultaddspace is .5em when booktabs is loaded
+                    let d = if len.0.trim() == "\\defaultaddspace" {
+                        self.register("defaultaddspace")
+                            .map_or(bt.addspace, |g| g.width)
+                    } else {
+                        self.dimen_of(&len.0)
+                    };
+                    pre.push(LNode::kern(d));
+                    rs.last = if next_bt(k) { 2 } else { 0 };
+                }
+                HRule::Partial {
+                    from,
+                    to,
+                    booktabs,
+                    trim,
+                } => {
+                    let a = (*from).clamp(1, ncols) - 1;
+                    let b = (*to).clamp(a + 1, ncols);
+                    let x0 = x_of(a);
+                    let w = span_w(a, b);
+                    let (h, kl, kr) = if *booktabs {
+                        (
+                            bt.cmid,
+                            if trim.0 { bt.kern } else { Scaled::ZERO },
+                            if trim.1 { bt.kern } else { Scaled::ZERO },
+                        )
+                    } else {
+                        (arw, Scaled::ZERO, Scaled::ZERO)
+                    };
+                    if *booktabs && rs.last == 0 {
+                        pre.push(LNode::kern(bt.above));
+                    }
+                    let mut line = hbox_to(
+                        vec![
+                            LNode::kern(x0 + kl),
+                            LNode::Rule(Rule {
+                                width: Some(w - kl - kr),
+                                height: Some(h),
+                                depth: Some(Scaled::ZERO),
+                            }),
+                            LNode::glue(Glue::fil()),
+                        ],
+                        total_w,
+                    );
+                    line.height = h;
+                    line.depth = Scaled::ZERO;
+                    pre.push(line.into_hlist());
+                    if *booktabs {
+                        // \@xcmidrule
+                        if matches!(list.get(k + 1), Some(HRule::Partial { booktabs: true, .. })) {
+                            pre.push(LNode::kern(-h));
+                            rs.last = 1;
+                        } else {
+                            pre.push(LNode::kern(bt.below));
+                            rs.last = 0;
+                        }
+                    } else {
+                        // \cline: \noalign{\vskip-\arrayrulewidth}
+                        pre.push(LNode::kern(-arw));
+                    }
+                }
             }
-            return;
         }
-        if i > 0 {
-            out.push(LNode::kern(tabcolsep));
+        pre
+    }
+
+    /// `longtable`: the rows go into the vertical list, each centred on the line.
+    fn longtable_out(
+        &mut self,
+        t: &Tabular,
+        row_boxes: Vec<(NodeList, Option<BoxNode>, NodeList)>,
+        total_w: Scaled,
+    ) {
+        self.par_end();
+        let pad_left = Glue::fil();
+        // \LTpre = \bigskipamount
+        self.vskip(Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)));
+        let lw = self.line_width();
+        let centred = |n: LNode| {
+            hbox_to(
+                vec![LNode::glue(Glue::fil()), n, LNode::glue(Glue::fil())],
+                lw,
+            )
+            .into_hlist()
+        };
+        if let Some(cap) = &t.caption {
+            let nodes = vec![
+                Node::Text(cap.label.clone()),
+                Node::Text(":".into()),
+                Node::Space,
+            ];
+            let mut all = nodes;
+            all.extend(cap.text.iter().cloned());
+            let b = self.hbox_of(&all);
+            let line = hbox_to(
+                vec![
+                    LNode::glue(pad_left),
+                    b.into_hlist(),
+                    LNode::glue(Glue::fil()),
+                ],
+                lw,
+            );
+            self.ctx_last().v.prev_depth = None;
+            self.vpush(line.into_hlist());
+            self.vpush(LNode::Penalty(10_000));
+            self.vskip(Glue::fixed(class::pt("6")));
         }
-        for k in 0..rules {
-            if k > 0 {
-                out.push(LNode::kern(Scaled::pt(2)));
+        for (pre, rb, post) in row_boxes {
+            for p in pre.into_iter().chain(post) {
+                let n = match p {
+                    LNode::HList(b) => centred(LNode::HList(b)),
+                    LNode::Rule(r) => centred(LNode::Rule(Rule {
+                        width: Some(total_w),
+                        ..r
+                    })),
+                    other => other,
+                };
+                self.vpush(n);
             }
-            out.push(LNode::Rule(Rule {
-                width: Some(arw),
-                height: None,
-                depth: None,
-            }));
+            if let Some(rb) = rb {
+                self.vpush(centred(rb.into_hlist()));
+                self.vpush(LNode::Penalty(0));
+            }
         }
-        if i < ncols {
-            out.push(LNode::kern(tabcolsep));
+        self.vskip(Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)));
+        if let Some(c) = self.ctx.last_mut() {
+            c.endpe = true;
         }
     }
 }
@@ -700,10 +866,28 @@ impl Engine<'_> {
 fn aligned(b: BoxNode, align: ColAlign, w: Scaled) -> BoxNode {
     let fil = Glue::fil();
     match align {
-        ColAlign::Left | ColAlign::Para | ColAlign::X => {
-            hbox_to(vec![b.into_hlist(), LNode::glue(fil)], w)
-        }
+        ColAlign::Left
+        | ColAlign::Para
+        | ColAlign::ParaMiddle
+        | ColAlign::ParaBottom
+        | ColAlign::X => hbox_to(vec![b.into_hlist(), LNode::glue(fil)], w),
         ColAlign::Right => hbox_to(vec![LNode::glue(fil), b.into_hlist()], w),
         ColAlign::Center => hbox_to(vec![LNode::glue(fil), b.into_hlist(), LNode::glue(fil)], w),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s5_8_tabular_factor_arithmetic() {
+        // SPEC §5.8: \arraystretch × dimen and the .7/.3 \strutbox use TeX's factors
+        assert_eq!(tex_factor(Scaled::pt(12), 98_304), Scaled::pt(18));
+        let (h, d) = strutbox(Scaled::pt(12));
+        assert_eq!(h, Scaled(550_500));
+        assert_eq!(d, Scaled(235_932));
+        assert_eq!(tex_factor(Scaled(5), -32_768), Scaled(-2));
+        assert_eq!(half(Scaled(5)), Scaled(3));
     }
 }

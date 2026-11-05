@@ -209,6 +209,9 @@ pub(crate) struct Parser<'s> {
     /// Open `\FolioPackage` regions (§5.8): name, offset of the package's first line,
     /// number of skipped constructs reported.
     pkgs: Vec<(Box<str>, u32, u32, u32)>,
+    /// A byte offset the lexer may not pass: the end of an optional argument that is
+    /// read as LaTeX delimits it (§3.4).
+    limit: Option<usize>,
 }
 
 fn is_word_name(name: &str) -> bool {
@@ -258,6 +261,7 @@ impl<'s> Parser<'s> {
             unknown_pkg_index: FxHashMap::default(),
             nesting_reported: false,
             pkgs: Vec::new(),
+            limit: None,
         }
     }
 
@@ -343,7 +347,7 @@ impl<'s> Parser<'s> {
         self.emit(
             Diagnostic::new(kind.code(), msg)
                 .with_primary(span, "")
-                .with_note("SPEC §9.3: with --fallback=auto the document is compiled with slimtex"),
+                .with_note("SPEC §9.3: with --fallback=auto the document is compiled with an installed pdflatex"),
         );
     }
 
@@ -447,9 +451,60 @@ impl<'s> Parser<'s> {
             return t;
         }
         let st = self.lexer.state();
-        let t = self.lexer.next_token();
+        let mut t = self.lexer.next_token();
+        if let Some(l) = self.limit {
+            let l32 = u32::try_from(l).unwrap_or(u32::MAX);
+            if t.start >= l32 {
+                // the delimited end of an optional argument (§3.4)
+                t = Token {
+                    kind: TokenKind::Eof,
+                    start: l32,
+                    end: l32,
+                };
+            } else if t.end > l32 {
+                if let TokenKind::Text(s) = t.kind {
+                    let n = (l32 - t.start) as usize;
+                    if s.is_char_boundary(n) {
+                        t = Token {
+                            kind: TokenKind::Text(&s[..n]),
+                            start: t.start,
+                            end: l32,
+                        };
+                    }
+                }
+            }
+        }
         self.peeked = Some((t, st));
         t
+    }
+
+    /// The first `close` at brace depth 0 after `from`, skipping comments and escaped
+    /// characters: where TeX's delimited argument scanning ends (§3.4).
+    fn raw_close(&self, from: usize, close: char) -> Option<usize> {
+        let b = self.src.as_bytes();
+        let mut i = from;
+        let mut depth = 0i32;
+        while i < b.len() {
+            match b[i] {
+                b'\\' => i += 1,
+                b'%' => {
+                    while i < b.len() && b[i] != b'\n' {
+                        i += 1;
+                    }
+                }
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return None;
+                    }
+                }
+                c if depth == 0 && char::from(c) == close => return Some(i),
+                _ => {}
+            }
+            i += 1;
+        }
+        None
     }
 
     fn bump(&mut self) -> Token<'s> {
@@ -1503,11 +1558,19 @@ impl<'s> Parser<'s> {
                 span: Some(ospan),
             };
         }
+        // state to come back to if the argument turns out to be unclosed
+        let (start_pos, start_st) = self.raw_pos();
+        let saved = (
+            self.diags.len(),
+            self.envs.clone(),
+            self.pending_end.clone(),
+            self.brace_depth,
+        );
         if scoped {
             self.table.push_scope();
         }
         let mut body = Vec::new();
-        let stop = self.parse_seq(
+        let mut stop = self.parse_seq(
             Ctx {
                 close: Some(close),
                 ..ctx.inner()
@@ -1517,8 +1580,49 @@ impl<'s> Parser<'s> {
         if scoped {
             self.table.pop_scope();
         }
+        let mut delimited = false;
+        if stop != Stop::Close && self.limit.is_none() {
+            if let Some(p) = self.raw_close(start_pos, close) {
+                // §3.4: an unclosed `[` ends at the first `]` at brace level 0, as TeX
+                // scans a delimited argument (`\twocolumn[..\newcommand{\x}[1]..`)
+                self.diags.truncate(saved.0);
+                self.envs = saved.1;
+                self.pending_end = saved.2;
+                self.brace_depth = saved.3;
+                self.reset_to(start_pos, start_st);
+                body.clear();
+                self.limit = Some(p);
+                if scoped {
+                    self.table.push_scope();
+                }
+                let _ = self.parse_seq(
+                    Ctx {
+                        close: Some(close),
+                        ..ctx.inner()
+                    },
+                    &mut body,
+                );
+                if scoped {
+                    self.table.pop_scope();
+                }
+                self.limit = None;
+                self.reset_to(p, start_st);
+                stop = Stop::Close;
+                delimited = true;
+                self.emit(
+                    Diagnostic::new(
+                        codes::UNCLOSED_OPTIONAL,
+                        format!("`{open}` is closed by the first `{close}` at brace level 0"),
+                    )
+                    .with_severity(folio_diag::Severity::Warning)
+                    .with_primary(ospan, "an optional argument nested in this one ends it")
+                    .with_note("TeX delimits an optional argument at the first `]` outside braces (SPEC §3.4)"),
+                );
+            }
+        }
         self.leave();
         let end = if stop == Stop::Close {
+            let _ = delimited;
             let t = self.split_text(close.len_utf8());
             t.end
         } else {

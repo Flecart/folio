@@ -11,11 +11,9 @@ workspace = true
 
 [dependencies]
 folio-layout.workspace = true
-slimtex-fonts.workspace = true
-slimtex-images.workspace = true
-slimtex-kpse.workspace = true
+folio-fonts.workspace = true
 folio-data.workspace = true
-# streaming inflate of PNG IDAT (already in the tree via slimtex-images)
+# zlib-format Flate: PDF streams, PNG IDAT inflate/re-deflate (ADR-0012)
 miniz_oxide = "0.8"
 
 [dev-dependencies]

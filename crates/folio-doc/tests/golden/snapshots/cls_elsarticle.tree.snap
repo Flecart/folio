@@ -1,0 +1,30 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class elsarticle 12pt ["preprint", "12pt"]
+packages graphicx,natbib
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+TitleBlock(TitleData { title: Some([Text("An"), Space, Text("Elsevier"), Space, Text("Paper")]), authors: [[Text("Ada"), Space, Text("Lovelace")]], date: None, thanks: [], affils: [(0, [Text("Analytical"), Space, Text("Engines,"), Space, Text("London")])], abstract_body: Some([Text("Short"), Space, Text("abstract"), Space, Text("text.")]), keywords: Some([Text("one"), Space, Text("two")]) })
+Space
+Heading 1 Some("1") "Introduction"
+Space
+Text "Body"
+Space
+Text "text."
+Space
+Cite { cmd: "cite", keys: ["k"], notes: (None, None) }
+Space
+Heading 2 Some("1.1") "Details"
+Space
+Text "More."
+Space
+Bibliography([BibItem { label: "1", key: "k", text: [Text("D."), Space, Text("Knuth,"), Space, Text("The"), Space, Text("TeXbook"), Space, Text("(1984).")] }])
+Space
+toc Contents 1 "1" "Introduction"
+toc Contents 2 "1.1" "Details"

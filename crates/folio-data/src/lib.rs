@@ -2,15 +2,17 @@
 //!
 //! Folio reads TeX data files (TFM and VF metrics, Type 1 fonts, `.enc` and `.map`
 //! files, `.fd` font definitions, hyphenation patterns, BibTeX styles, and the `.sty`
-//! files it executes) through kpathsea's rules, implemented by `slimtex-kpse`. This
-//! crate decides *which trees* are searched:
+//! files it executes) by kpathsea's documented rules (SPEC §8.1), implemented here from
+//! the kpathsea manual: `texmf.cnf` variables, path and brace expansion, `ls-R`
+//! databases, suffixes and PK resolutions. It searches an ordered list of trees:
 //!
 //! 1. the **folio data tree** (the "bundle"), a texmf tree shipped with folio, with an
 //!    `ls-R` index at its root. It is searched with a built-in configuration
 //!    ([`bundle_cnf_lines`]): no `texmf.cnf` is read, so it works on a system without
 //!    TeX Live;
-//! 2. the **system tree**, an installed TeX Live found through its `texmf.cnf`, as a
-//!    long-tail fallback for files the bundle does not have.
+//! 2. the **system tree**, an installed TeX Live found through its `texmf.cnf` (or, without
+//!    one, `kpsewhich` or the standard roots), as a long-tail fallback for files the
+//!    bundle does not have.
 //!
 //! [`Search`] is the chain; every lookup goes through [`Search::find`] or
 //! [`Search::find_pk`], which can report each lookup and its result to a [`Trace`]
@@ -22,7 +24,13 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use slimtex_kpse::FileFormat;
+mod cnf;
+mod format;
+mod lsr;
+mod tree;
+
+pub use format::FileFormat;
+use tree::{Config, Tree as TreeSearch};
 
 /// The name of the marker file at the root of a folio data tree.
 pub const MARKER: &str = "FOLIO-DATA";
@@ -88,16 +96,19 @@ pub type Trace = Arc<dyn Fn(&Lookup<'_>) + Send + Sync>;
 struct Tree {
     kind: TreeKind,
     root: Option<PathBuf>,
-    kpse: slimtex_kpse::Kpse,
+    search: TreeSearch,
 }
 
-/// A chain of kpathsea instances: the folio data tree, then the system tree.
+/// A chain of trees: the folio data tree (and its add-on trees), then the system tree.
+///
+/// Clones share the trees, their `ls-R` databases and their lookup caches.
+#[derive(Clone)]
 pub struct Search {
-    trees: Vec<Tree>,
-    /// Always present (a tree that finds nothing when `trees` is empty), so that
-    /// [`Search::primary`] has something to return.
-    empty: slimtex_kpse::Kpse,
+    trees: Vec<Arc<Tree>>,
     trace: Option<Trace>,
+    /// The configuration, for [`Search::for_program`].
+    config: DataConfig,
+    store: tree::DbStore,
 }
 
 impl fmt::Debug for Search {
@@ -145,75 +156,56 @@ pub fn bundle_cnf_lines(root: &Path) -> Vec<String> {
     ]
 }
 
-/// A kpathsea instance for the folio data tree at `root`, configured by
-/// [`bundle_cnf_lines`]. It reads no `texmf.cnf` (`TEXMFCNF` points into the tree,
-/// which has none), keeps its `ls-R` index in memory (no cache file) and never runs
-/// mktex scripts.
-pub fn bundle_kpse(root: &Path, progname: &str) -> slimtex_kpse::Kpse {
-    let web2c = root.join("web2c");
-    let opts = slimtex_kpse::KpseOptions {
-        progname: progname.to_string(),
-        engine: Some("pdftex".to_string()),
-        selfauto_loc: Some(root.to_path_buf()),
-        cnf_default: web2c.to_string_lossy().into_owned(),
-        cnf_lines: bundle_cnf_lines(root),
-        cache_dir: None,
-    };
-    let k = slimtex_kpse::Kpse::with_options(opts);
-    // overrides `$TEXMFCNF` from the environment: the bundle has its own configuration
-    k.set_var("TEXMFCNF", &web2c.to_string_lossy());
-    k.set_maketex(slimtex_kpse::MakeTex::Disabled);
-    k
-}
-
-fn format_name(fmt: FileFormat) -> &'static str {
-    match fmt {
-        FileFormat::Tfm => "tfm",
-        FileFormat::Tex => "tex",
-        FileFormat::Vf => "vf",
-        FileFormat::Type1 => "type1",
-        FileFormat::Enc => "enc",
-        FileFormat::FontMap => "map",
-        FileFormat::TrueType => "truetype",
-        FileFormat::OpenType => "opentype",
-        FileFormat::Sfd => "sfd",
-        FileFormat::MiscFonts => "misc",
-        FileFormat::Bst => "bst",
-        FileFormat::Bib => "bib",
-        FileFormat::Pk => "pk",
-        _ => "other",
-    }
-}
-
 impl Search {
     /// A search over the trees of `config`, for program name `progname`
     /// (`pdflatex`, `bibtex`). A system tree is only added when a `texmf.cnf` is
     /// found (see [`system_available`]).
     pub fn new(progname: &str, config: &DataConfig) -> Search {
+        Search::build(progname, config, tree::DbStore::default())
+    }
+
+    fn build(progname: &str, config: &DataConfig, store: tree::DbStore) -> Search {
         let mut trees = Vec::new();
         for root in config.bundle.iter().chain(&config.extra) {
-            trees.push(Tree {
+            trees.push(Arc::new(Tree {
                 kind: TreeKind::Bundle,
                 root: Some(root.clone()),
-                kpse: bundle_kpse(root, progname),
-            });
+                search: TreeSearch::new(
+                    Config::Lines(bundle_cnf_lines(root)),
+                    progname,
+                    store.clone(),
+                ),
+            }));
         }
         if config.system {
-            let kpse = slimtex_kpse::Kpse::new(progname);
-            if !kpse.cnf_files().is_empty() || config.bundle.is_none() {
-                trees.push(Tree {
+            let sys = system_config();
+            if sys.is_some() || config.bundle.is_none() {
+                trees.push(Arc::new(Tree {
                     kind: TreeKind::System,
                     root: None,
-                    kpse,
-                });
+                    search: TreeSearch::new(
+                        sys.unwrap_or(Config::StandardRoots),
+                        progname,
+                        store.clone(),
+                    ),
+                }));
             }
         }
-        let empty = bundle_kpse(Path::new("/nonexistent-folio-data"), progname);
         Search {
             trees,
-            empty,
             trace: None,
+            config: config.clone(),
+            store,
         }
+    }
+
+    /// The same trees for another program name (`bibtex`), sharing the `ls-R`
+    /// databases already read, and the trace hook.
+    #[must_use]
+    pub fn for_program(&self, progname: &str) -> Search {
+        let mut s = Search::build(progname, &self.config, self.store.clone());
+        s.trace.clone_from(&self.trace);
+        s
     }
 
     /// Reports every lookup to `trace`.
@@ -226,7 +218,7 @@ impl Search {
     /// `kpse_init_prog` on every tree (pdfTeX: `"PDFTEX", 600, <mode>, NULL`).
     pub fn init_prog(&self, prefix: &str, dpi: u32) {
         for t in &self.trees {
-            t.kpse.init_prog(prefix, dpi, None, None);
+            t.search.init_prog(prefix, dpi);
         }
     }
 
@@ -234,11 +226,9 @@ impl Search {
     /// (the bundle has no METAFONT; ADR-0005).
     pub fn enable_mktexpk(&self) {
         for t in self.trees.iter().filter(|t| t.kind == TreeKind::System) {
-            t.kpse.set_maketex(slimtex_kpse::MakeTex::RunScripts);
-            t.kpse
-                .set_program_enabled(FileFormat::Pk, true, slimtex_kpse::EnableSource::Compile);
-            // the script's progress output would interleave with folio's diagnostics
-            t.kpse.set_maketex_discard_errors(true);
+            t.search
+                .mktexpk
+                .store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -247,9 +237,10 @@ impl Search {
         self.trees.iter().map(|t| (t.kind, t.root.as_deref()))
     }
 
-    /// The first tree's kpathsea instance (for callers that need kpathsea directly).
-    pub fn primary(&self) -> &slimtex_kpse::Kpse {
-        self.trees.first().map_or(&self.empty, |t| &t.kpse)
+    /// The value of configuration variable `name` in the first tree that defines it,
+    /// with variables expanded (`folio doctor`, tests).
+    pub fn var(&self, name: &str) -> Option<String> {
+        self.trees.iter().find_map(|t| t.search.var(name))
     }
 
     /// Has the chain a system tree?
@@ -272,12 +263,13 @@ impl Search {
     /// Finds `name` in the first tree that has it.
     pub fn find(&self, name: impl AsRef<[u8]>, fmt: FileFormat) -> Option<PathBuf> {
         let name = name.as_ref();
+        let n = String::from_utf8_lossy(name);
         let hit = self
             .trees
             .iter()
-            .find_map(|t| t.kpse.find_file(name, fmt).map(|p| (p, t.kind)));
+            .find_map(|t| t.search.find(&n, fmt).map(|p| (p, t.kind)));
         self.report(
-            format_name(fmt),
+            fmt.name(),
             name,
             hit.as_ref().map(|(p, k)| (p.as_path(), *k)),
         );
@@ -292,12 +284,13 @@ impl Search {
         fmt: FileFormat,
     ) -> Option<PathBuf> {
         let name = name.as_ref();
+        let n = String::from_utf8_lossy(name);
         let hit = self
             .trees
             .iter()
             .filter(|t| t.kind == kind)
-            .find_map(|t| t.kpse.find_file(name, fmt));
-        self.report(format_name(fmt), name, hit.as_deref().map(|p| (p, kind)));
+            .find_map(|t| t.search.find(&n, fmt));
+        self.report(fmt.name(), name, hit.as_deref().map(|p| (p, kind)));
         hit
     }
 
@@ -305,28 +298,30 @@ impl Search {
     /// entries add up: SPEC §8.1).
     pub fn find_each(&self, name: impl AsRef<[u8]>, fmt: FileFormat) -> Vec<(TreeKind, PathBuf)> {
         let name = name.as_ref();
+        let n = String::from_utf8_lossy(name);
         let hits: Vec<(TreeKind, PathBuf)> = self
             .trees
             .iter()
-            .filter_map(|t| t.kpse.find_file(name, fmt).map(|p| (t.kind, p)))
+            .filter_map(|t| t.search.find(&n, fmt).map(|p| (t.kind, p)))
             .collect();
         for (k, p) in &hits {
-            self.report(format_name(fmt), name, Some((p, *k)));
+            self.report(fmt.name(), name, Some((p, *k)));
         }
         if hits.is_empty() {
-            self.report(format_name(fmt), name, None);
+            self.report(fmt.name(), name, None);
         }
         hits
     }
 
-    /// Finds the PK font `name` at `dpi` (kpathsea's glyph lookup, with its
-    /// tolerance and fallback resolutions) in the first tree that has it.
+    /// Finds the PK font `name` at `dpi` (the resolution tolerance and fallback
+    /// resolutions of SPEC §8.1) in the first tree that has it.
     pub fn find_pk(&self, name: impl AsRef<[u8]>, dpi: u32) -> Option<PathBuf> {
         let name = name.as_ref();
+        let n = String::from_utf8_lossy(name);
         let hit = self
             .trees
             .iter()
-            .find_map(|t| t.kpse.find_pk(name, dpi).map(|g| (g.path, t.kind)));
+            .find_map(|t| t.search.find_pk(&n, dpi).map(|p| (p, t.kind)));
         let shown = format!("{}.{dpi}pk", String::from_utf8_lossy(name));
         self.report(
             "pk",
@@ -337,14 +332,28 @@ impl Search {
     }
 }
 
-/// Does the system have a TeX installation kpathsea can use (a `texmf.cnf`)?
-pub fn system_available() -> bool {
-    !slimtex_kpse::Kpse::new("pdflatex").cnf_files().is_empty()
+/// How the system tree is configured (SPEC §8.1): its `texmf.cnf` files, else the
+/// `kpsewhich` on `PATH`, else `None`.
+fn system_config() -> Option<Config> {
+    let files = system_cnf_files();
+    if !files.is_empty() {
+        return Some(Config::Files(files));
+    }
+    tree::which("kpsewhich").map(Config::Kpsewhich)
 }
 
-/// The `texmf.cnf` files of the system installation.
+/// Does the system have a TeX installation (a `texmf.cnf` or a `kpsewhich`)?
+pub fn system_available() -> bool {
+    system_config().is_some()
+}
+
+/// The `texmf.cnf` files of the system installation, earlier ones taking precedence.
 pub fn system_cnf_files() -> Vec<PathBuf> {
-    slimtex_kpse::Kpse::new("pdflatex").cnf_files()
+    tree::cnf_dirs(&tree::selfauto())
+        .into_iter()
+        .map(|d| d.join("texmf.cnf"))
+        .filter(|f| f.is_file())
+        .collect()
 }
 
 /// Is `dir` a folio data tree (it has the [`MARKER`] file and an `ls-R` index)?
@@ -515,7 +524,6 @@ mod tests {
                 system: false,
             },
         );
-        assert!(s.primary().cnf_files().is_empty());
         assert_eq!(
             s.find("abc10", FileFormat::Tfm),
             Some(d.join("fonts/tfm/x/abc10.tfm"))

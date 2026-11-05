@@ -95,7 +95,6 @@ fn run(path: &Path) -> (String, Option<String>) {
     }
     let opts = || folio_doc::BuildOptions {
         today: (2026, 1, 2),
-        ..folio_doc::BuildOptions::default()
     };
     let mut doc = folio_doc::build(&ex.ast, opts(), &mut sink);
     let mut ex = ex;
@@ -340,10 +339,17 @@ mod corpus {
 mod packages {
     use super::{check, root};
     golden! { "crates/folio-doc/tests/golden":
+        cls_aamas => "cls_aamas",
+        cls_acmart => "cls_acmart",
         cls_amsart => "cls_amsart",
         cls_article => "cls_article",
         cls_book => "cls_book",
+        cls_elsarticle => "cls_elsarticle",
+        cls_ieeetran => "cls_ieeetran",
+        cls_llncs => "cls_llncs",
         cls_report => "cls_report",
+        cls_revtex => "cls_revtex",
+        cls_twocolumn => "cls_twocolumn",
         cls_unknown => "cls_unknown",
         pkg_ams => "pkg_ams",
         pkg_babel => "pkg_babel",
@@ -355,7 +361,9 @@ mod packages {
         pkg_geometry_fancyhdr => "pkg_geometry_fancyhdr",
         pkg_graphicx => "pkg_graphicx",
         pkg_hyperref => "pkg_hyperref",
+        pkg_icml => "pkg_icml",
         pkg_listings => "pkg_listings",
+        pkg_makecell => "pkg_makecell",
         pkg_makeidx => "pkg_makeidx",
         pkg_multicol => "pkg_multicol",
         pkg_natbib => "pkg_natbib",

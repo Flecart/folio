@@ -61,7 +61,8 @@ fn s5_8_newtcolorbox_substitutes_parameters_into_options() {
     assert_eq!(b.colback, "gray!5!white");
     assert_eq!(b.colframe, "black!75!white");
     assert_eq!(b.arc.0, "3mm");
-    assert_eq!(b.boxrule.0, "0.5mm");
+    assert_eq!(b.rules[0].0, "0.5mm");
+    assert_eq!(b.titlerule.0, "0.5mm");
     assert_eq!(b.pad[0].0, "1mm"); // from #1
     let title = folio_doc::tree::plain_text(b.title.as_ref().unwrap());
     assert_eq!(title, "Example (42)");

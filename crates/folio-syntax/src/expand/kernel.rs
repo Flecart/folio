@@ -230,7 +230,8 @@ impl Expander<'_> {
                                 .and_then(|n| n.first().copied())
                                 .unwrap_or(self.src.root),
                         );
-                        Self::call(sym, span, &m, &[], env, false, cx, stack);
+                        let pkg = self.is_package_code(&m.body);
+                        Self::call(pkg, sym, span, &m, &[], env, false, cx, stack);
                     }
                     Some(Meaning::Text(t)) => {
                         let s = self.sym(&t);

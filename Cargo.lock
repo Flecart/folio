@@ -207,19 +207,18 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "folio-bib"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "criterion",
  "folio-data",
  "folio-diag",
  "folio-testkit",
  "proptest",
- "slimtex-kpse",
 ]
 
 [[package]]
 name = "folio-cli"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "folio-bib",
  "folio-data",
@@ -228,26 +227,23 @@ dependencies = [
  "folio-layout",
  "folio-pdf",
  "folio-syntax",
- "slimtex-kpse",
+ "folio-testkit",
 ]
 
 [[package]]
 name = "folio-data"
-version = "0.1.0-alpha.1"
-dependencies = [
- "slimtex-kpse",
-]
+version = "0.1.0-alpha.2"
 
 [[package]]
 name = "folio-diag"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "insta",
 ]
 
 [[package]]
 name = "folio-doc"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "folio-bib",
  "folio-diag",
@@ -255,13 +251,18 @@ dependencies = [
  "folio-math",
  "folio-pdf",
  "folio-syntax",
+ "folio-testkit",
  "insta",
  "proptest",
 ]
 
 [[package]]
+name = "folio-fonts"
+version = "0.1.0-alpha.2"
+
+[[package]]
 name = "folio-layout"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "criterion",
  "folio-data",
@@ -269,12 +270,11 @@ dependencies = [
  "folio-testkit",
  "insta",
  "proptest",
- "slimtex-kpse",
 ]
 
 [[package]]
 name = "folio-math"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "criterion",
  "folio-diag",
@@ -287,23 +287,21 @@ dependencies = [
 
 [[package]]
 name = "folio-pdf"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "criterion",
  "folio-data",
+ "folio-fonts",
  "folio-layout",
  "folio-testkit",
  "insta",
  "miniz_oxide",
  "proptest",
- "slimtex-fonts",
- "slimtex-images",
- "slimtex-kpse",
 ]
 
 [[package]]
 name = "folio-syntax"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "criterion",
  "folio-diag",
@@ -313,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "folio-testkit"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 
 [[package]]
 name = "getrandom"
@@ -663,30 +661,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
-name = "slimtex-fonts"
-version = "0.1.0"
-source = "git+https://github.com/Flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "slimtex-images"
-version = "0.1.0"
-source = "git+https://github.com/Flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
-dependencies = [
- "miniz_oxide",
-]
-
-[[package]]
-name = "slimtex-kpse"
-version = "0.1.0"
-source = "git+https://github.com/Flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -803,7 +777,7 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
 name = "xtask"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde_json",
 ]

@@ -1,7 +1,7 @@
 //! `cargo xtask conform`: the SPEC §9.2 conformance suite.
 //!
-//! For every `tests/corpus/*.tex` the oracle (slimtex, byte-identical to pdflatex, or
-//! pdflatex itself) and the candidate (`target/release/folio`) are run in separate work
+//! For every `tests/corpus/*.tex` the oracle (TeX Live's `pdflatex`, or `pdftex` for
+//! plain-TeX documents) and the candidate (`target/release/folio`) are run in separate work
 //! dirs; their PDFs are reduced with `pdftotext` and `mutool draw`, and the five checks
 //! in [`metrics`] grade the document A/B/C/F. Design notes: tests/conformance/README.md.
 
@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::util::{self, Exit, Fnv, Result};
 
 /// Bump when the cached oracle artefacts change shape or the extraction changes.
-const CACHE_VERSION: &str = "conform-cache-v1";
+const CACHE_VERSION: &str = "conform-cache-v2";
 const DPI: u32 = 72;
 /// SPEC §9.2: per-page line counts within ±1.
 const LINE_TOLERANCE: usize = 1;
@@ -127,7 +127,7 @@ fn parse_args(args: &[String]) -> Result<Options> {
 }
 
 /// The `%! key=value ...` header on the first line of a corpus document
-/// (same format as slimtex's tests/compare.py).
+/// (`%! fmt=pdftex runs=3 bib=bibtex expect_fail=1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DocCfg {
     fmt: String,
@@ -211,12 +211,12 @@ fn list_docs(corpus: &Path, o: &Options) -> Result<Vec<Doc>> {
 
 // ------------------------------------------------------------------------- engines
 
+/// The oracle: TeX Live's `pdflatex` (`pdftex` for `fmt=pdftex` documents), from the
+/// directory of an explicit `--oracle` binary or else the system (ADR-0011).
 #[derive(Debug, Clone)]
-enum Oracle {
-    /// slimtex: one binary, format chosen with `-fmt`.
-    Slimtex(PathBuf),
-    /// TeX Live: `pdflatex`, or `pdftex` for `fmt=pdftex` documents.
-    TexLive,
+struct Oracle {
+    /// The directory holding `pdflatex` and `pdftex`; `None`: the system's.
+    dir: Option<PathBuf>,
 }
 
 impl Oracle {
@@ -226,37 +226,42 @@ impl Oracle {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            return Ok(
-                if name.starts_with("pdflatex") || name.starts_with("pdftex") {
-                    Oracle::TexLive
-                } else {
-                    Oracle::Slimtex(p.to_path_buf())
-                },
-            );
+            if !(name.starts_with("pdflatex") || name.starts_with("pdftex")) {
+                return Err(format!(
+                    "--oracle must be a TeX Live `pdflatex` (or `pdftex`), not `{name}`"
+                ));
+            }
+            return Ok(Oracle {
+                dir: p.parent().map(Path::to_path_buf),
+            });
         }
-        let slim = util::root().join("../slimtex/target/release/slimtex");
-        if slim.is_file() {
-            return Ok(Oracle::Slimtex(slim.canonicalize().unwrap_or(slim)));
+        if util::which("pdflatex").is_some() || Path::new("/usr/bin/pdflatex").is_file() {
+            return Ok(Oracle { dir: None });
         }
-        if util::which("pdflatex").is_some() {
-            return Ok(Oracle::TexLive);
+        Err("no oracle: install TeX Live (pdflatex)".into())
+    }
+
+    fn bin(&self, name: &str) -> PathBuf {
+        match &self.dir {
+            Some(d) => d.join(name),
+            None => texlive_bin(name),
         }
-        Err("no oracle: build ../slimtex (cargo build --release) or install pdflatex".into())
     }
 
     fn describe(&self) -> String {
-        match self {
-            Oracle::Slimtex(p) => p.display().to_string(),
-            Oracle::TexLive => "pdflatex/pdftex".into(),
-        }
+        format!("{} (pdftex for fmt=pdftex)", self.bin("pdflatex").display())
+    }
+
+    /// The engine's version line (`pdfTeX 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian)`).
+    fn version(&self) -> String {
+        util::capture(Command::new(self.bin("pdftex")).arg("--version"))
+            .and_then(|s| s.lines().next().map(str::to_string))
+            .unwrap_or_default()
     }
 
     /// Identity for the cache key: path, size and mtime of the binary.
     fn identity(&self) -> String {
-        let bin = match self {
-            Oracle::Slimtex(p) => p.clone(),
-            Oracle::TexLive => texlive_bin("pdflatex"),
-        };
+        let bin = self.bin("pdflatex");
         let meta = std::fs::metadata(&bin).ok();
         let mtime = meta
             .as_ref()
@@ -267,14 +272,11 @@ impl Oracle {
     }
 
     fn command(&self, cfg: &DocCfg) -> Command {
-        let mut cmd = match self {
-            Oracle::Slimtex(p) => Command::new(p),
-            Oracle::TexLive => Command::new(texlive_bin(if cfg.fmt == "pdftex" {
-                "pdftex"
-            } else {
-                "pdflatex"
-            })),
-        };
+        let mut cmd = Command::new(self.bin(if cfg.fmt == "pdftex" {
+            "pdftex"
+        } else {
+            "pdflatex"
+        }));
         cmd.arg(format!("-fmt={}", cfg.fmt))
             .arg(format!("-progname={}", cfg.fmt))
             .arg("-interaction=nonstopmode");
@@ -292,7 +294,7 @@ fn texlive_bin(name: &str) -> PathBuf {
     }
 }
 
-/// Deterministic environment for every engine run (matches slimtex's compare.py).
+/// Deterministic environment for every engine run.
 fn det_env(cmd: &mut Command, wd: &Path) {
     cmd.current_dir(wd)
         .env("SOURCE_DATE_EPOCH", "0")
@@ -416,6 +418,63 @@ struct Extract {
     raw: String,
     layout: String,
     pages: Vec<PathBuf>,
+    /// The link annotations: one `page<TAB>target<TAB>target page` line each
+    /// (`links.js`, run with `mutool run`).
+    links: String,
+}
+
+/// Lists every link of a PDF (mupdf's JavaScript API): its page, its URI (`#nameddest=`
+/// or `#page=` for internal links) and the page an internal link goes to.
+const LINKS_JS: &str = r#"var doc = Document.openDocument(scriptArgs[0]);
+for (var i = 0; i < doc.countPages(); i++) {
+  var links = doc.loadPage(i).getLinks();
+  for (var j = 0; j < links.length; j++) {
+    var u = links[j].getURI(), p = "-";
+    if (u.charAt(0) == '#') { try { p = doc.resolveLinkDestination(u).page + 1; } catch (e) {} }
+    print((i + 1) + "	" + u + "	" + p);
+  }
+}
+"#;
+
+fn links_of(pdf: &Path, dir: &Path) -> String {
+    let js = dir.join("links.js");
+    if std::fs::write(&js, LINKS_JS).is_err() {
+        return String::new();
+    }
+    util::capture(Command::new("mutool").arg("run").arg(&js).arg(pdf)).unwrap_or_default()
+}
+
+/// The link metric (informational, not graded): link counts, and for the named
+/// destinations both PDFs link to, whether the links land on the same page.
+fn link_metric(oracle: &str, cand: &str) -> Value {
+    let parse = |t: &str| -> Vec<(String, String, String)> {
+        t.lines()
+            .filter_map(|l| {
+                let mut f = l.split('\t');
+                Some((
+                    f.next()?.to_string(),
+                    f.next()?.to_string(),
+                    f.next()?.to_string(),
+                ))
+            })
+            .collect()
+    };
+    let (o, c) = (parse(oracle), parse(cand));
+    let named = |v: &[(String, String, String)]| -> BTreeMap<String, String> {
+        v.iter()
+            .filter_map(|(_, u, p)| Some((u.strip_prefix("#nameddest=")?.to_string(), p.clone())))
+            .collect()
+    };
+    let (on, cn) = (named(&o), named(&c));
+    let common: Vec<&String> = on.keys().filter(|k| cn.contains_key(*k)).collect();
+    let same = common.iter().filter(|k| on[**k] == cn[**k]).count();
+    json!({
+        "oracle": o.len(),
+        "candidate": c.len(),
+        "named_common": common.len(),
+        "named_same_page": same,
+        "wrong_page": common.iter().filter(|k| on[**k] != cn[**k]).take(10).collect::<Vec<_>>(),
+    })
 }
 
 fn pdftotext(pdf: &Path, layout: bool) -> Result<String> {
@@ -448,7 +507,13 @@ fn extract(pdf: &Path, dir: &Path, visual: bool) -> Result<Extract> {
         }
         pages = util::walk(&pdir, &|p| p.extension().is_some_and(|e| e == "pgm"));
     }
-    Ok(Extract { raw, layout, pages })
+    let links = links_of(pdf, dir);
+    Ok(Extract {
+        raw,
+        layout,
+        pages,
+        links,
+    })
 }
 
 /// Oracle artefacts, cached under `target/conform/oracle/<doc>-<key>/`.
@@ -490,6 +555,7 @@ fn oracle_outputs(doc: &Doc, ctx: &Ctx) -> Result<OracleOut> {
                     pages: util::walk(&dir.join("pages"), &|p| {
                         p.extension().is_some_and(|e| e == "pgm")
                     }),
+                    links: std::fs::read_to_string(dir.join("links.tsv")).unwrap_or_default(),
                 })
             } else {
                 None
@@ -526,6 +592,7 @@ fn oracle_outputs(doc: &Doc, ctx: &Ctx) -> Result<OracleOut> {
         let ex = extract(&pdf, &dir, ctx.opts.visual)?;
         std::fs::write(dir.join("raw.txt"), &ex.raw).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("layout.txt"), &ex.layout).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("links.tsv"), &ex.links).map_err(|e| e.to_string())?;
         std::fs::copy(&pdf, dir.join("oracle.pdf")).map_err(|e| e.to_string())?;
         Some(ex)
     } else {
@@ -572,6 +639,8 @@ struct DocResult {
     oracle_cached: bool,
     cand_secs: f64,
     note: Option<String>,
+    /// [`link_metric`], when both PDFs exist.
+    links: Option<Value>,
 }
 
 fn grade(c: &[(&str, Check); 5]) -> char {
@@ -697,6 +766,7 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
             oracle_cached: oracle.cached,
             cand_secs,
             note: Some(format!("oracle produced no PDF (exit {})", oracle.exit)),
+            links: None,
         };
     };
     let Some(cex) = cand_ex else {
@@ -715,6 +785,7 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
             oracle_cached: oracle.cached,
             cand_secs,
             note,
+            links: None,
         };
     };
 
@@ -812,6 +883,7 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
         oracle_cached: oracle.cached,
         cand_secs,
         note,
+        links: Some(link_metric(&oex.links, &cex.links)),
     }
 }
 
@@ -986,7 +1058,7 @@ pub fn main(args: &[String]) -> Result<()> {
     let perf_json = if ctx.opts.perf_runs > 0 {
         let meter = perf::Meter::probe(&ctx.out.join("perf"));
         let rows = run_perf(&docs, &ctx, &meter);
-        let ref_desc = texlive_bin("pdflatex").display().to_string() + " (pdftex for fmt=pdftex)";
+        let ref_desc = ctx.oracle.describe();
         perf::print_table(&rows, ctx.opts.perf_runs, &meter, &ref_desc);
         Some(perf::to_json(&rows, ctx.opts.perf_runs, &meter, &ref_desc))
     } else {
@@ -1004,6 +1076,7 @@ pub fn main(args: &[String]) -> Result<()> {
             "grade": r.grade.to_string(),
             "checks": r.checks.iter().map(|(k, c)| ((*k).to_string(), json!({"pass": c.pass, "cell": c.cell, "detail": c.detail}))).collect::<serde_json::Map<_, _>>(),
             "oracle_secs": r.oracle_secs, "oracle_cached": r.oracle_cached, "cand_secs": r.cand_secs, "note": r.note,
+            "links": r.links,
         })).collect::<Vec<_>>(),
         "perf": perf_json,
     });
@@ -1045,8 +1118,8 @@ pub fn main(args: &[String]) -> Result<()> {
         let mut line = json!({
             "ts": util::iso8601(util::unix_now()),
             "git": util::git_rev(),
-            "slimtex": util::slimtex_rev(),
-            "oracle": match &ctx.oracle { Oracle::Slimtex(_) => "slimtex", Oracle::TexLive => "pdflatex" },
+            "oracle": "pdflatex",
+            "oracle_version": ctx.oracle.version(),
             "candidate": util::rel(&ctx.opts.cand),
             "candidate_present": ctx.cand_ok,
             "subset": !full,
@@ -1065,6 +1138,11 @@ pub fn main(args: &[String]) -> Result<()> {
             line["grades"] = results
                 .iter()
                 .map(|r| (r.name.clone(), Value::from(r.grade.to_string())))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+            line["links"] = results
+                .iter()
+                .filter_map(|r| Some((r.name.clone(), r.links.clone()?)))
                 .collect::<serde_json::Map<_, _>>()
                 .into();
         }
@@ -1136,6 +1214,17 @@ fn print_quality(results: &[DocResult], ctx: &Ctx, wall: f64, levels: &BTreeMap<
         levels["-"],
         pct(levels["A"]),
     );
+    // links (informational): counts and same-page named destinations
+    let (mut lo, mut lc, mut common, mut same) = (0, 0, 0, 0);
+    for l in results.iter().filter_map(|r| r.links.as_ref()) {
+        lo += l["oracle"].as_u64().unwrap_or(0);
+        lc += l["candidate"].as_u64().unwrap_or(0);
+        common += l["named_common"].as_u64().unwrap_or(0);
+        same += l["named_same_page"].as_u64().unwrap_or(0);
+    }
+    println!(
+        "links: oracle {lo}, folio {lc}; named destinations in both {common}, same target page {same}"
+    );
     if ctx.opts.verbose {
         for r in results {
             println!("\n=== {} ({})", r.name, r.grade);
@@ -1150,11 +1239,11 @@ fn print_quality(results: &[DocResult], ctx: &Ctx, wall: f64, levels: &BTreeMap<
     }
 }
 
-/// Speed and memory: reference = real TeX Live (never slimtex), candidate = folio
-/// (or slimtex under `--self-test`). One document at a time; see `perf.rs`.
+/// Speed and memory: reference = TeX Live, candidate = folio (or TeX Live itself under
+/// `--self-test`). One document at a time; see `perf.rs`.
 fn run_perf(docs: &[Doc], ctx: &Ctx, meter: &perf::Meter) -> Vec<perf::PerfRow> {
     let n = ctx.opts.perf_runs;
-    let reference = Oracle::TexLive;
+    let reference = ctx.oracle.clone();
     let mut rows = Vec::new();
     for doc in docs {
         let base = ctx.out.join("perf").join(&doc.name);
@@ -1234,6 +1323,17 @@ mod tests {
         let log =
             "error[E0003]: unknown\n  warning: x\nwarning[W1]: y\nfatal: z\nerrors are fine\n";
         assert_eq!(count_diagnostics(log), (2, 2));
+    }
+
+    #[test]
+    fn link_metric_compares_named_targets() {
+        let o = "1\t#nameddest=cite.a\t3\n1\t#nameddest=section.1\t2\n2\thttps://x\t-\n";
+        let c = "1\t#nameddest=cite.a\t3\n1\t#nameddest=section.1\t1\n";
+        let m = link_metric(o, c);
+        assert_eq!(m["oracle"], 3);
+        assert_eq!(m["candidate"], 2);
+        assert_eq!(m["named_common"], 2);
+        assert_eq!(m["named_same_page"], 1);
     }
 
     #[test]

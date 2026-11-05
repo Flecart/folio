@@ -1,6 +1,6 @@
 //! A Debian package built with `dpkg-deb --build` from a generated `DEBIAN/control`
 //! (no cargo-deb). The core package depends only on the C runtime; TeX Live is a
-//! `Suggests` (the long-tail fallback tree and the slimtex fallback engine, ADR-0010).
+//! `Suggests` (the long-tail fallback tree and the `pdflatex` fallback engine, ADR-0010).
 
 use super::{arch, install, Format, Payload};
 use crate::dist::select::Tier;
@@ -106,7 +106,8 @@ impl Format for Deb {
                  languages and the standard BibTeX styles).\n \
                  .\n \
                  An installed TeX Live, if any, is used for files the data tree does\n \
-                 not have, and enables the slimtex fallback engine."
+                 not have, and its pdflatex is the fallback engine for documents\n \
+                 outside folio's language."
             }
             Tier::Extra => {
                 "extra fonts for folio\n \

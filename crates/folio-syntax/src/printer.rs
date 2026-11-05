@@ -17,6 +17,7 @@ pub fn print(ast: &Ast, at_letter: bool) -> String {
         sep: false,
         at_letter,
         expl: false,
+        depth: 0,
     };
     p.node(ast.root);
     p.out
@@ -30,6 +31,7 @@ pub fn print_nodes(ast: &Ast, ids: &[NodeId]) -> String {
         sep: false,
         at_letter: false,
         expl: false,
+        depth: 0,
     };
     p.nodes(ids);
     p.out
@@ -42,7 +44,13 @@ struct Printer<'a> {
     sep: bool,
     at_letter: bool,
     expl: bool,
+    /// Nesting depth of the node being printed (bounded: a pathological tree never
+    /// overflows the stack, SPEC §5.8).
+    depth: u32,
 }
+
+/// Deeper nodes are not printed.
+const MAX_PRINT_DEPTH: u32 = 400;
 
 impl Printer<'_> {
     fn is_letter(&self, c: char) -> bool {
@@ -136,8 +144,17 @@ impl Printer<'_> {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per node kind
     fn node(&mut self, id: NodeId) {
+        if self.depth >= MAX_PRINT_DEPTH {
+            return;
+        }
+        self.depth += 1;
+        self.node_inner(id);
+        self.depth -= 1;
+    }
+
+    #[allow(clippy::too_many_lines)] // one arm per node kind
+    fn node_inner(&mut self, id: NodeId) {
         let ast = self.ast;
         match ast.kind(id) {
             NodeKind::Root(c) | NodeKind::Cell(c) => self.nodes(c),

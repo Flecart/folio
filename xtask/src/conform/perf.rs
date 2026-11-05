@@ -1,7 +1,7 @@
 //! Speed and memory comparison against pdflatex (`cargo xtask conform`, perf phase).
 //!
 //! For every document the reference (real TeX Live `pdflatex`, or `pdftex` for
-//! `fmt=pdftex` docs; never slimtex, which is a separate engine) and the candidate are
+//! `fmt=pdftex` docs) and the candidate are
 //! each built `--perf-runs` times (default 3) in fresh work dirs, one document at a time
 //! (no parallel jobs, so runs don't compete for cores). A reference "build" is the full
 //! sequence the document needs (all engine runs plus bibtex/biber/makeindex); the

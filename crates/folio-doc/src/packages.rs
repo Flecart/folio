@@ -291,20 +291,7 @@ pub fn splice_packages(
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
     mode: SpliceMode,
 ) -> (String, Vec<SplicedPackage>) {
-    splice_packages_mapped(text, dirs, find, mode, &mut crate::origin::Stage::default())
-}
-
-/// [`splice_packages`], recording in `stage` which runs of the result are copies of
-/// `text` (SPEC §9.4); the rewritten `\usepackage`s and the package texts are generated.
-pub fn splice_packages_mapped(
-    text: &str,
-    dirs: &crate::SearchDirs,
-    find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
-    mode: SpliceMode,
-    stage: &mut crate::origin::Stage,
-) -> (String, Vec<SplicedPackage>) {
     if mode == SpliceMode::None {
-        stage.copy_prev(0, text.len(), 0);
         return (text.to_string(), Vec::new());
     }
     let none = |_: &str| None;
@@ -315,16 +302,7 @@ pub fn splice_packages_mapped(
     };
     let mut done = Vec::new();
     let mut budget = 8usize << 20;
-    let out = splice_rec(
-        text,
-        dirs,
-        find,
-        &mut done,
-        0,
-        false,
-        &mut budget,
-        Some(stage),
-    );
+    let out = splice_rec(text, dirs, find, &mut done, 0, false, &mut budget);
     (out, done)
 }
 
@@ -416,19 +394,13 @@ fn splice_rec(
     depth: u32,
     in_class: bool,
     budget: &mut usize,
-    mut stage: Option<&mut crate::origin::Stage>,
 ) -> String {
     if depth > 10
         || !(text.contains("package") || text.contains("Package") || text.contains("class"))
     {
-        if let Some(st) = stage {
-            st.copy_prev(0, text.len(), 0);
-        }
         return text.to_string();
     }
     let mut out = String::with_capacity(text.len());
-    // the current verbatim run: (start in `out`, start in `text`)
-    let mut run = (0usize, 0usize);
     let mut i = 0;
     let mut in_comment = false;
     let b = text.as_bytes();
@@ -478,9 +450,6 @@ fn splice_rec(
             }
             continue;
         };
-        if let Some(st) = stage.as_deref_mut() {
-            st.copy_prev(run.0, out.len() - run.0, run.1);
-        }
         let kw = if in_class && kw == "\\LoadClass" {
             "\\documentclass"
         } else {
@@ -530,7 +499,7 @@ fn splice_rec(
                 native.push(name.clone());
                 continue;
             }
-            let inner = splice_rec(body, dirs, find, done, depth + 1, u.class, budget, None);
+            let inner = splice_rec(body, dirs, find, done, depth + 1, u.class, budget);
             spliced.push_str(&format!("\\FolioPackage{{{stem}}}{{{}}}%\n", u.opts.trim()));
             spliced.push_str(&inner);
             spliced.push_str(&format!("\n\\FolioEndPackage{{{stem}}}"));
@@ -547,10 +516,6 @@ fn splice_rec(
         }
         out.push_str(&spliced);
         i = u.end;
-        run = (out.len(), i);
-    }
-    if let Some(st) = stage {
-        st.copy_prev(run.0, out.len() - run.0, run.1);
     }
     out
 }

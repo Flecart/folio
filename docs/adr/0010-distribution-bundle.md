@@ -116,23 +116,19 @@ The data tree is discovered in this order:
 later trees' maps are merged in with `\pdfmapfile{+..}` semantics, so a system-tree font
 still gets its map entry.
 
-**No `texmf.cnf` is needed.** `slimtex-kpse` already supports this through its existing
-API, with no change to slimtex:
-- `KpseOptions::cnf_lines`: built-in configuration lines that take priority;
-- `cnf_default` and the instance overlay `set_var("TEXMFCNF", <tree>/web2c)`, a
-  directory with no `texmf.cnf`, which also suppresses the relocatable-TL fallback;
-- `selfauto_loc`, so that no `$PATH` probing happens;
-- `cache_dir: None`, which keeps the ls-R index in memory: the tree's ls-R is 2.5k
-  entries.
+**No `texmf.cnf` is needed.** A data tree's configuration is built in
+(`folio_data::bundle_cnf_lines`) and read by folio's own kpathsea-compatible resolver
+(SPEC §8.1, ADR-0011): no `texmf.cnf` is looked for and no `PATH` is probed for it, and
+the tree's `ls-R` (2.5k entries) is indexed in memory.
 
-`folio_data::bundle_kpse` sets every path variable to `.:!!<tree>/...`, so lookups
+`folio_data::bundle_cnf_lines` sets every path variable to `.:!!<tree>/...`, so lookups
 use the shipped `ls-R` and never scan the disk. Under strace, a bundle-only run of the
 whole corpus opens nothing outside the tree, the document's directory and the C
 runtime. It does not even probe for a file elsewhere.
 
 ### 3. The fallback engine
-slimtex needs `pdflatex.fmt` and a TeX Live. Without them the §9.3 fallback is
-unavailable. Folio then reports `W0802` with the reason and compiles natively, as with
+The §9.3 fallback is an installed `pdflatex` (ADR-0011; until alpha.1 it was slimtex,
+which needed `pdflatex.fmt` and a TeX Live as well). Without one it is unavailable. Folio then reports `W0802` with the reason and compiles natively, as with
 `--fallback=never`. It never crashes and never exits early.
 
 ### 4. Licences
@@ -224,17 +220,12 @@ Findings:
 - **cm-super whole in core:** +41 MB for rare shapes. It is in the extra package instead.
 - **Only the traced files:** the result is too brittle (one new size and the font is
   missing).
-- **A folio-specific index format:** `ls-R` is what slimtex-kpse already reads, fast and
-  without disk scans.
+- **A folio-specific index format:** `ls-R` is what kpathsea reads; folio-data indexes
+  it without disk scans.
 - **Depending on Debian's `texlive-*` packages:** that is the bloat this ADR removes.
 - **Shipping TeX Live `.sty` files "just in case":** the trace shows none are executed.
   The ones that would be executed are exactly the ones folio cannot promise to handle.
 
-## Possible slimtex-kpse improvements (not needed; proposals only)
-1. Add `KpseOptions::cnf_files: bool` (or `CnfSource::LinesOnly`) to skip `texmf.cnf`
-   discovery explicitly. Today this relies on the `TEXMFCNF` overlay pointing at an
-   empty directory, which also suppresses the `TL_TEXMFCNF` second pass in
-   `cnf_data()`.
-2. Add `KpseOptions::environment: bool` to ignore the process environment, for fully
-   hermetic trees. Today `TEXINPUTS` and similar variables still apply to the bundle
-   tree.
+## Possible improvement (not needed)
+An option to ignore the process environment for fully hermetic trees. Today `TEXINPUTS`
+and similar variables still apply to the bundle tree, as in kpathsea.

@@ -51,7 +51,7 @@ pub enum Shape {
 }
 
 /// The size commands `\tiny` .. `\Huge` (index into the class size table).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub enum Size {
     /// `\tiny`
     Tiny,
@@ -62,6 +62,7 @@ pub enum Size {
     /// `\small`
     Small,
     /// `\normalsize`
+    #[default]
     Normal,
     /// `\large`
     Large1,
@@ -273,8 +274,12 @@ pub enum ColAlign {
     Center,
     /// `r`
     Right,
-    /// `p{w}`/`m{w}`/`b{w}`: a paragraph of the given width.
+    /// `p{w}`: a paragraph of the given width, in a `\vtop`.
     Para,
+    /// `m{w}`: a paragraph centred on the row (array's `\ar@align@mcell`).
+    ParaMiddle,
+    /// `b{w}`: a paragraph in a `\vbox` (baseline at its last line).
+    ParaBottom,
     /// tabularx `X`
     X,
 }
@@ -305,8 +310,9 @@ pub struct Cell {
     pub content: Vec<Node>,
     /// `\multicolumn{n}{spec}{..}`: number of spanned columns and its own column spec.
     pub span: usize,
-    /// The column spec of a `\multicolumn`.
-    pub spec: Option<(Vec<Column>, u8)>,
+    /// The column spec of a `\multicolumn`: its column, the `|` rules and the
+    /// `@{..}` after it.
+    pub spec: Option<(Vec<Column>, u8, Option<Vec<Node>>)>,
 }
 
 /// A horizontal rule between tabular rows.
@@ -328,8 +334,10 @@ pub enum HRule {
         from: usize,
         /// last column
         to: usize,
-        /// booktabs rule (thinner, with trimming)
+        /// booktabs `\cmidrule` (thinner, trimmed by `(lr)`)
         booktabs: bool,
+        /// `\cmidrule(l)`, `(r)`, `(lr)`: trimmed by `\cmidrulekern` on that side
+        trim: (bool, bool),
     },
 }
 
@@ -393,16 +401,19 @@ pub struct TcBox {
     pub colframe: String,
     /// `coltitle`
     pub coltitle: String,
-    /// `colbacktitle` (default: the frame colour)
-    pub colbacktitle: Option<String>,
+    /// `colbacktitle` (drawn when `title_filled`; default `black!50!white`)
+    pub colbacktitle: String,
     /// `coltext`/`colupper`
     pub coltext: Option<String>,
-    /// `boxrule` (all rules, and `titlerule`)
-    pub boxrule: LengthExpr,
+    /// `leftrule`, `rightrule`, `toprule`, `bottomrule` (`boxrule` sets all four and
+    /// `titlerule`)
+    pub rules: [LengthExpr; 4],
     /// `titlerule`
-    pub titlerule: Option<LengthExpr>,
-    /// `arc`
+    pub titlerule: LengthExpr,
+    /// `arc` (of the interior)
     pub arc: LengthExpr,
+    /// `outer arc` (`None`: `auto outer arc`, the arc plus the thinnest rule)
+    pub outer_arc: Option<LengthExpr>,
     /// `boxsep`
     pub boxsep: LengthExpr,
     /// `left`, `right`, `top`, `bottom` (upper part)
@@ -415,8 +426,10 @@ pub struct TcBox {
     pub balanced: bool,
     /// `width` (default `\linewidth`)
     pub width: Option<LengthExpr>,
-    /// `sharp corners` (`all`, `south`, `north`, ...; empty: rounded)
-    pub sharp: String,
+    /// Rounded corners NW, NE, SW, SE (`rounded corners=..`, `sharp corners=..`)
+    pub rounded: [bool; 4],
+    /// `title filled` (set by `colbacktitle`): the title area has its own background
+    pub title_filled: bool,
     /// `breakable`
     pub breakable: bool,
     /// `halign=center` etc. for the upper part
@@ -549,6 +562,9 @@ pub enum BoxKind {
         /// Width (`None` for `*`).
         width: Option<LengthExpr>,
     },
+    /// `\shortstack[pos]{a\\b}`: the lines (`l`, `c`, `r`) stacked with `\lineskip` 3pt
+    /// in a `\vbox` (SPEC §5.8).
+    Stack(char),
 }
 
 /// The adjustbox keys folio implements (SPEC §5.8).
@@ -610,6 +626,9 @@ pub struct LabelInfo {
     pub name: String,
     /// Anchor key for the page lookup.
     pub anchor: String,
+    /// The anchor of the refstepped counter (hyperref's link target: the heading, the
+    /// caption, the theorem head ...); empty when no counter was stepped.
+    pub target: String,
 }
 
 /// Title data.
@@ -623,6 +642,13 @@ pub struct TitleData {
     pub date: Option<Vec<Node>>,
     /// `\thanks` footnotes
     pub thanks: Vec<Vec<Node>>,
+    /// Affiliations (`\institute`, `\affiliation`, `\address`), each with the
+    /// index of the author it follows (`usize::MAX`: for all).
+    pub affils: Vec<(usize, Vec<Node>)>,
+    /// The abstract kept for the title block (acmart, elsarticle, revtex).
+    pub abstract_body: Option<Vec<Node>>,
+    /// `\keywords`.
+    pub keywords: Option<Vec<Node>>,
 }
 
 /// One node of the document tree.
@@ -712,9 +738,6 @@ pub enum Node {
     Url(String),
     /// `\hypertarget` / anchors: a named destination.
     Anchor(String),
-    /// A `SyncTeX` point (SPEC §9.4): the following text starts at this byte of the
-    /// parsed source. Only with `BuildOptions::sync`; it produces no output.
-    Sync(u32),
     /// A colour declaration (xcolor/colortbl, SPEC §5.9).
     Color(ColorDecl),
     /// An image (`\includegraphics`).
@@ -912,9 +935,15 @@ pub enum Node {
     EnlargePage(LengthExpr),
     /// `\newgeometry{..}` / `\restoregeometry` (`None`).
     Geometry(Option<String>),
-    /// `\twocolumn` / `\onecolumn`.
-    Columns(u8),
-    /// A multi-column region (`multicols`), typeset in one column.
+    /// `\twocolumn[top]` / `\onecolumn` (SPEC §6.3 item 5): `top` is the optional
+    /// full-width material of `\twocolumn` (`\@topnewpage`).
+    Columns {
+        /// 1 or 2.
+        n: u8,
+        /// The optional argument of `\twocolumn`.
+        top: Vec<Node>,
+    },
+    /// A multi-column region (`multicols`, SPEC §6.3 item 5).
     MultiCols {
         /// Number of columns.
         n: u8,
@@ -922,7 +951,11 @@ pub enum Node {
         pre: Vec<Node>,
         /// Body.
         body: Vec<Node>,
+        /// `multicols*`: the last columns are not balanced.
+        star: bool,
     },
+    /// multicol's `\columnbreak`.
+    ColumnBreak,
 }
 
 /// A bibliography entry.
@@ -1009,6 +1042,9 @@ pub enum ColorDecl {
 /// Packages and preamble settings that influence layout.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
+    /// The date `\today` prints, as (year, month, day): `BuildOptions::today`
+    /// (SPEC §5.5; also the default `\date` of `\maketitle`).
+    pub today: (i32, u32, u32),
     /// Loaded packages with their options.
     pub packages: BTreeMap<String, Vec<String>>,
     /// Font encoding (`OT1` or `T1`).
@@ -1051,6 +1087,10 @@ pub struct Settings {
     pub size_overrides: BTreeMap<usize, (i32, i32)>,
     /// Heading parameters replaced by `\@startsection` definitions (§5.8), per level.
     pub section_styles: BTreeMap<i32, crate::class::SectionStyle>,
+    /// What a native conference/journal class module adds (SPEC §5.7).
+    pub class_style: crate::classes::ClassStyle,
+    /// A submission line-number ruler in the left margin (SPEC §6.3 item 6).
+    pub ruler: Option<crate::classes::Ruler>,
 }
 
 /// What the document asks of the bibliography stage (SPEC §7.1): the `\citation`s,
@@ -1139,10 +1179,24 @@ impl Node {
                 | Node::NewPage
                 | Node::ClearPage { .. }
                 | Node::Geometry(_)
-                | Node::Columns(_)
+                | Node::Columns { .. }
                 | Node::MultiCols { .. }
+                | Node::ColumnBreak
         ) || matches!(self, Node::Verbatim { inline: false, .. })
     }
+}
+
+/// The nodes with their text in capitals (`\MakeTextUppercase`: text only, commands
+/// and math untouched).
+pub fn uppercase_nodes(nodes: &[Node]) -> Vec<Node> {
+    nodes
+        .iter()
+        .map(|n| match n {
+            Node::Text(t) => Node::Text(t.to_uppercase()),
+            Node::Group(c) => Node::Group(uppercase_nodes(c)),
+            other => other.clone(),
+        })
+        .collect()
 }
 
 /// Plain text of a node list (for bookmarks, `\nameref`, marks).
@@ -1256,6 +1310,27 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
         Node::Link { target, body } => dump_list(&format!("Link {target}"), body, depth, out),
         Node::Abstract(b) => dump_list("Abstract", b, depth, out),
         Node::MultiCols { body, .. } => dump_list("MultiCols", body, depth, out),
+        Node::TitleBlock(t) => {
+            // the class-module fields only when set (older dumps stay as they were)
+            let base = format!(
+                "TitleData {{ title: {:?}, authors: {:?}, date: {:?}, thanks: {:?}",
+                t.title, t.authors, t.date, t.thanks
+            );
+            let extra = if t.affils.is_empty() && t.abstract_body.is_none() && t.keywords.is_none()
+            {
+                String::new()
+            } else {
+                format!(
+                    ", affils: {:?}, abstract_body: {:?}, keywords: {:?}",
+                    t.affils, t.abstract_body, t.keywords
+                )
+            };
+            let _ = writeln!(out, "{pad}TitleBlock({base}{extra} }})");
+        }
+        Node::Columns { n, top } if top.is_empty() => {
+            let _ = writeln!(out, "{pad}Columns({n})");
+        }
+        Node::Columns { n, top } => dump_list(&format!("Columns({n})"), top, depth, out),
         Node::Tabular(t) => {
             let _ = writeln!(
                 out,

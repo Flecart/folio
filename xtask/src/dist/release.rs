@@ -279,12 +279,6 @@ pub fn release(o: &Opts) -> Result<()> {
             return Err(format!("`{t}` is needed for `dist release`"));
         }
     }
-    if let Some(r) = util::slimtex_rev().filter(|r| r.starts_with("path:")) {
-        return Err(format!(
-            "Cargo.lock uses a local slimtex checkout ({r}); remove the `[patch]` override \
-             (CONTRIBUTING.md) so the release vendors a pinned revision"
-        ));
-    }
     let dirty = util::tree_dirty();
     if dirty && !o.allow_dirty {
         return Err(
@@ -377,9 +371,8 @@ pub fn release(o: &Opts) -> Result<()> {
             ));
         }
     }
-    // the git dependency (slimtex, while there is one) is fetched with the repository's
-    // `git-fetch-with-cli`, so the user's git credentials apply; offline from the cache
-    // if that fails
+    // registry dependencies are vendored from crates.io; offline from the cache if that
+    // fails
     let vendor = |offline: bool| {
         let mut c = util::cargo();
         c.current_dir(&src).env("RUSTUP_TOOLCHAIN", "1.86.0").args([

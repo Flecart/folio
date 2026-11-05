@@ -1,19 +1,24 @@
 # ADR-0005: Unsafe code and on-disk state in dependencies
-Status: accepted (2026-11-05)
+Status: accepted (2026-11-05); revised 2026-11-05 for ADR-0011 (no slimtex).
 
-**Context.** The workspace forbids `unsafe`. slimtex-kpse (its ls-R database) and slimtex-fonts (its map cache) use mmap and `unsafe impl Sync`. The fonts map cache writes to `$XDG_CACHE_HOME/slimtex`. `KpseResolver::new` enables mktexpk, which spawns a subprocess that writes into the TeX tree.
+**Context.** The workspace forbids `unsafe`. Until ADR-0011 the slimtex crates used mmap
+and `unsafe impl Sync` (an `ls-R` index and a font-map cache under
+`$XDG_CACHE_HOME/slimtex`). `mktexpk` spawns a subprocess that writes into the TeX tree.
 
 **Decision.**
-- The mmap `unsafe` is accepted *in slimtex only*. It is confined to its `db.rs` and `mapcache.rs`, and read-only after creation. folio's own crates stay `forbid(unsafe_code)`.
-- Library defaults are hermetic: the map cache is off and mktexpk is off. The CLI opts in to both.
-- Tests never enable either. The one exception is a test that exercises them, and it must use a temporary cache directory.
+- No dependency of folio uses `unsafe` for folio's own data: `folio-data` reads `ls-R` and
+  `folio-pdf` reads `pdftex.map` into memory once per run (one shared index per run) and
+  write nothing to disk. There is no persistent cache.
+- Library defaults are hermetic: mktexpk is off. The CLI opts in.
+- Tests never enable it. The one exception is a test that exercises it, and it must use a
+  temporary tree.
 
 **Implementation (2026-11-05).**
-- `folio_layout::KpseResolver::new` finds existing files only. `.with_mktexpk()` opts in
-  (it sets slimtex-kpse's `MakeTex::RunScripts` and enables the PK program).
-- `folio_pdf::PdfOptions::font_map_cache` defaults to `false`;
-  `folio_doc::write_pdf_with` lets a caller pass options with it turned on.
-- `folio` (the CLI) opts in to both by default; `--hermetic` turns both off.
+- `folio_layout::KpseResolver::new` finds existing files only. `.with_mktexpk()` opts in:
+  the system tree then runs `mktexpk` (when it is on `PATH`) for a PK font that is still
+  missing after the resolution tolerance (SPEC §8.1).
+- `folio` (the CLI) opts in by default; `--hermetic` turns it off. (The font-map cache
+  option `PdfOptions::font_map_cache` was removed with slimtex.)
 - PK-based tests use installed PK files and go through `folio-testkit` when one is
   missing (a failure under `FOLIO_REQUIRE_TEXLIVE=1`).
 

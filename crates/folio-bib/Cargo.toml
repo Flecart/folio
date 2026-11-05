@@ -10,7 +10,6 @@ description = "Folio's in-process BibTeX: a .bib parser, a BibTeX 0.99d-exact .b
 workspace = true
 
 [dependencies]
-slimtex-kpse.workspace = true
 folio-data.workspace = true
 
 [dev-dependencies]

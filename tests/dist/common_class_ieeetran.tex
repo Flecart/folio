@@ -1,0 +1,13 @@
+% Common-paper test document (tests/dist, ADR-0010): the native IEEEtran class module
+% with its bibliography style `IEEEtran'.
+\documentclass[conference]{IEEEtran}
+\begin{document}
+\title{A IEEEtran Paper}\author{Ada Lovelace}
+\begin{abstract}An abstract.\end{abstract}\maketitle
+\section{Introduction}
+Text with \textbf{bold}, \emph{italic} and \texttt{mono} in the class fonts, $x^2+\alpha$.
+Citations: \cite{knuth84}, \cite{lamport94}, \cite{liang83}, \cite{ctan}, \cite{plass81}.
+\begin{figure}[t]\rule{1cm}{1cm}\caption{A figure}\end{figure}
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

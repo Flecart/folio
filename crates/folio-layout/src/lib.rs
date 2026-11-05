@@ -60,8 +60,9 @@ pub use linebreak::{
     VListBuilder,
 };
 pub use node::{
-    BoxNode, Color, ColorOp, Disc, GlueKind, GlueNode, Glyph, ImageId, ImageNode, Insert, Kern,
-    KernKind, Ligature, LinkTarget, Mark, MarkerId, MathNode, Node, NodeList, Rule, Whatsit,
+    BoxNode, Color, ColorOp, Disc, FillPath, GlueKind, GlueNode, Glyph, ImageId, ImageNode, Insert,
+    Kern, KernKind, Ligature, LinkTarget, Mark, MarkerId, MathNode, Node, NodeList, PathSeg, Rule,
+    Whatsit,
 };
 pub use output::{compose_page, PageBox, PageLayout};
 pub use pack::{hpack, vpack, BoxProblem, PackParams, PackSpec, Packed};

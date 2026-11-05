@@ -17,7 +17,8 @@
 //!   time, split into colour and alpha rows, refiltered with the row's
 //!   original PNG filter and deflated as they are produced; an alpha channel
 //!   that turns out to be fully opaque is dropped;
-//! - interlaced PNGs (rare) and other formats go through `slimtex-images`.
+//! - interlaced PNGs (rare) are inflated whole, their seven Adam7 passes put back
+//!   into rows, and then handled as above.
 //!
 //! Images are independent, so they are encoded on worker threads (largest
 //! first); the results are written in image order, so the output does not
@@ -54,6 +55,8 @@ struct Png<'a> {
     bit_depth: u8,
     color_type: u8,
     interlaced: bool,
+    /// `pHYs`: pixels per unit x, y and the unit (1 = metre).
+    phys: Option<(u32, u32, u8)>,
     palette: &'a [u8],
     trns: Option<&'a [u8]>,
     idat: Vec<&'a [u8]>,
@@ -73,6 +76,7 @@ fn parse(data: &[u8]) -> Option<Png<'_>> {
         bit_depth: 0,
         color_type: 0,
         interlaced: false,
+        phys: None,
         palette: &[],
         trns: None,
         idat: Vec::new(),
@@ -91,6 +95,7 @@ fn parse(data: &[u8]) -> Option<Png<'_>> {
                 png.interlaced = body[12] != 0;
             }
             b"PLTE" => png.palette = body,
+            b"pHYs" if len >= 9 => png.phys = Some((be32(body), be32(&body[4..]), body[8])),
             b"tRNS" => png.trns = Some(body),
             b"IDAT" => png.idat.push(body),
             b"IEND" => break,
@@ -149,14 +154,93 @@ fn color_space(png: &Png<'_>) -> Option<String> {
     })
 }
 
-/// Encodes a PNG file natively, or returns `None` if it needs the general
-/// path (interlaced or unusual files).
+/// The size of a PNG and its resolution in dpi (0 when it has none), from `IHDR` and
+/// `pHYs` (pixels per metre × 0.0254, rounded).
+pub(crate) fn png_info(data: &[u8]) -> Option<(u32, u32, i32, i32)> {
+    let png = parse(data)?;
+    let (xr, yr) = match png.phys {
+        Some((x, y, 1)) => (
+            (f64::from(x) * 0.0254).round() as i32,
+            (f64::from(y) * 0.0254).round() as i32,
+        ),
+        _ => (0, 0),
+    };
+    Some((png.width, png.height, xr, yr))
+}
+
+/// The rows (filter byte 0 first) of an interlaced PNG, from its seven Adam7 passes.
+#[allow(clippy::many_single_char_names, clippy::similar_names)] // the PNG spec's names
+fn deinterlace(png: &Png<'_>) -> Option<Vec<u8>> {
+    const PASSES: [(usize, usize, usize, usize); 7] = [
+        (0, 0, 8, 8),
+        (4, 0, 8, 8),
+        (0, 4, 4, 8),
+        (2, 0, 4, 4),
+        (0, 2, 2, 4),
+        (1, 0, 2, 2),
+        (0, 1, 1, 2),
+    ];
+    let z = png.idat.concat();
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&z).ok()?;
+    let (w, h) = (png.width as usize, png.height as usize);
+    let bits = channels(png.color_type) * usize::from(png.bit_depth);
+    let bpp = bits.div_ceil(8);
+    let rb = (w * bits).div_ceil(8);
+    let mut out = vec![0u8; (rb + 1) * h];
+    let mut pos = 0;
+    for (x0, y0, dx, dy) in PASSES {
+        let pw = w.saturating_sub(x0).div_ceil(dx);
+        let ph = h.saturating_sub(y0).div_ceil(dy);
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let prb = (pw * bits).div_ceil(8);
+        let mut prev = vec![0u8; prb];
+        for j in 0..ph {
+            let row = raw.get(pos..=pos + prb)?;
+            pos += prb + 1;
+            let mut cur = row[1..].to_vec();
+            if !unfilter(row[0], &mut cur, &prev, bpp) {
+                return None;
+            }
+            let y = y0 + j * dy;
+            let dst = &mut out[y * (rb + 1) + 1..(y + 1) * (rb + 1)];
+            for i in 0..pw {
+                let x = x0 + i * dx;
+                if bits >= 8 {
+                    let n = bits / 8;
+                    dst[x * n..x * n + n].copy_from_slice(&cur[i * n..i * n + n]);
+                } else {
+                    let per = 8 / bits;
+                    let mask = (1u8 << bits) - 1;
+                    let v = (cur[i / per] >> (8 - bits * (i % per + 1))) & mask;
+                    dst[x / per] |= v << (8 - bits * (x % per + 1));
+                }
+            }
+            prev = cur;
+        }
+    }
+    Some(out)
+}
+
+/// Encodes a PNG file natively; `None` for a file that cannot be decoded.
 pub(crate) fn encode_png(data: &[u8]) -> Option<Encoded> {
     let png = parse(data)?;
     if png.interlaced {
-        return None;
+        let rows = deinterlace(&png)?;
+        let z = crate::objects::zlib_compress(&rows, 6);
+        let flat = Png {
+            interlaced: false,
+            idat: vec![&z],
+            ..png
+        };
+        return encode_parsed(&flat);
     }
-    let cs = color_space(&png)?;
+    encode_parsed(&png)
+}
+
+fn encode_parsed(png: &Png<'_>) -> Option<Encoded> {
+    let cs = color_space(png)?;
     let ct = png.color_type;
     let (w, h, bd) = (png.width, png.height, png.bit_depth);
     let copy = || png.idat.concat();
@@ -190,7 +274,7 @@ pub(crate) fn encode_png(data: &[u8]) -> Option<Encoded> {
             smask: None,
         }),
         (3, Some(t)) => {
-            let alpha = decode(&png, &mut |row, _, a| {
+            let alpha = decode(png, &mut |row, _, a| {
                 palette_alpha(row, t, png.bit_depth, a);
             })?;
             Some(Encoded {
@@ -200,7 +284,7 @@ pub(crate) fn encode_png(data: &[u8]) -> Option<Encoded> {
                 smask: alpha.smask.map(|a| (smask_dict(w, h, 8), a)),
             })
         }
-        (4 | 6, _) => split_alpha(&png, &cs),
+        (4 | 6, _) => split_alpha(png, &cs),
         _ => None,
     }
 }
@@ -591,7 +675,7 @@ mod tests {
         for (t, b) in extra {
             chunk(&mut p, t, b);
         }
-        let z = slimtex_images::deflate::zlib_compress(raw, 6);
+        let z = crate::objects::zlib_compress(raw, 6);
         // split the IDAT to exercise chunk boundaries
         let (a, b) = z.split_at(z.len() / 2);
         chunk(&mut p, b"IDAT", a);
@@ -695,13 +779,57 @@ mod tests {
         assert!(e.dict.contains("/Mask [7 7]"));
     }
 
-    // SPEC §8: interlaced and malformed files take the general path.
+    // SPEC §8: an interlaced PNG is put back into rows (Adam7).
+    #[test]
+    fn s8_interlaced_png_is_deinterlaced() {
+        // 3×3 gray, pixel (x, y) = 10y + x, as the seven passes store it
+        let passes: [&[u8]; 6] = [
+            &[0, 0],
+            &[0, 2],
+            &[0, 20, 22],
+            &[0, 1],
+            &[0, 21],
+            &[0, 10, 11, 12],
+        ];
+        let raw: Vec<u8> = passes.concat();
+        let mut p = make_png(3, 3, 8, 0, &raw, &[]);
+        p[8 + 8 + 12] = 1; // interlace method
+        let e = encode_png(&p).expect("encodes");
+        let rows = unpredict(&inflate(&e.data), 3, 1);
+        assert_eq!(rows, vec![0, 1, 2, 10, 11, 12, 20, 21, 22]);
+        // and 2-bit samples
+        let mut p = make_png(
+            3,
+            3,
+            2,
+            0,
+            &[
+                0,
+                0b1100_0000,
+                0,
+                0b0100_0000,
+                0,
+                0b1010_0000,
+                0,
+                0,
+                0,
+                0b0100_0000,
+                0,
+                0b0001_1011,
+            ],
+            &[],
+        );
+        p[8 + 8 + 12] = 1;
+        let e = encode_png(&p).expect("encodes");
+        let rows = unpredict(&inflate(&e.data), 1, 1);
+        // (0,0)=3 (2,0)=1 | row 1: 0 1 2 | (0,2)=2 (1,2)=1 (2,2)=2
+        assert_eq!(rows, vec![0b1100_0100, 0b0001_1000, 0b1001_1000]);
+    }
+
+    // SPEC §8: malformed files are rejected.
     #[test]
     fn s8_unusual_pngs_fall_back() {
         assert!(encode_png(b"not a png").is_none());
-        let mut p = make_png(1, 1, 8, 0, &[0, 0], &[]);
-        p[8 + 8 + 12] = 1; // interlace method
-        assert!(encode_png(&p).is_none());
         // truncated data
         let p = make_png(4, 4, 8, 6, &[0, 1, 2], &[]);
         assert!(encode_png(&p).is_none());

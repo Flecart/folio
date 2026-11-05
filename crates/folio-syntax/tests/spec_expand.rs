@@ -517,6 +517,54 @@ fn pkg(name: &str, opts: &str, body: &str) -> String {
 }
 
 #[test]
+fn s5_8_package_macros_have_a_small_budget() {
+    // a package macro that explodes in the document stops at the package budget (§5.8),
+    // far below the document's 4 million nodes
+    let p = pkg(
+        "sty",
+        "",
+        r"\def\pa{xxxxxxxxxx}\def\pb{\pa\pa\pa\pa\pa\pa\pa\pa\pa\pa}\def\pc{\pb\pb\pb\pb\pb\pb\pb\pb\pb\pb}\def\pd{\pc\pc\pc\pc\pc\pc\pc\pc\pc\pc}\def\pe{\pd\pd\pd\pd\pd\pd\pd\pd\pd\pd}\def\pf{\pe\pe\pe\pe\pe\pe\pe\pe\pe\pe}",
+    );
+    let t = std::time::Instant::now();
+    let (_, e, d) = expand(&format!("{p}\\pf"));
+    assert!(codes(&d).contains(&"E0204"), "{:?}", codes(&d));
+    assert!(e.ast.len() < 400_000, "{}", e.ast.len());
+    assert!(t.elapsed().as_secs_f64() < 5.0);
+    // the same macros written in the document have the document's budget
+    let doc = r"\def\pa{xxxxxxxxxx}\def\pb{\pa\pa\pa\pa\pa\pa\pa\pa\pa\pa}\def\pc{\pb\pb\pb\pb\pb\pb\pb\pb\pb\pb}\def\pd{\pc\pc\pc\pc\pc\pc\pc\pc\pc\pc}\pd";
+    let (_, _, d) = expand(doc);
+    assert!(!codes(&d).contains(&"E0204"));
+}
+
+#[test]
+fn s5_8_package_macro_recursion_is_caught_early() {
+    let p = pkg("sty", "", r"\def\loopy{a\loopy}");
+    let (_, _, d) = expand(&format!("{p}\\loopy"));
+    assert!(codes(&d).contains(&"E0203"), "{:?}", codes(&d));
+}
+
+#[test]
+fn s5_8_package_definitions_with_conditionals_copy_their_tests() {
+    // regression (makecell): a definition copied into the output kept the source
+    // tree's ids for a conditional's test, which aliased output nodes into a cycle and
+    // overflowed the stack when the body was printed (SPEC §5.8: never abort)
+    let mut body = String::new();
+    for i in 0..60 {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            body,
+            "\\def\\mc@{i}#1{{\\ifx#1\\relax a{i}\\else\\ifx#1\\empty b\\fi\\fi}}"
+        );
+    }
+    let p = pkg("mc", "", &body);
+    let out = expanded_source(&format!("{p}x"));
+    // every definition's tests print as written: `\ifx#1\relax`, `\ifx#1\empty`
+    assert_eq!(out.matches(r"\relax").count(), 60, "{out}");
+    assert_eq!(out.matches(r"\empty").count(), 60, "{out}");
+    assert!(out.contains("a59"));
+}
+
+#[test]
 fn s5_8_options_are_processed() {
     let p = pkg(
         "sty",

@@ -1,0 +1,10 @@
+[package]
+name = "folio-fonts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Folio's font programs (SPEC §8.2): pdftex.map and .enc parsing, Type 1 parsing and subsetting, ToUnicode CMaps, PK bitmap fonts"
+
+[lints]
+workspace = true

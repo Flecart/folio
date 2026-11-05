@@ -1,0 +1,99 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class IEEEtran 10pt ["conference"]
+Space
+Space
+Space
+TitleBlock(TitleData { title: Some([Text("An"), Space, Text("IEEEtran"), Space, Text("Paper")]), authors: [[Text("A."), Space, Text("Author"), LineBreak { space: None, star: false }, Group([Font(Size(Normal)), Text("Some"), Space, Text("University"), LineBreak { space: None, star: false }, Text("City,"), Space, Text("Country")]), LineBreak { space: None, star: false }, Space], [Text("B."), Space, Text("Author"), LineBreak { space: None, star: false }, Group([Font(Size(Normal)), Text("Other"), Space, Text("Lab")]), LineBreak { space: None, star: false }]], date: None, thanks: [] })
+Abstract:
+  Text "Short"
+  Space
+  Text "abstract"
+  Space
+  Text "text"
+  Space
+  Text "for"
+  Space
+  Text "the"
+  Space
+  Text "class"
+  Space
+  Text "module."
+Space
+Group:
+  Font(Size(Small))
+  Font(Series(Bold))
+  Group:
+    Font(Shape(Italic))
+    Text "Index Terms"
+  Text "—"
+  Text "keyword"
+  Space
+  Text "one,"
+  Space
+  Text "keyword"
+  Space
+  Text "two"
+ParBreak
+Space
+Heading 1 Some("I") "Introduction"
+Label("s:intro")
+Space
+Text "Body"
+Space
+Text "text"
+Space
+Text "of"
+Space
+Text "the"
+Space
+Text "paper,"
+Space
+Text "in"
+Space
+Text "two"
+Space
+Text "columns."
+Space
+Text "See"
+Space
+Text "Section"
+Tie
+Ref { kind: Ref, keys: ["s:intro"], text: None }
+Space
+Text "and"
+Space
+Cite { cmd: "cite", keys: ["a", "b"], notes: (None, None) }
+Text "."
+Footnote 1:
+  Text "A"
+  Space
+  Text "note."
+Space
+Heading 2 Some("A") "Details"
+Space
+Text "More"
+Space
+Text "text."
+Space
+Float Table [t]:
+  ParBreak
+  Anchor("@a3")
+  Caption "TABLE I" "Results"
+  Tabular Tabular cols=2 rows=1
+    Row ["a", "b"] rules=0
+Space
+Float Figure [t]:
+  Rule { raise: None, width: LengthExpr("2cm"), height: LengthExpr("1cm") }
+  ParBreak
+  Anchor("@a4")
+  Caption "Fig. 1" "A figure"
+Space
+Bibliography([BibItem { label: "1", key: "a", text: [Text("A."), Space, Text("Author,"), Space, Text("``Title,''"), Space, Text("2020.")] }, BibItem { label: "2", key: "b", text: [Text("B."), Space, Text("Author,"), Space, Text("``Other,''"), Space, Text("2021.")] }])
+Space
+label s:intro = I (section)
+toc Contents 1 "I" "Introduction"
+toc Contents 2 "A" "Details"
+toc Tables 1 "I" "Results"
+toc Figures 1 "1" "A figure"

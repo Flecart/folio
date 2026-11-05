@@ -33,7 +33,67 @@ pub(crate) fn link_borders(settings: &crate::tree::Settings) -> bool {
         })
 }
 
+/// hyperref's destination names (SPEC §8): the anchor of each labelled counter is
+/// named `<counter>.<value>` (`section.2`, `figure.1`, `equation.3`; footnotes
+/// `Hfootnote.<n>`), so that `file.pdf#section.2` works. Other anchors keep folio's
+/// names; a name already taken keeps the anchor's own name.
+pub(crate) fn dest_names(doc: &crate::tree::Document) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let mut taken = std::collections::HashSet::new();
+    let mut labels: Vec<&crate::tree::LabelInfo> = doc.labels.values().collect();
+    labels.sort_by(|a, b| a.target.cmp(&b.target));
+    for l in labels {
+        if l.target.is_empty() || l.counter.is_empty() || out.contains_key(&l.target) {
+            continue;
+        }
+        let value: String = l.value.chars().filter(|c| !c.is_whitespace()).collect();
+        if value.is_empty() {
+            continue;
+        }
+        let name = match l.counter.as_str() {
+            "footnote" => format!("Hfootnote.{value}"),
+            c => format!("{c}.{value}"),
+        };
+        if taken.insert(name.clone()) {
+            out.insert(l.target.clone(), name);
+        }
+    }
+    // headings and captions without a label: from the contents lists
+    for e in &doc.toc {
+        if e.number.is_empty() || out.contains_key(&e.anchor) {
+            continue;
+        }
+        let counter = match (e.list, e.level) {
+            (crate::tree::ListOf::Figures, _) => "figure",
+            (crate::tree::ListOf::Tables, _) => "table",
+            (_, -1) => "part",
+            (_, 0) => "chapter",
+            (_, 1) => "section",
+            (_, 2) => "subsection",
+            (_, 3) => "subsubsection",
+            (_, 4) => "paragraph",
+            _ => "subparagraph",
+        };
+        let name = format!("{counter}.{}", e.number.trim());
+        if taken.insert(name.clone()) {
+            out.insert(e.anchor.clone(), name);
+        }
+    }
+    out
+}
+
 impl Engine<'_> {
+    /// The link target of `\ref{key}`: the anchor of the counter the label refers to,
+    /// when the previous layout iteration placed it, else the label itself.
+    pub(crate) fn ref_target(&self, key: &str) -> String {
+        match self.doc.labels.get(key) {
+            Some(l) if !l.target.is_empty() && self.refs.contains_key(&l.target) => {
+                l.target.clone()
+            }
+            _ => format!("L:{key}"),
+        }
+    }
+
     /// The text colour of a link with `colorlinks`.
     fn link_color(&self, kind: LinkKind) -> Option<Color> {
         let s = &self.doc.settings;

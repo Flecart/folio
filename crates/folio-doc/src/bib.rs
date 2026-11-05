@@ -117,25 +117,46 @@ pub fn prepare_with(
     })
 }
 
+/// What apsrev4-2's entries use, in folio's language (SPEC §7.1).
+const APS_DEFS: &str = "\\def\\BibitemOpen{}\\def\\BibitemShut#1{}\\def\\bibinfo#1#2{#2}\
+\\def\\bibfield#1#2{#2}\\def\\bibnamefont#1{#1}\\def\\bibfnamefont#1{#1}\\def\\citenamefont#1{#1}\
+\\def\\href@noop#1#2{#2}\\def\\urlprefix{URL }\\def\\Eprint#1#2{#2}\\def\\eprint#1{#1}\n";
+
 /// Replaces the style's `\expandafter\ifx\csname ..\endcsname` setup (outside folio's
 /// language, §9.3) by the definition it selects without `url`'s `\Url` internals.
 pub fn sanitize(bbl: &str) -> String {
     let mut out = String::with_capacity(bbl.len());
     let mut skipping = false;
-    let mut had_doi = false;
+    // apsrev4-2 (revtex): a `\makeatletter` preamble of token-level helper macros up
+    // to `%</preamble>`, replaced by the definitions the entries need
+    let mut aps = false;
     for line in bbl.lines() {
         let t = line.trim_start();
+        if t.starts_with("\\makeatletter") && bbl.contains("%</preamble>") {
+            aps = true;
+            out.push_str(line);
+            out.push('\n');
+            out.push_str(APS_DEFS);
+            continue;
+        }
+        if aps {
+            if t.starts_with("%</preamble>") {
+                aps = false;
+            }
+            continue;
+        }
+        // IEEEtran.bst: `\csname url@samestyle\endcsname` (url's internals)
+        if t.starts_with("\\csname url@samestyle\\endcsname") {
+            continue;
+        }
         if !skipping && t.starts_with("\\expandafter\\ifx\\csname") {
             skipping = true;
         }
         if skipping {
-            had_doi |= line.contains("\\doi");
             if t.ends_with("\\fi") {
                 skipping = false;
-                if had_doi {
-                    out.push_str("\\providecommand{\\doi}[1]{doi: #1}\n");
-                    had_doi = false;
-                }
+                // natbib's `\doi` (`doi: \Url` in roman) is folio's built-in `\doi`, whose
+                // argument is verbatim like `\url`'s (SPEC §7.1)
             }
             continue;
         }
@@ -156,7 +177,8 @@ mod tests {
         let bbl = "\\begin{thebibliography}{1}\n\\providecommand{\\natexlab}[1]{#1}\n\\expandafter\\ifx\\csname urlstyle\\endcsname\\relax\n  \\providecommand{\\doi}[1]{doi: #1}\\else\n  \\providecommand{\\doi}{doi: \\begingroup \\urlstyle{rm}\\Url}\\fi\n\n\\bibitem{a}\nA.\n\\end{thebibliography}\n";
         let s = sanitize(bbl);
         assert!(!s.contains("expandafter"));
-        assert!(s.contains("\\providecommand{\\doi}[1]{doi: #1}\n"));
+        // \doi is built in (a verbatim argument), not a macro of the .bbl
+        assert!(!s.contains("\\doi"));
         assert!(s.contains("\\bibitem{a}\nA."));
         assert_eq!(sanitize("9\\penalty0 (7)"), "9\\allowbreak (7)\n");
     }

@@ -224,7 +224,7 @@ pub trait FileResolver {
     }
 }
 
-/// A [`FileResolver`] backed by `slimtex-kpse` (kpathsea-compatible search) over the
+/// A [`FileResolver`] backed by [`folio_data::Search`] (kpathsea-compatible search) over the
 /// data trees of a [`folio_data::DataConfig`]: the folio data tree, then the system
 /// TeX installation (SPEC §8.1).
 pub struct KpseResolver {
@@ -255,7 +255,12 @@ impl KpseResolver {
         config: &folio_data::DataConfig,
         trace: Option<folio_data::Trace>,
     ) -> KpseResolver {
-        let search = folio_data::Search::new(progname, config).with_trace(trace);
+        KpseResolver::from_search(folio_data::Search::new(progname, config).with_trace(trace))
+    }
+
+    /// A resolver over an existing search (sharing its trees, `ls-R` databases and
+    /// caches with the clones of `search`).
+    pub fn from_search(search: folio_data::Search) -> KpseResolver {
         // as pdfTeX: `kpse_init_prog("PDFTEX", 600, <default mode>, NULL)` so that PK
         // fonts are found at \pdfpkresolution (SPEC §6.4)
         search.init_prog("PDFTEX", 600);
@@ -273,11 +278,6 @@ impl KpseResolver {
         self
     }
 
-    /// The kpathsea instance of the first tree searched.
-    pub fn kpse(&self) -> &slimtex_kpse::Kpse {
-        self.search.primary()
-    }
-
     /// The tree chain (every lookup through it is traced).
     pub fn search(&self) -> &folio_data::Search {
         &self.search
@@ -287,9 +287,9 @@ impl KpseResolver {
 impl FileResolver for KpseResolver {
     fn find(&self, name: &str, kind: FileKind) -> Option<PathBuf> {
         let fmt = match kind {
-            FileKind::Tfm => slimtex_kpse::FileFormat::Tfm,
-            FileKind::Tex => slimtex_kpse::FileFormat::Tex,
-            FileKind::Vf => slimtex_kpse::FileFormat::Vf,
+            FileKind::Tfm => folio_data::FileFormat::Tfm,
+            FileKind::Tex => folio_data::FileFormat::Tex,
+            FileKind::Vf => folio_data::FileFormat::Vf,
         };
         self.search.find(name, fmt)
     }

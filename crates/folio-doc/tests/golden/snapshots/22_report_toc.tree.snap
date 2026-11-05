@@ -5,7 +5,7 @@ class report 12pt ["a4paper", "12pt"]
 packages graphicx
 Space
 Space
-TitleBlock(TitleData { title: Some([Text("A"), Space, Text("Report")]), authors: [[Text("The"), Space, Text("slimtex"), Space, Text("Corpus")]], date: Some([Text("1"), Space, Text("January"), Space, Text("1970")]), thanks: [] })
+TitleBlock(TitleData { title: Some([Text("A"), Space, Text("Report")]), authors: [[Text("The"), Space, Text("folio"), Space, Text("Corpus")]], date: Some([Text("1"), Space, Text("January"), Space, Text("1970")]), thanks: [] })
 Abstract:
   Text "This"
   Space

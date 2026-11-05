@@ -5,7 +5,7 @@ use folio_diag::{DiagSink, SourceMap};
 fn load() -> Option<String> {
     let p = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../slimtex/tests/corpus/99_stress.tex"
+        "/../../tests/corpus/99_stress.tex"
     );
     std::fs::read_to_string(p).ok()
 }

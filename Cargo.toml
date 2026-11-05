@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2021"
 rust-version = "1.86"
 license = "GPL-2.0-or-later"  # see docs/adr/0003
@@ -37,12 +37,7 @@ folio-math = { path = "crates/folio-math" }
 folio-bib = { path = "crates/folio-bib" }
 folio-testkit = { path = "crates/folio-testkit" }
 folio-data = { path = "crates/folio-data" }
-# slimtex is pinned to a git rev (ADR-0004). To build against a local slimtex checkout,
-# use the uncommitted `[patch]` override documented in CONTRIBUTING.md. Never change the
-# URL or rev without updating Cargo.lock in the same commit.
-slimtex-kpse = { git = "https://github.com/Flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
-slimtex-fonts = { git = "https://github.com/Flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
-slimtex-images = { git = "https://github.com/Flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
+folio-fonts = { path = "crates/folio-fonts" }
 insta = "1"
 proptest = "1"
 

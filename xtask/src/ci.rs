@@ -34,9 +34,8 @@ fn fmt_fuzz_targets() -> Option<Command> {
     Some(cmd)
 }
 
-/// `-p <member>` for every workspace member. Not `cargo fmt --all`: that also checks
-/// path dependencies outside the workspace (`../slimtex/crates/*`), which follow their
-/// own formatting and are not ours to reformat.
+/// `-p <member>` for every workspace member (the workspace has no path dependencies
+/// outside it; `-p` keeps it that way should one ever be added).
 fn workspace_fmt_args() -> Vec<String> {
     let meta = util::capture(cargo().args(["metadata", "--no-deps", "--format-version", "1"]))
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());

@@ -1,0 +1,9 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 18 text c1e9ece86daeed84
+  first "An acmart Paper"
+  last  "[1] D. Knuth. 1984. The TeXbook."
+page 2 lines 1 text 6377ae4cc0cf52e2
+  first "Figure 1: A wide figure"

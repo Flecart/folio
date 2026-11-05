@@ -11,38 +11,16 @@ cargo xtask install-hooks     # git config core.hooksPath .githooks
 
 The toolchain is pinned by `rust-toolchain.toml` (1.86.0 + rustfmt + clippy), so rustup
 installs it automatically. The conformance suite also needs `pdftotext` (poppler-utils),
-`mutool` (mupdf-tools), and either `../slimtex/target/release/slimtex` or a TeX Live
-`pdflatex` (plus `bibtex`, `biber`, `makeindex` for some corpus docs). `cargo xtask ci` needs
+`mutool` (mupdf-tools) and TeX Live's `pdflatex`, the oracle (plus `bibtex`, `biber`,
+`makeindex` for some corpus docs). `cargo xtask ci` needs
 TeX Live with cm-super, the recommended/extra font and LaTeX collections, and the
 `bbm10` PK file (see "Writing tests"); the Forgejo workflow lists the Debian packages.
 
-## slimtex dependency (ADR-0004)
+## Dependencies
 
-`slimtex-kpse`, `slimtex-fonts` and `slimtex-images` are git dependencies pinned by
-`rev` in the root `Cargo.toml`, and `Cargo.lock` records the commit. To bump slimtex,
-change the `rev` on all three lines and run `cargo update -p slimtex-kpse -p
-slimtex-fonts -p slimtex-images`; commit `Cargo.toml` and `Cargo.lock` together.
-
-**Co-developing folio and slimtex.** To build against your local `../slimtex` working
-tree instead, append this to the root `Cargo.toml` and **do not commit it** (nor the
-`Cargo.lock` change it causes):
-
-```toml
-[patch."https://github.com/Flecart/slimtex"]
-slimtex-kpse = { path = "../slimtex/crates/kpse" }
-slimtex-fonts = { path = "../slimtex/crates/fonts" }
-slimtex-images = { path = "../slimtex/crates/images" }
-```
-
-The `[patch."<url>"]` key must match the `git = "<url>"` in `[workspace.dependencies]`
-exactly. `fuzz/` is a separate workspace: patch `fuzz/Cargo.toml` the same way if you
-need it there. Once the slimtex change is committed, drop the patch and bump `rev`.
-While the patch is active, `cargo xtask conform` records `"slimtex":"path:<sha>"`
-(and the folio tree is dirty, so `--record` needs `--allow-dirty`).
-
-Never run `cargo fmt --all` or a bare `cargo fmt` with the patch active: it reformats
-path dependencies, i.e. the slimtex tree. `cargo xtask ci` formats only workspace
-members; use `rustfmt <file>` on files you change.
+All dependencies come from crates.io; there are no git or path dependencies outside the
+workspace (ADR-0011 removed slimtex). `cargo xtask ci` formats only workspace members; use
+`rustfmt <file>` on the files you change rather than a bare `cargo fmt`.
 
 ## Commands
 
@@ -52,7 +30,7 @@ members; use `rustfmt <file>` on files you change.
 | `cargo xtask deny` | cargo-deny licences (GPL-2.0-or-later compatible allowlist, ADR-0003), bans, sources (`deny.toml`); skipped with a notice if cargo-deny is not installed (`cargo install --locked cargo-deny@0.18.3`, the last release for rustc 1.86) | part of ci |
 | `.githooks/pre-commit` → `cargo xtask pre-commit` | fmt check, clippy `-D warnings`, and fast tests (`--lib --bins --tests`, no doctests) on the crates that own staged files. Root `Cargo.toml`/`Cargo.lock`/toolchain changes check the whole workspace | every commit (`--no-verify` to bypass once) |
 | `cargo xtask spec-coverage [-v] [--fail-under 80%]` | which SPEC sections have tests (see `tests/spec/README.md`) | when adding spec tests |
-| `cargo xtask conform [docs..]` | SPEC §9.2 levels A/B/C/F on `tests/corpus` vs the oracle, appended to `tests/conformance/history.jsonl` with the folio and slimtex revs (see `tests/conformance/README.md`). Recording needs a clean tree (`--allow-dirty` records a line flagged `"dirty":true`) | after behaviour changes; commit the history line |
+| `cargo xtask conform [docs..]` | SPEC §9.2 levels A/B/C/F on `tests/corpus` vs the oracle (TeX Live pdflatex), with an informational link metric, appended to `tests/conformance/history.jsonl` with the folio rev and the pdfTeX version (see `tests/conformance/README.md`). Recording needs a clean tree (`--allow-dirty` records a line flagged `"dirty":true`) | after behaviour changes; commit the history line |
 | `cargo xtask conform --self-test` | harness sanity check (oracle vs itself: all A) | after changing the harness |
 | `cargo xtask fuzz <lex\|parse\|pipeline> [--time S]` | cargo-fuzz on nightly (see `fuzz/README.md`) | periodically; every crash becomes a test |
 | `cargo xtask dist [--formats tar,deb] [--tiers core,extra]` | builds the release binary, assembles the data trees from `dist/manifest.tsv` (copying from the local TeX Live; fails on content drift) and writes `target/dist/folio-<v>-<arch>-linux.tar.zst`, `folio_<v>_<arch>.deb` and the `folio-fonts-extra` packages (ADR-0010). Needs TeX Live (with `mf`, `gftopk`), `dpkg-deb`, binutils | releases |

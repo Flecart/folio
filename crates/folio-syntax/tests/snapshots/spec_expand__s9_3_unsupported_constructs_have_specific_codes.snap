@@ -8,7 +8,7 @@ warning[W0102]: `\expandafter` is not supported (\expandafter)
 1 | \expandafter\x
   | ^^^^^^^^^^^^
   |
-  = note: SPEC §9.3: with --fallback=auto the document is compiled with slimtex
+  = note: SPEC §9.3: with --fallback=auto the document is compiled with an installed pdflatex
 
 warning[W0001]: unknown command `\x`
  --> input.tex:1:13

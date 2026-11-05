@@ -655,6 +655,10 @@ pub struct ParseStats {
     pub unknown_packages: Vec<UnknownUse>,
     /// Unsupported constructs (§9.3), in source order.
     pub unsupported: Vec<UnsupportedHit>,
+    /// The `\newif` booleans at the end of the expansion (name without `if`, value),
+    /// sorted: what packages decided that only the page output needs (§5.8, the
+    /// submission line-number rulers).
+    pub booleans: Vec<(String, bool)>,
 }
 
 /// An AST: the node arena, the interner and the root.

@@ -1,7 +1,7 @@
 # folio-doc progress (P3)
 
 Tracked with `cargo xtask conform` (SPEC §9.2). Grades: A all checks, B compiles + text
-+ structure, C compiles, F otherwise. `fb` = compiled by the §9.3 slimtex fallback
++ structure, C compiles, F otherwise. `fb` = compiled by the §9.3 fallback engine (pdflatex)
 (`--fallback=auto`, the CLI default); those docs are not native results.
 
 ## Grade history

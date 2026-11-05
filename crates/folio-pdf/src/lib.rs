@@ -2,10 +2,10 @@
 //!
 //! The PDF writer of Folio (SPEC §8). [`write_pdf`] takes laid-out pages
 //! ([`folio_layout::PageBox`]) and produces a PDF 1.5 file with object
-//! streams and a cross-reference stream, Flate compression (the
-//! zlib-identical deflate of `slimtex-images`), Type 1 font subsets with
-//! `/Widths` and `ToUnicode` maps (through `slimtex-fonts`), images (through
-//! `slimtex-images`) and the document info dictionary.
+//! streams and a cross-reference stream, Flate compression (`miniz_oxide`), Type 1
+//! font subsets with `/Widths` and `ToUnicode` maps and Type 3 PK fonts (through
+//! `folio-fonts`), PNG and JPEG images, included PDF pages as Form `XObject`s, and the
+//! document info dictionary.
 //!
 //! Output is deterministic: no timestamp is written unless
 //! [`PdfOptions::creation_date`] is set (see [`PdfOptions::from_env`] for
@@ -15,11 +15,13 @@ mod color;
 mod content;
 mod fonts;
 mod images;
+mod jpeg;
 mod md5;
 mod objects;
-pub mod synctex;
+mod pdfread;
 
-pub use fonts::FontFiles;
+pub use fonts::{FileKind, FontFiles};
+pub use pdfread::PdfBox;
 
 use content::PageWriter;
 use folio_layout::{FontStore, ImageId, LinkTarget, PageBox, Scaled};
@@ -88,10 +90,6 @@ pub struct PdfOptions {
     pub info: DocInfo,
     /// The font map file (`pdftex.map`).
     pub font_map: String,
-    /// Use `slimtex-fonts`' persistent parsed-map cache (`$SLIMTEX_FONTS_CACHE`, else
-    /// `$XDG_CACHE_HOME/slimtex`, else `~/.cache/slimtex`). Off by default: it writes
-    /// outside the build (ADR-0005). The `folio` CLI turns it on; tests never do.
-    pub font_map_cache: bool,
     /// Write `ToUnicode` maps (from `glyphtounicode.tex`).
     pub tounicode: bool,
     /// Bookmarks.
@@ -100,6 +98,9 @@ pub struct PdfOptions {
     /// green for citations (`#cite.` targets), cyan for URIs); `false` is
     /// `hidelinks`/`colorlinks`.
     pub link_borders: bool,
+    /// The names under which anchors are written as named destinations (hyperref's
+    /// `section.2`, ...); an anchor not in the map keeps its own name.
+    pub dest_names: std::collections::HashMap<String, String>,
 }
 
 impl Default for PdfOptions {
@@ -110,10 +111,10 @@ impl Default for PdfOptions {
             creation_date: None,
             info: DocInfo::default(),
             font_map: "pdftex.map".to_string(),
-            font_map_cache: false,
             tounicode: true,
             outlines: Vec::new(),
             link_borders: false,
+            dest_names: std::collections::HashMap::new(),
         }
     }
 }
@@ -132,13 +133,29 @@ impl PdfOptions {
     }
 }
 
+/// What kind of file an image is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImageKind {
+    Png,
+    Jpeg,
+    /// A page of a PDF file, and its box.
+    Pdf(u32, PdfBox),
+}
+
+/// One registered image.
+#[derive(Clone, Debug)]
+struct Entry {
+    path: PathBuf,
+    kind: ImageKind,
+}
+
 /// Images referenced by `Node::Image` (by [`ImageId`]).
 #[derive(Clone, Debug, Default)]
 pub struct ImageStore {
-    paths: Vec<PathBuf>,
-    /// Canonical path → index and size, so that a file referenced under
-    /// several names is included once.
-    seen: std::collections::HashMap<PathBuf, (ImageId, ImageInfo)>,
+    entries: Vec<Entry>,
+    /// (canonical path, page, box) → index and size, so that a file referenced
+    /// under several names is included once.
+    seen: std::collections::HashMap<(PathBuf, u32, PdfBox), (ImageId, ImageInfo)>,
     infos: Vec<ImageInfo>,
 }
 
@@ -146,9 +163,9 @@ pub struct ImageStore {
 /// is assumed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageInfo {
-    /// Width in pixels (or bp for PDF).
+    /// Width in pixels (or sp for a PDF page).
     pub width: i32,
-    /// Height in pixels (or bp for PDF).
+    /// Height in pixels (or sp for a PDF page).
     pub height: i32,
     /// Horizontal resolution (dpi).
     pub x_res: i32,
@@ -174,28 +191,70 @@ impl ImageInfo {
     }
 }
 
-struct ImgHost {
-    log: Vec<u8>,
-    page_group: i32,
+/// bp to sp.
+fn bp_to_sp(v: f64) -> i32 {
+    (v * 65_781.76).round() as i32
 }
 
-impl slimtex_images::ImageHost for ImgHost {
-    fn find_input_file(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-        let p = Path::new(std::str::from_utf8(name).ok()?);
-        p.exists().then(|| name.to_vec())
+/// Recognises an image file and reads its size (SPEC §8): PNG, JPEG or a page of a
+/// PDF file. JBIG2 is not supported.
+#[allow(clippy::many_single_char_names)] // w, h, j, p as in the formats
+fn probe(path: &Path, page: u32, pbox: PdfBox) -> Result<(ImageKind, ImageInfo), PdfError> {
+    let err = |m: String| PdfError::Image(format!("{}: {m}", path.display()));
+    let data = std::fs::read(path).map_err(|e| err(e.to_string()))?;
+    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let (w, h, xr, yr) =
+            images::png_info(&data).ok_or_else(|| err("invalid PNG file".into()))?;
+        return Ok((
+            ImageKind::Png,
+            ImageInfo {
+                width: w as i32,
+                height: h as i32,
+                x_res: xr,
+                y_res: yr,
+                form: false,
+            },
+        ));
     }
-    fn tex_print(&mut self, s: &[u8]) {
-        self.log.extend_from_slice(s);
+    if data.starts_with(&[0xFF, 0xD8]) {
+        let j = jpeg::probe(&data).map_err(err)?;
+        return Ok((
+            ImageKind::Jpeg,
+            ImageInfo {
+                width: j.width as i32,
+                height: j.height as i32,
+                x_res: j.x_res,
+                y_res: j.y_res,
+                form: false,
+            },
+        ));
     }
-    fn warn(&mut self, msg: &[u8]) {
-        self.log.extend_from_slice(msg);
+    if data.starts_with(b"\x97JB2\r\n\x1a\n") {
+        return Err(err(
+            "JBIG2 images are not supported; convert the image to PNG or PDF".into(),
+        ));
     }
-    fn page_group_val(&self) -> i32 {
-        self.page_group
+    if data[..data.len().min(1024)]
+        .windows(5)
+        .any(|w| w == b"%PDF-")
+    {
+        let doc = pdfread::PdfDoc::parse(data).map_err(err)?;
+        let p = doc.page(page.max(1) as usize, pbox).map_err(err)?;
+        let (w, h) = p.size();
+        return Ok((
+            ImageKind::Pdf(page.max(1), pbox),
+            ImageInfo {
+                width: bp_to_sp(w),
+                height: bp_to_sp(h),
+                x_res: 0,
+                y_res: 0,
+                form: true,
+            },
+        ));
     }
-    fn set_page_group_val(&mut self, v: i32) {
-        self.page_group = v;
-    }
+    Err(err(
+        "unknown image format (PNG, JPEG and PDF are supported)".into(),
+    ))
 }
 
 impl ImageStore {
@@ -204,51 +263,179 @@ impl ImageStore {
         ImageStore::default()
     }
 
-    /// Registers an image file (PNG, JPEG, JBIG2 or PDF) and returns the
-    /// id to use in `Node::Image`, with its natural size.
+    /// The number of images registered.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Has no image been registered?
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// The file of image `id`.
+    pub fn path(&self, id: ImageId) -> Option<&Path> {
+        self.entries.get(id.0).map(|e| e.path.as_path())
+    }
+
+    /// Registers an image file (PNG, JPEG or the first page of a PDF, its crop box)
+    /// and returns the id to use in `Node::Image`, with its natural size.
     pub fn add(&mut self, path: impl Into<PathBuf>) -> Result<(ImageId, ImageInfo), PdfError> {
+        self.add_page(path, 1, PdfBox::Crop)
+    }
+
+    /// Registers page `page` (1-based) of a PDF file, cut to `pbox` (graphicx's `page`
+    /// and `pagebox` keys); for other formats the page and box are ignored.
+    pub fn add_page(
+        &mut self,
+        path: impl Into<PathBuf>,
+        page: u32,
+        pbox: PdfBox,
+    ) -> Result<(ImageId, ImageInfo), PdfError> {
         let path = path.into();
-        let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let key = (canon, page, pbox);
         if let Some(&r) = self.seen.get(&key) {
             return Ok(r);
         }
-        let info = probe(&path)?;
-        self.paths.push(path);
-        let r = (ImageId(self.paths.len() - 1), info);
+        let (kind, info) = probe(&path, page, pbox)?;
+        self.entries.push(Entry { path, kind });
+        let r = (ImageId(self.entries.len() - 1), info);
         self.infos.push(info);
         self.seen.insert(key, r);
         Ok(r)
     }
 }
 
-fn read(
-    images: &mut slimtex_images::Images,
-    host: &mut ImgHost,
-    out: &mut dyn slimtex_images::PdfOut,
-    path: &Path,
-) -> Result<i32, PdfError> {
-    let cfg = slimtex_images::ImageConfig::default();
-    let name = path.to_string_lossy().into_owned();
-    images
-        .read_image(host, &cfg, out, name.as_bytes(), 1, None, 0, 1, 1, 5, 0)
-        .map_err(|e| PdfError::Image(e.0))
+/// Writes the used images: PNGs encoded natively on worker threads, JPEGs copied, PDF
+/// pages as Form `XObject`s with their resources copied (one copy per file).
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one case per format
+fn write_images(
+    objs: &mut Objects,
+    images: &ImageStore,
+    used: &[bool],
+) -> Result<Vec<Option<i32>>, PdfError> {
+    let mut nums: Vec<Option<i32>> = vec![None; images.entries.len()];
+    let jobs: Vec<Option<Vec<u8>>> = images
+        .entries
+        .iter()
+        .zip(used)
+        .map(|(e, &u)| {
+            if u && e.kind == ImageKind::Png {
+                std::fs::read(&e.path).ok()
+            } else {
+                None
+            }
+        })
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let encoded = images::encode_all(&jobs, threads);
+    drop(jobs);
+    let mut docs: std::collections::HashMap<PathBuf, pdfread::PdfDoc> =
+        std::collections::HashMap::new();
+    let mut copied: std::collections::HashMap<PathBuf, std::collections::HashMap<(u32, u16), i32>> =
+        std::collections::HashMap::new();
+    for (i, (slot, enc)) in nums.iter_mut().zip(encoded).enumerate() {
+        if !used[i] {
+            continue;
+        }
+        let e = &images.entries[i];
+        let err = |m: String| PdfError::Image(format!("{}: {m}", e.path.display()));
+        let n = objs.alloc();
+        match e.kind {
+            ImageKind::Png => {
+                let enc = enc.ok_or_else(|| err("the PNG file could not be decoded".into()))?;
+                let mut dict = enc.dict;
+                if let Some((sd, sdata)) = enc.smask {
+                    let m = objs.alloc();
+                    objs.add_encoded_stream(m, &sd, &sdata, true);
+                    let _ = write!(dict, " /SMask {m} 0 R");
+                }
+                objs.add_encoded_stream(n, &dict, &enc.data, enc.flate);
+            }
+            ImageKind::Jpeg => {
+                let data = std::fs::read(&e.path).map_err(|x| err(x.to_string()))?;
+                let j = jpeg::probe(&data).map_err(err)?;
+                objs.add_encoded_stream(n, &jpeg::dict(&j), &data, false);
+            }
+            ImageKind::Pdf(page, pbox) => {
+                if !docs.contains_key(&e.path) {
+                    let data = std::fs::read(&e.path).map_err(|x| err(x.to_string()))?;
+                    docs.insert(e.path.clone(), pdfread::PdfDoc::parse(data).map_err(err)?);
+                }
+                let doc = &docs[&e.path];
+                let p = doc.page(page as usize, pbox).map_err(err)?;
+                let mut c =
+                    pdfread::Copier::with_map(doc, copied.remove(&e.path).unwrap_or_default());
+                let mut alloc = || objs.alloc();
+                let mut d = String::from("/Type /XObject /Subtype /Form /FormType 1 /BBox [");
+                for (k, v) in p.bbox.iter().enumerate() {
+                    if k > 0 {
+                        d.push(' ');
+                    }
+                    d.push_str(&real(*v));
+                }
+                d.push(']');
+                if let Some(m) = p.matrix() {
+                    d.push_str(" /Matrix [");
+                    for (k, v) in m.iter().enumerate() {
+                        if k > 0 {
+                            d.push(' ');
+                        }
+                        d.push_str(&real(*v));
+                    }
+                    d.push(']');
+                }
+                let res = doc.resolve(&p.resources);
+                let _ = write!(d, " /Resources {}", c.ser(&res, &mut alloc));
+                if let Some(g) = &p.group {
+                    let g = doc.resolve(g);
+                    let _ = write!(d, " /Group {}", c.ser(&g, &mut alloc));
+                }
+                let flate = if let Some((f, parms)) = &p.filter {
+                    let _ = write!(d, " /Filter {}", c.ser(f, &mut alloc));
+                    if let Some(pm) = parms {
+                        let _ = write!(d, " /DecodeParms {}", c.ser(pm, &mut alloc));
+                    }
+                    None
+                } else {
+                    Some(())
+                };
+                let pending = c.flush(&mut alloc);
+                copied.insert(e.path.clone(), c.into_map());
+                if flate.is_some() {
+                    objs.add_stream(n, &d, &p.content);
+                } else {
+                    objs.add_encoded_stream(n, &d, &p.content, false);
+                }
+                for (m, s, data) in pending {
+                    match data {
+                        Some(data) => {
+                            let inner = s
+                                .strip_prefix("<<")
+                                .and_then(|x| x.strip_suffix(">>"))
+                                .unwrap_or(&s)
+                                .trim();
+                            objs.add_encoded_stream(m, inner, &data, false);
+                        }
+                        None => objs.add(m, s),
+                    }
+                }
+            }
+        }
+        *slot = Some(n);
+    }
+    Ok(nums)
 }
 
-fn probe(path: &Path) -> Result<ImageInfo, PdfError> {
-    let mut images = slimtex_images::Images::new();
-    let mut host = ImgHost {
-        log: Vec::new(),
-        page_group: 0,
-    };
-    let mut sink = slimtex_images::testsink::TestSink::new(0, 1);
-    let i = read(&mut images, &mut host, &mut sink, path)?;
-    Ok(ImageInfo {
-        width: images.image_width(i),
-        height: images.image_height(i),
-        x_res: images.image_x_res(i),
-        y_res: images.image_y_res(i),
-        form: images.is_pdf_image(i),
-    })
+/// A number with at most four decimals.
+fn real(v: f64) -> String {
+    let r = (v * 10_000.0).round() / 10_000.0;
+    if r.fract() == 0.0 {
+        format!("{}", r as i64)
+    } else {
+        format!("{r:.4}").trim_end_matches('0').to_string()
+    }
 }
 
 fn pdf_string(s: &str) -> String {
@@ -295,6 +482,7 @@ fn pdf_date(epoch: i64) -> String {
 }
 
 /// Writes `pages` as a PDF file and returns its bytes.
+#[allow(clippy::similar_names, clippy::too_many_lines)]
 pub fn write_pdf(
     pages: &[PageBox],
     fonts: &FontStore,
@@ -302,26 +490,12 @@ pub fn write_pdf(
     files: &dyn FontFiles,
     opts: &PdfOptions,
 ) -> Result<Vec<u8>, PdfError> {
-    write_pdf_synced(pages, fonts, images, files, opts).map(|(pdf, _)| pdf)
-}
-
-/// [`write_pdf`], also returning the `SyncTeX` boxes of every page (SPEC §9.4).
-#[allow(clippy::similar_names, clippy::too_many_lines)]
-pub fn write_pdf_synced(
-    pages: &[PageBox],
-    fonts: &FontStore,
-    images: &ImageStore,
-    files: &dyn FontFiles,
-    opts: &PdfOptions,
-) -> Result<(Vec<u8>, Vec<synctex::SyncPage>), PdfError> {
-    let mut sync_pages = Vec::with_capacity(pages.len());
-    let mut sync_last = None;
     let mut objs = Objects::new(opts.compress_level.clamp(0, 9), opts.object_streams);
     let catalog = objs.alloc();
     let pages_obj = objs.alloc();
     let info = objs.alloc();
     let mut used = UsedFonts::new(files, opts);
-    let mut image_objs: Vec<Option<i32>> = vec![None; images.paths.len()];
+    let mut image_objs: Vec<Option<i32>> = vec![None; images.entries.len()];
     let mut page_objs = Vec::with_capacity(pages.len());
     let mut page_annots: Vec<Vec<content::LinkRect>> = Vec::new();
     let mut page_res: Vec<(Vec<folio_layout::FontId>, Vec<usize>)> = Vec::new();
@@ -335,7 +509,6 @@ pub fn write_pdf_synced(
         // the colour stack lives across pages (SPEC §6.6)
         colors.begin_page();
         w.colors = std::mem::take(&mut colors);
-        w.sync_last = sync_last;
         w.forms = images
             .infos
             .iter()
@@ -343,12 +516,6 @@ pub fn write_pdf_synced(
             .collect();
         w.vlist(&page.content, i64::from(page.x.0), i64::from(page.y.0));
         colors = std::mem::take(&mut w.colors);
-        sync_last = w.sync_last;
-        sync_pages.push(synctex::SyncPage {
-            width: i64::from(page.width.0),
-            height: i64::from(page.height.0),
-            boxes: std::mem::take(&mut w.sync),
-        });
         let imgs: Vec<usize> = w
             .images
             .iter()
@@ -375,55 +542,11 @@ pub fn write_pdf_synced(
     }
     fd.push_str(" >>");
     objs.add(font_res_obj, fd);
-    // images: PNGs are encoded natively on worker threads (SPEC §8), the
-    // rest through slimtex-images
-    let used_imgs: Vec<bool> = (0..images.paths.len())
+    // images (SPEC §8)
+    let used_imgs: Vec<bool> = (0..images.entries.len())
         .map(|i| page_res.iter().any(|(_, im)| im.contains(&i)))
         .collect();
-    let jobs: Vec<Option<Vec<u8>>> = images
-        .paths
-        .iter()
-        .zip(&used_imgs)
-        .map(|(p, &u)| {
-            let png = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
-            if u && png {
-                std::fs::read(p).ok()
-            } else {
-                None
-            }
-        })
-        .collect();
-    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let encoded = images::encode_all(&jobs, threads);
-    drop(jobs);
-    let mut img_lib = slimtex_images::Images::new();
-    let mut ihost = ImgHost {
-        log: Vec::new(),
-        page_group: 0,
-    };
-    let cfg = slimtex_images::ImageConfig::default();
-    for (i, (slot, enc)) in image_objs.iter_mut().zip(encoded).enumerate() {
-        if !used_imgs[i] {
-            continue;
-        }
-        let n = objs.alloc();
-        if let Some(e) = enc {
-            let mut dict = e.dict;
-            if let Some((sd, sdata)) = e.smask {
-                let m = objs.alloc();
-                objs.add_encoded_stream(m, &sd, &sdata, true);
-                let _ = write!(dict, " /SMask {m} 0 R");
-            }
-            objs.add_encoded_stream(n, &dict, &e.data, e.flate);
-        } else {
-            let idx = read(&mut img_lib, &mut ihost, &mut objs, &images.paths[i])?;
-            slimtex_images::PdfOut::begin_dict(&mut objs, n, 0);
-            img_lib
-                .write_image(idx, &mut ihost, &cfg, &mut objs)
-                .map_err(|e| PdfError::Image(e.0))?;
-        }
-        *slot = Some(n);
-    }
+    image_objs = write_images(&mut objs, images, &used_imgs)?;
     for (k, (page_obj, content_obj)) in page_objs.iter().enumerate() {
         let page = &pages[k];
         let mut d = format!(
@@ -445,7 +568,7 @@ pub fn write_pdf_synced(
         if !page_annots[k].is_empty() {
             d.push_str(" /Annots [");
             for l in &page_annots[k] {
-                if let Some(a) = link_annot(l, opts.link_borders, &dests, &page_objs, pages) {
+                if let Some(a) = link_annot(l, opts.link_borders, &dests, &opts.dest_names) {
                     d.push_str(&a);
                 }
             }
@@ -466,6 +589,31 @@ pub fn write_pdf_synced(
     fonts::write_fonts(&mut objs, &mut used, fonts)?;
     // outlines
     let mut cat = format!("<< /Type /Catalog /Pages {pages_obj} 0 R");
+    // named destinations (SPEC §8): a one-node name tree, keys sorted by their bytes
+    if !dests.is_empty() {
+        let mut names: Vec<(String, &(usize, i64, i64))> = dests
+            .iter()
+            .map(|(n, d)| (pdf_string(opts.dest_names.get(n).unwrap_or(n)), d))
+            .collect();
+        names.sort_by(|a, b| dest_key(&a.0).cmp(&dest_key(&b.0)));
+        let tree = objs.alloc();
+        let mut t = String::from("<< /Names [");
+        for (key, &(p, h, v)) in &names {
+            let Some((pobj, _)) = page_objs.get(p) else {
+                continue;
+            };
+            let y = i64::from(pages[p].height.0) - v;
+            let _ = write!(
+                t,
+                " {key} [{pobj} 0 R /XYZ {} {} null]",
+                bp_round(Scaled(h as i32)),
+                bp_round(Scaled(y as i32))
+            );
+        }
+        t.push_str(" ] >>");
+        objs.add(tree, t);
+        let _ = write!(cat, " /Names << /Dests {tree} 0 R >>");
+    }
     if !opts.outlines.is_empty() {
         let root = objs.alloc();
         let (first, last, count) = write_outlines(&mut objs, &opts.outlines, root, &page_objs);
@@ -496,19 +644,18 @@ pub fn write_pdf_synced(
     inf.push_str(" >>");
     objs.add(info, inf);
     let id = objs.digest();
-    Ok((objs.assemble(catalog, info, id), sync_pages))
+    Ok(objs.assemble(catalog, info, id))
 }
 
-/// One link annotation (SPEC §8): `#name` targets go to the named anchor (a
-/// `/GoTo` with an explicit `/XYZ` destination), others are URIs. The
-/// rectangle grows by pdfTeX's `\pdflinkmargin` (1pt).
-#[allow(clippy::many_single_char_names)]
+/// One link annotation (SPEC §8): `#name` targets go to the named destination (a
+/// `/GoTo` to the name, which the catalog's `/Dests` name tree maps to an `/XYZ`
+/// destination), others are URIs. The rectangle grows by pdfTeX's `\pdflinkmargin`
+/// (1pt).
 fn link_annot(
     l: &content::LinkRect,
     borders: bool,
     dests: &std::collections::HashMap<String, (usize, i64, i64)>,
-    page_objs: &[(i32, i32)],
-    pages: &[PageBox],
+    names: &std::collections::HashMap<String, String>,
 ) -> Option<String> {
     let margin = 65_536;
     let r = [
@@ -519,14 +666,9 @@ fn link_annot(
     ];
     let r: Vec<String> = r.iter().map(|&v| bp_round(Scaled(v as i32))).collect();
     let (action, color) = if let LinkTarget::Dest(name) = &l.target {
-        let &(p, h, v) = dests.get(name)?;
-        let (pobj, _) = page_objs.get(p)?;
-        let y = i64::from(pages[p].height.0) - v;
-        let a = format!(
-            "/A << /S /GoTo /D [{pobj} 0 R /XYZ {} {} null] >>",
-            bp_round(Scaled(h as i32)),
-            bp_round(Scaled(y as i32))
-        );
+        dests.get(name)?;
+        let shown = names.get(name).unwrap_or(name);
+        let a = format!("/A << /S /GoTo /D {} >>", pdf_string(shown));
         let c = if name.starts_with("cite.") {
             "0 1 0"
         } else {
@@ -548,6 +690,33 @@ fn link_annot(
         " << /Type /Annot /Subtype /Link {border} /Rect [{}] {action} >>",
         r.join(" ")
     ))
+}
+
+/// The bytes a PDF string literal written by [`pdf_string`] stands for (name-tree
+/// keys are sorted by them).
+fn dest_key(lit: &str) -> Vec<u8> {
+    if let Some(h) = lit.strip_prefix('<').and_then(|x| x.strip_suffix('>')) {
+        return (0..h.len() / 2)
+            .filter_map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).ok())
+            .collect();
+    }
+    let inner = lit
+        .strip_prefix('(')
+        .and_then(|x| x.strip_suffix(')'))
+        .unwrap_or(lit);
+    let mut out = Vec::new();
+    let mut esc = false;
+    for b in inner.bytes() {
+        if esc {
+            out.push(b);
+            esc = false;
+        } else if b == b'\\' {
+            esc = true;
+        } else {
+            out.push(b);
+        }
+    }
+    out
 }
 
 fn bp_round(s: Scaled) -> String {

@@ -1,0 +1,16 @@
+\documentclass[twocolumn]{article}
+\begin{document}
+\twocolumn[\begin{center}\Large Top matter across both columns\end{center}]
+\section{One}
+\newcommand\txt{The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. }
+\txt\txt\txt\txt\txt\txt\footnote{A footnote in the first column.}\txt\txt\txt\txt\txt\txt\txt\txt
+
+\begin{figure*}[t]\rule{5cm}{2cm}\caption{A double-column float}\end{figure*}
+
+\begin{figure}[t]\rule{3cm}{1cm}\caption{A column float}\end{figure}
+
+\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt
+\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt
+\onecolumn
+\section{Two} Back in one column.
+\end{document}

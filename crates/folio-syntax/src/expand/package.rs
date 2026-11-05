@@ -20,6 +20,15 @@ pub(super) struct PkgFrame {
     pub processed: bool,
 }
 
+/// The source offset of a command (its first argument's span; the region markers
+/// always have one).
+fn c_start(e: &Expander<'_>, c: &Command) -> u32 {
+    c.args
+        .iter()
+        .find_map(|a| a.span)
+        .map_or_else(|| e.pkg_open.last().copied().unwrap_or(0), |s| s.start)
+}
+
 fn split_opts(s: &str) -> Vec<String> {
     s.split(',')
         .map(|o| o.trim().to_owned())
@@ -69,6 +78,7 @@ impl Expander<'_> {
                 }
                 let name_sym = self.sym(&name);
                 self.loaded.push(name);
+                self.pkg_open.push(c_start(self, c));
                 self.pkgs.push(PkgFrame {
                     name: name_sym,
                     options,
@@ -80,6 +90,11 @@ impl Expander<'_> {
             }
             "FolioEndPackage" => {
                 self.pkgs.pop();
+                if let Some(a) = self.pkg_open.pop() {
+                    let b = c_start(self, c).max(a);
+                    self.pkg_regions.push((a, b));
+                    self.pkg_bytes += (b - a) as usize;
+                }
                 true
             }
             "DeclareOption" => {

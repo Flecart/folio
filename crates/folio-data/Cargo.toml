@@ -9,5 +9,3 @@ description = "Folio's data-file search: the folio data tree (bundle) first, the
 [lints]
 workspace = true
 
-[dependencies]
-slimtex-kpse.workspace = true

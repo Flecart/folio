@@ -10,7 +10,6 @@ description = "Folio layout IR (boxes and glue), TFM fonts, Knuth-Plass line bre
 workspace = true
 
 [dependencies]
-slimtex-kpse.workspace = true
 folio-data.workspace = true
 
 [dev-dependencies]

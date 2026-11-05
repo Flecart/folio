@@ -123,6 +123,8 @@
 \mbox \fbox                    m @targ=all
 \strut                         -
 \makebox \framebox             o o m @targ=all
+\shortstack                    o m @targ=all
+\doi                           v
 \parbox                        o o o m m @targ=all
 \raisebox                      m o o m @targ=all
 \rule                          o m m @targ=all

@@ -3,7 +3,7 @@
 //! page colour are rules painted under the material.
 
 use super::{Engine, HItem};
-use crate::tree::{ColorDecl, Column, Node, Tabular};
+use crate::tree::{ColorDecl, Column, Node};
 use folio_layout::{BoxNode, Color, ColorOp, Node as LNode, NodeList, Rule, Scaled, Whatsit};
 
 /// Group-scoped colour state (part of the typesetter's `State`).
@@ -240,26 +240,6 @@ fn paint_rules(list: &mut NodeList, c: Color) {
         }
         prev_push = is_push;
     }
-}
-
-/// Left and right overhangs of a cell background: the `\tabcolsep`s of its
-/// boundaries (none at an `@{..}` boundary).
-pub(crate) fn overhangs(
-    t: &Tabular,
-    from: usize,
-    to: usize,
-    tabcolsep: Scaled,
-) -> (Scaled, Scaled) {
-    let at = |i: usize| {
-        if i < t.columns.len() {
-            t.columns[i].sep_before.is_some()
-        } else {
-            t.trailing_sep.is_some()
-        }
-    };
-    let l = if at(from) { Scaled::ZERO } else { tabcolsep };
-    let r = if at(to) { Scaled::ZERO } else { tabcolsep };
-    (l, r)
 }
 
 /// The background nodes placed at the start of a cell's content: back over the left

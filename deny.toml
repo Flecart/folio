@@ -15,7 +15,7 @@ all-features = true
 #   links Apache-2.0-only code is distributable under GPLv3. Today every Apache-2.0-only
 #   crate is a dev-dependency (insta, similar, ciborium via criterion), which is not
 #   distributed at all. Revisit if folio ever moves to GPL-2.0-only.
-# - LGPL-2.1-or-later and GPL-2.0-or-later (slimtex, folio itself; see the note below).
+# - LGPL-2.1-or-later and GPL-2.0-or-later (folio itself; see the note below).
 # Licences that are NOT allowed: GPL-2.0-only-incompatible copyleft (e.g. GPL-3.0-only
 # would force GPLv3, AGPL, SSPL), and anything non-free.
 allow = [
@@ -41,8 +41,8 @@ unused-allowed-license = "allow"
 
 [bans]
 multiple-versions = "allow"
-# folio's own crates are unpublished and depend on each other (and on slimtex) by path
-# or git without a version; cargo-deny counts those as wildcards. Registry dependencies
+# folio's own crates are unpublished and depend on each other by path without a
+# version; cargo-deny counts those as wildcards. Registry dependencies
 # all carry a version requirement in the manifests.
 wildcards = "allow"
 
@@ -50,5 +50,5 @@ wildcards = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# slimtex (ADR-0004). Replace with the Forgejo URL once slimtex is pushed there.
-allow-git = ["https://github.com/Flecart/slimtex"]
+# No git dependencies (ADR-0011: slimtex was removed).
+allow-git = []

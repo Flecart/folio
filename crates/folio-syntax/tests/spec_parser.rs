@@ -301,6 +301,29 @@ fn s3_4_bracket_inside_optional_needs_braces() {
 }
 
 #[test]
+fn s3_4_unclosed_optional_ends_at_the_first_bracket_d033() {
+    // ICML's `\twocolumn[ .. % ]`: TeX ends the argument at the first `]` outside
+    // braces, here the one of `[1]`; the `\newcommand` cut there is broken, as in LaTeX
+    let p = parse("\\twocolumn[{a}\\newcommand{\\x}[1]{y}\n% ]\nrest");
+    let w: Vec<_> = p.diags.iter().filter(|d| d.code.id == "E0108").collect();
+    assert_eq!(w.len(), 1);
+    assert!(!w[0].is_error(), "the recovery is a warning");
+    assert_eq!(
+        p.ast.command_name(p.ast.root_children()[0]),
+        Some("twocolumn")
+    );
+    let NodeKind::Command(c) = p.ast.kind(p.ast.root_children()[0]) else {
+        panic!()
+    };
+    let Some(nodes) = c.args[0].nodes() else {
+        panic!()
+    };
+    // `{a}` and the `\newcommand` up to its `[1`; `rest` is outside
+    assert!(nodes.len() >= 2 && nodes.len() < 5, "{nodes:?}");
+    assert!(p.ast.root_children().len() > 1);
+}
+
+#[test]
 fn s3_4_missing_argument() {
     let p = parse(r"\textbf}");
     assert_eq!(codes(&p.diags), vec!["E0107", "E0101"]);

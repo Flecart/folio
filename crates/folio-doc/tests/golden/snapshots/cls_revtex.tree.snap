@@ -1,0 +1,32 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class revtex4-2 10pt ["aps", "prl", "twocolumn"]
+packages natbib
+Space
+Space
+Space
+Space
+Space
+TitleBlock(TitleData { title: Some([Text("A"), Space, Text("revtex"), Space, Text("Paper")]), authors: [[Text("Ada"), Space, Text("Lovelace")]], date: None, thanks: [], affils: [(0, [Text("Analytical"), Space, Text("Engines"), Space, Text("Ltd.")])], abstract_body: Some([Text("Short"), Space, Text("abstract"), Space, Text("text.")]), keywords: None })
+Heading 1 Some("I") "Introduction"
+Space
+Text "Body"
+Space
+Text "text"
+Space
+Text "in"
+Space
+Text "two"
+Space
+Text "columns."
+Space
+Float Table []:
+  ParBreak
+  Anchor("@a2")
+  Caption "TABLE I" "A table"
+  Tabular Tabular cols=2 rows=1
+    Row ["a", "b"] rules=0
+Space
+toc Contents 1 "I" "Introduction"
+toc Tables 1 "I" "A table"

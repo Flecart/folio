@@ -5,11 +5,12 @@
 //!   -o <file>               write the PDF to <file> (default: <doc>.pdf next to the input)
 //!   --quiet                 print errors only
 //!   --timings               print per-stage durations
-//!   --fallback=auto|never   with `auto` (the default), documents that use a SPEC §9.3
-//!                           construct are compiled with slimtex instead
+//!   --fallback=auto|never|pdflatex
+//!                           with `auto` (the default), documents that use a SPEC §9.3
+//!                           construct are compiled with an installed `pdflatex` when
+//!                           there is one; `pdflatex` hands every document to it
 //!   --color=auto|always|never
-//!   --hermetic              no state outside the build: no font-map cache, no mktexpk
-//!   --synctex               also write <output stem>.synctex.gz (SPEC §9.4; also -synctex=1)
+//!   --hermetic              no state outside the build: no mktexpk
 //!   --data-dir DIR          the folio data tree (default: $FOLIO_DATA,
 //!                           <exe>/../share/folio/texmf, /usr/share/folio/texmf)
 //!   --no-system-texmf       don't fall back to an installed TeX Live for data files
@@ -24,25 +25,26 @@
 //! installed TeX Live (unless `--no-system-texmf`). Without either, the files that
 //! are missing are named in warning `W0801`.
 //!
-//! **External state (ADR-0005).** The libraries are hermetic by default; the CLI opts
-//! in to two things pdflatex users expect, unless `--hermetic` is given:
-//! - the slimtex-fonts parsed-map cache (`PdfOptions::font_map_cache`), which makes
-//!   repeated runs faster; it lives in `$SLIMTEX_FONTS_CACHE` (`off` disables it),
-//!   else `$XDG_CACHE_HOME/slimtex`, else `~/.cache/slimtex`;
-//! - `mktexpk` for PK fonts that are not installed yet
-//!   (`KpseResolver::with_mktexpk`), as pdfTeX does.
+//! **External state (ADR-0005).** The libraries are hermetic by default; unless
+//! `--hermetic` is given, the CLI opts in to what pdflatex users expect: `mktexpk` for
+//! PK fonts that are not installed yet (`KpseResolver::with_mktexpk`), as pdfTeX does.
 //!
 //! Exit status: 0 (ok), 1 (errors), 2 (fatal).
 
 use folio_diag::{codes, ColorChoice, DiagSink, Diagnostic, Renderer, Severity, SourceMap};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fallback {
+    /// SPEC §9.3 documents go to an installed engine when there is one.
     Auto,
+    /// Always compile natively.
     Never,
+    /// Every document goes to the installed engine.
+    Pdflatex,
 }
 
 #[derive(Debug)]
@@ -54,14 +56,12 @@ struct Args {
     timings: bool,
     fallback: Fallback,
     color: ColorChoice,
-    /// `--hermetic`: don't opt in to the font-map cache and mktexpk (ADR-0005).
+    /// `--hermetic`: don't opt in to mktexpk (ADR-0005).
     hermetic: bool,
     data: DataArgs,
     /// `--trace-files`.
     trace: TraceTo,
     version: bool,
-    /// `--synctex`: also write `<output>.synctex.gz` (SPEC §9.4).
-    synctex: bool,
 }
 
 /// Where `--trace-files` writes.
@@ -118,8 +118,9 @@ fn data_config(a: &DataArgs) -> Result<Data, String> {
     })
 }
 
-const USAGE: &str = "usage: folio [-o FILE] [--quiet] [--timings] [--fallback=auto|never] \
-                     [--color=auto|always|never] [--hermetic] [--synctex] [--data-dir DIR] \
+const USAGE: &str =
+    "usage: folio [-o FILE] [--quiet] [--timings] [--fallback=auto|never|pdflatex] \
+                     [--color=auto|always|never] [--hermetic] [--data-dir DIR] \
                      [--no-system-texmf] [--trace-files[=FILE]] <doc>.tex
        folio doctor [--data-dir DIR] [--no-system-texmf]
 
@@ -135,6 +136,7 @@ fn parse_args() -> Result<Args, String> {
     let mut timings = false;
     let mut fallback = match std::env::var("FOLIO_FALLBACK").as_deref() {
         Ok("never") => Fallback::Never,
+        Ok("pdflatex") => Fallback::Pdflatex,
         _ => Fallback::Auto,
     };
     let mut color = ColorChoice::Auto;
@@ -144,7 +146,6 @@ fn parse_args() -> Result<Args, String> {
         .filter(|v| !v.is_empty())
         .map_or(TraceTo::Off, |v| TraceTo::File(PathBuf::from(v)));
     let mut version = false;
-    let mut synctex = false;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--output" => {
@@ -153,8 +154,6 @@ fn parse_args() -> Result<Args, String> {
             "-q" | "--quiet" => quiet = true,
             "--timings" => timings = true,
             "--hermetic" => hermetic = true,
-            // pdflatex spells it -synctex=1
-            "--synctex" | "-synctex=1" | "--synctex=1" => synctex = true,
             "-h" | "--help" => return Err(String::new()),
             "--version" | "-V" => version = true,
             "--data-dir" => {
@@ -179,6 +178,7 @@ fn parse_args() -> Result<Args, String> {
                 fallback = match v.as_str() {
                     "auto" => Fallback::Auto,
                     "never" => Fallback::Never,
+                    "pdflatex" => Fallback::Pdflatex,
                     other => return Err(format!("invalid --fallback value `{other}`")),
                 };
             }
@@ -215,7 +215,6 @@ fn parse_args() -> Result<Args, String> {
         data,
         trace,
         version,
-        synctex,
     })
 }
 
@@ -251,38 +250,36 @@ fn civil(days: i64) -> (i32, u32, u32) {
     (y as i32, m as u32, d as u32)
 }
 
-fn slimtex_path() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("FOLIO_SLIMTEX") {
-        return Some(PathBuf::from(p));
+/// The external fallback engine (SPEC §9.3): `pdftex` for plain TeX, else `pdflatex`.
+fn engine_name(plain: bool) -> &'static str {
+    if plain {
+        "pdftex"
+    } else {
+        "pdflatex"
     }
-    // the sibling checkout: <repo>/target/<profile>/folio → <repo>/../slimtex
-    if let Ok(exe) = std::env::current_exe() {
-        let mut d = exe.parent().map(Path::to_path_buf);
-        for _ in 0..4 {
-            let Some(dir) = d else { break };
-            let cand = dir.join("slimtex/target/release/slimtex");
-            if cand.is_file() {
-                return Some(cand);
-            }
-            d = dir.parent().map(Path::to_path_buf);
-        }
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    if let Some(h) = home {
-        let cand = h.join("slimtex/target/release/slimtex");
-        if cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
 }
 
-/// Compiles with slimtex (SPEC §9.3 fallback): reruns while LaTeX asks for it.
+/// The first `name` on `PATH` (`FOLIO_PDFLATEX` overrides `pdflatex`).
+fn find_program(name: &str) -> Option<PathBuf> {
+    if name == "pdflatex" {
+        if let Some(p) = std::env::var_os("FOLIO_PDFLATEX").filter(|p| !p.is_empty()) {
+            return Some(PathBuf::from(p));
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
+}
+
+/// Compiles `input` with the external engine (SPEC §9.3): in a temporary output
+/// directory, one run, BibTeX when the `.aux` names databases, then reruns while the log
+/// asks for one (at most four runs); the PDF is copied to `output`.
 ///
-/// slimtex runs in the main file's directory; when that is not the working directory
-/// (the project root), the root is put first on `TEXINPUTS`, so TeX finds the same
-/// files as folio (SPEC §5.8 "Document files").
-fn run_fallback(exe: &Path, input: &Path, output: &Path, plain: bool) -> Result<(), String> {
+/// The engine runs in the main file's directory; when that is not the working directory
+/// (the project root), the root is put first on `TEXINPUTS` (and `BIBINPUTS`/`BSTINPUTS`
+/// for BibTeX), so TeX finds the same files as folio (SPEC §5.8 "Document files").
+fn run_fallback(exe: &Path, input: &Path, output: &Path) -> Result<(), String> {
     let dir = input
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -294,71 +291,85 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path, plain: bool) -> Result<
         .ok_or("bad input path")?
         .to_string_lossy()
         .into_owned();
-    let fmt = if plain { "pdftex" } else { "pdflatex" };
+    let out = std::env::temp_dir().join(format!(
+        "folio-fallback-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos())
+    ));
+    std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let r = fallback_runs(exe, dir, file, &stem, &out, texinputs.as_deref()).and_then(|()| {
+        std::fs::copy(out.join(format!("{stem}.pdf")), output)
+            .map(|_| ())
+            .map_err(|e| format!("cannot write {}: {e}", output.display()))
+    });
+    let _ = std::fs::remove_dir_all(&out);
+    r
+}
+
+fn fallback_runs(
+    exe: &Path,
+    dir: &Path,
+    file: &std::ffi::OsStr,
+    stem: &str,
+    out: &Path,
+    texinputs: Option<&std::ffi::OsStr>,
+) -> Result<(), String> {
+    let name = exe.file_name().map_or_else(
+        || exe.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let mut bib_done = false;
     for run in 0..4 {
         let mut cmd = std::process::Command::new(exe);
-        if let Some(t) = &texinputs {
+        if let Some(t) = texinputs {
             cmd.env("TEXINPUTS", t);
         }
         let st = cmd
             .current_dir(dir)
-            .arg(format!("-fmt={fmt}"))
-            .arg(format!("-progname={fmt}"))
             .arg("-interaction=nonstopmode")
+            .arg(format!("-output-directory={}", out.display()))
             .arg(file)
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .status()
-            .map_err(|e| format!("cannot run slimtex: {e}"))?;
-        let log = std::fs::read_to_string(dir.join(format!("{stem}.log"))).unwrap_or_default();
-        let rerun = log.contains("Rerun to get") || log.contains("Label(s) may have changed");
-        if !st.success() && !dir.join(format!("{stem}.pdf")).exists() {
-            return Err(format!("slimtex failed ({st})"));
+            .map_err(|e| format!("cannot run {name}: {e}"))?;
+        if !out.join(format!("{stem}.pdf")).exists() {
+            return Err(format!("{name} failed ({st}) and wrote no PDF"));
+        }
+        let log = std::fs::read_to_string(out.join(format!("{stem}.log"))).unwrap_or_default();
+        let aux = std::fs::read_to_string(out.join(format!("{stem}.aux"))).unwrap_or_default();
+        let mut rerun = log.contains("Rerun to get") || log.contains("Label(s) may have changed");
+        if !bib_done && aux.contains("\\bibdata") {
+            bib_done = true;
+            if let Some(bibtex) = find_program("bibtex") {
+                // BibTeX runs in the output directory and finds the databases and
+                // styles next to the document (kpathsea's extra colon keeps the default)
+                let docdir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+                let mut extra = String::new();
+                if texinputs.is_some() {
+                    if let Ok(root) = std::env::current_dir() {
+                        extra = format!("{}:", root.display());
+                    }
+                }
+                let _ = write!(extra, "{}:", docdir.display());
+                let _ = std::process::Command::new(bibtex)
+                    .current_dir(out)
+                    .env("BIBINPUTS", &extra)
+                    .env("BSTINPUTS", &extra)
+                    .arg(stem)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .status();
+                rerun = true;
+            }
         }
         if !rerun || run == 3 {
             break;
         }
     }
-    let produced = dir.join(format!("{stem}.pdf"));
-    let same = match (produced.canonicalize(), output.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    };
-    if !same {
-        std::fs::copy(&produced, output)
-            .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
-    }
     Ok(())
-}
-
-/// `<output stem>.synctex.gz` next to the PDF (SPEC §9.4). Input files are named as
-/// pdflatex names them: relative paths start with `./`.
-fn write_synctex(
-    output: &Path,
-    pages: &[folio_pdf::synctex::SyncPage],
-    origins: &folio_doc::OriginMap,
-) -> std::io::Result<()> {
-    let inputs: Vec<String> = origins
-        .files()
-        .iter()
-        .map(|f| {
-            let p = f.path.to_string_lossy();
-            let mut rel: &str = &p;
-            while let Some(r) = rel.strip_prefix("./") {
-                rel = r;
-            }
-            if f.path.is_absolute() {
-                rel.to_string()
-            } else {
-                format!("./{rel}")
-            }
-        })
-        .collect();
-    let resolve = |s: u32| origins.resolve(s).map(|(file, line)| (file + 1, line));
-    let text = folio_pdf::synctex::synctex_text(pages, &inputs, &resolve);
-    std::fs::write(
-        output.with_extension("synctex.gz"),
-        folio_pdf::synctex::gzip(text.as_bytes()),
-    )
 }
 
 /// `TEXINPUTS` for a fallback run in `dir`: `<root>:.:` plus any `TEXINPUTS` already
@@ -425,26 +436,10 @@ fn main() -> ExitCode {
     ExitCode::from(code)
 }
 
-/// The fallback engine (SPEC §9.3) can run: slimtex exists and a TeX Live with
-/// `pdflatex.fmt` is available to it.
-fn fallback_engine(d: &Data) -> Result<PathBuf, String> {
-    let exe = slimtex_path().ok_or("slimtex was not found (set FOLIO_SLIMTEX)")?;
-    if !d.config.system {
-        return Err("the system TeX tree is disabled (--no-system-texmf)".into());
-    }
-    let k = slimtex_kpse::Kpse::with_options(slimtex_kpse::KpseOptions {
-        engine: Some("pdftex".into()),
-        ..slimtex_kpse::KpseOptions::new("pdflatex")
-    });
-    if k.cnf_files().is_empty() {
-        return Err("no TeX Live installation (texmf.cnf) was found".into());
-    }
-    if k.find_file("pdflatex.fmt", slimtex_kpse::FileFormat::Fmt)
-        .is_none()
-    {
-        return Err("TeX Live has no pdflatex.fmt format".into());
-    }
-    Ok(exe)
+/// The fallback engine (SPEC §9.3): the installed `pdflatex` (`pdftex` for plain TeX).
+fn fallback_engine(plain: bool) -> Result<PathBuf, String> {
+    let name = engine_name(plain);
+    find_program(name).ok_or_else(|| format!("no `{name}` was found on PATH"))
 }
 
 fn print_trees(d: &Data) {
@@ -475,11 +470,13 @@ fn print_trees(d: &Data) {
         println!("fallback tree: disabled (--no-system-texmf / FOLIO_SYSTEM_TEXMF=never)");
     } else if let Some(c) = cnf.first() {
         println!("fallback tree: TeX Live ({})", c.display());
+    } else if folio_data::system_available() {
+        println!("fallback tree: TeX Live (through kpsewhich; no texmf.cnf found)");
     } else {
         println!("fallback tree: none (no texmf.cnf found)");
     }
-    match fallback_engine(d) {
-        Ok(p) => println!("fallback engine: slimtex ({})", p.display()),
+    match fallback_engine(false) {
+        Ok(p) => println!("fallback engine: pdflatex ({})", p.display()),
         Err(e) => println!("fallback engine: unavailable ({e})"),
     }
 }
@@ -648,12 +645,9 @@ fn run(args: &Args) -> u8 {
     // document files: the project root (working directory), then the main file's
     // directory (SPEC §5.8 "Document files"); \input/\include are spliced in before parsing
     let base_dir = folio_doc::SearchDirs::for_main_file(&args.input);
-    // where each byte of the parsed text came from, for SyncTeX (SPEC §9.4)
-    let mut origins = folio_doc::OriginMap::default();
     let bytes = match std::str::from_utf8(&bytes) {
-        Ok(t) => {
-            let (t, missing) =
-                folio_doc::inline_inputs_mapped(t, &args.input, &base_dir, &mut origins);
+        Ok(t) if t.contains("\\input") || t.contains("\\include") => {
+            let (t, missing) = folio_doc::inline_inputs(t, &base_dir);
             for m in missing {
                 sink.emit(Diagnostic::new(
                     codes::DOC_INPUT,
@@ -667,11 +661,9 @@ fn run(args: &Args) -> u8 {
     // packages and classes without a native module run in the class-author subset
     // (§5.8). A package run that exceeds the expansion limits is dropped: first the
     // kpathsea packages, then all of them.
-    let kpse = std::sync::Arc::new(folio_layout::KpseResolver::with_config(
-        "pdflatex",
-        &data.config,
-        Some(trace.clone()),
-    ));
+    // one search for the whole run: every stage shares its `ls-R` databases (SPEC §8.1)
+    let search = folio_data::Search::new("pdflatex", &data.config).with_trace(Some(trace.clone()));
+    let kpse = std::sync::Arc::new(folio_layout::KpseResolver::from_search(search.clone()));
     let oracle = {
         let k = kpse.clone();
         let dir = base_dir.clone();
@@ -694,7 +686,6 @@ fn run(args: &Args) -> u8 {
     for (mi, mode) in modes.iter().enumerate() {
         let mut s2 = pre.clone();
         let mut sm2 = SourceMap::new();
-        let mut stage = folio_doc::origin::Stage::default();
         let text = match std::str::from_utf8(&bytes) {
             Ok(t) => {
                 let k = kpse.clone();
@@ -702,9 +693,7 @@ fn run(args: &Args) -> u8 {
                     use folio_layout::FileResolver;
                     k.find(f, folio_layout::FileKind::Tex)
                 };
-                let (t, spliced) = folio_doc::packages::splice_packages_mapped(
-                    t, &base_dir, &find, *mode, &mut stage,
-                );
+                let (t, spliced) = folio_doc::packages::splice_packages(t, &base_dir, &find, *mode);
                 (t.into_bytes(), spliced)
             }
             Err(_) => (bytes.clone(), Vec::new()),
@@ -734,27 +723,35 @@ fn run(args: &Args) -> u8 {
             pre_note(&mut sink, &names);
             continue;
         }
-        attempt = Some((sm2, file, ex, s2, stage));
+        attempt = Some((sm2, file, ex, s2));
         break;
     }
-    let Some((sm2, file, ex, s2, stage)) = attempt else {
+    let Some((sm2, file, ex, s2)) = attempt else {
         return 2;
     };
-    origins.push_stage(stage);
     let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
     let sm = sm2;
     sink = s2;
     sink.extend(notes.iter().cloned());
     tm.lap("load+expand");
     let plain = !sm.file(file).text().contains("\\documentclass");
-    let engine = if args.fallback == Fallback::Auto && (ex.needs_fallback || plain) {
-        match fallback_engine(&data) {
+    let wants = match args.fallback {
+        Fallback::Never => false,
+        Fallback::Auto => ex.needs_fallback || plain,
+        Fallback::Pdflatex => true,
+    };
+    let engine = if wants {
+        match fallback_engine(plain) {
             Ok(e) => Some(e),
+            Err(why) if args.fallback == Fallback::Pdflatex => {
+                eprintln!("fatal: --fallback=pdflatex: {why}");
+                return 2;
+            }
             Err(why) => {
                 let d = Diagnostic::new(
                     codes::FALLBACK_UNAVAILABLE,
                     format!(
-                        "`{name}` needs the slimtex fallback (SPEC §9.3), which is \
+                        "`{name}` needs the fallback engine (SPEC §9.3), which is \
                          unavailable: {why}"
                     ),
                 );
@@ -773,7 +770,9 @@ fn run(args: &Args) -> u8 {
         None
     };
     if let Some(engine) = engine {
-        let why = if plain {
+        let why = if args.fallback == Fallback::Pdflatex {
+            "of --fallback=pdflatex".to_string()
+        } else if plain {
             "it has no \\documentclass (plain TeX, SPEC §0)".to_string()
         } else {
             let names: Vec<String> = ex
@@ -789,9 +788,12 @@ fn run(args: &Args) -> u8 {
             )
         };
         if !args.quiet {
-            eprintln!("note: compiling `{name}` with slimtex (--fallback=auto) because {why}");
+            eprintln!(
+                "note: compiling `{name}` with {} (SPEC §9.3) because {why}",
+                engine.display()
+            );
         }
-        let r = run_fallback(&engine, &args.input, &output, plain);
+        let r = run_fallback(&engine, &args.input, &output);
         tm.lap("fallback");
         if args.timings {
             print_timings(&tm, start);
@@ -806,25 +808,17 @@ fn run(args: &Args) -> u8 {
     }
     let doc = folio_doc::build(
         &ex.ast,
-        folio_doc::BuildOptions {
-            today: today(),
-            sync: args.synctex,
-        },
+        folio_doc::BuildOptions { today: today() },
         &mut sink,
     );
     // SPEC §7.1: the bibliography stage runs in process, and the document is built
     // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there)
-    let locator = folio_bib::Locator::with_config(&data.config, Some(trace.clone()));
+    let locator = folio_bib::Locator::from_search(search.for_program("bibtex"));
     let (sm, doc, ex) = match folio_doc::bib::prepare_with(&doc, &base_dir, &locator) {
         Some(bbl) => {
             let mut text = sm.file(file).text().to_string();
             let (a, b) = (bbl.span.0 as usize, bbl.span.1 as usize);
             if a <= b && b <= text.len() && text.is_char_boundary(a) && text.is_char_boundary(b) {
-                origins.push_stage(folio_doc::origin::Stage::replace(
-                    text.len(),
-                    a..b,
-                    bbl.text.len(),
-                ));
                 text.replace_range(a..b, &bbl.text);
             }
             let mut s3 = pre.clone();
@@ -849,10 +843,7 @@ fn run(args: &Args) -> u8 {
             );
             let doc3 = folio_doc::build(
                 &ex3.ast,
-                folio_doc::BuildOptions {
-                    today: today(),
-                    sync: args.synctex,
-                },
+                folio_doc::BuildOptions { today: today() },
                 &mut s3,
             );
             sink = s3;
@@ -861,7 +852,7 @@ fn run(args: &Args) -> u8 {
         None => (sm, doc, ex),
     };
     tm.lap("build");
-    let kpse = folio_layout::KpseResolver::with_config("pdflatex", &data.config, Some(trace));
+    let kpse = folio_layout::KpseResolver::from_search(search);
     let kpse = if args.hermetic {
         kpse
     } else {
@@ -873,22 +864,11 @@ fn run(args: &Args) -> u8 {
     let r = folio_doc::fixpoint(&doc, &ex.ast, &kpse, &opts);
     sink.extend(r.laid.diags.iter().cloned());
     tm.lap("layout");
-    let pdf_opts = folio_pdf::PdfOptions {
-        font_map_cache: !args.hermetic,
-        ..folio_pdf::PdfOptions::from_env()
-    };
-    let pdf = folio_doc::write_pdf_synced(&doc, &r, &kpse, pdf_opts);
+    let pdf_opts = folio_pdf::PdfOptions::from_env();
+    let pdf = folio_doc::write_pdf_with(&doc, &r, &kpse, pdf_opts);
     tm.lap("pdf");
     match pdf {
-        Ok((bytes, sync)) => {
-            if args.synctex {
-                if let Err(e) = write_synctex(&output, &sync, &origins) {
-                    sink.emit(Diagnostic::new(
-                        codes::FILE_TOO_LARGE,
-                        format!("cannot write the SyncTeX file: {e}"),
-                    ));
-                }
-            }
+        Ok(bytes) => {
             if let Err(e) = std::fs::write(&output, bytes) {
                 sink.emit(
                     Diagnostic::new(

@@ -17,6 +17,7 @@ mod inline;
 mod links;
 pub mod pages;
 mod table;
+mod titles;
 
 use crate::class::{self, Geometry};
 use crate::dims::{self, LengthEnv};
@@ -33,7 +34,7 @@ use folio_syntax::Ast;
 use std::collections::BTreeMap;
 
 pub use inline::HItem;
-pub(crate) use links::link_borders;
+pub(crate) use links::{dest_names, link_borders};
 
 /// Page-dependent values from the previous iteration (§7): anchor/label → page string.
 pub type PageRefs = BTreeMap<String, String>;
@@ -118,6 +119,28 @@ pub enum VItem {
     Geometry(Box<Geometry>),
     /// `\enlargethispage`: the current page's goal and text block grow (SPEC §6.3).
     Enlarge(Scaled),
+    /// `\onecolumn` (1) or `\twocolumn` (2) with the box of its optional argument
+    /// (`\@topnewpage`, SPEC §6.3 item 5): the page is cleared first.
+    Columns(u8, Option<BoxNode>),
+    /// A `multicols` region, split into columns by the page builder.
+    MultiCol(Box<MultiColItem>),
+}
+
+/// The material of a `multicols` environment (SPEC §6.3 item 5).
+#[derive(Debug)]
+pub struct MultiColItem {
+    /// Number of columns.
+    pub n: u8,
+    /// Column width.
+    pub colw: Scaled,
+    /// `\columnsep`.
+    pub sep: Scaled,
+    /// The width of the whole region (`\linewidth`).
+    pub width: Scaled,
+    /// The body, set at the column width.
+    pub list: NodeList,
+    /// Balance the last columns (`multicols`, not `multicols*`).
+    pub balance: bool,
 }
 
 /// A typeset float waiting for placement.
@@ -125,8 +148,10 @@ pub enum VItem {
 pub struct FloatBox {
     /// Kind (floats of one kind keep their order).
     pub kind: u8,
-    /// The box (width `\textwidth`).
+    /// The box (width `\columnwidth`, `\textwidth` if `wide`).
     pub vbox: BoxNode,
+    /// A double-column float (`figure*` in two-column mode, floats.md §F.9).
+    pub wide: bool,
     /// Placement flags.
     pub h: bool,
     /// `t`
@@ -233,8 +258,8 @@ pub struct Engine<'a> {
     langs: BTreeMap<String, u8>,
     pub(crate) images: folio_pdf::ImageStore,
     image_cache: BTreeMap<String, Option<(folio_layout::ImageId, Scaled, Scaled)>>,
-    /// A `SyncTeX` point (`Node::Sync`) waiting for the text it precedes (SPEC §9.4).
-    pub(crate) sync_pending: Option<u32>,
+    /// Footnotes typeset so far (hyperref's `Hfootnote.<n>` destinations).
+    pub(crate) footnotes: u32,
     pub(crate) diags: Vec<Diagnostic>,
     warned: std::collections::BTreeSet<String>,
     stack: Vec<State>,
@@ -259,6 +284,10 @@ pub struct Engine<'a> {
     pub(crate) wrap: Option<boxes::WrapState>,
     pub(crate) resume_after_display: bool,
     pub(crate) clear_single: bool,
+    /// The number of columns (1, or 2 after `\twocolumn`; SPEC §6.3 item 5).
+    pub(crate) cols: u8,
+    /// Nesting depth of `multicols` bodies being set.
+    pub(crate) in_multicol: u8,
 }
 
 impl std::fmt::Debug for Engine<'_> {
@@ -333,6 +362,12 @@ impl<'a> Engine<'a> {
                     .get("Hv@scale")
                     .map(|f| ("Hv@@scale".to_string(), format!("s*[{}]", f.trim())))
                     .into_iter()
+                    // the autoinst .fd files (libertine, biolinum): no scaling unless set
+                    .chain(
+                        ["LinuxLibertineT@@scale", "LinuxBiolinumT@@scale"]
+                            .iter()
+                            .map(|m| ((*m).to_string(), String::new())),
+                    )
                     .collect(),
             ),
             font_cache: BTreeMap::new(),
@@ -349,7 +384,7 @@ impl<'a> Engine<'a> {
             langs: BTreeMap::new(),
             images: folio_pdf::ImageStore::new(),
             image_cache: BTreeMap::new(),
-            sync_pending: None,
+            footnotes: 0,
             diags: Vec::new(),
             warned: std::collections::BTreeSet::new(),
             stack: vec![State {
@@ -382,6 +417,8 @@ impl<'a> Engine<'a> {
             wrap: None,
             resume_after_display: false,
             clear_single: false,
+            cols: if doc.class.twocolumn { 2 } else { 1 },
+            in_multicol: 0,
         };
         if e.enc == Encoding::T1 {
             // T1 needs the EC/cm-super (or Latin Modern) TFMs; without them, OT1
@@ -480,6 +517,11 @@ impl<'a> Engine<'a> {
         );
         l.insert("extrarowheight".into(), Glue::fixed(Scaled::ZERO));
         self.stack[0].lengths = l;
+        if self.doc.class.twocolumn {
+            // article.cls: \if@twocolumn \twocolumn \sloppy \flushbottom (SPEC §5.7)
+            let em = class::font_size(size, Size::Normal);
+            self.stack[0].sloppy = Some(em.mul_int(3));
+        }
         // preamble \setlength values
         let doc = self.doc;
         for (name, value, add) in &doc.settings.lengths {
@@ -573,7 +615,7 @@ impl<'a> Engine<'a> {
         };
         if let Some(v) = self.doc.settings.names.get(key) {
             let v = v.trim().trim_matches(|c| c == '{' || c == '}').trim();
-            if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric()) {
+            if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
                 return v.to_string();
             }
         }
@@ -808,7 +850,9 @@ impl<'a> Engine<'a> {
         let g = &self.geom;
         let v = match name {
             "textwidth" => g.text_width,
-            "linewidth" | "hsize" | "columnwidth" => ctx.map_or(g.text_width, |c| c.width),
+            "linewidth" | "hsize" => ctx.map_or(g.text_width, |c| c.width),
+            "columnwidth" if self.cols < 2 => ctx.map_or(g.text_width, |c| c.width),
+            "columnwidth" => self.column_width(),
             "textheight" | "vsize" => g.text_height,
             "paperwidth" => g.paper_width,
             "paperheight" => g.paper_height,
@@ -967,6 +1011,20 @@ impl<'a> Engine<'a> {
         matches!(self.ctx.last().map(|c| &c.kind), Some(CtxKind::HBox))
     }
 
+    /// `\columnwidth`: `\textwidth` in one column; in two,
+    /// `(\textwidth - \columnsep) / 2` (LaTeX's `\twocolumn`, truncating).
+    pub(crate) fn column_width(&self) -> Scaled {
+        if self.cols < 2 {
+            return self.geom.text_width;
+        }
+        let sep = self
+            .stack
+            .first()
+            .and_then(|s| s.lengths.get("columnsep"))
+            .map_or(Scaled::pt(10), |g| g.width);
+        Scaled((self.geom.text_width - sep).0 / 2)
+    }
+
     pub(crate) fn line_width(&self) -> Scaled {
         self.ctx.last().map_or(self.geom.text_width, |c| c.width)
     }
@@ -1065,8 +1123,8 @@ impl<'a> Engine<'a> {
     /// Runs one layout iteration.
     pub fn run(mut self) -> Laid {
         let doc = self.doc;
-        self.ctx
-            .push(Ctx::new(CtxKind::Main, self.geom.text_width, Scaled::ZERO));
+        let w = self.column_width();
+        self.ctx.push(Ctx::new(CtxKind::Main, w, Scaled::ZERO));
         let f = self.font();
         let _ = f;
         self.nodes(&doc.body);
@@ -1248,30 +1306,69 @@ impl<'a> Engine<'a> {
     }
 }
 
-/// Image lookup (the document directories, then `\graphicspath`, default extensions).
+/// graphicx's extension list for pdfTeX (`pdftex.def`'s `\DeclareGraphicsExtensions`).
+const GRAPHICS_EXTENSIONS: [&str; 13] = [
+    ".pdf", ".png", ".jpg", ".mps", ".jpeg", ".jbig2", ".jb2", ".PDF", ".PNG", ".JPG", ".JPEG",
+    ".JBIG2", ".JB2",
+];
+
+/// Image lookup (SPEC §5.8, graphicx): a name without one of the graphics extensions is
+/// tried with each of them in order; each name is looked for in the document directories
+/// (`SearchDirs`), then in each `\graphicspath` entry relative to them, and then on the
+/// TeX input path (the data trees).
 impl Engine<'_> {
-    pub(crate) fn image(&mut self, path: &str) -> Option<(folio_layout::ImageId, Scaled, Scaled)> {
-        if let Some(r) = self.image_cache.get(path) {
+    pub(crate) fn image(
+        &mut self,
+        path: &str,
+        opts: &[(String, String)],
+    ) -> Option<(folio_layout::ImageId, Scaled, Scaled)> {
+        let get = |k: &str| {
+            opts.iter()
+                .find(|(a, _)| a == k)
+                .map(|(_, v)| v.trim().to_string())
+        };
+        let page = get("page")
+            .and_then(|p| p.parse::<u32>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(1);
+        let pbox = get("pagebox")
+            .and_then(|b| folio_pdf::PdfBox::from_key(&b))
+            .unwrap_or_default();
+        let key = format!("{path}\u{0}{page}\u{0}{pbox:?}");
+        if let Some(r) = self.image_cache.get(&key) {
             return *r;
         }
-        // as graphicx: the name itself first, then each `\graphicspath` entry
         let bases = self.opts.dirs.dirs();
         let mut dirs: Vec<std::path::PathBuf> = bases.to_vec();
         for g in &self.doc.settings.graphics_path {
             dirs.extend(bases.iter().map(|b| b.join(g)));
         }
-        let exts = ["", ".pdf", ".png", ".jpg", ".jpeg", ".PDF", ".PNG", ".JPG"];
-        let mut found = None;
-        'outer: for d in &dirs {
-            for e in exts {
-                let p = d.join(format!("{path}{e}"));
-                if p.is_file() {
-                    found = Some(p);
-                    break 'outer;
-                }
-            }
-        }
-        let r = found.and_then(|p| match self.images.add(p) {
+        let has_ext = GRAPHICS_EXTENSIONS.iter().any(|e| {
+            path.len() > e.len() && path.to_ascii_lowercase().ends_with(&e.to_ascii_lowercase())
+        });
+        let names: Vec<String> = if has_ext {
+            vec![path.to_string()]
+        } else {
+            GRAPHICS_EXTENSIONS
+                .iter()
+                .map(|e| format!("{path}{e}"))
+                .chain(std::iter::once(path.to_string()))
+                .collect()
+        };
+        let found = names.iter().find_map(|n| {
+            dirs.iter()
+                .map(|d| d.join(n))
+                .find(|p| p.is_file())
+                .or_else(|| {
+                    let p = std::path::Path::new(n);
+                    if p.is_absolute() {
+                        return None;
+                    }
+                    self.resolver.find(n, folio_layout::FileKind::Tex)
+                })
+        });
+        let missing = found.is_none();
+        let r = found.and_then(|p| match self.images.add_page(p, page, pbox) {
             Ok((i, info)) => {
                 let (w, h) = info.natural_size();
                 Some((i, w, h))
@@ -1282,13 +1379,13 @@ impl Engine<'_> {
                 None
             }
         });
-        if r.is_none() && !self.image_cache.contains_key(path) {
+        if missing {
             self.diags.push(Diagnostic::new(
                 codes::DOC_IMAGE,
                 format!("image file `{path}` not found"),
             ));
         }
-        self.image_cache.insert(path.to_string(), r);
+        self.image_cache.insert(key, r);
         r
     }
 }

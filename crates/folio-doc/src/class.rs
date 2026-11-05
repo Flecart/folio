@@ -118,10 +118,11 @@ pub fn class_geometry(c: &ClassInfo) -> Geometry {
     let top_skip = font_size(c.size, Size::Normal);
     let top_skip = Scaled(top_skip.0 / 65536 * 65536).max(Scaled::pt(i32::from(c.size)));
     let max_tw = if c.twocolumn {
+        // size1x.clo: twice the one-column maximum
         Scaled::pt(match c.size {
-            11 => 433,
-            12 => 467,
-            _ => 410,
+            11 => 720,
+            12 => 780,
+            _ => 690,
         })
     } else {
         Scaled::pt(match c.size {
@@ -318,7 +319,7 @@ pub fn sized(
 }
 
 /// `\@startsection` parameters of a heading level.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct SectionStyle {
     /// Indent of the heading.
     pub indent: Scaled,
@@ -337,6 +338,25 @@ pub struct SectionStyle {
     pub raggedright: bool,
     /// Small capitals (`\sc`, `\scshape`) in the style (§5.8).
     pub small_caps: bool,
+    /// `\centering` in the style (class modules, §5.7).
+    pub centered: bool,
+    /// `\itshape` in the style.
+    pub italic: bool,
+    /// `\sffamily` in the style.
+    pub sans: bool,
+    /// The title is uppercased (`\MakeTextUppercase`, acmart).
+    pub upper: bool,
+    /// `before`/`after` are in thousandths of a pt, not of an ex.
+    pub abs: bool,
+    /// Text after the number (`\@seccntformat`: `IEEEtran`'s `.`); empty by default.
+    pub num_suffix: String,
+    /// The space after the number in thousandths of an em (`\quad` = 1000; 0 is
+    /// read as 1000).
+    pub num_sep: i32,
+    /// No number is printed (revtex's `prl`).
+    pub no_number: bool,
+    /// The next paragraph is indented (`\@afterindenttrue`: a positive beforeskip).
+    pub indent_after: bool,
 }
 
 /// Parses a `\@startsection` skip (`-2.0ex \@plus -0.5ex \@minus -0.2ex`, after the kernel
@@ -391,6 +411,7 @@ pub fn section_style(level: i32) -> SectionStyle {
             run_in: false,
             raggedright: false,
             small_caps: false,
+            ..SectionStyle::default()
         },
         2 => SectionStyle {
             indent: Scaled::ZERO,
@@ -401,6 +422,7 @@ pub fn section_style(level: i32) -> SectionStyle {
             run_in: false,
             raggedright: false,
             small_caps: false,
+            ..SectionStyle::default()
         },
         3 => SectionStyle {
             indent: Scaled::ZERO,
@@ -411,6 +433,7 @@ pub fn section_style(level: i32) -> SectionStyle {
             run_in: false,
             raggedright: false,
             small_caps: false,
+            ..SectionStyle::default()
         },
         _ => SectionStyle {
             indent: Scaled::ZERO,
@@ -421,6 +444,7 @@ pub fn section_style(level: i32) -> SectionStyle {
             run_in: true,
             raggedright: false,
             small_caps: false,
+            ..SectionStyle::default()
         },
     }
 }

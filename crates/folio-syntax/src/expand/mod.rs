@@ -81,7 +81,7 @@ pub struct Expansion {
     /// The expanded AST, ready for the document-model builder (P3).
     pub ast: Ast,
     /// `true` if any §9.3 unsupported construct was found: with `--fallback=auto` the
-    /// document should be compiled with slimtex instead.
+    /// document should be compiled with the external fallback engine (pdflatex) instead.
     pub needs_fallback: bool,
     /// All unsupported constructs (from parsing and expansion), in order found.
     pub unsupported: Vec<UnsupportedHit>,
@@ -122,6 +122,11 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         passed: FxHashMap::default(),
         class_options: Vec::new(),
         pkg_budget_used: 0,
+        cur_pkg: false,
+        pkg_macro_used: 0,
+        pkg_regions: Vec::new(),
+        pkg_open: Vec::new(),
+        pkg_bytes: 0,
         counter_vals: FxHashMap::default(),
         float_prologue: FxHashMap::default(),
     };
@@ -133,6 +138,19 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
     ex.out.node_mut(root_id).kind = NodeKind::Root(root);
     ex.out.node_mut(root_id).span = ast.span(ast.root);
     sink.extend(ex.diags);
+    let mut bools: Vec<(String, bool)> = Vec::new();
+    for f in &ex.frames {
+        for (k, v) in &f.bools {
+            let n = ex.out.str(*k);
+            let n = n.strip_prefix("if").unwrap_or(n).to_owned();
+            match bools.iter_mut().find(|(m, _)| *m == n) {
+                Some(e) => e.1 = *v,
+                None => bools.push((n, *v)),
+            }
+        }
+    }
+    bools.sort();
+    ex.out.stats.booleans = bools;
     let unsupported = ex.out.stats.unsupported.clone();
     Expansion {
         // constructs skipped inside executed packages never need the fallback (§5.8)
@@ -209,6 +227,8 @@ struct Ctxt {
     depth: u32,
     origin: Option<Span>,
     chain: Option<Rc<Call>>,
+    /// Inside a macro or environment that an executed package defined (§5.8).
+    pkg: bool,
 }
 
 #[derive(Debug)]
@@ -223,6 +243,7 @@ impl Ctxt {
             depth: 0,
             origin: None,
             chain: None,
+            pkg: false,
         }
     }
 }
@@ -271,6 +292,11 @@ const MAX_NESTING: u32 = 300;
 const PKG_RECURSION_LIMIT: u32 = 200;
 /// Output nodes executed package code may produce (§5.8).
 const PKG_NODE_BUDGET: usize = 200_000;
+/// Nodes package-defined macros may produce in the document, per byte of executed
+/// package source, at least [`PKG_MACRO_MIN`] and at most [`PKG_NODE_BUDGET`] (§5.8).
+const PKG_NODES_PER_BYTE: usize = 4;
+/// See [`PKG_NODES_PER_BYTE`].
+const PKG_MACRO_MIN: usize = 50_000;
 
 #[allow(clippy::struct_excessive_bools)] // independent "reported once" flags
 struct Expander<'a> {
@@ -303,6 +329,16 @@ struct Expander<'a> {
     class_options: Vec<String>,
     /// Nodes produced while executing package code.
     pkg_budget_used: usize,
+    /// The item being expanded comes from a package-defined macro (§5.8).
+    cur_pkg: bool,
+    /// Nodes produced by package-defined macros in the document.
+    pkg_macro_used: usize,
+    /// Source ranges of executed package regions (closed ones), and the open ones'
+    /// starts.
+    pkg_regions: Vec<(u32, u32)>,
+    pkg_open: Vec<u32>,
+    /// Total source bytes of executed packages.
+    pkg_bytes: usize,
     /// Counter values as far as literal assignments decide them (for `\ifcsname`).
     counter_vals: FxHashMap<String, i64>,
     /// The begin code before `\@float` of a native float environment redefined around it
@@ -398,14 +434,35 @@ impl Expander<'_> {
         self.budget_used += 1;
         if !self.pkgs.is_empty() {
             self.pkg_budget_used += 1;
+        } else if self.cur_pkg {
+            self.pkg_macro_used += 1;
         }
         self.out.push_with_origin(kind, span, origin)
     }
 
-    /// The recursion limit: smaller while executing package code (§5.8), so that a
-    /// package the subset cannot run is detected quickly.
+    /// `true` if `body` was written inside an executed package region (§5.8).
+    fn is_package_code(&self, body: &[NodeId]) -> bool {
+        if self.pkg_regions.is_empty() && self.pkg_open.is_empty() {
+            return false;
+        }
+        let Some(&first) = body.first() else {
+            return false;
+        };
+        let at = self.src.span(first).start;
+        self.pkg_regions.iter().any(|&(a, b)| a <= at && at < b)
+            || self.pkg_open.iter().any(|&a| a <= at)
+    }
+
+    /// The nodes package-defined macros may produce in the document: proportional to
+    /// the executed source (§5.8), so a package the subset cannot run fails fast.
+    fn pkg_macro_budget(&self) -> usize {
+        (self.pkg_bytes.saturating_mul(PKG_NODES_PER_BYTE)).clamp(PKG_MACRO_MIN, PKG_NODE_BUDGET)
+    }
+
+    /// The recursion limit: smaller in package code and package-defined macros (§5.8),
+    /// so that a package the subset cannot run is detected quickly.
     fn recursion_limit(&self) -> u32 {
-        if self.pkgs.is_empty() {
+        if self.pkgs.is_empty() && !self.cur_pkg {
             self.opts.recursion_limit
         } else {
             self.opts.recursion_limit.min(PKG_RECURSION_LIMIT)
@@ -415,6 +472,7 @@ impl Expander<'_> {
     fn over_budget(&mut self, span: Span) -> bool {
         if self.budget_used <= self.opts.node_budget
             && (self.pkgs.is_empty() || self.pkg_budget_used <= PKG_NODE_BUDGET)
+            && self.pkg_macro_used <= self.pkg_macro_budget()
         {
             return false;
         }
@@ -539,7 +597,11 @@ impl Expander<'_> {
                     .map(|b| self.copy_list(b, origin))
                     .collect();
                 let else_branch = self.copy_opt(c.else_branch.as_ref(), origin);
+                // the test too: ids of the source tree must not leak into the output
+                // (they would alias unrelated output nodes, even into a cycle)
+                let test = self.copy_list(&c.test, origin);
                 NodeKind::Conditional(Box::new(Conditional {
+                    test,
                     branches,
                     else_branch,
                     ..(**c).clone()
@@ -592,8 +654,14 @@ impl Expander<'_> {
             .collect();
         while let Some(item) = stack.pop() {
             match item {
-                Item::Leftover(arg, env, cx) => self.leftover(&arg, &env, math, out, &cx),
-                Item::Node(id, env, cx) => self.item(id, &env, math, out, &cx, &mut stack),
+                Item::Leftover(arg, env, cx) => {
+                    self.cur_pkg = cx.pkg;
+                    self.leftover(&arg, &env, math, out, &cx);
+                }
+                Item::Node(id, env, cx) => {
+                    self.cur_pkg = cx.pkg;
+                    self.item(id, &env, math, out, &cx, &mut stack);
+                }
                 Item::Text(sym, span, cx) => {
                     out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
                 }
@@ -606,8 +674,14 @@ impl Expander<'_> {
         let mut stack: Vec<Item> = items.into_iter().rev().collect();
         while let Some(item) = stack.pop() {
             match item {
-                Item::Leftover(arg, env, cx) => self.leftover(&arg, &env, math, out, &cx),
-                Item::Node(id, env, cx) => self.item(id, &env, math, out, &cx, &mut stack),
+                Item::Leftover(arg, env, cx) => {
+                    self.cur_pkg = cx.pkg;
+                    self.leftover(&arg, &env, math, out, &cx);
+                }
+                Item::Node(id, env, cx) => {
+                    self.cur_pkg = cx.pkg;
+                    self.item(id, &env, math, out, &cx, &mut stack);
+                }
                 Item::Text(sym, span, cx) => {
                     out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
                 }
@@ -660,7 +734,8 @@ impl Expander<'_> {
             NodeKind::Command(c) => self.command(id, c, env, math, out, cx, stack),
             NodeKind::MathSymbol { name, .. } => {
                 if let Some(Meaning::Macro(m)) = self.lookup(*name).cloned() {
-                    Self::call(*name, span, &m, &[], env, math, cx, stack);
+                    let pkg = self.is_package_code(&m.body);
+                    Self::call(pkg, *name, span, &m, &[], env, math, cx, stack);
                 } else {
                     out.push(self.copy_node(id, origin));
                 }
@@ -1006,7 +1081,9 @@ impl Expander<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     fn call(
+        pkg: bool,
         name: Sym,
         span: Span,
         m: &Rc<MacroDef>,
@@ -1029,6 +1106,7 @@ impl Expander<'_> {
                 name,
                 parent: cx.chain.clone(),
             })),
+            pkg: cx.pkg || pkg,
         };
         for a in rest.into_iter().rev() {
             stack.push(Item::Leftover(a, env.clone(), cx.clone()));
@@ -1162,7 +1240,8 @@ impl Expander<'_> {
                         out.push(self.copy_node(id, origin));
                         return;
                     }
-                    Self::call(name, span, &def, &c.args, env, math, cx, stack);
+                    let pkg = self.is_package_code(&def.body);
+                    Self::call(pkg, name, span, &def, &c.args, env, math, cx, stack);
                     return;
                 }
                 Meaning::Alias(target) => {
@@ -1643,6 +1722,7 @@ impl Expander<'_> {
                     name: e.name,
                     parent: cx.chain.clone(),
                 })),
+                pkg: cx.pkg || self.is_package_code(&def.begin),
             };
             let mut prefix = Vec::new();
             self.expand_list(&def.begin, &new_env, math, &mut prefix, &ncx);

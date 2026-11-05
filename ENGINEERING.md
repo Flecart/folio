@@ -40,7 +40,7 @@
   `hsize` up to the overfull rules; glue arithmetic is associative where the spec says so.
 - **Fuzzing** (`cargo fuzz`, nightly-only, in `fuzz/`) targets the lexer, parser,
   expander and the full pipeline. Every crash becomes a regression test.
-- **Differential tests** compare against slimtex/pdflatex (the oracle) via
+- **Differential tests** compare against TeX Live's pdflatex (the oracle, ADR-0011) via
   `tests/conformance`.
 - **Benchmarks:** `criterion` micro-benchmarks for the lexer, parser, line breaker and PDF
   writer, plus end-to-end timings in the conformance run.

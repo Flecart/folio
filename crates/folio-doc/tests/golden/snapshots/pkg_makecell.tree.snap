@@ -1,0 +1,11 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages makecell
+Space
+Tabular Tabular cols=2 rows=3
+  Row ["Modelname", "Score"] rules=1
+  Row ["firstline", "0.91(0.02)"] rules=1
+  Row [] rules=1
+Space

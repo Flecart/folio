@@ -238,7 +238,7 @@ impl Expander<'_> {
             )
             .with_primary(span, "")
             .with_note(
-                "SPEC §4.4/§9.3: with --fallback=auto the document is compiled with slimtex",
+                "SPEC §4.4/§9.3: with --fallback=auto the document is compiled with an installed pdflatex",
             ),
         );
     }

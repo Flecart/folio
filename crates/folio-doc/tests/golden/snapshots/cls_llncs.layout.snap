@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 11 text 1ced1becb3c1842d
+  first "An LNCS Paper"
+  last  "Fig. 1. A figure"

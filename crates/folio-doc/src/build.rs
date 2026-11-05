@@ -30,16 +30,12 @@ mod color;
 pub struct BuildOptions {
     /// The date `\today` prints, as (year, month, day).
     pub today: (i32, u32, u32),
-    /// Record `SyncTeX` points ([`Node::Sync`], SPEC §9.4) before words that follow a
-    /// space or start a paragraph.
-    pub sync: bool,
 }
 
 impl Default for BuildOptions {
     fn default() -> Self {
         BuildOptions {
             today: (1970, 1, 1),
-            sync: false,
         }
     }
 }
@@ -80,6 +76,8 @@ struct Builder<'a> {
     cur: Option<CurLabel>,
     anchors: u32,
     title: TitleData,
+    /// ICML's author list state (SPEC §5.7).
+    icml: crate::classes::IcmlState,
     theorems: BTreeMap<String, TheoremDef>,
     theorem_style: String,
     /// Undo log of `\thex` redefinitions per open group (they are local, SPEC §5.4).
@@ -105,6 +103,7 @@ struct Builder<'a> {
 
 /// Builds the document tree from an expanded AST.
 pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
+    let today = opts.today;
     let mut b = Builder {
         ast,
         sink,
@@ -124,6 +123,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
             encoding: "OT1".into(),
             language: "english".into(),
             page_style: "plain".into(),
+            today,
             ..Settings::default()
         },
         registry: PackageRegistry::new(),
@@ -132,6 +132,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
         cur: None,
         anchors: 0,
         title: TitleData::default(),
+        icml: crate::classes::IcmlState::default(),
         theorems: BTreeMap::new(),
         boxes: boxes::BoxState::default(),
         theorem_style: "plain".into(),
@@ -174,6 +175,18 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
             }
         }
     }
+    // the submission line-number rulers of conference styles (SPEC §6.3 item 6): drawn
+    // when the style's own switch says the copy is not final
+    for (name, v) in &ast.stats.booleans {
+        let r = match (name.as_str(), v) {
+            ("iclrfinal", false) => Some(crate::classes::Ruler::Iclr),
+            ("icmlshowauthors", false) => Some(crate::classes::Ruler::Icml),
+            _ => None,
+        };
+        if r.is_some() && b.settings.ruler.is_none() {
+            b.settings.ruler = r;
+        }
+    }
     Document {
         class: b.class,
         settings: b.settings,
@@ -183,6 +196,18 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
         citations: BTreeMap::new(),
         index: b.index,
     }
+}
+
+/// Text with interword spaces as nodes.
+fn words_nodes(s: &str) -> Vec<Node> {
+    let mut v = Vec::new();
+    for (i, w) in s.split(' ').filter(|w| !w.is_empty()).enumerate() {
+        if i > 0 {
+            v.push(Node::Space);
+        }
+        v.push(Node::Text(w.to_string()));
+    }
+    v
 }
 
 /// Converts a fragment of the AST (e.g. the argument of `\text` in math) into tree
@@ -211,6 +236,7 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
         cur: None,
         anchors: 0,
         title: TitleData::default(),
+        icml: crate::classes::IcmlState::default(),
         theorems: BTreeMap::new(),
         boxes: boxes::BoxState::default(),
         theorem_style: String::new(),
@@ -618,12 +644,14 @@ impl Builder<'_> {
                 counter: c.counter.clone(),
                 name: c.name.clone(),
                 anchor: key.to_string(),
+                target: c.anchor.clone(),
             },
             None => LabelInfo {
                 value: String::new(),
                 counter: String::new(),
                 name: String::new(),
                 anchor: key.to_string(),
+                target: String::new(),
             },
         };
         self.labels.insert(key.to_string(), info);
@@ -726,23 +754,6 @@ impl Builder<'_> {
             }
             NodeKind::Text(t) => {
                 let t = ast.str(*t).to_string();
-                // a word after a space, a paragraph break or a heading. Not right after
-                // other nodes: stages look at a node's successor (italic correction after
-                // `\\emph{..}` checks for `.`), nor at the start of a list, whose shape
-                // they match on (`[Node::Text(..)]`)
-                if self.opts.sync
-                    && matches!(
-                        out.last(),
-                        Some(Node::Space | Node::ParBreak | Node::Heading { .. })
-                    )
-                {
-                    let off = self.sync_offset(id);
-                    if let Some(Node::Sync(prev)) = out.last_mut() {
-                        *prev = off;
-                    } else {
-                        out.push(Node::Sync(off));
-                    }
-                }
                 self.push_text(out, &t);
             }
             NodeKind::Space => out.push(Node::Space),
@@ -1066,7 +1077,7 @@ impl Builder<'_> {
         }
         match name.as_str() {
             // ---- preamble
-            "documentclass" => self.document_class(c),
+            "documentclass" => self.document_class(c, self.ast.span(id)),
             "usepackage" | "RequirePackage" => {
                 let opts = self.arg_text(a(0)).unwrap_or_default();
                 let names = self.arg_text(a(1)).unwrap_or_default();
@@ -1083,6 +1094,357 @@ impl Builder<'_> {
                 }
             }
             "title" => self.title.title = Some(self.conv_arg(a(1))),
+            // ---- ICML's style (SPEC §5.7)
+            "icmltitle" => {
+                let t = self.conv_arg(a(0));
+                if !self.settings.fancy.head.iter().any(|(k, _)| k == "C") {
+                    self.icml_running_title(t.clone());
+                }
+                let rule = || Node::Rule {
+                    raise: None,
+                    width: LengthExpr(String::new()),
+                    height: LengthExpr("1pt".into()),
+                };
+                let vs = |l: &str| Node::VSpace {
+                    len: LengthExpr(l.into()),
+                    star: false,
+                };
+                out.push(Node::PageStyle {
+                    style: "plain".into(),
+                    this_page: true,
+                });
+                out.push(Node::ParBreak);
+                // {\center\baselineskip 18pt ..}: the center's \topsep + \partopsep
+                out.push(vs("4.98pt"));
+                out.push(rule());
+                out.push(vs("0.25in"));
+                let mut g = vec![
+                    Node::Par(ParDecl::Centering),
+                    Node::Font(FontDecl::Size(Size::Large2)),
+                    Node::Font(FontDecl::Series(Series::Bold)),
+                    Node::SetLength {
+                        name: "baselineskip".into(),
+                        value: LengthExpr("18pt".into()),
+                        add: false,
+                    },
+                ];
+                g.extend(t);
+                g.push(Node::ParBreak);
+                out.push(Node::Group(g));
+                out.push(vs("0.22in"));
+                out.push(rule());
+                out.push(vs("0.3in"));
+            }
+            "icmltitlerunning" => {
+                let t = self.conv_arg(a(0));
+                self.icml_running_title(t);
+            }
+            "icmlsetsymbol" => {
+                let k = self.arg_text(a(0)).unwrap_or_default();
+                let v = self.arg_text(a(1)).unwrap_or_default();
+                self.icml.symbols.push((k, v));
+            }
+            "icmlauthor" => {
+                let show = self.settings.names.contains_key("@icmlshow");
+                let keys: Vec<String> = self
+                    .arg_text(a(1))
+                    .unwrap_or_default()
+                    .split(',')
+                    .map(|k| k.trim().to_string())
+                    .filter(|k| !k.is_empty())
+                    .collect();
+                let (name, keys) = if show {
+                    (self.conv_arg(a(0)), keys)
+                } else if self.icml.anon_done {
+                    return;
+                } else {
+                    self.icml.anon_done = true;
+                    (words_nodes("Anonymous Authors"), vec!["@anon".to_string()])
+                };
+                let mut g = vec![Node::Font(FontDecl::Series(Series::Bold))];
+                g.extend(name);
+                out.push(Node::Group(g));
+                out.push(Node::Kern(LengthExpr("0.16667em".into())));
+                for k in keys {
+                    let mark =
+                        if let Some((_, sym)) = self.icml.symbols.iter().find(|(s, _)| *s == k) {
+                            sym.clone()
+                        } else {
+                            if !self.icml.order.contains(&k) {
+                                self.icml.order.push(k.clone());
+                            }
+                            let n = self.icml.order.iter().position(|x| *x == k).unwrap_or(0);
+                            (n + 1).to_string()
+                        };
+                    out.push(Node::Box {
+                        kind: BoxKind::Sup,
+                        body: vec![Node::Text(mark), Node::Kern(LengthExpr("0.16667em".into()))],
+                    });
+                }
+                out.push(Node::Space);
+            }
+            "icmlaffiliation" => {
+                let k = self.arg_text(a(0)).unwrap_or_default();
+                let v = self.conv_arg(a(1));
+                self.icml.names.push((k, v));
+            }
+            "icmlcorrespondingauthor" => {
+                let mut n = self.conv_arg(a(0));
+                n.push(Node::Space);
+                n.push(Node::Text(format!(
+                    "\u{F03C}{}\u{F03E}",
+                    self.arg_text(a(1)).unwrap_or_default()
+                )));
+                self.icml.corresp.push(n);
+            }
+            "icmlEqualContribution" => {
+                out.push(Node::Box {
+                    kind: BoxKind::Sup,
+                    body: vec![Node::Text("*".into())],
+                });
+                out.extend(words_nodes("Equal contribution "));
+            }
+            "printAffiliationsAndNotice" => {
+                let show = self.settings.names.contains_key("@icmlshow");
+                let mut body = Vec::new();
+                if show {
+                    body.extend(self.conv_arg(a(0)));
+                }
+                if show {
+                    for (i, k) in self.icml.order.clone().iter().enumerate() {
+                        body.push(Node::Box {
+                            kind: BoxKind::Sup,
+                            body: vec![Node::Text((i + 1).to_string())],
+                        });
+                        match self.icml.names.iter().find(|(n, _)| n == k) {
+                            Some((_, t)) => body.extend(t.clone()),
+                            None => {
+                                body.extend(words_nodes("AUTHORERR: Missing \\icmlaffiliation."));
+                            }
+                        }
+                        body.push(Node::Space);
+                    }
+                } else {
+                    body.push(Node::Box {
+                        kind: BoxKind::Sup,
+                        body: vec![Node::Text("1".into())],
+                    });
+                    body.extend(words_nodes(
+                        "Anonymous Institution, Anonymous City, Anonymous Region, Anonymous Country",
+                    ));
+                }
+                while matches!(body.last(), Some(Node::Space)) {
+                    body.pop();
+                }
+                body.push(Node::Text(".".into()));
+                body.push(Node::Space);
+                body.extend(words_nodes("Correspondence to:"));
+                body.push(Node::Space);
+                if show {
+                    for (i, c) in self.icml.corresp.clone().into_iter().enumerate() {
+                        if i > 0 {
+                            body.push(Node::Text(",".into()));
+                            body.push(Node::Space);
+                        }
+                        body.extend(c);
+                    }
+                } else {
+                    body.extend(words_nodes(
+                        "Anonymous Author \u{F03C}anon.email@domain.com\u{F03E}",
+                    ));
+                }
+                body.push(Node::Text(".".into()));
+                body.push(Node::LineBreak {
+                    space: None,
+                    star: false,
+                });
+                let notice = self
+                    .settings
+                    .names
+                    .get("@icmlnotice")
+                    .cloned()
+                    .unwrap_or_default();
+                body.extend(words_nodes(&notice));
+                out.push(Node::Footnote {
+                    mark: String::new(),
+                    body,
+                    minipage: false,
+                });
+            }
+            "icmlkeywords" | "todostyle" | "presetkeys" | "listoftodos" => {}
+            "STATE" | "REQUIRE" | "ENSURE" | "RETURN" | "ENDIF" | "ENDFOR" | "ENDWHILE"
+            | "ENDLOOP" | "ELSE" | "LOOP" | "IF" | "ELSIF" | "FOR" | "FORALL" | "WHILE"
+            | "REPEAT" | "UNTIL" | "PRINT" => {
+                // algorithmic's statements: a new line with the keyword in bold
+                let kw = match name.as_str() {
+                    "STATE" => "",
+                    "REQUIRE" => "Require:",
+                    "ENSURE" => "Ensure:",
+                    "RETURN" => "return",
+                    "ENDIF" => "end if",
+                    "ENDFOR" => "end for",
+                    "ENDWHILE" => "end while",
+                    "ENDLOOP" => "end loop",
+                    "ELSE" => "else",
+                    "LOOP" => "loop",
+                    "IF" => "if",
+                    "ELSIF" => "else if",
+                    "FOR" => "for",
+                    "FORALL" => "for all",
+                    "WHILE" => "while",
+                    "REPEAT" => "repeat",
+                    "UNTIL" => "until",
+                    _ => "print",
+                };
+                out.push(Node::ParBreak);
+                out.push(Node::NoIndent);
+                if !kw.is_empty() {
+                    let mut g = vec![Node::Font(FontDecl::Series(Series::Bold))];
+                    g.extend(words_nodes(kw));
+                    out.push(Node::Group(g));
+                    out.push(Node::Space);
+                }
+                if matches!(
+                    name.as_str(),
+                    "IF" | "ELSIF" | "FOR" | "FORALL" | "WHILE" | "UNTIL"
+                ) {
+                    out.extend(self.conv_arg(a(0)));
+                    let then = match name.as_str() {
+                        "IF" | "ELSIF" => " then",
+                        "UNTIL" => "",
+                        _ => " do",
+                    };
+                    if !then.is_empty() {
+                        out.push(Node::Space);
+                        let mut g = vec![Node::Font(FontDecl::Series(Series::Bold))];
+                        g.extend(words_nodes(then.trim()));
+                        out.push(Node::Group(g));
+                    }
+                }
+            }
+            "COMMENT" => {
+                out.push(Node::HFill(1));
+                out.push(Node::Text("\u{25b7}".into()));
+                out.push(Node::Space);
+                out.extend(self.conv_arg(a(0)));
+            }
+            "todo" | "missingfigure" => {
+                self.warn_once(
+                    "todonotes",
+                    span,
+                    "todonotes' notes are not drawn (SPEC §5.8)".into(),
+                );
+            }
+            // ---- native class modules (SPEC §5.7): title-block data
+            "institute" | "address" | "affiliation" | "altaffiliation" => {
+                let arg = c
+                    .args
+                    .iter()
+                    .rev()
+                    .find(|x| matches!(x.value, ArgValue::Nodes(_)));
+                let nodes = self.conv_arg(arg);
+                let who = if name == "institute" {
+                    usize::MAX
+                } else {
+                    self.title.authors.len().saturating_sub(1)
+                };
+                self.title.affils.push((who, nodes));
+            }
+            "institution" | "department" | "streetaddress" | "city" | "state" | "postcode"
+            | "country" => {
+                out.extend(self.conv_arg(c.args.last()));
+                out.push(Node::LineBreak {
+                    space: None,
+                    star: false,
+                });
+            }
+            "IEEEauthorblockN" | "IEEEauthorblockA" => {
+                let body = self.conv_arg(a(0));
+                if name == "IEEEauthorblockA" {
+                    out.push(Node::Group(
+                        std::iter::once(Node::Font(FontDecl::Size(Size::Normal)))
+                            .chain(body)
+                            .collect(),
+                    ));
+                } else {
+                    out.extend(body);
+                }
+                out.push(Node::LineBreak {
+                    space: None,
+                    star: false,
+                });
+            }
+            "keywords" if self.settings.class_style.module.is_some() => {
+                self.title.keywords = Some(self.conv_arg(a(0)));
+            }
+            "email"
+            | "orcid"
+            | "orcidID"
+            | "inst"
+            | "ead"
+            | "homepage"
+            | "ccsdesc"
+            | "settopmatter"
+            | "setcopyright"
+            | "acmConference"
+            | "acmBooktitle"
+            | "acmDOI"
+            | "acmISBN"
+            | "acmPrice"
+            | "acmYear"
+            | "copyrightyear"
+            | "acmJournal"
+            | "acmVolume"
+            | "acmNumber"
+            | "acmArticle"
+            | "acmMonth"
+            | "acmSubmissionID"
+            | "received"
+            | "Description"
+            | "titlerunning"
+            | "authorrunning"
+            | "journal"
+            | "tnoteref"
+            | "fnref"
+            | "corref"
+            | "cortext"
+            | "fntext"
+            | "tnotetext"
+            | "authornote"
+            | "authornotemark"
+            | "pacs"
+            | "preprint"
+            | "noaffiliation"
+            | "IEEEoverridecommandlockouts"
+            | "IEEEpeerreviewmaketitle"
+            | "IEEEmembership"
+            | "authorsaddresses"
+            | "shortauthors"
+            | "citestyle"
+            | "acmBadge"
+                if self.settings.class_style.module.is_some() =>
+            {
+                if name == "inst" {
+                    let t = self.conv_arg(a(0));
+                    out.push(Node::Group(t));
+                }
+                if name == "acmSubmissionID" {
+                    let id = self.arg_text(a(0)).unwrap_or_default();
+                    self.settings.names.insert("@acmSubmissionID".into(), id);
+                }
+            }
+            "author"
+                if matches!(
+                    self.settings.class_style.title,
+                    crate::classes::TitleKind::Acm
+                        | crate::classes::TitleKind::Revtex
+                        | crate::classes::TitleKind::Els
+                ) =>
+            {
+                // one \author per author (acmart, revtex, elsarticle)
+                let nodes = self.conv_arg(a(1));
+                self.title.authors.push(nodes);
+            }
             "author" => {
                 let ids = match a(1).map(|x| &x.value) {
                     Some(ArgValue::Nodes(n)) => n.clone(),
@@ -1437,6 +1799,22 @@ impl Builder<'_> {
                     out.push(Node::Url(u));
                 }
             }
+            "doi" => {
+                // natbib's .bbl `\doi` (`doi: \begingroup\urlstyle{rm}\Url`): the
+                // identifier verbatim; doi.sty links it to https://doi.org/ (SPEC §7.1)
+                let u = self.arg_text(a(0)).unwrap_or_default();
+                out.push(Node::Text("doi:".into()));
+                out.push(Node::Space);
+                let text = Node::Group(vec![Node::Text(u.clone())]);
+                if self.settings.packages.contains_key("doi") {
+                    out.push(Node::Link {
+                        target: format!("https://doi.org/{u}"),
+                        body: vec![text],
+                    });
+                } else {
+                    out.push(text);
+                }
+            }
             "href" => {
                 let u = self.arg_text(a(1)).unwrap_or_default();
                 let body = self.conv_arg(a(2));
@@ -1596,8 +1974,17 @@ impl Builder<'_> {
             "newpage" | "pagebreak" => out.push(Node::NewPage),
             "clearpage" => out.push(Node::ClearPage { double: false }),
             "cleardoublepage" => out.push(Node::ClearPage { double: true }),
-            "twocolumn" => out.push(Node::Columns(2)),
-            "onecolumn" => out.push(Node::Columns(1)),
+            "twocolumn" => {
+                let top = match a(0).map(|x| &x.value) {
+                    Some(ArgValue::Nodes(_)) => self.conv_arg(a(0)),
+                    _ => Vec::new(),
+                };
+                out.push(Node::Columns { n: 2, top });
+            }
+            "onecolumn" => out.push(Node::Columns {
+                n: 1,
+                top: Vec::new(),
+            }),
             "centering" => out.push(Node::Par(ParDecl::Centering)),
             "raggedright" => out.push(Node::Par(ParDecl::RaggedRight)),
             "raggedleft" => out.push(Node::Par(ParDecl::RaggedLeft)),
@@ -1714,6 +2101,35 @@ impl Builder<'_> {
                 let body = self.conv_arg(args.last());
                 out.push(Node::Box {
                     kind: BoxKind::Scale(-1000, 1000),
+                    body,
+                });
+            }
+            "makecell" | "thead" | "makehead" => {
+                // makecell: the lines stacked and centred (`[pos]`: t, b or c; SPEC §5.8);
+                // \thead in \theadfont (\footnotesize)
+                let pos = self
+                    .arg_text(a(0))
+                    .and_then(|s| s.chars().find(|c| matches!(c, 't' | 'b' | 'c')))
+                    .unwrap_or('c');
+                let mut body = self.conv_arg(args.last());
+                if name != "makecell" {
+                    body.insert(0, Node::Font(FontDecl::Size(Size::Footnote)));
+                }
+                out.push(Node::Box {
+                    kind: BoxKind::Stack(pos),
+                    body,
+                });
+            }
+            "theadfont" | "cellalign" | "theadalign" | "makegapedcells" | "nomakegapedcells"
+            | "setcellgapes" | "theadset" | "cellset" | "Xhline" | "Xcline" => {}
+            "shortstack" => {
+                let pos = self
+                    .arg_text(a(0))
+                    .and_then(|s| s.trim().chars().next())
+                    .unwrap_or('c');
+                let body = self.conv_arg(args.last());
+                out.push(Node::Box {
+                    kind: BoxKind::Stack(pos),
                     body,
                 });
             }
@@ -1951,7 +2367,8 @@ impl Builder<'_> {
             "hline" | "toprule" | "midrule" | "bottomrule" | "cline" | "cmidrule"
             | "addlinespace" | "endhead" | "endfirsthead" | "endfoot" | "endlastfoot"
             | "noalign" | "specialrule" | "morecmidrules" => {}
-            "columnbreak" | "newblock" | "marginpar" => {
+            "columnbreak" => out.push(Node::ColumnBreak),
+            "newblock" | "marginpar" => {
                 if name == "marginpar" {
                     self.warn_once(
                         "marginpar",
@@ -2033,7 +2450,7 @@ impl Builder<'_> {
         }
     }
 
-    fn document_class(&mut self, c: &Command) {
+    fn document_class(&mut self, c: &Command, span: Span) {
         let opts = self.arg_text(c.args.first()).unwrap_or_default();
         let name = self.arg_text(c.args.get(1)).unwrap_or_default();
         let options: Vec<String> = opts
@@ -2041,9 +2458,11 @@ impl Builder<'_> {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
+        let module = crate::classes::lookup(&name, &options);
         let base = match name.as_str() {
             "report" | "book" => name.clone(),
             "amsart" | "article" => name.clone(),
+            _ if module.is_some() => name.clone(),
             other => {
                 self.sink.emit(Diagnostic::new(
                     codes::DOC_UNKNOWN_CLASS,
@@ -2081,11 +2500,133 @@ impl Builder<'_> {
         if self.class.name == "book" {
             self.settings.page_style = "headings".into();
         }
+        if let Some(m) = module {
+            self.apply_class_module(m, span);
+        }
+    }
+
+    /// ICML's running title: `\fancyhead[C]{\small\bf title}`.
+    fn icml_running_title(&mut self, t: Vec<Node>) {
+        self.settings.fancy.head.retain(|(k, _)| k != "C");
+        let mut g = vec![
+            Node::Font(FontDecl::Size(Size::Small)),
+            Node::Font(FontDecl::Series(Series::Bold)),
+        ];
+        g.extend(t);
+        self.settings
+            .fancy
+            .head
+            .push(("C".into(), vec![Node::Group(g)]));
+        if !self.settings.fancy.foot.iter().any(|(k, _)| k == "C") {
+            self.settings
+                .fancy
+                .foot
+                .push(("C".into(), vec![Node::PageVar(PageVar::Page)]));
+        }
+    }
+
+    /// A native class module (SPEC §5.7, `classes.rs`): its data goes into the
+    /// channels a class-author `.cls` would use, before the class options the
+    /// document gives; its packages are loaded as `\RequirePackage`s.
+    fn apply_class_module(&mut self, m: crate::classes::ClassModule, span: Span) {
+        let explicit_size = self
+            .class
+            .options
+            .iter()
+            .any(|o| matches!(o.as_str(), "10pt" | "11pt" | "12pt"));
+        if !explicit_size || self.class.name == "elsarticle" {
+            self.class.size = m.size;
+        }
+        self.class.twocolumn = m.twocolumn;
+        self.class.paper = m.paper.to_string();
+        for (i, (sz, sk)) in m.sizes.iter().enumerate() {
+            let a = crate::class::pt(sz).0;
+            let b = crate::class::pt(sk).0;
+            self.settings.size_overrides.insert(i, (a, b));
+        }
+        for (k, v) in m.lengths {
+            self.settings
+                .lengths
+                .push((k.to_string(), LengthExpr(v), false));
+        }
+        for (k, v) in m.names {
+            self.settings.names.insert(k.to_string(), v.to_string());
+        }
+        for (lvl, st) in m.sections {
+            self.settings.section_styles.insert(lvl, st);
+        }
+        for (ctr, fmt) in m.formats {
+            self.counters.set_format(ctr, fmt);
+        }
+        if let Some(e) = m.encoding {
+            self.settings.encoding = e.to_string();
+        }
+        self.settings.page_style = m.page_style.to_string();
+        self.settings.class_style = m.style;
+        for p in m.packages {
+            let (name, opts) = match p.split_once('[') {
+                Some((n, o)) => (
+                    n,
+                    o.trim_end_matches(']')
+                        .split(',')
+                        .map(str::to_string)
+                        .collect(),
+                ),
+                None => (*p, Vec::new()),
+            };
+            self.load_package(name, opts, span);
+        }
+        for (k, key, v) in m.caption {
+            self.settings
+                .caption
+                .push(((*k).to_string(), (*key).to_string(), (*v).to_string()));
+        }
     }
 
     fn load_package(&mut self, name: &str, opts: Vec<String>, span: Span) {
         // packages without a module were already reported by the parser (W0003)
         let _ = (self.registry.load(name, &opts, &mut self.settings), span);
+        if !self.settings.packages.contains_key(name) {
+            if let Some(m) = crate::classes::lookup_package(name, &opts) {
+                // a style that sets the page like a class (ICML, SPEC §5.7)
+                self.settings
+                    .packages
+                    .insert(name.to_string(), opts.clone());
+                self.apply_class_module(m, span);
+                let show = opts.iter().any(|o| o == "accepted" || o == "preprint");
+                if !show {
+                    self.settings.ruler = Some(crate::classes::Ruler::Icml);
+                }
+                let notice = if opts.iter().any(|o| o == "accepted") {
+                    "Proceedings of the 43rd International Conference on Machine Learning, \
+                     Seoul, South Korea. PMLR 306, 2026. Copyright 2026 by the author(s)."
+                        .to_string()
+                } else if opts.iter().any(|o| o == "preprint") {
+                    format!("Preprint. {}.", today(&self.language, self.settings.today))
+                } else {
+                    "Preliminary work. Under review by the International Conference on \
+                     Machine Learning (ICML). Do not distribute."
+                        .to_string()
+                };
+                self.settings.names.insert("@icmlnotice".into(), notice);
+                // its \hypersetup: colorlinks in mydarkblue, no borders
+                self.settings
+                    .colors
+                    .define_model("mydarkblue", "rgb", "0,0.08,0.45");
+                for (k, v) in [
+                    ("colorlinks", "true"),
+                    ("linkcolor", "mydarkblue"),
+                    ("citecolor", "mydarkblue"),
+                    ("urlcolor", "mydarkblue"),
+                    ("filecolor", "mydarkblue"),
+                ] {
+                    self.settings.pdf_info.insert(k.into(), v.into());
+                }
+                if show {
+                    self.settings.names.insert("@icmlshow".into(), "1".into());
+                }
+            }
+        }
         if name == "babel" {
             // the last language option is the main language
             if let Some(l) = opts.iter().rev().find(|o| !o.contains('=')) {
@@ -2173,18 +2714,6 @@ impl Builder<'_> {
         let mark = short
             .as_ref()
             .map_or_else(|| plain.clone(), |s| crate::tree::plain_text(s));
-        let mut title = title;
-        if self.opts.sync {
-            // the title as a whole starts at its first node (the TOC entry has none)
-            if let Some(&first) = c
-                .args
-                .get(2)
-                .and_then(|a| a.nodes())
-                .and_then(|n| n.first())
-            {
-                title.insert(0, Node::Sync(self.sync_offset(first)));
-            }
-        }
         out.push(Node::Heading {
             level,
             number,
@@ -2193,12 +2722,6 @@ impl Builder<'_> {
             anchor,
             appendix: self.appendix,
         });
-    }
-
-    /// The source byte of a node for `SyncTeX`: the call site of macro-generated material.
-    fn sync_offset(&self, id: NodeId) -> u32 {
-        let n = self.ast.node(id);
-        n.origin.unwrap_or(n.span).start
     }
 
     fn caption(&mut self, c: &Command, out: &mut Vec<Node>) {
@@ -2526,8 +3049,67 @@ impl Builder<'_> {
             "abstract" => {
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
-                out.push(Node::Abstract(body));
+                if self.settings.class_style.abstract_kind == crate::classes::AbstractKind::InTitle
+                {
+                    // acmart, elsarticle, revtex: part of the title block (SPEC §5.7)
+                    self.title.abstract_body = Some(body);
+                } else {
+                    out.push(Node::Abstract(body));
+                }
             }
+            "icmlauthorlist" => {
+                // \setlength\topsep{0pt}\setlength\parskip{0pt}\begin{center}
+                let mut body = vec![
+                    Node::Par(ParDecl::Centering),
+                    Node::SetLength {
+                        name: "parskip".into(),
+                        value: LengthExpr("0pt".into()),
+                        add: false,
+                    },
+                ];
+                self.list(&e.body, &mut body);
+                body.push(Node::ParBreak);
+                out.push(Node::ParBreak);
+                out.push(Node::Group(body));
+            }
+            "algorithmic" => {
+                // algorithmic: one line per statement
+                let mut body = Vec::new();
+                self.list(&e.body, &mut body);
+                out.push(Node::ParBreak);
+                out.push(Node::Group(body));
+                out.push(Node::ParBreak);
+            }
+            "frontmatter" => {
+                // elsarticle: the title block is set at the end of the front matter
+                let mut body = Vec::new();
+                self.list(&e.body, &mut body);
+                out.extend(body);
+                out.push(Node::TitleBlock(Box::new(self.title.clone())));
+            }
+            "IEEEkeywords" | "keyword" => {
+                let mut body = Vec::new();
+                self.list(&e.body, &mut body);
+                if self.settings.class_style.abstract_kind == crate::classes::AbstractKind::InTitle
+                {
+                    self.title.keywords = Some(body);
+                } else {
+                    // IEEEtran: \small\bfseries\textit{Index Terms}---
+                    let mut k = vec![
+                        Node::Font(FontDecl::Size(Size::Small)),
+                        Node::Font(FontDecl::Series(Series::Bold)),
+                        Node::Group(vec![
+                            Node::Font(FontDecl::Shape(Shape::Italic)),
+                            Node::Text("Index Terms".into()),
+                        ]),
+                        Node::Text("\u{2014}".into()),
+                    ];
+                    k.extend(body);
+                    out.push(Node::Group(k));
+                    out.push(Node::ParBreak);
+                }
+            }
+            "CCSXML" => {}
             "titlepage" => {
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
@@ -2641,7 +3223,12 @@ impl Builder<'_> {
                 let pre = self.conv_arg(e.args.get(1));
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
-                out.push(Node::MultiCols { n, pre, body });
+                out.push(Node::MultiCols {
+                    n,
+                    pre,
+                    body,
+                    star: name.ends_with('*'),
+                });
             }
             "thebibliography" => self.thebibliography(e, out),
             "tikzpicture" | "axis" | "pgfpicture" | "picture" => {
@@ -2876,6 +3463,7 @@ impl Builder<'_> {
             cur: None,
             anchors: 0,
             title: TitleData::default(),
+            icml: crate::classes::IcmlState::default(),
             theorems: BTreeMap::new(),
             boxes: boxes::BoxState::default(),
             theorem_style: String::new(),
@@ -2988,7 +3576,11 @@ impl Builder<'_> {
                             self.group_text(&w)
                         };
                         cols.push(Column {
-                            align: ColAlign::Para,
+                            align: match c {
+                                'm' => ColAlign::ParaMiddle,
+                                'b' => ColAlign::ParaBottom,
+                                _ => ColAlign::Para,
+                            },
                             width: Some(LengthExpr(wtext)),
                             before: std::mem::take(&mut before),
                             after: Vec::new(),
@@ -3268,12 +3860,12 @@ impl Builder<'_> {
                             Some(ArgValue::Nodes(n)) => n.clone(),
                             _ => Vec::new(),
                         };
-                        let (sc, tr, _) = self.parse_colspec(&spec);
+                        let (sc, tr, ts) = self.parse_colspec(&spec);
                         let content = self.conv_arg(c.args.get(2));
                         cells.push(Cell {
                             content,
                             span: n.max(1),
-                            spec: Some((sc, tr)),
+                            spec: Some((sc, tr, ts)),
                         });
                     } else {
                         let mut content = Vec::new();
@@ -3347,16 +3939,23 @@ impl Builder<'_> {
                 let len = self
                     .arg_src(c.args.first())
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| "0.5em".into());
+                    .unwrap_or_else(|| "\\defaultaddspace".into());
                 HRule::Space(LengthExpr(len))
             }
             "cline" | "cmidrule" => {
                 let t = self.arg_text(c.args.last()).unwrap_or_default();
                 let (a, b) = t.split_once('-').unwrap_or((&t, &t));
+                // \cmidrule[w](trim){a-b}: the trim letters
+                let trim = if name == "cmidrule" {
+                    self.arg_text(c.args.get(1)).unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 HRule::Partial {
                     from: a.trim().parse().unwrap_or(1),
                     to: b.trim().parse().unwrap_or(1),
                     booktabs: name == "cmidrule",
+                    trim: (trim.contains('l'), trim.contains('r')),
                 }
             }
             _ => return None,
@@ -3938,6 +4537,10 @@ impl Builder<'_> {
             run_in: neg_after,
             raggedright: has(&["raggedright"]),
             small_caps: has(&["sc", "scshape", "textsc"]),
+            centered: has(&["centering"]),
+            italic: has(&["itshape", "it", "textit"]),
+            sans: has(&["sffamily", "sf", "textsf"]),
+            ..crate::class::SectionStyle::default()
         };
         self.settings.section_styles.insert(level, st);
     }

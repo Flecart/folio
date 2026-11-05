@@ -4,7 +4,8 @@
 use crate::fonts::{width_units, UsedFonts};
 use crate::objects::Objects;
 use folio_layout::{
-    BoxNode, FontId, FontStore, GlueSet, ImageId, LinkTarget, Node, Scaled, VfOp, Whatsit,
+    BoxNode, FillPath, FontId, FontStore, GlueSet, ImageId, LinkTarget, Node, PathSeg, Scaled,
+    VfOp, Whatsit,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -53,11 +54,25 @@ fn fixed(v: i32) -> String {
     s
 }
 
-/// A link rectangle collected while writing a page (P5 stub).
+/// A link rectangle collected while writing a page: one per line of a link that is
+/// broken across lines (SPEC §8).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LinkRect {
     pub target: LinkTarget,
     pub rect: [i64; 4],
+}
+
+/// A link being written: it started in an hlist at `depth`; when that hlist ends with
+/// the link still open, the line's part is a rectangle to the box's right edge and the
+/// link continues at the start of the next hlist at the same depth (pdfTeX's link
+/// breaking).
+#[derive(Clone, Debug)]
+struct OpenLink {
+    target: LinkTarget,
+    depth: u32,
+    /// The current line's part: its left edge, baseline, height and depth; `None`
+    /// between lines.
+    part: Option<(i64, i64, i64, i64)>,
 }
 
 /// State of one page's content stream.
@@ -80,7 +95,9 @@ pub(crate) struct PageWriter<'a, 'f> {
     pen: i64,
     pub images: BTreeSet<ImageId>,
     pub links: Vec<LinkRect>,
-    open_link: Option<(LinkTarget, i64, i64)>,
+    open_link: Option<OpenLink>,
+    /// The nesting depth of the hlist being written.
+    hdepth: u32,
     /// The colour stack (SPEC §6.6); carried from page to page by the caller.
     pub colors: crate::color::ColorStack,
     /// Natural size (sp) of the images that are Form `XObjects` (PDF pages).
@@ -88,12 +105,6 @@ pub(crate) struct PageWriter<'a, 'f> {
     /// Named destinations on this page (`Whatsit::Dest`): name, h, v (sp from
     /// the top-left corner).
     pub dests: Vec<(String, i64, i64)>,
-    /// `SyncTeX` boxes of this page (SPEC §9.4).
-    pub sync: Vec<crate::synctex::SyncBox>,
-    /// The last `Whatsit::Source` seen; carried from page to page by the caller.
-    pub sync_last: Option<u32>,
-    /// For each hlist being written, its index in `sync` (if it has one).
-    sync_open: Vec<Option<usize>>,
 }
 
 impl<'a, 'f> PageWriter<'a, 'f> {
@@ -119,45 +130,11 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             images: BTreeSet::new(),
             links: Vec::new(),
             open_link: None,
+            hdepth: 0,
             colors: crate::color::ColorStack::default(),
             forms: Vec::new(),
             dests: Vec::new(),
-            sync: Vec::new(),
-            sync_last: None,
-            sync_open: Vec::new(),
         }
-    }
-
-    /// The `SyncTeX` box of an hlist that holds glyphs, tagged with its first source
-    /// point or, for the continuation lines of a paragraph, the last one before it.
-    fn sync_box(&mut self, b: &BoxNode, left: i64, base: i64) -> Option<usize> {
-        let mut first = None;
-        let mut text = false;
-        for n in &b.list {
-            match n {
-                Node::Glyph(_) | Node::Ligature(_) => text = true,
-                Node::Whatsit(w) => {
-                    if let Whatsit::Source(s) = **w {
-                        first.get_or_insert(s);
-                    }
-                }
-                _ => {}
-            }
-            if text && first.is_some() {
-                break;
-            }
-        }
-        let source = first.or(self.sync_last).filter(|_| text)?;
-        self.sync.push(crate::synctex::SyncBox {
-            h: left,
-            v: base,
-            width: i64::from(b.width.0),
-            height: i64::from(b.height.0),
-            depth: i64::from(b.depth.0),
-            source,
-            points: Vec::new(),
-        });
-        Some(self.sync.len() - 1)
     }
 
     pub fn finish(mut self) -> String {
@@ -258,7 +235,7 @@ impl<'a, 'f> PageWriter<'a, 'f> {
         }
     }
 
-    #[allow(clippy::many_single_char_names)] // h, v, d, f, b as in TeX §620
+    #[allow(clippy::many_single_char_names, clippy::too_many_lines)] // h, v, d, f, b as in TeX §620
     fn real_glyph(&mut self, font: FontId, ch: u16, h: i64, v: i64) {
         let f = self.fonts.get(font);
         let size = i64::from(f.size.0);
@@ -275,8 +252,14 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             self.line_v = i64::MIN; // restart the line so the pen is exact
         }
         // pdfTeX's expanded fonts: the text matrix scales x by (1000 + e) / 1000, so
-        // positions in text space are divided by it
-        let ex = i64::from(1000 + f.expand);
+        // positions in text space are divided by it; a map entry's `ExtendFont` scales it
+        // too and its `SlantFont` shears it (SPEC §8.2)
+        let (extend, slant) = self.used.transform(base);
+        let ex = if (extend - 1.0).abs() > 1e-9 {
+            (f64::from(1000 + f.expand) * extend).round() as i64
+        } else {
+            i64::from(1000 + f.expand)
+        };
         // target position in 1/10000 em from the line origin
         let target = |line_h: i64| ((h - line_h) * 10_000 * 1000 / ex + size / 2).div_euclid(size);
         let restart = v != self.line_v || {
@@ -285,7 +268,16 @@ impl<'a, 'f> PageWriter<'a, 'f> {
         };
         if restart {
             self.flush_tj();
-            if ex == 1000 {
+            if slant != 0.0 {
+                let _ = writeln!(
+                    self.out,
+                    "{} 0 {} 1 {} {} Tm",
+                    ratio(ex, 1000),
+                    ratio((slant * 1000.0).round() as i64, 1000),
+                    bp(h),
+                    bp(self.page_height - v)
+                );
+            } else if ex == 1000 {
                 let _ = writeln!(
                     self.out,
                     "1 0 0 1 {} {} Tm",
@@ -341,13 +333,20 @@ impl<'a, 'f> PageWriter<'a, 'f> {
         // the /Widths written are those of the base font (same TFM, its own size)
         let bf = self.fonts.get(base);
         let w = bf.char(ch).map_or(0, |m| m.width.0);
-        // a bitmap (Type 3) font advances by its PK width (pdfTeX's adv_char_width)
+        // a bitmap (Type 3) font advances by its Type 3 width
         let w = if self.used.is_bitmap(base) {
-            self.used.pk_char_width(bf.size.0, w)
+            self.used.pk_char_width(base, w)
         } else {
             w
         };
-        self.pen += width_units(w, bf.size.0);
+        let u = width_units(w, bf.size.0);
+        #[allow(clippy::cast_precision_loss)] // widths are far below 2^52
+        let adv = if (extend - 1.0).abs() > 1e-9 {
+            (u as f64 / extend).round() as i64
+        } else {
+            u
+        };
+        self.pen += adv;
     }
 
     /// Writes the colour operators if the stream's colour is not the
@@ -378,12 +377,43 @@ impl<'a, 'f> PageWriter<'a, 'f> {
 
     /// `hlist_out`: the box's reference point is at (h, v).
     pub fn hlist(&mut self, b: &BoxNode, left: i64, base: i64) {
-        let open = self.sync_box(b, left, base);
-        self.sync_open.push(open);
+        self.hdepth += 1;
+        let (ht, dp) = (i64::from(b.height.0), i64::from(b.depth.0));
+        let depth = self.hdepth;
+        if let Some(l) = self
+            .open_link
+            .as_mut()
+            .filter(|l| l.depth == depth && l.part.is_none())
+        {
+            // a link continued from the previous line starts at this line's left edge
+            l.part = Some((left, base, ht, dp));
+        }
         let mut cur_h = left;
         let mut glue = GlueCursor::new(b.glue_set);
         self.hitems(&b.list, b, &mut cur_h, base, &mut glue);
-        self.sync_open.pop();
+        let right = left + i64::from(b.width.0);
+        if let Some(l) = self.open_link.as_mut().filter(|l| l.depth == depth) {
+            if let Some((h0, v, ht, dp)) = l.part.take() {
+                let target = l.target.clone();
+                self.push_link(target, h0, right, v, ht, dp);
+            }
+        }
+        self.hdepth -= 1;
+    }
+
+    fn push_link(&mut self, target: LinkTarget, h0: i64, h1: i64, v: i64, ht: i64, dp: i64) {
+        if h1 <= h0 && ht + dp <= 0 {
+            return;
+        }
+        self.links.push(LinkRect {
+            target,
+            rect: [
+                h0.min(h1),
+                self.page_height - (v + dp),
+                h0.max(h1),
+                self.page_height - (v - ht),
+            ],
+        });
     }
 
     fn hitems(
@@ -510,21 +540,20 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             // markers are instructions of the stage that created them, not output
             Whatsit::Language { .. } | Whatsit::Marker(_) => {}
             Whatsit::LinkStart { target } => {
-                self.open_link = Some((target.clone(), h, v));
+                self.open_link = Some(OpenLink {
+                    target: target.clone(),
+                    depth: self.hdepth,
+                    part: Some((h, v, ht, dp)),
+                });
             }
             Whatsit::LinkEnd => {
-                if let Some((target, h0, _v0)) = self.open_link.take() {
-                    // a link broken across lines is approximated by one
-                    // rectangle on its last line
-                    self.links.push(LinkRect {
-                        target,
-                        rect: [
-                            h0.min(h),
-                            self.page_height - (v + dp),
-                            h0.max(h),
-                            self.page_height - (v - ht),
-                        ],
-                    });
+                if let Some(l) = self.open_link.take() {
+                    if let Some((h0, v0, ht0, dp0)) = l.part {
+                        // the line part's own baseline and line dimensions
+                        self.push_link(l.target, h0, h, v0, ht0, dp0);
+                    } else {
+                        self.push_link(l.target, h, h, v, ht, dp);
+                    }
                 }
             }
             Whatsit::Dest { name } => self.dests.push((name.clone(), h, v - ht)),
@@ -556,15 +585,35 @@ impl<'a, 'f> PageWriter<'a, 'f> {
                 self.colors.restore();
             }
             Whatsit::Color(op) => self.colors.apply(*op),
-            Whatsit::Source(s) => {
-                self.sync_last = Some(*s);
-                if let Some(Some(i)) = self.sync_open.last() {
-                    self.sync[*i]
-                        .points
-                        .push(crate::synctex::SyncPoint { h, v, source: *s });
-                }
-            }
+            Whatsit::Fill(p) => self.fill_path(p, h, v),
         }
+    }
+
+    /// A filled path at `(h, v)`: `q`, its colour, the path, `f`/`f*`, `Q`, so the
+    /// stream's colour is unchanged afterwards (SPEC §8).
+    #[allow(clippy::many_single_char_names)] // h, v as in TeX; x, y and a–c as in PDF
+    fn fill_path(&mut self, p: &FillPath, h: i64, v: i64) {
+        if p.segments.is_empty() {
+            return;
+        }
+        self.end_text();
+        let (x0, y0) = (h, self.page_height - v);
+        let pt = |(x, y): (Scaled, Scaled)| {
+            format!("{} {}", bp(x0 + i64::from(x.0)), bp(y0 + i64::from(y.0)))
+        };
+        let _ = writeln!(self.out, "q {}", crate::color::operators(p.color));
+        for s in &p.segments {
+            let _ = match *s {
+                PathSeg::MoveTo(x, y) => writeln!(self.out, "{} m", pt((x, y))),
+                PathSeg::LineTo(x, y) => writeln!(self.out, "{} l", pt((x, y))),
+                PathSeg::CurveTo([a, b, c]) => {
+                    writeln!(self.out, "{} {} {} c", pt(a), pt(b), pt(c))
+                }
+                PathSeg::Close => writeln!(self.out, "h"),
+            };
+        }
+        self.out
+            .push_str(if p.even_odd { "f*\nQ\n" } else { "f\nQ\n" });
     }
 
     fn image(&mut self, id: ImageId, h: i64, v_bottom: i64, w: i64, ht: i64) {

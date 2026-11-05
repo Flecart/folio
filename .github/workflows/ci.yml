@@ -1,10 +1,7 @@
 # GitHub Actions: runs `cargo xtask ci` exactly as locally (fmt, clippy, tests with
 # FOLIO_REQUIRE_TEXLIVE=1, doc, spec-coverage, cargo-deny). ubuntu-24.04 ships TeX Live
-# 2023, the same release the oracle data was generated with.
-#
-# slimtex is a *private* git dependency (ADR-0004). GITHUB_TOKEN cannot read other
-# repos, so the job needs a repository secret SLIMTEX_TOKEN: a fine-grained PAT with
-# read-only "Contents" access to Flecart/slimtex.
+# 2023, the same release the oracle data was generated with. All dependencies come
+# from crates.io (no git dependencies, ADR-0011), so no credentials are needed.
 name: ci
 
 on:
@@ -22,12 +19,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: slimtex access
-        env:
-          SLIMTEX_TOKEN: ${{ secrets.SLIMTEX_TOKEN }}
-        run: |
-          test -n "$SLIMTEX_TOKEN" || { echo "::error::secret SLIMTEX_TOKEN missing (see header)"; exit 1; }
-          git config --global url."https://x-access-token:${SLIMTEX_TOKEN}@github.com/Flecart/slimtex".insteadOf "https://github.com/Flecart/slimtex"
       - name: TeX Live
         # Every TFM, PK, .bst and pattern file a test needs must be present: with
         # FOLIO_REQUIRE_TEXLIVE=1 a missing input fails the test instead of skipping (R5).

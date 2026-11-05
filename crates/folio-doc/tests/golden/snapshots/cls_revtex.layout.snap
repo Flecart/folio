@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 8 text 529de67852d3bb5b
+  first "A revtex Paper"
+  last  "Body text in two columns."

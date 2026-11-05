@@ -151,15 +151,15 @@ fn s8_text_extracts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// SPEC §8: images are placed through slimtex-images.
+// SPEC §8: images are placed as image XObjects.
 #[test]
 fn s8_png_image() {
     let Some((kpse, fonts, _)) = setup() else {
         return;
     };
     let Some(png) = kpse
-        .kpse()
-        .find_file("example-image.png", slimtex_kpse_format())
+        .search()
+        .find("example-image.png", folio_data::FileFormat::Tex)
     else {
         folio_testkit::skip("example-image.png (mwe)");
         return;
@@ -203,10 +203,6 @@ fn s8_png_image() {
     assert!(find(&pdf, b"/Im1 Do"));
 }
 
-fn slimtex_kpse_format() -> slimtex_kpse::FileFormat {
-    slimtex_kpse::FileFormat::Tex
-}
-
 /// Every whatsit variant (the exhaustive match makes this test fail to compile
 /// when a variant is added, so the contract test below covers it).
 fn every_whatsit() -> Vec<Whatsit> {
@@ -234,7 +230,21 @@ fn every_whatsit() -> Vec<Whatsit> {
         Whatsit::Color(ColorOp::Set(Color::Gray(0))),
         Whatsit::Color(ColorOp::Pop),
         Whatsit::Marker(MarkerId(7)),
-        Whatsit::Source(42),
+        // a filled quarter disc in its own colour (tcolorbox frames)
+        Whatsit::Fill(Box::new(FillPath {
+            color: Color::Gray(32_768),
+            even_odd: false,
+            segments: vec![
+                PathSeg::MoveTo(Scaled::ZERO, Scaled::ZERO),
+                PathSeg::LineTo(Scaled::pt(10), Scaled::ZERO),
+                PathSeg::CurveTo([
+                    (Scaled::pt(10), Scaled::pt(5)),
+                    (Scaled::pt(5), Scaled::pt(10)),
+                    (Scaled::ZERO, Scaled::pt(10)),
+                ]),
+                PathSeg::Close,
+            ],
+        })),
     ];
     for w in &all {
         match w {
@@ -247,7 +257,7 @@ fn every_whatsit() -> Vec<Whatsit> {
             | Whatsit::Restore
             | Whatsit::Color(_)
             | Whatsit::Marker(_)
-            | Whatsit::Source(_) => {}
+            | Whatsit::Fill(_) => {}
         }
     }
     all
@@ -292,6 +302,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         }
         b.push(wnode(every_whatsit()[3].clone()));
         b.push(wnode(every_whatsit()[10].clone()));
+        b.push(wnode(every_whatsit()[11].clone()));
         let packed = hpack(b.finish(), PackSpec::Natural, &PackParams::default());
         // through hpack, then line breaking of the same material
         let list = packed.node.list;
@@ -352,6 +363,127 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         last.contains("0 g 0 G"),
         "the colour is popped back to black"
     );
+    // a filled path keeps the stream's colour: it is drawn between q and Q in its own
+    // colour, with the curve operator
+    assert!(inner.contains("q 0.5 g 0.5 G\n"), "fill colour inside q");
+    assert!(inner.contains(" c\nh\nf\nQ\n"), "path closed and filled");
     // the link resolves through the typed `Dest` (no in-band prefix)
     assert!(text.contains("/S /GoTo"), "links to the anchor `x`");
+}
+
+// SPEC §8: a link broken across lines gets one rectangle per line, and links go to
+// named destinations in the catalog's /Dests name tree (renamed by `dest_names`).
+#[test]
+fn s8_links_per_line_and_named_destinations() {
+    let Some((kpse, fonts, rm)) = setup() else {
+        return;
+    };
+    let par = ParParams {
+        hsize: Scaled::pt(150),
+        ..ParParams::default()
+    };
+    let mut v = VListBuilder::new();
+    let mut b = HListBuilder::new(&fonts, rm, TextParams::default());
+    b.push(wnode(Whatsit::Dest { name: "@a1".into() }));
+    b.text("Before ");
+    b.push(wnode(Whatsit::LinkStart {
+        target: LinkTarget::Dest("@a1".into()),
+    }));
+    b.text("a long link text that has to be broken over several lines of this narrow paragraph");
+    b.push(wnode(Whatsit::LinkEnd));
+    b.text(" after.");
+    let p = break_paragraph(b.finish(), &par, &fonts, None);
+    let lines = p.lines.len();
+    assert!(lines >= 3, "the paragraph has {lines} lines");
+    v.append_paragraph(p, &par);
+    let pages: Vec<PageBox> = build_pages(v.finish(), &PageParams::default())
+        .into_iter()
+        .map(|p| compose_page(p, &PageLayout::default(), vec![], vec![]))
+        .collect();
+    let opts = PdfOptions {
+        compress_level: 0,
+        dest_names: [("@a1".to_string(), "section.1".to_string())].into(),
+        ..PdfOptions::default()
+    };
+    let pdf = write_pdf(&pages, &fonts, &ImageStore::new(), &kpse, &opts).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    let annots = text.matches("/Subtype /Link").count();
+    assert_eq!(annots, lines, "one rectangle per line of the link");
+    assert_eq!(
+        text.matches("/A << /S /GoTo /D (section.1) >>").count(),
+        lines
+    );
+    assert!(text.contains("/Names << /Dests "));
+    assert!(text.contains("<< /Names [ (section.1) ["));
+}
+
+fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/fixtures")
+        .join(name)
+}
+
+// SPEC §8: a JPEG is copied as DCTDecode, a PDF page becomes a Form XObject with its
+// resources copied, and a page that does not exist is an error.
+#[test]
+fn s8_jpeg_and_pdf_inclusion() {
+    let Some((kpse, fonts, _)) = setup() else {
+        return;
+    };
+    let mut images = ImageStore::new();
+    let (jpg, jinfo) = images.add(fixture("photo.jpg")).unwrap();
+    assert_eq!((jinfo.width, jinfo.height, jinfo.form), (120, 80, false));
+    let (form, finfo) = images.add(fixture("figure.pdf")).unwrap();
+    assert!(finfo.form);
+    // figure.pdf's crop box is 154.005 × 111.542 bp
+    assert_eq!(
+        finfo.natural_size().0,
+        Scaled((154.005 * 65_781.76f64).round() as i32)
+    );
+    let err = images
+        .add_page(fixture("figure.pdf"), 2, folio_pdf::PdfBox::Crop)
+        .unwrap_err();
+    assert!(err.to_string().contains("page 2 does not exist"), "{err}");
+    let node = |id: ImageId| {
+        Node::Image(Box::new(ImageNode {
+            image: id,
+            width: Scaled::pt(50),
+            height: Scaled::pt(40),
+            depth: Scaled::ZERO,
+        }))
+    };
+    let line = hpack(
+        vec![node(jpg), node(form)],
+        PackSpec::Natural,
+        &PackParams::default(),
+    )
+    .node;
+    let content = vpack(
+        vec![line.into_hlist()],
+        PackSpec::Natural,
+        Scaled::MAX_DIMEN,
+        &PackParams::default(),
+    )
+    .node;
+    let page = PageBox {
+        width: Scaled::pt(600),
+        height: Scaled::pt(800),
+        x: Scaled::pt(72),
+        y: Scaled::pt(72),
+        content,
+    };
+    let opts = PdfOptions {
+        compress_level: 0,
+        ..PdfOptions::default()
+    };
+    let pdf = write_pdf(&[page], &fonts, &images, &kpse, &opts).unwrap();
+    assert!(find(&pdf, b"/Filter /DCTDecode"));
+    assert!(find(
+        &pdf,
+        b"/Subtype /Form /FormType 1 /BBox [0 0 154.005 111.542]"
+    ));
+    // the included page's fonts are copied, embedded font programs and all
+    assert!(find(&pdf, b"/BaseFont /FFANCX+CMMI10"));
+    assert!(find(&pdf, b"/FontFile"));
+    assert!(find(&pdf, b"/Im2 Do"));
 }

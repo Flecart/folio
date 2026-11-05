@@ -13,10 +13,10 @@ Read these in order before changing anything substantial:
 
 ## Hard rules
 - **Spec first.** A behaviour change updates `spec/SPEC.md` (and `DEVIATIONS.md` if it departs from LaTeX) in the same commit. Tests are spec-traced: test names start with `s<sec>_<sub>_`, or carry a `SPEC §x.y` comment. `cargo xtask spec-coverage` enforces this.
-- **Never run `cargo fmt --all` or a bare `cargo fmt`.** While path or git dependencies exist, it can rewrite foreign trees. Use `cargo xtask ci` (its fmt gate passes `-p` per member) or `rustfmt <file>`.
-- **Never modify `~/slimtex`.** It is a separate project; folio is dropping its dependency on it (alpha.2).
+- **Format only what you changed:** `rustfmt <file>`, or `cargo xtask ci` (its fmt gate passes `-p` per member). Avoid a bare `cargo fmt`: in a shared working tree it reformats other agents' files. There are no path or git dependencies (ADR-0011).
+- **slimtex is unrelated now.** folio no longer depends on it (ADR-0011); don't modify `~/slimtex`, and don't port code from it or from pdfTeX/kpathsea: new backend code is clean-room, from specifications (ADR-0007, ADR-0012).
 - **Golden snapshots** (`crates/folio-doc/tests/golden/`, 113 files) are deliberately brittle. Regenerate them only for intended behaviour changes, and explain each changed doc in the commit message. Review with `cargo insta review`, or with `INSTA_FORCE_PASS=1`; see CONTRIBUTING.md.
-- **The IR contract (ADR-0006):** every match on `folio_layout::Node` or `Whatsit` is exhaustive, with no `_ =>`. New variants must be layout *primitives*, never package-specific. When you add one, extend the contract test in `crates/folio-pdf/tests/pdf.rs`.
+- **The IR contract (ADR-0006):** every match on `folio_layout::Node` or `Whatsit` is exhaustive, with no `_ =>`. New variants must be layout *primitives*, never package-specific. When you add one, extend the contract test in `crates/folio-pdf/tests/pdf.rs`. Vector graphics go through `Whatsit::Fill` (a filled path of lines and Bézier curves in its own colour; tcolorbox frames today, the building block for TikZ).
 - **Lints:** `unsafe` is forbidden; clippy pedantic runs with `-D warnings`; MSRV is **1.86**, pinned in `rust-toolchain.toml`. Pin new dependencies to versions that build on 1.86, and keep them licence-compatible: `cargo xtask deny` checks this against `deny.toml`.
 - **Hermetic libraries (ADR-0005):** no hidden caches or subprocesses by default. Only the CLI opts in.
 - **Private data:** the maintainer's real test papers live outside the repo. Never copy a private paper, its `.bib` files, or anything derived from one (text, names, titles) into the repo, its tests, or a release artifact. The public source tarball is built from the repo.
@@ -40,15 +40,15 @@ folio --timings --trace-files doc.tex   # per-stage times; every data file looke
 | Crate | Owns | Start reading at |
 |---|---|---|
 | `folio-syntax` | lexer, parser, AST, macro expander, command signatures, **package manifest** | `src/manifest.rs` (every known package/class), `signatures/*.sig` (argument signatures), `src/expand/` (`cond.rs`, `kernel.rs`, `package.rs` for the class-author `.sty` subset, SPEC §5.8) |
-| `folio-doc` | document model, builder, packages/classes, NFSS fonts, counters/refs, bibliography wiring, the **typesetter**, the fixpoint | `src/build.rs` (commands → tree; big `match`, see ADR-0008), `src/packages.rs`, `src/class.rs`, `src/typeset/{mod,blocks,inline,pages,table,boxes}.rs`, `src/resolve.rs` (§7 fixpoint), `src/paths.rs` (document-file search: project root, then main dir), `src/origin.rs` (parsed byte → file:line, for SyncTeX) |
+| `folio-doc` | document model, builder, packages/classes, NFSS fonts, counters/refs, bibliography wiring, the **typesetter**, the fixpoint | `src/build.rs` (commands → tree; big `match`, see ADR-0008), `src/packages.rs`, `src/class.rs` + `src/classes.rs` (native class modules), `src/typeset/{mod,blocks,inline,pages,titles,table,boxes}.rs`, `src/resolve.rs` (§7 fixpoint) |
 | `folio-layout` | the **IR** (nodes, whatsits), TFM/VF fonts, Knuth–Plass line breaking, hyphenation, microtype, the page builder | `src/node.rs` (IR contract doc), `src/linebreak.rs`, `src/page.rs`, `src/output.rs` |
 | `folio-math` | TeX Appendix G math layout, math fonts, mathcodes, amsmath displays | `src/engine.rs` (rules 1–22), `src/build.rs` (AST → noads), `tests/oracle/` (pdflatex `\showbox` oracle) |
-| `folio-pdf` | the PDF writer: content streams, colour stack, images, links, outlines, SyncTeX records | `src/content.rs`, `src/images.rs`, `src/color.rs`, `src/synctex.rs` (§9.4) |
-| `folio-fonts` | font programs: map/enc, Type 1 subsetting, ToUnicode, PK → Type 3 (replaces slimtex-fonts, alpha.2) | `src/lib.rs` |
+| `folio-pdf` | the PDF writer: content streams, colour stack, font objects, images (PNG, JPEG, PDF pages via its own reader), links and named destinations, outlines | `src/content.rs`, `src/fonts.rs`, `src/images.rs`, `src/jpeg.rs`, `src/pdfread.rs` (SPEC §8, §8.2) |
+| `folio-fonts` | font programs, clean-room (ADR-0012): `pdftex.map`/`.enc`, Type 1 parsing and subsetting, ToUnicode CMaps, PK fonts | `src/type1.rs`, `src/mapfile.rs`, `src/tounicode.rs`, `src/pk.rs` |
 | `folio-bib` | in-process BibTeX 0.99d: `.bib` parser, `.bst` interpreter (byte-identical `.bbl`) | `src/interp.rs`, `tests/oracle/` |
-| `folio-data` | data-file lookup: the folio data tree, then an installed TeX Live, with tracing | `src/lib.rs` (SPEC §8.1, ADR-0010) |
+| `folio-data` | data-file lookup, kpathsea-compatible but folio's own: the folio data tree, then an installed TeX Live (its `texmf.cnf`, else `kpsewhich`, else the standard roots), `ls-R`, PK resolutions, mktexpk, tracing | `src/lib.rs`, `src/tree.rs` (search), `src/cnf.rs`, `src/lsr.rs` (SPEC §8.1, ADR-0010/0011) |
 | `folio-diag` | spans, the source map, the diagnostic **code registry**, rustc-style rendering | `src/codes.rs`: every new diagnostic gets a code here |
-| `folio-cli` | the `folio` binary: orchestration, \input/.sty/.bbl splicing, fallback, flags | `src/main.rs` |
+| `folio-cli` | the `folio` binary: orchestration, \input/.sty/.bbl splicing, flags, and the §9.3 fallback (`--fallback=auto|never|pdflatex`: an installed `pdflatex`/`pdftex`, else W0802 and the native compile) | `src/main.rs`, `tests/fallback.rs` |
 | `folio-testkit` | test helper: skip, or fail in CI, when TeX inputs are missing | — |
 | `xtask/` | CI gates, conformance harness, dist/release, fuzz, bench | `src/ci.rs`, `src/conform/`, `src/dist/` |
 
@@ -60,9 +60,14 @@ folio --timings --trace-files doc.tex   # per-stage times; every data file looke
      - otherwise, write a native module: a `Package` impl in `folio-doc/src/packages.rs`, plus handlers in `build.rs` (or `build/<pkg>.rs`, the pattern ADR-0008 is moving toward).
   3. Lower everything to existing tree and IR nodes.
   4. Add a golden doc in `crates/folio-doc/tests/golden/`; a test enforces that every native package has one.
-- **Support a new document class:** `folio-doc/src/class.rs` plus a manifest entry (kind `Class`). Model geometry, sizes, headings and the title block from the `.cls` and the pdflatex output.
+- **Support a new document class** (or a style that sets the whole page, like ICML's): write a native class module, never rely on executing a big `.cls`.
+  1. Add a manifest entry in `folio-syntax/src/manifest.rs` (kind `Class`, `module: true`; `requires` lists the packages the class loads) and a `signatures/<class>.sig` for its commands.
+  2. Add a `ClassModule` setup fn in `folio-doc/src/classes.rs` and register it in `CLASSES` (or `PACKAGE_MODULES` for a package). It is data: size table, lengths (geometry, `\topskip`, `\footins`, `@footnoterule`, list/display/float skips), value macros (fonts, float fractions), `\@startsection` styles, counter formats, packages to load, caption setup, page style. `build.rs::apply_class_module` feeds it into the same channels a class-author `.cls` uses. Take the numbers from a pdflatex probe (`\typeout{\the\textwidth}`…) and the `.cls`.
+  3. Title block, abstract and caption layouts are `ClassStyle` kinds, typeset in `folio-doc/src/typeset/titles.rs` (calibrate the skips against pdflatex with `pdftotext -bbox`). Class commands (`\institute`, `\affiliation`, …) are cases in `build.rs`.
+  4. Add a golden doc `crates/folio-doc/tests/golden/cls_<name>.tex` and a `tests/dist/common_class_<name>.tex`; add the class's `.bst`/fonts to `dist/selection.txt`.
 - **Change line breaking, hyphenation or microtype:** `folio-layout/src/linebreak.rs`, `hyph*.rs`, `microtype.rs`. Guard each change with `tests/layout.rs`, which checks line breaks against pdflatex.
-- **Change float or page placement:** `folio-doc/src/typeset/pages.rs` and `spec/floats.md`.
+- **Change tables or tcolorbox:** tables are `folio-doc/src/typeset/table.rs` (array.sty templates, booktabs, colortbl backgrounds; spec tests in `tests/tables_boxes.rs`), multirow/adjustbox/`\shortstack`/tcolorbox layout `typeset/boxes.rs`, tcolorbox keys and styles `build/boxes.rs`.
+- **Change float or page placement:** `folio-doc/src/typeset/pages.rs` and `spec/floats.md`. The page loop (`Loop`) feeds the TeX page builder (`folio-layout/src/page.rs`, which pauses after every fired column so the loop can act as `\output`) and ships *columns*: in two-column mode (SPEC §6.3 item 5, floats.md §F.9) the first column waits for the second, `double_page` pairs them under the `\@topnewpage` box and the `figure*` floats, `start_dbl` places deferred double-column floats. `multicols` is split and balanced in `Loop::multicol`; submission line-number rulers are `Engine::page_ruler`.
 - **Change math:** `folio-math`. The oracle test must stay at 100%: regenerate with `FOLIO_ORACLE_REGEN=1`.
 - **Add a diagnostic:** register its code in `folio-diag/src/codes.rs`; W/E ranges are documented there.
 - **Need a TeX data file (font, .fd, .bst, patterns)?** Add it to `dist/selection.txt`, then run `cargo xtask dist manifest` and `cargo xtask dist check`. Licences must pass the allow-list.
@@ -70,12 +75,12 @@ folio --timings --trace-files doc.tex   # per-stage times; every data file looke
 - **Release:** follow `RELEASING.md`. Versions: semver `0.1.0-alpha.N` maps to Debian `0.1.0~alphaN`, and the APT suite is `alpha`. The public APT repo is the separate repo `Flecart/folio-apt` (`~/folio-apt/publish.sh`). Signing uses the maintainer's local GPG key; it needs an unlocked gpg-agent, so ask the user to cache the passphrase first.
 
 ## Current state (keep this section short; details live in ROADMAP.md)
-- **Released:** `0.1.0-alpha.1` (2026-11-05). It is installable via APT from https://flecart.github.io/folio-apt (suite `alpha`).
+- **Released:** `0.1.0-alpha.1` (2026-11-05). It is installable via APT from https://flecart.github.io/folio-apt (suite `alpha`). The workspace version is `0.1.0-alpha.2` (unreleased).
 - **Conformance:**
   - The corpus is 28 docs, graded A 12 / B 2 / C 14 / F 0. Geomean about 20x faster than pdflatex, at about 0.24x its RSS.
   - The maintainer's NeurIPS paper comes out at 49 of 49 pages, with word similarity 0.988, in about 1 s against pdflatex's 12.4 s per run.
-- **In progress for alpha.2:**
-  - removing the slimtex dependency (clean-room `folio-fonts`, own PDF reader, `texmf.cnf` reader, system-pdflatex fallback);
-  - two-column layout plus native IEEEtran/acmart/llncs/elsarticle classes.
-- **Known gaps:** TikZ, beamer, biblatex/biber, `listings`, and expl3-heavy packages. These are SPEC §9.3; the paths are fallback or best-effort.
-- **Repos:** `Flecart/folio` (private, this one), `Flecart/folio-apt` (public: APT repo and releases), and `Flecart/slimtex` (private; the old dependency).
+- **alpha.2:**
+  - done: no slimtex dependency (ADR-0011): own lookup, `folio-fonts`, own PDF reader, pdflatex fallback and oracle; output pixel-identical to alpha.1's; hyperref links per line with named destinations (`section.2`, `cite.key`);
+  - done: two-column output (`\twocolumn[top]`, `figure*`, per-column footnotes), `multicols` balancing, native class modules for IEEEtran, acmart (+ aamas), llncs, elsarticle, revtex4-2 and ICML's style, conference submission rulers (ICLR/ICML), makecell; package code fails fast (per-package budgets).
+- **Known gaps:** TikZ, beamer, biblatex/biber, `listings`, and expl3-heavy packages. These are SPEC §9.3; the paths are fallback or best-effort. Class modules model only the tested options (IEEEtran `conference`, acmart `sigconf`, elsarticle `preprint`, revtex `aps,prl`); acmart math stays CM (newtxmath not mapped); revtex's endnote-footnotes, `\balance`, `\marginpar` and todonotes drawing are missing; a float ending mid-paragraph waits for the paragraph end (D-019). Word similarity on two-column output should be measured per column (pdftotext merges columns).
+- **Repos:** `Flecart/folio` (private, this one) and `Flecart/folio-apt` (public: APT repo and releases).

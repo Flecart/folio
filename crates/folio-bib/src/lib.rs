@@ -264,6 +264,12 @@ impl Locator {
         }
     }
 
+    /// A locator over `search` (normally [`folio_data::Search::for_program`] with
+    /// `bibtex`, sharing the `ls-R` databases already read).
+    pub fn from_search(search: folio_data::Search) -> Locator {
+        Locator { search }
+    }
+
     /// The path of style `name` (`plain` or `plain.bst`).
     pub fn find_style(&self, name: &str) -> Option<PathBuf> {
         let n = if std::path::Path::new(name)
@@ -274,7 +280,7 @@ impl Locator {
         } else {
             format!("{name}.bst")
         };
-        self.search.find(n, slimtex_kpse::FileFormat::Bst)
+        self.search.find(n, folio_data::FileFormat::Bst)
     }
 
     /// The path of database `name` (`refs` or `refs.bib`; relative names are found
@@ -288,6 +294,6 @@ impl Locator {
         } else {
             format!("{name}.bib")
         };
-        self.search.find(n, slimtex_kpse::FileFormat::Bib)
+        self.search.find(n, folio_data::FileFormat::Bib)
     }
 }

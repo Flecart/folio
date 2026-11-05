@@ -349,9 +349,15 @@ impl Nfss {
     fn family(&mut self, resolver: &dyn FileResolver, enc: &str, fam: &str) -> Option<&FamilyDefs> {
         let key = (enc.to_string(), fam.to_string());
         if !self.families.contains_key(&key) {
+            // LaTeX tries `<enc><family>.fd` as given, then lowercased
+            // (`T1LinuxLibertineT-TLF.fd`, `t1ptm.fd`)
+            let exact = format!("{enc}{fam}.fd");
             let file = format!("{}{}.fd", enc.to_lowercase(), fam);
-            let defs = resolver
-                .find(&file, FileKind::Tex)
+            let has_upper = fam.chars().any(|c| c.is_ascii_uppercase());
+            let defs = has_upper
+                .then(|| resolver.find(&exact, FileKind::Tex))
+                .flatten()
+                .or_else(|| resolver.find(&file, FileKind::Tex))
                 .and_then(|p| resolver.read(&p).ok())
                 .map(|b| parse_fd_with(&String::from_utf8_lossy(&b), &self.size_macros))
                 .or_else(|| builtin(enc, fam));

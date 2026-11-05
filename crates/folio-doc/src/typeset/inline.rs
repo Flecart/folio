@@ -245,6 +245,9 @@ impl Engine<'_> {
                 *f = v;
             }
         }
+        if let Some(g) = self.st().lengths.get("#emergencystretch") {
+            p.emergency_stretch = g.width;
+        }
         p
     }
 
@@ -283,7 +286,13 @@ impl Engine<'_> {
         while matches!(items.last(), Some(HItem::Space(_) | HItem::CtrlSpace(_))) {
             items.pop();
         }
-        let pending_floats = std::mem::take(&mut self.pending_floats);
+        // floats met in a paragraph of the main list wait for its end, not for the end of
+        // a paragraph inside the next float's body or a footnote
+        let pending_floats = if self.is_main() {
+            std::mem::take(&mut self.pending_floats)
+        } else {
+            Vec::new()
+        };
         let pending_vspace = std::mem::take(&mut self.pending_vspace);
         if items.is_empty() {
             for f in pending_floats {
@@ -345,10 +354,6 @@ impl Engine<'_> {
 
     /// Text in the current font (encoding, ligatures, accents).
     pub(crate) fn text(&mut self, s: &str) {
-        if let Some(off) = self.sync_pending.take().filter(|_| !s.is_empty()) {
-            // in the paragraph the text starts, right before its first glyph
-            self.push_node(LNode::Whatsit(Box::new(folio_layout::Whatsit::Source(off))));
-        }
         let font = self.font();
         let enc = self.enc;
         for ch in s.chars() {
@@ -809,14 +814,26 @@ impl Engine<'_> {
 
     /// `\footnote`: the mark in the text and the insertion (SPEC §6.3 item 3).
     pub(crate) fn footnote(&mut self, mark: &str, body: &[Node], minipage: bool) {
+        // with hyperref the mark links to the footnote text (`Hfootnote.<n>`, SPEC §8)
+        self.footnotes += 1;
+        let dest = format!("Hfootnote.{}", self.footnotes);
+        let linked = self.doc.settings.hyperref && !minipage;
+        if linked {
+            self.link_open(&format!("#{dest}"), super::links::LinkKind::Internal);
+        }
         self.fn_mark(mark);
+        if linked {
+            self.link_close(super::links::LinkKind::Internal);
+        }
         let size = self.doc.class.size;
         let width = if minipage {
             self.line_width()
         } else {
-            self.geom.text_width
+            self.column_width()
         };
-        let fsep = class::footnote_sep(size);
+        let fsep = self
+            .register("footnotesep")
+            .map_or_else(|| class::footnote_sep(size), |g| g.width);
         self.push_state();
         self.st_mut().size = Size::Footnote;
         self.st_mut().size_sp = None;
@@ -858,6 +875,9 @@ impl Engine<'_> {
             height: Some(fsep),
             depth: Some(Scaled::ZERO),
         }));
+        if linked {
+            self.anchor(&dest);
+        }
         self.push_node(mb.into_hlist());
         self.nodes(&inner[2..]);
         self.push_node(LNode::Rule(Rule {
@@ -958,7 +978,7 @@ impl Engine<'_> {
 
     /// `\includegraphics` (SPEC §8): size from `width`, `height`, `scale`.
     pub(crate) fn image_node(&mut self, path: &str, opts: &[(String, String)]) {
-        let Some((idx, nw, nh)) = self.image(path) else {
+        let Some((idx, nw, nh)) = self.image(path, opts) else {
             return;
         };
         let get = |k: &str| opts.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
@@ -1227,6 +1247,10 @@ impl Engine<'_> {
             BoxKind::MultiRow { rows, width } => {
                 let b = self.multirow(*rows, width.as_ref(), body);
                 self.push_node(b.into_hlist());
+            }
+            BoxKind::Stack(pos) => {
+                let b = self.shortstack(*pos, body);
+                self.push_node(b.into_vlist());
             }
             BoxKind::Adjust(k) => {
                 let b = self.hbox_of(body);

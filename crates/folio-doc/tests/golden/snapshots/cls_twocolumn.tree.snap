@@ -1,0 +1,1897 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt ["twocolumn"]
+Space
+Columns(2):
+  Env Center:
+    Font(Size(Large2))
+    Text "Top"
+    Space
+    Text "matter"
+    Space
+    Text "across"
+    Space
+    Text "both"
+    Space
+    Text "columns"
+Space
+Heading 1 Some("1") "One"
+Space
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Footnote 1:
+  Text "A"
+  Space
+  Text "footnote"
+  Space
+  Text "in"
+  Space
+  Text "the"
+  Space
+  Text "first"
+  Space
+  Text "column."
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+ParBreak
+Float Figure [t]:
+  Rule { raise: None, width: LengthExpr("5cm"), height: LengthExpr("2cm") }
+  ParBreak
+  Anchor("@a2")
+  Caption "Figure 1" "A double-column float"
+ParBreak
+Float Figure [t]:
+  Rule { raise: None, width: LengthExpr("3cm"), height: LengthExpr("1cm") }
+  ParBreak
+  Anchor("@a3")
+  Caption "Figure 2" "A column float"
+ParBreak
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Columns(1)
+Heading 1 Some("2") "Two"
+Space
+Text "Back"
+Space
+Text "in"
+Space
+Text "one"
+Space
+Text "column."
+Space
+toc Contents 1 "1" "One"
+toc Figures 1 "1" "A double-column float"
+toc Figures 1 "2" "A column float"
+toc Contents 1 "2" "Two"

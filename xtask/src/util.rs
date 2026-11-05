@@ -209,50 +209,6 @@ pub fn tree_dirty() -> bool {
     .is_some_and(|s| !s.trim().is_empty())
 }
 
-/// The slimtex revision the workspace builds against (ADR-0004), from `Cargo.lock`.
-///
-/// A git dependency gives its pinned commit (`f3e7769...`). With the local `[patch]`
-/// override from CONTRIBUTING.md the lock entry has no `source`; then the result is
-/// `path:<rev of ../slimtex>[-dirty]`, so such records are recognisable.
-pub fn slimtex_rev() -> Option<String> {
-    let lock = std::fs::read_to_string(root().join("Cargo.lock")).ok()?;
-    let mut lines = lock.lines();
-    while let Some(l) = lines.next() {
-        if l.trim() != "name = \"slimtex-kpse\"" {
-            continue;
-        }
-        for l in lines.by_ref() {
-            let l = l.trim();
-            if l.is_empty() || l == "[[package]]" {
-                break;
-            }
-            if let Some(src) = l.strip_prefix("source = \"") {
-                let src = src.trim_end_matches('"');
-                return Some(src.rsplit_once('#').map_or(src, |(_, sha)| sha).to_string());
-            }
-        }
-        // No source: a path dependency (the co-development override).
-        let dir = root().join("../slimtex");
-        let rev = capture(
-            Command::new("git")
-                .current_dir(&dir)
-                .args(["rev-parse", "HEAD"]),
-        )?;
-        let dirty = capture(
-            Command::new("git")
-                .current_dir(&dir)
-                .args(["status", "--porcelain"]),
-        )
-        .is_some_and(|s| !s.trim().is_empty());
-        return Some(format!(
-            "path:{}{}",
-            rev.trim(),
-            if dirty { "-dirty" } else { "" }
-        ));
-    }
-    None
-}
-
 /// Short git revision of the working tree, with `-dirty` if there are uncommitted changes.
 pub fn git_rev() -> Option<String> {
     let rev =
@@ -309,17 +265,6 @@ pub fn rel(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn slimtex_rev_comes_from_the_lockfile() {
-        // ADR-0004: the committed Cargo.lock pins slimtex by commit.
-        let rev = slimtex_rev().unwrap_or_default();
-        assert!(
-            rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit())
-                || rev.starts_with("path:"),
-            "unexpected slimtex rev `{rev}`"
-        );
-    }
 
     #[test]
     fn iso8601_known_dates() {

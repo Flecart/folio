@@ -7,20 +7,16 @@ macro-level design is not worth reproducing exactly.
 
 - The spec is `spec/SPEC.md` (normative). Deliberate departures from LaTeX are logged in
   `spec/DEVIATIONS.md`.
-- The sibling project is **slimtex** (`~/slimtex`): a byte-identical pdflatex 1.40.25 port in
-  Rust, finished as far as that strategy goes (28/28 corpus byte-identical, 1.32x faster).
-  Folio uses it as:
-  1. the **oracle** for visual and text conformance (§9.2);
-  2. the **fallback** engine for out-of-spec documents (§9.3);
-  3. a source of **reusable backend crates**: `slimtex-kpse` (file lookup), `slimtex-fonts`
-     (TFM-metric fonts, Type1/TTF/PK embedding), and `slimtex-images` (PNG/JPG/PDF
-     inclusion, zlib-exact deflate). These are pure libraries with no TeX macro design in them.
+- The oracle for visual and text conformance (§9.2) is TeX Live's `pdflatex`, which is also
+  the optional §9.3 fallback engine. folio has no code dependency on any TeX engine: lookup,
+  fonts and images are its own (ADR-0011, ADR-0012; until 0.1.0-alpha.1 they came from the
+  sibling project slimtex).
 
 ## Working rules
 1. Change the spec first, then the code. Any behaviour change updates `SPEC.md` (and
    `DEVIATIONS.md` if it departs from LaTeX) in the same commit.
 2. Each spec section has tests in `tests/spec/<section>/`. Conformance is measured on
-   `tests/corpus` (copied from slimtex) and later on arXiv samples.
+   `tests/corpus` (written for slimtex, copied 2026-11-05) and later on arXiv samples.
 3. Never add token-level TeX emulation to the core. If something needs it, it is a §9.3
    fallback case.
 
@@ -64,7 +60,7 @@ Gaps, by priority:
    - adjustbox around tables.
 5. **Boxes and floats:** tcolorbox (`\newtcolorbox` subset), wrapfig, subfigure, caption (`\captionsetup`), algorithm float, minipage, figure*/table*.
 6. **Cross-references and links:** hyperref (links and outlines), cleveref (`\cref`), amsthm (`\newtheorem` with shared counters, `\theoremstyle`), enumitem.
-7. **Images:** 37 PNG and 1 PDF via `\includegraphics`, using slimtex-images.
+7. **Images:** 37 PNG and 1 PDF via `\includegraphics` (native PNG; PDF pages as Form XObjects).
 8. **No-ops or approximations:** microtype (no-op at first; this is a layout delta), comment, nicefrac, url `[hyphens]`, tikz loaded but unused (`\usetikzlibrary` should be accepted).
 
 ## Open questions (decide as we go; record decisions here)
@@ -77,6 +73,7 @@ Gaps, by priority:
   without Rust?
 
 ## Decisions log
+- 2026-11-05: **No slimtex dependency** (user decision, ADR-0011, supersedes ADR-0004). Lookup (folio-data reads `texmf.cnf`/`ls-R` itself), fonts (new crate folio-fonts, ADR-0012) and images (JPEG, interlaced PNG, PDF pages through folio's own PDF reader) are clean-room code from the format specifications; Flate is `miniz_oxide`. The §9.3 fallback is an installed `pdflatex` (`--fallback=auto|never|pdflatex`, else W0802), and the conformance oracle is pdflatex only. No new crates.io dependencies.
 - 2026-11-05: **Distribution without TeX Live** (user: "tex live is bloated"). folio ships as a .deb or tarball with its own curated, licence-checked data tree: fonts, .fd/.bst/.sty and patterns. It is chosen by tracing what folio actually opens. An installed TeX Live is used only as an optional fallback for the long tail. The slimtex fallback engine is unavailable in the bundle. Design: ADR-0010; build: `cargo xtask dist`.
 - 2026-11-05: proptest is pinned to 1.7.0 to keep MSRV 1.86.
 - 2026-11-05: **CLI contract** (the conformance harness depends on it): `folio <doc>.tex` writes `<doc>.pdf`
@@ -105,6 +102,11 @@ Gaps, by priority:
   A data file folio starts reading must be added to `dist/selection.txt` (+ `cargo xtask dist manifest`).
 
 ## Session log
+- **2026-11-05:** **slimtex removed** (ADR-0011/0012), version 0.1.0-alpha.2 (unreleased).
+  - **Equivalence with alpha.1** (same layout code): text, word boxes, `pdffonts` and the 72 dpi page renders are identical for the 28 corpus docs, the 17 `tests/dist` docs and the NeurIPS paper; file lookup traces are identical. Font programs are within about 1% in size (paper 318 → 316 KB of fonts).
+  - **Links** (high priority bug): one rectangle per line, named destinations (`/Dests`: `section.N`, `cite.key`, `Hfootnote.N`, ...), `\ref` to the counter's anchor, per-part natbib links, TOC and footnote links, hypcap float tops. Paper: 330 links like pdflatex's 330; corpus link metric in `xtask conform`.
+  - Fixes: `\includegraphics{example-image}` (graphicx's extension list, data trees), `\maketitle` without `\date` printed January 1, 1970.
+  - Conformance (pdflatex oracle): A 12 / B 2 / C 14, no grade changes. Paper about 1.2 s / 102 MB (pdflatex 12.4 s / 100 MB); small documents pay about 10–20 ms for indexing TeX Live's 5 MB `ls-R` and `pdftex.map` without slimtex's mmap caches (nothing with the folio data tree).
 - **2026-11-05:** **0.1.0-alpha.1 released**: signed tag v0.1.0-alpha.1 (0eb7b61), a GitHub pre-release and the signed APT suite `alpha` at https://flecart.github.io/folio-apt. Verified end to end: `apt install folio` works in a clean ubuntu:24.04 with no TeX Live. Launched for alpha.2: slimtex removal (with extensionless `\includegraphics` and the `\today` fixes) and two-column layout plus native conference classes.
 - **2026-11-05:** Committed in one batch: P5f fidelity (paper 49/49 pages, word similarity 0.988, microtype), maintainability R1/R2/R6/R7 (113 golden snapshots, package manifest, typed markers), the no-TeX-Live distribution (ADR-0010; 30.5 MiB .deb, hermetic container check) and the release tooling (0.1.0-alpha.1, reproducible container build, GPL source tarball, folio-apt APT repo). Next: release alpha.1, then for alpha.2 remove slimtex (plan approved), add two-column layout and the IEEEtran/acmart/llncs/elsarticle classes, and fix the extensionless `\includegraphics`, the `\today`=1970 bug with a bibliography, and the llncs runaway.
 - **2026-11-05:** P5a–e all committed (ca78744, 02b54cf, d88e6bc, 05ed4ea, 7ad2c10).

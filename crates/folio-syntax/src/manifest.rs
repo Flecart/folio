@@ -150,6 +150,35 @@ pub const PACKAGES: &[PackageSpec] = &[
     class("report", sig!("report"), &[], true),
     class("book", sig!("book"), &["report"], true),
     class("amsart", None, &[], true),
+    // native conference and journal class modules (folio-doc classes.rs), never executed
+    class("IEEEtran", sig!("ieeetran"), &[], true),
+    class(
+        "acmart",
+        sig!("acmart"),
+        &[
+            "amsmath", "amsfonts", "amssymb", "graphicx", "xcolor", "hyperref", "natbib",
+            "booktabs", "geometry",
+        ],
+        true,
+    ),
+    // AAMAS's acmart fork (aamas.cls), laid out as acmart sigconf
+    class(
+        "aamas",
+        sig!("acmart"),
+        &[
+            "amsmath", "amsfonts", "amssymb", "graphicx", "xcolor", "hyperref", "natbib",
+            "booktabs", "geometry",
+        ],
+        true,
+    ),
+    class("llncs", sig!("llncs"), &[], true),
+    class(
+        "elsarticle",
+        sig!("elsarticle"),
+        &["natbib", "graphicx"],
+        true,
+    ),
+    class("revtex4-2", sig!("revtex"), &["natbib"], true),
     // no class support (built as article, DOC_UNKNOWN_CLASS) and never executed
     class("beamer", None, &[], false),
     class("memoir", None, &[], false),
@@ -168,10 +197,10 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("graphics", sig!("graphicx"), &[]),
     native("xcolor", sig!("xcolor"), &[]),
     native("color", sig!("xcolor"), &[]),
-    native("colortbl", sig!("xcolor"), &[]),
-    native("tcolorbox", sig!("tcolorbox"), &[]),
+    native("colortbl", sig!("xcolor"), &["xcolor"]),
+    native("tcolorbox", sig!("tcolorbox"), &["xcolor"]),
     native("adjustbox", sig!("adjustbox"), &[]),
-    native("tikz", sig!("tikz"), &[]),
+    native("tikz", sig!("tikz"), &["xcolor"]),
     // ---- links
     native("hyperref", sig!("hyperref"), &["url"]),
     native("url", sig!("url"), &[]),
@@ -181,6 +210,9 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("wrapfig", sig!("wrapfig"), &[]),
     native("subfigure", sig!("subfigure"), &[]),
     native("algorithm", sig!("algorithm"), &["float"]),
+    native("algorithmic", sig!("algorithmic"), &[]),
+    module("stfloats"),
+    native("todonotes", sig!("todonotes"), &[]),
     native("caption", sig!("caption"), &[]),
     native("subcaption", sig!("subcaption"), &["caption"]),
     native("float", sig!("float"), &[]),
@@ -193,6 +225,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("tabularx", sig!("tabularx"), &["array"]),
     native("longtable", sig!("longtable"), &[]),
     native("multirow", sig!("multirow"), &[]),
+    native("makecell", sig!("makecell"), &[]),
     module("dcolumn"),
     // ---- lists, page style, sectioning, spacing
     native("enumitem", sig!("enumitem"), &[]),
@@ -207,6 +240,20 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("lastpage"),
     // ---- references, bibliography, index, units
     native("natbib", sig!("natbib"), &[]),
+    // ICML's style: a package module with class data (folio-doc classes.rs, SPEC §5.7)
+    native(
+        "icml2026",
+        sig!("icml"),
+        &[
+            "fancyhdr",
+            "natbib",
+            "algorithm",
+            "algorithmic",
+            "url",
+            "caption",
+            "xcolor",
+        ],
+    ),
     native("cleveref", sig!("cleveref"), &[]),
     native("siunitx", sig!("siunitx"), &[]),
     native("makeidx", sig!("makeidx"), &[]),

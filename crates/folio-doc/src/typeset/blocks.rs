@@ -8,7 +8,9 @@ use crate::tree::{
     Caption, EnvKind, FloatKind, FontDecl, Item, ListKind, ListOf, ListOpts, MathEnv, Node,
     ParDecl, Series, Shape, Size, Theorem, TitleData,
 };
-use folio_layout::{Glue, GlueKind, Node as LNode, NodeList, Order, Rule, Scaled, Whatsit};
+use folio_layout::{
+    BoxNode, Glue, GlueKind, Node as LNode, NodeList, Order, Rule, Scaled, Whatsit,
+};
 
 /// Paragraph parameters a block overrides for one paragraph (headings).
 #[derive(Clone, Copy, Debug)]
@@ -88,16 +90,14 @@ impl Engine<'_> {
             }
             Node::Math { body, display } => self.inline_math(body, *display),
             Node::Ref { kind, keys, text } => {
-                let anchor = keys.first().map(|k| format!("L:{k}"));
+                let anchor = keys.first().map(|k| self.ref_target(k));
                 self.linked(anchor, super::links::LinkKind::Internal, |e| {
                     e.reference(*kind, keys, text.as_deref());
                 });
             }
             Node::Cite { cmd, keys, notes } => {
-                let anchor = keys.first().map(|k| format!("cite.{k}"));
-                self.linked(anchor, super::links::LinkKind::Cite, |e| {
-                    e.cite(cmd, keys, notes);
-                });
+                // each name, year or number is linked to its entry (`cite_part`)
+                self.cite(cmd, keys, notes);
             }
             Node::Footnote {
                 mark,
@@ -106,18 +106,22 @@ impl Engine<'_> {
             } => self.footnote(mark, body, *minipage),
             Node::FootnoteMark(m) => self.fn_mark_only(m),
             Node::Link { target, body } => {
-                let kind = if target.starts_with('#') {
-                    super::links::LinkKind::Internal
+                // `\url` without hyperref is only typewriter text (SPEC §8)
+                if self.doc.settings.hyperref {
+                    let kind = if target.starts_with('#') {
+                        super::links::LinkKind::Internal
+                    } else {
+                        super::links::LinkKind::Url
+                    };
+                    self.link_open(target, kind);
+                    self.group(body);
+                    self.link_close(kind);
                 } else {
-                    super::links::LinkKind::Url
-                };
-                self.link_open(target, kind);
-                self.group(body);
-                self.link_close(kind);
+                    self.group(body);
+                }
             }
             Node::Url(u) => self.url(u),
             Node::Anchor(a) => self.anchor(a),
-            Node::Sync(off) => self.sync_pending = Some(*off),
             Node::Label(k) => self.anchor(&format!("L:{k}")),
             Node::Image { path, opts } => self.image_node(path, opts),
             Node::HSpace { len, .. } => {
@@ -307,8 +311,8 @@ impl Engine<'_> {
                 kind,
                 placement,
                 body,
-                ..
-            } => self.float(*kind, placement, body),
+                wide,
+            } => self.float(*kind, placement, body, *wide),
             Node::Caption(c) => self.caption(c),
             Node::Tabular(t) => self.tabular(t),
             Node::DisplayMath(m) => self.display_math(m),
@@ -378,34 +382,173 @@ impl Engine<'_> {
                     None => self.base_geom.clone(),
                 };
                 self.geom = geom.clone();
+                let w = self.column_width();
                 if let Some(c) = self.ctx.first_mut() {
-                    c.width = geom.text_width;
+                    c.width = w;
                 }
                 if self.is_main() {
                     self.vitem(VItem::Geometry(Box::new(geom)));
                 }
             }
-            Node::Columns(n) => {
-                if *n == 2 {
-                    self.warn_once(
-                        "twocolumn",
-                        "two-column output is not supported yet; typeset in one column".into(),
-                    );
+            Node::Columns { n, top } => self.columns(*n, top),
+            Node::MultiCols { n, pre, body, star } => self.multicols(*n, pre, body, *star),
+            Node::ColumnBreak => {
+                if self.in_multicol > 0 {
+                    // \columnbreak: \penalty-\@M (after the current line in a paragraph)
+                    if self.cur_par().is_some() {
+                        self.push_node(LNode::Insert(Box::new(folio_layout::Insert {
+                            class: super::pages::VADJUST,
+                            list: vec![LNode::Penalty(-10_000)],
+                            height: Scaled::ZERO,
+                            depth: Scaled::ZERO,
+                            split_top_skip: Glue::ZERO,
+                            float_cost: 0,
+                        })));
+                    } else {
+                        self.vpush(LNode::Penalty(-10_000));
+                    }
                 }
-                self.par_end();
-                if self.is_main() {
-                    self.vitem(VItem::Clear(0));
-                }
-            }
-            Node::MultiCols { pre, body, .. } => {
-                self.warn_once("multicols", "`multicols` is typeset in one column".into());
-                self.par_end();
-                self.nodes(pre);
-                self.par_end();
-                self.nodes(body);
-                self.par_end();
             }
         }
+    }
+
+    /// `multicols` (SPEC §6.3 item 5): the text before it in full width, then the body
+    /// as one vertical list of `(\linewidth − (n−1)\columnsep) / n`, which the page
+    /// builder splits into columns (balanced unless `multicols*`), between
+    /// `\multicolsep` skips.
+    fn multicols(&mut self, n: u8, pre: &[Node], body: &[Node], star: bool) {
+        self.par_end();
+        self.nodes(pre);
+        self.par_end();
+        if !self.is_main() || n < 2 {
+            if n >= 2 {
+                self.warn_once("multicols", "`multicols` is typeset in one column".into());
+            }
+            self.nodes(body);
+            self.par_end();
+            return;
+        }
+        let n = n.min(10);
+        let lw = self.line_width();
+        let sep = self
+            .register("columnsep")
+            .map_or(Scaled::pt(10), |g| g.width);
+        let colw = Scaled((lw - sep.mul_int(i32::from(n) - 1)).0 / i32::from(n));
+        let msep = Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(3));
+        self.addvspace(msep);
+        // the body continues the paragraph state (\@afterheading after `[\section]`)
+        let (no_indent, club, nobreak) = self.ctx.last().map_or((false, false, false), |c| {
+            (c.no_indent_next, c.club_next, c.nobreak)
+        });
+        self.in_multicol += 1;
+        let mut c = super::Ctx::new(super::CtxKind::VBox, colw, Scaled::ZERO);
+        c.no_indent_next = no_indent;
+        c.club_next = club;
+        c.nobreak = nobreak;
+        self.ctx.push(c);
+        self.push_state();
+        // multicol: \tolerance\multicoltolerance (9999), \pretolerance -1,
+        // \emergencystretch 4pt per column
+        let l = &mut self.st_mut().lengths;
+        l.insert("#tolerance".into(), Glue::fixed(Scaled(9999)));
+        l.insert("#pretolerance".into(), Glue::fixed(Scaled(-1)));
+        self.st_mut().sloppy = None;
+        self.st_mut().lengths.insert(
+            "#emergencystretch".into(),
+            Glue::fixed(Scaled::pt(4).mul_int(i32::from(n))),
+        );
+        self.nodes(body);
+        self.par_end();
+        self.pop_state();
+        self.in_multicol -= 1;
+        let list: NodeList = self
+            .ctx
+            .pop()
+            .map(|c| c.v.items)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| match i {
+                VItem::N(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        if let Some(c) = self.ctx.last_mut() {
+            c.no_indent_next = false;
+            c.club_next = false;
+            c.nobreak = false;
+        }
+        self.vitem(VItem::MultiCol(Box::new(super::MultiColItem {
+            n,
+            colw,
+            sep,
+            width: lw,
+            list,
+            balance: !star,
+        })));
+        self.addvspace(msep);
+        if let Some(c) = self.ctx.last_mut() {
+            c.endpe = true;
+        }
+    }
+
+    /// `\onecolumn` / `\twocolumn[top]` (SPEC §6.3 item 5): a cleared page, then
+    /// the new column width; the optional material is set in a `\vbox` of
+    /// `\textwidth` with `\@parboxrestore` and ends with `\vskip-\dbltextfloatsep`
+    /// (`\@topnewpage`).
+    fn columns(&mut self, n: u8, top: &[Node]) {
+        self.par_end();
+        if !self.is_main() {
+            return;
+        }
+        let n = n.clamp(1, 2);
+        self.cols = n;
+        let w = self.column_width();
+        if let Some(c) = self.ctx.first_mut() {
+            c.width = w;
+        }
+        let tb = if n == 2 && !top.is_empty() {
+            let tw = self.geom.text_width;
+            Some(self.top_matter(tw, |e| e.nodes(top)))
+        } else {
+            None
+        };
+        self.vitem(VItem::Columns(n, tb));
+    }
+
+    /// The box of `\@topnewpage`: material of width `w` set by `f`, then
+    /// `\vskip-\dbltextfloatsep`.
+    pub(crate) fn top_matter(&mut self, w: Scaled, f: impl FnOnce(&mut Self)) -> BoxNode {
+        let c = super::Ctx::new(super::CtxKind::VBox, w, Scaled::ZERO);
+        self.ctx.push(c);
+        self.push_state();
+        self.st_mut()
+            .lengths
+            .insert("parindent".into(), Glue::fixed(Scaled::ZERO));
+        self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
+        self.parbox_restore();
+        f(self);
+        self.par_end();
+        self.pop_state();
+        let mut list: Vec<LNode> = self
+            .ctx
+            .pop()
+            .map(|c| c.v.items)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| match i {
+                VItem::N(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        let dts = self.register("dbltextfloatsep").unwrap_or(Glue::new(
+            Scaled::pt(20),
+            Scaled::pt(2),
+            Scaled::pt(4),
+        ));
+        list.push(LNode::glue(neg(dts)));
+        let mut b = vbox_nat(list);
+        b.width = w;
+        b
     }
 
     pub(crate) fn is_main(&self) -> bool {
@@ -416,7 +559,7 @@ impl Engine<'_> {
         self.ctx.last().is_some_and(|c| c.par.is_none())
     }
 
-    fn page_marker(&mut self, m: PageMarker) {
+    pub(crate) fn page_marker(&mut self, m: PageMarker) {
         let w = self.marker(m);
         if self.cur_par().is_some() {
             self.push_node(w);
@@ -500,12 +643,28 @@ impl Engine<'_> {
         self.font_decl(FontDecl::Size(Size::Normal));
         let ex = self.ex();
         self.pop_state();
+        let unit = if style.abs { Scaled::pt(1) } else { ex };
         let exg = |t: (i32, i32, i32)| {
             Glue::new(
-                ex.xn_over_d(t.0, 1000),
-                ex.xn_over_d(t.1, 1000),
-                ex.xn_over_d(t.2, 1000),
+                unit.xn_over_d(t.0, 1000),
+                unit.xn_over_d(t.1, 1000),
+                unit.xn_over_d(t.2, 1000),
             )
+        };
+        let number = if style.no_number { None } else { number };
+        let upper_title;
+        let title = if style.upper {
+            upper_title = crate::tree::uppercase_nodes(title);
+            &upper_title[..]
+        } else {
+            title
+        };
+        let num_text = number.map(|n| format!("{n}{}", style.num_suffix));
+        let number = num_text.as_deref();
+        let num_sep = if style.num_sep > 0 {
+            style.num_sep
+        } else {
+            1000
         };
         let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
         if !nobreak {
@@ -553,6 +712,15 @@ impl Engine<'_> {
         if style.small_caps {
             self.font_decl(FontDecl::Shape(crate::tree::Shape::SmallCaps));
         }
+        if style.italic {
+            self.font_decl(FontDecl::Shape(crate::tree::Shape::Italic));
+        }
+        if style.sans {
+            self.font_decl(FontDecl::Family(crate::tree::Family::Sans));
+        }
+        if style.centered && !style.run_in {
+            self.node(&Node::Par(ParDecl::Centering));
+        }
         if style.run_in {
             // run-in heading: the title starts the next paragraph
             let mut items: Vec<HItem> = Vec::new();
@@ -564,7 +732,7 @@ impl Engine<'_> {
             self.ctx_last().par = Some(super::inline::Par::new(false));
             if let Some(n) = number {
                 self.text(n);
-                let q = self.em();
+                let q = self.em().xn_over_d(num_sep, 1000);
                 self.push_node(LNode::glue(Glue::fixed(q)));
             }
             self.nodes(title);
@@ -587,7 +755,7 @@ impl Engine<'_> {
         let mut numbox_w = Scaled::ZERO;
         let mut numbox = None;
         if let Some(n) = number {
-            let q = self.em();
+            let q = self.em().xn_over_d(num_sep, 1000);
             let mut b = self.hlist_of(&[Node::Text(n.to_string())]);
             b.push(LNode::glue(Glue::fixed(q)));
             let bx = hbox_nat(b);
@@ -615,7 +783,7 @@ impl Engine<'_> {
         self.vskip(exg(style.after));
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
-            c.no_indent_next = true;
+            c.no_indent_next = !style.indent_after;
             c.club_next = true;
         }
     }
@@ -932,7 +1100,7 @@ impl Engine<'_> {
 
     // ------------------------------------------------------------ environments
 
-    fn env(&mut self, kind: EnvKind, body: &[Node]) {
+    pub(crate) fn env(&mut self, kind: EnvKind, body: &[Node]) {
         let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
         let lp = self.list_params_at(depth);
         let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
@@ -1106,6 +1274,21 @@ impl Engine<'_> {
 
     fn title(&mut self, t: &TitleData) {
         self.par_end();
+        if self.class_title(t) {
+            return;
+        }
+        if self.cols == 2 && !self.doc.class.titlepage && self.is_main() {
+            // \maketitle in two columns: \twocolumn[\@maketitle] (SPEC §6.3 item 5)
+            let tw = self.geom.text_width;
+            let b = self.top_matter(tw, |e| e.title_block(t, true));
+            self.vitem(VItem::Columns(2, Some(b)));
+            return;
+        }
+        self.title_block(t, false);
+    }
+
+    /// `\@maketitle` (`top`: inside `\@topnewpage`, where `\@topnum` is not reset).
+    fn title_block(&mut self, t: &TitleData, top: bool) {
         let titlepage = self.doc.class.titlepage;
         self.push_state();
         if titlepage {
@@ -1121,7 +1304,9 @@ impl Engine<'_> {
             self.vskip(Glue::fil());
             self.vskip(Glue::fixed(Scaled::pt(60)));
         } else {
-            self.page_marker(PageMarker::NoTopFloats);
+            if !top {
+                self.page_marker(PageMarker::NoTopFloats);
+            }
             // \null \vskip 2em
             self.append_box(folio_layout::BoxNode::default(), Glue::ZERO);
             let em = {
@@ -1193,7 +1378,7 @@ impl Engine<'_> {
         if let Some(d) = &t.date {
             self.nodes(d);
         } else {
-            let s = crate::build::today(&self.st().lang_name.clone(), (1970, 1, 1));
+            let s = crate::build::today(&self.st().lang_name.clone(), self.doc.settings.today);
             self.text_with_spaces(&s);
         }
         self.par_end();
@@ -1222,6 +1407,9 @@ impl Engine<'_> {
 
     fn abstract_env(&mut self, body: &[Node]) {
         self.par_end();
+        if self.class_abstract(body) {
+            return;
+        }
         if self.doc.class.titlepage {
             // report: own page, "Abstract" centred in bold
             if self.is_main() {
@@ -1247,6 +1435,12 @@ impl Engine<'_> {
             if !self.doc.class.twoside {
                 self.page_marker(PageMarker::SetPage(1));
             }
+            return;
+        }
+        if self.cols == 2 {
+            // article in two columns: \section*{\abstractname} and the text
+            self.heading(1, None, &[Node::Text("Abstract".into())], "", "", false);
+            self.nodes(body);
             return;
         }
         // article: \small \begin{center}\bfseries\abstractname\vspace{-.5em}\vspace{\z@}\end{center}\quotation
@@ -1355,6 +1549,11 @@ impl Engine<'_> {
                 if e.level == -1 {
                     self.font_decl(FontDecl::Size(Size::Large1));
                 }
+                // hyperref's `linktoc=section`: the number and title link to the heading
+                let link = self.doc.settings.hyperref;
+                if link {
+                    self.link_open(&format!("#{}", e.anchor), super::links::LinkKind::Internal);
+                }
                 if !e.number.is_empty() {
                     let nb = self.hlist_of(&[Node::Text(e.number.clone())]);
                     let mut l = nb;
@@ -1362,6 +1561,9 @@ impl Engine<'_> {
                     self.push_node(hbox_to(l, numw).into_hlist());
                 }
                 self.nodes(&e.title);
+                if link {
+                    self.link_close(super::links::LinkKind::Internal);
+                }
                 self.push_node(LNode::Penalty(10_000));
                 self.push_node(LNode::glue(fil()));
                 self.push_node(LNode::Penalty(10_000));
@@ -1416,6 +1618,10 @@ impl Engine<'_> {
             self.push_node(LNode::empty_hbox(Scaled::ZERO));
             self.push_node(LNode::Penalty(10_000));
             self.push_node(LNode::glue(Glue::fixed(-(indent + numw) + indent)));
+            let link = self.doc.settings.hyperref;
+            if link {
+                self.link_open(&format!("#{}", e.anchor), super::links::LinkKind::Internal);
+            }
             if e.number.is_empty() {
                 self.push_node(LNode::glue(Glue::fixed(numw)));
             } else {
@@ -1425,6 +1631,9 @@ impl Engine<'_> {
                 self.push_node(hbox_to(l, numw).into_hlist());
             }
             self.nodes(&e.title);
+            if link {
+                self.link_close(super::links::LinkKind::Internal);
+            }
             self.push_node(LNode::Penalty(10_000));
             // dot leaders: \leaders\hbox{$\m@th\mkern4.5mu\hbox{.}\mkern4.5mu$}\hfill
             self.leaders_marker();
@@ -1483,8 +1692,14 @@ impl Engine<'_> {
 
     // ------------------------------------------------------------ floats
 
-    fn float(&mut self, kind: FloatKind, placement: &str, body: &[Node]) {
-        let width = self.geom.text_width;
+    fn float(&mut self, kind: FloatKind, placement: &str, body: &[Node], wide: bool) {
+        // \@xfloat: \hsize\columnwidth; \@xdblfloat: \textwidth (floats.md §F.9)
+        let wide = wide && self.cols == 2;
+        let width = if wide {
+            self.geom.text_width
+        } else {
+            self.column_width()
+        };
         let here = placement.contains('H');
         self.push_state();
         self.font_decl(FontDecl::Normal);
@@ -1500,6 +1715,21 @@ impl Engine<'_> {
         };
         let mut b = vbox_nat(list);
         b.width = width;
+        // hyperref with the caption package (hypcap): a link to the float goes to its
+        // top, not to the caption (SPEC §8)
+        let pk = &self.doc.settings.packages;
+        if self.doc.settings.hyperref
+            && (pk.contains_key("caption") || pk.contains_key("subcaption"))
+        {
+            let mut names = Vec::new();
+            float_dests(&b.list, &mut names);
+            for name in names.into_iter().rev() {
+                b.list.insert(
+                    0,
+                    LNode::Whatsit(Box::new(folio_layout::Whatsit::Dest { name })),
+                );
+            }
+        }
         if here || !self.is_main() {
             // [H]: a minipage in the text, with \intextsep around it
             self.par_end();
@@ -1516,7 +1746,11 @@ impl Engine<'_> {
             return;
         }
         let spec = if placement.is_empty() {
-            "tbp"
+            if wide {
+                "tp"
+            } else {
+                "tbp"
+            }
         } else {
             placement
         };
@@ -1533,8 +1767,16 @@ impl Engine<'_> {
                 FloatKind::Listing => 2,
             },
             vbox: b,
-            h: letters.contains('h'),
-            t: letters.contains('t'),
+            wide,
+            h: letters.contains('h') && !wide,
+            // a double-column float cannot go here: `h` acts as `t` (pdflatex puts a
+            // `figure*[!h]` at the top of the next page)
+            // (and, with stfloats, `b`; folio does not place it at the bottom, SPEC §5.8)
+            t: letters.contains('t')
+                || (wide
+                    && (letters.contains('h')
+                        || (letters.contains('b')
+                            && self.doc.settings.packages.contains_key("stfloats")))),
             b: letters.contains('b'),
             p: letters.contains('p'),
             bang: spec.contains('!'),
@@ -1571,12 +1813,13 @@ impl Engine<'_> {
         for d in &copts.font {
             self.font_decl(*d);
         }
-        // caption.sty's \caption@@make: a zero rule after the skip (so no interline glue)
-        // and a box with \strut-high first and \strut-deep last line (SPEC §5.8)
+        // caption.sty's \caption@makecaption: a zero rule between the caption and the
+        // float body, next to the skip on that side (so no interline glue), and a box with
+        // \strut-high first and \strut-deep last line (SPEC §5.8)
         let pkg = self.doc.settings.packages.contains_key("caption") && !c.sub;
         if !c.sub {
             self.vskip(above);
-            if pkg {
+            if pkg && !copts.top {
                 self.set_ctx_prev_depth(None);
             }
         }
@@ -1588,13 +1831,61 @@ impl Engine<'_> {
                 depth: Some(bs.xn_over_d(3, 10)),
             })
         };
+        // the class's \@makecaption (SPEC §5.7): size, label font and separator
+        use crate::classes::CaptionKind as K;
+        let ck = if c.sub || pkg {
+            K::Article
+        } else {
+            self.doc.settings.class_style.caption
+        };
+        let is_table = matches!(c.kind, crate::tree::FloatKind::Table);
+        match ck {
+            K::Ieee | K::Els => self.font_decl(FontDecl::Size(Size::Footnote)),
+            K::Acm | K::Llncs | K::Revtex => self.font_decl(FontDecl::Size(Size::Small)),
+            K::Article => {}
+        }
+        if ck == K::Ieee && is_table && !c.label.is_empty() {
+            // IEEEtran: `TABLE I` and the text in small capitals, centred, over the table
+            self.centered_caption_line(&[Node::Text(c.label.to_uppercase())]);
+            self.push_state();
+            self.font_decl(FontDecl::Shape(crate::tree::Shape::SmallCaps));
+            self.centered_caption_line(&c.text);
+            self.pop_state();
+            let half = self.baselineskip().width.div_int(2);
+            self.addvspace(Glue::fixed(half));
+            self.pop_state();
+            self.vskip(below);
+            return;
+        }
         let mut nodes = Vec::new();
         if !c.label.is_empty() {
-            nodes.push(Node::Text(c.label.clone()));
-            if !c.sub {
-                nodes.push(Node::Text(":".into()));
+            let label = Node::Text(c.label.clone());
+            let lab = match ck {
+                K::Llncs => Node::Group(vec![
+                    Node::Font(FontDecl::Series(Series::Bold)),
+                    label,
+                    Node::Text(".".into()),
+                ]),
+                K::Acm => Node::Group(vec![
+                    Node::Font(FontDecl::Series(Series::Bold)),
+                    Node::Font(FontDecl::Family(crate::tree::Family::Sans)),
+                    label,
+                    Node::Text(":".into()),
+                ]),
+                K::Ieee | K::Revtex => Node::Group(vec![label, Node::Text(".".into())]),
+                K::Article | K::Els => Node::Group(if c.sub {
+                    vec![label]
+                } else {
+                    vec![label, Node::Text(":".into())]
+                }),
+            };
+            nodes.push(lab);
+            if ck == K::Ieee {
+                nodes.push(Node::Tie);
+                nodes.push(Node::Tie);
+            } else {
+                nodes.push(Node::Space);
             }
-            nodes.push(Node::Space);
         }
         nodes.extend(c.text.iter().cloned());
         if c.sub {
@@ -1640,7 +1931,26 @@ impl Engine<'_> {
         self.pop_state();
         if !c.sub {
             self.vskip(below);
+            if pkg && copts.top {
+                self.set_ctx_prev_depth(None);
+            }
         }
+    }
+
+    /// One centred line of a caption.
+    fn centered_caption_line(&mut self, nodes: &[Node]) {
+        let b = self.hbox_of(nodes);
+        let w = self.line_width();
+        let row = hbox_to(
+            vec![LNode::glue(fil()), b.into_hlist(), LNode::glue(fil())],
+            w,
+        );
+        if let Some(c) = self.ctx.last_mut() {
+            c.no_indent_next = true;
+        }
+        self.ensure_par();
+        self.push_node(row.into_hlist());
+        self.par_end();
     }
 
     // ------------------------------------------------------------ verbatim
@@ -1702,6 +2012,28 @@ impl Engine<'_> {
             }
             self.ensure_par();
         }
+        // hyperref: the anchors of the equations numbered here (`equation.<n>`), in the
+        // paragraph before the display, where no page break can come between them; when
+        // that paragraph is empty, in the vertical list followed by `\penalty10000`, which
+        // adds no breakpoint
+        let mut eq_dests: Vec<String> = Vec::new();
+        if self.doc.settings.hyperref {
+            let mut targets: Vec<String> = Vec::new();
+            for n in m.numbers.iter().flatten() {
+                targets.extend(
+                    self.doc
+                        .labels
+                        .values()
+                        .filter(|l| {
+                            l.counter == "equation" && &l.value == n && !l.target.is_empty()
+                        })
+                        .map(|l| l.target.clone()),
+                );
+            }
+            targets.sort();
+            targets.dedup();
+            eq_dests = targets;
+        }
         // \predisplaysize: the natural width of the last line + 2em (TeX §1146)
         let em = self.em();
         let empty = self.cur_par().is_some_and(|p| {
@@ -1710,7 +2042,31 @@ impl Engine<'_> {
                     || matches!(i, HItem::Node(LNode::Whatsit(_)))
             })
         });
-        self.par_end_keep_empty();
+        let dest = |name: String| LNode::Whatsit(Box::new(Whatsit::Dest { name }));
+        if empty {
+            self.par_end_keep_empty();
+            for t in eq_dests {
+                self.vpush(dest(t));
+                self.vpush(LNode::Penalty(10_000));
+            }
+        } else {
+            if let Some(p) = self.cur_par() {
+                // before trailing spaces, which the paragraph end still removes
+                let mut at = p.items.len();
+                while at > 0
+                    && matches!(
+                        p.items[at - 1],
+                        HItem::Space(_) | HItem::Sf(_) | HItem::Node(LNode::Glue(_))
+                    )
+                {
+                    at -= 1;
+                }
+                for t in eq_dests.into_iter().rev() {
+                    p.items.insert(at, HItem::Node(dest(t)));
+                }
+            }
+            self.par_end_keep_empty();
+        }
         let pre = if empty {
             -Scaled::MAX_DIMEN
         } else {
@@ -2159,5 +2515,20 @@ impl Engine<'_> {
             }
         };
         Some(v)
+    }
+}
+
+/// The anchors in a float's material (for hypcap's float-top destinations).
+fn float_dests(list: &[LNode], out: &mut Vec<String>) {
+    for n in list {
+        match n {
+            LNode::Whatsit(w) => {
+                if let folio_layout::Whatsit::Dest { name } = &**w {
+                    out.push(name.clone());
+                }
+            }
+            LNode::HList(b) | LNode::VList(b) => float_dests(&b.list, out),
+            _ => {}
+        }
     }
 }

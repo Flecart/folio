@@ -16,6 +16,8 @@ pub(crate) struct TcbDef {
     template: Vec<NodeId>,
     /// `[init options]` of `\newtcolorbox`.
     init: Vec<NodeId>,
+    /// The default of the optional first argument.
+    default: Option<Vec<NodeId>>,
 }
 
 /// Package state kept by the builder.
@@ -24,6 +26,8 @@ pub(crate) struct BoxState {
     tcb: BTreeMap<String, TcbDef>,
     /// `\tcbset{..}` options, applied before each box's own.
     tcbset: Vec<Piece<NodeId>>,
+    /// pgfkeys styles (`name/.style={..}`, `.append style`), by name.
+    tcb_styles: BTreeMap<String, Vec<Piece<NodeId>>>,
     /// Depth of `subfigure`/`subtable` environments (their captions are sub-captions).
     pub(crate) in_sub: u32,
     /// The current float's own `\caption` has been numbered.
@@ -156,7 +160,18 @@ impl Builder<'_> {
                     Some(ArgValue::Nodes(n)) => n.clone(),
                     _ => Vec::new(),
                 };
-                self.boxes.tcb.insert(env, TcbDef { template, init });
+                let default = match args.get(3).map(|a| &a.value) {
+                    Some(ArgValue::Nodes(n)) => Some(n.clone()),
+                    _ => None,
+                };
+                self.boxes.tcb.insert(
+                    env,
+                    TcbDef {
+                        template,
+                        init,
+                        default,
+                    },
+                );
             }
             "tcbset" => {
                 let p = self.arg_pieces(args.first());
@@ -279,7 +294,21 @@ impl Builder<'_> {
             "adjustbox" => {
                 let keys = self.adjust_keys(e.args.first());
                 let mut body = Vec::new();
+                // collectbox's \ignorespaces .. \unskip: a space that follows silent
+                // definitions at the start is kept (the \ignorespaces stopped at them),
+                // a trailing one is removed (SPEC §5.8)
                 self.list(&e.body, &mut body);
+                let lead = body
+                    .iter()
+                    .take_while(|n| matches!(n, Node::Space | Node::ParBreak))
+                    .count();
+                body.drain(..lead);
+                if self.leading_space_after_definitions(&e.body) {
+                    body.insert(0, Node::ControlSpace);
+                }
+                while matches!(body.last(), Some(Node::Space | Node::ParBreak)) {
+                    body.pop();
+                }
                 out.push(Node::Box {
                     kind: BoxKind::Adjust(Box::new(keys)),
                     body,
@@ -329,8 +358,22 @@ impl Builder<'_> {
                 let Some(def) = self.boxes.tcb.get(name).cloned() else {
                     return false;
                 };
-                let args: Vec<Vec<Piece<NodeId>>> =
+                let mut args: Vec<Vec<Piece<NodeId>>> =
                     e.args.iter().map(|a| self.arg_pieces(Some(a))).collect();
+                // an omitted optional first argument takes the definition's default
+                if let Some(d) = &def.default {
+                    let given =
+                        matches!(e.args.first().map(|a| &a.value), Some(ArgValue::Nodes(_)));
+                    if !given {
+                        let mut p = Vec::new();
+                        self.kv_pieces(d, &mut p);
+                        if args.is_empty() {
+                            args.push(p);
+                        } else {
+                            args[0] = p;
+                        }
+                    }
+                }
                 let mut t = Vec::new();
                 self.kv_pieces(&def.template, &mut t);
                 let t = Self::kv_subst(t, &args);
@@ -340,6 +383,42 @@ impl Builder<'_> {
             }
         }
         true
+    }
+
+    /// The body starts (after spaces) with commands that typeset nothing and end in a
+    /// braced argument, followed by a space: TeX keeps that space.
+    fn leading_space_after_definitions(&self, ids: &[NodeId]) -> bool {
+        let mut seen = false;
+        for &id in ids {
+            match self.ast.kind(id) {
+                NodeKind::Space => {
+                    if seen {
+                        return true;
+                    }
+                }
+                NodeKind::Comment(_) => {}
+                NodeKind::Command(c) => {
+                    let silent = matches!(
+                        self.ast.str(c.name),
+                        "newcolumntype"
+                            | "setlength"
+                            | "addtolength"
+                            | "newcommand"
+                            | "renewcommand"
+                            | "providecommand"
+                            | "definecolor"
+                            | "colorlet"
+                            | "captionsetup"
+                    );
+                    if !silent {
+                        return false;
+                    }
+                    seen = true;
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     fn tcolorbox(
@@ -357,7 +436,7 @@ impl Builder<'_> {
                 all.extend(part);
             }
         }
-        let items = keyval::parse(all);
+        let items = self.tcb_expand(keyval::parse(all), 0);
         let mut b = tcb_defaults();
         let mut title: Option<Vec<Piece<NodeId>>> = None;
         let mut fonttitle: Vec<Piece<NodeId>> = Vec::new();
@@ -376,6 +455,44 @@ impl Builder<'_> {
         out.push(Node::TcBox(Box::new(b)));
     }
 
+    /// pgfkeys' style handlers: `name/.style={..}` (re)defines a style,
+    /// `name/.append style={..}` adds to it, other handlers (`.code`, `.store in`, ..)
+    /// are skipped, and a style used as a key is replaced by its keys with `#1` the
+    /// key's value (SPEC §5.8).
+    fn tcb_expand(&mut self, items: Vec<Item<NodeId>>, depth: u32) -> Vec<Item<NodeId>> {
+        let mut out = Vec::new();
+        for it in items {
+            if let Some((name, handler)) = it.key.split_once("/.") {
+                let name = name.trim().to_string();
+                let v = it.value.clone().unwrap_or_default();
+                match handler.trim() {
+                    "style" => {
+                        self.boxes.tcb_styles.insert(name, v);
+                    }
+                    "append style" => {
+                        let e = self.boxes.tcb_styles.entry(name).or_default();
+                        if !e.is_empty() {
+                            e.push(Piece::Text(",".into()));
+                        }
+                        e.extend(v);
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            if let Some(style) = self.boxes.tcb_styles.get(&it.key).cloned() {
+                if depth < 16 {
+                    let arg = it.value.clone().unwrap_or_default();
+                    let body = Self::kv_subst(style, &[arg]);
+                    out.extend(self.tcb_expand(keyval::parse(body), depth + 1));
+                }
+                continue;
+            }
+            out.push(it);
+        }
+        out
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn tcb_key(
         &mut self,
@@ -389,20 +506,52 @@ impl Builder<'_> {
         let v = it.value.clone().unwrap_or_default();
         let text = self.kv_text(&v);
         let len = || LengthExpr(text.clone());
+        let corners = |v: &str| -> [bool; 4] {
+            // NW, NE, SW, SE named by a `sharp corners`/`rounded corners` value
+            match v {
+                "northwest" => [true, false, false, false],
+                "northeast" => [false, true, false, false],
+                "southwest" => [false, false, true, false],
+                "southeast" => [false, false, false, true],
+                "north" => [true, true, false, false],
+                "south" => [false, false, true, true],
+                "east" => [false, true, false, true],
+                "west" => [true, false, true, false],
+                "downhill" => [true, false, false, true],
+                "uphill" => [false, true, true, false],
+                _ => [true; 4],
+            }
+        };
         match it.key.as_str() {
             "colback" => b.colback = text,
             "colframe" => b.colframe = text,
             "coltitle" => b.coltitle = text,
-            "colbacktitle" => b.colbacktitle = Some(text),
+            "colbacktitle" => {
+                b.colbacktitle = text;
+                b.title_filled = true;
+            }
+            "title filled" => b.title_filled = text != "false",
             "title" => *title = Some(v),
             "fonttitle" => *fonttitle = v,
             "fontupper" => *fontupper = v,
+            "before upper" | "before upper*" => fontupper.extend(v),
             "boxrule" => {
-                b.boxrule = len();
-                b.titlerule = None;
+                b.rules = [len(), len(), len(), len()];
+                b.titlerule = len();
             }
-            "titlerule" => b.titlerule = Some(len()),
+            "leftrule" => b.rules[0] = len(),
+            "rightrule" => b.rules[1] = len(),
+            "toprule" => b.rules[2] = len(),
+            "bottomrule" => b.rules[3] = len(),
+            "titlerule" => b.titlerule = len(),
             "arc" => b.arc = len(),
+            "outer arc" => b.outer_arc = Some(len()),
+            "auto outer arc" => b.outer_arc = None,
+            "sharpish corners" => {
+                b.arc = LengthExpr("0pt".into());
+                b.outer_arc = Some(LengthExpr("0pt".into()));
+            }
+            "size" => tcb_size(b, &text),
             "boxsep" => b.boxsep = len(),
             "left" => {
                 b.pad[0] = len();
@@ -444,9 +593,21 @@ impl Builder<'_> {
             }
             "width" => b.width = Some(len()),
             "sharp corners" => {
-                b.sharp = if text.is_empty() { "all".into() } else { text };
+                let c = corners(&text);
+                for k in 0..4 {
+                    if c[k] {
+                        b.rounded[k] = false;
+                    }
+                }
             }
-            "rounded corners" => b.sharp = String::new(),
+            "rounded corners" => {
+                let c = corners(&text);
+                for k in 0..4 {
+                    if c[k] {
+                        b.rounded[k] = true;
+                    }
+                }
+            }
             "breakable" => b.breakable = text != "false",
             "unbreakable" => b.breakable = false,
             "halign" | "halign upper" => b.center = text == "center",
@@ -460,7 +621,6 @@ impl Builder<'_> {
             | "parbox"
             | "autoparskip"
             | "noparskip"
-            | "sharpish corners"
             | "drop shadow"
             | "drop fuzzy shadow"
             | "shadow"
@@ -477,6 +637,9 @@ impl Builder<'_> {
             | "pad at break"
             | "pad at break*"
             | "segmentation style"
+            | "arc is curved"
+            | "interior hidden"
+            | "subtitle style"
             | "colbacklower"
             | "fontlower" => {}
             other => self.warn_once(
@@ -497,11 +660,12 @@ fn tcb_defaults() -> TcBox {
         colback: "black!5!white".into(),
         colframe: "black!75!white".into(),
         coltitle: "white".into(),
-        colbacktitle: None,
+        colbacktitle: "black!50!white".into(),
         coltext: None,
-        boxrule: l("0.5mm"),
-        titlerule: None,
+        rules: [l("0.5mm"), l("0.5mm"), l("0.5mm"), l("0.5mm")],
+        titlerule: l("0.5mm"),
         arc: l("1mm"),
+        outer_arc: None,
         boxsep: l("1mm"),
         pad: [l("4mm"), l("4mm"), l("2mm"), l("2mm")],
         pad_title: [l("4mm"), l("4mm"), l("0pt"), l("0pt")],
@@ -511,8 +675,33 @@ fn tcb_defaults() -> TcBox {
         ),
         balanced: true,
         width: None,
-        sharp: String::new(),
+        rounded: [true; 4],
+        title_filled: false,
         breakable: false,
         center: false,
     }
+}
+
+/// tcolorbox's `size=..` presets: rules, `boxsep`, `left`/`right`/`top`/`bottom`,
+/// `toptitle`/`bottomtitle` and the arcs.
+fn tcb_size(b: &mut TcBox, v: &str) {
+    let l = |s: &str| LengthExpr(s.to_string());
+    let (rule, sep, lr, tb, arc, outer): (&str, &str, &str, &str, &str, Option<&str>) = match v {
+        "title" => ("0.4mm", "1mm", "2mm", "0.25mm", "0.75mm", None),
+        "small" => ("0.3mm", "1mm", "1mm", "0pt", "0.5mm", None),
+        "fbox" => ("0.4pt", "3pt", "0pt", "0pt", "1pt", None),
+        "tight" => ("0.4pt", "0pt", "0pt", "0pt", "0pt", Some("0pt")),
+        "minimal" => ("0pt", "0pt", "0pt", "0pt", "0pt", Some("0pt")),
+        _ => ("0.5mm", "1mm", "4mm", "2mm", "1mm", None),
+    };
+    b.rules = [l(rule), l(rule), l(rule), l(rule)];
+    b.titlerule = l(rule);
+    b.boxsep = l(sep);
+    b.pad = [l(lr), l(lr), l(tb), l(tb)];
+    b.pad_title[0] = l(lr);
+    b.pad_title[1] = l(lr);
+    b.pad_title[2] = l("0pt");
+    b.pad_title[3] = l("0pt");
+    b.arc = l(arc);
+    b.outer_arc = outer.map(l);
 }

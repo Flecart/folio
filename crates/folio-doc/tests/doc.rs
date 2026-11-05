@@ -141,47 +141,106 @@ fn s9_pipeline_writes_a_pdf() {
     assert!(pdf.starts_with(b"%PDF"));
 }
 
-/// SPEC §9.4: `SyncTeX` points change nothing in the output, and every line of text gets a
-/// box tagged with the source byte of its first word.
-#[test]
-fn s9_4_synctex_points_leave_the_pdf_unchanged() {
-    let src = "\\documentclass{article}\\begin{document}\\section{Intro}\nFirst line of text\nsecond line with a \\emph{word}.\n\nNew paragraph\\footnote{note}.\\end{document}";
-    let pdf_and_sync = |sync: bool| {
-        let mut sm = SourceMap::new();
-        let f = sm.add_file("t.tex", src).unwrap();
-        let (ast, _) = folio_syntax::parse(&sm, f);
-        let mut sink = DiagSink::new();
-        let ex = folio_syntax::expand(&ast, &mut sink);
-        let opts = folio_doc::BuildOptions {
-            sync,
-            ..folio_doc::BuildOptions::default()
-        };
-        let doc = folio_doc::build(&ex.ast, opts, &mut sink);
-        let k = kpse();
-        let r = folio_doc::fixpoint(&doc, &ex.ast, &k, &folio_doc::LayoutOptions::default());
-        let pdf_opts = folio_pdf::PdfOptions {
-            creation_date: Some(0),
-            ..folio_pdf::PdfOptions::default()
-        };
-        folio_doc::write_pdf_synced(&doc, &r, &k, pdf_opts).unwrap()
-    };
-    let (off, sync_off) = pdf_and_sync(false);
-    let (on, sync_on) = pdf_and_sync(true);
-    assert_eq!(off, on, "the PDF must not depend on --synctex");
-    assert!(sync_off.iter().all(|p| p.boxes.is_empty()));
-    let boxes: Vec<_> = sync_on.iter().flat_map(|p| &p.boxes).collect();
-    let starts: Vec<u32> = boxes.iter().map(|b| b.source).collect();
-    let at = |w: &str| u32::try_from(src.find(w).unwrap()).unwrap();
-    // the heading, then the paragraph line by line (the first word of a paragraph that
-    // follows a heading has no preceding space and inherits the heading's point)
-    for w in ["Intro", "second", "New"] {
-        assert!(
-            boxes
-                .iter()
-                .any(|b| b.points.iter().any(|p| p.source == at(w))),
-            "no point for `{w}`: {starts:?}"
-        );
+/// All glyphs of a node list, glue as a space.
+fn glyph_text(list: &[folio_layout::Node], s: &mut String) {
+    use folio_layout::Node as L;
+    for n in list {
+        match n {
+            L::Glyph(g) => s.push(char::from(g.ch as u8)),
+            L::Ligature(l) => s.extend(l.orig.iter().map(|&c| char::from(c as u8))),
+            L::Glue(_) => s.push(' '),
+            L::HList(b) | L::VList(b) => glyph_text(&b.list, s),
+            _ => {}
+        }
     }
+}
+
+// SPEC §5.7: `\maketitle` without `\date` prints the build date (`BuildOptions::today`),
+// also in a document with a bibliography (regression: it printed January 1, 1970).
+#[test]
+fn s5_7_maketitle_date_is_the_build_date() {
+    let src = r"\documentclass{article}\title{T}\author{A}\begin{document}\maketitle
+Text \today.\bibliographystyle{plain}\bibliography{none}\end{document}";
+    let mut sm = SourceMap::new();
+    let f = sm.add_file("t.tex", src).unwrap();
+    let (ast, _) = folio_syntax::parse(&sm, f);
+    let mut sink = DiagSink::new();
+    let ex = folio_syntax::expand(&ast, &mut sink);
+    let opts = folio_doc::BuildOptions {
+        today: (2026, 11, 5),
+    };
+    let doc = folio_doc::build(&ex.ast, opts, &mut sink);
+    let k = kpse();
+    let r = folio_doc::fixpoint(&doc, &ex.ast, &k, &folio_doc::LayoutOptions::default());
+    let mut text = String::new();
+    for p in &r.laid.pages {
+        glyph_text(&p.content.list, &mut text);
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(text.matches("November 5, 2026").count(), 2, "{text}");
+    assert!(!text.contains("1970"), "{text}");
+}
+
+// SPEC §5.8 "Document files": `\includegraphics` without an extension tries pdfTeX's
+// extensions, in the document directories, the `\graphicspath` entries and the data
+// trees (regression: `example-image` was "not found").
+#[test]
+fn s5_8_includegraphics_extensions_and_graphicspath() {
+    let k = kpse();
+    if folio_testkit::require(
+        folio_layout::FileResolver::find(&k, "example-image.pdf", folio_layout::FileKind::Tex),
+        "example-image.pdf (mwe)",
+    )
+    .is_none()
+    {
+        return;
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus");
+    let (doc, ast, _) = build(
+        r"\documentclass{article}\usepackage{graphicx}\graphicspath{{fixtures/}}
+\begin{document}\includegraphics[width=1cm]{example-image}
+\includegraphics[width=1cm]{gray}\includegraphics[width=1cm,page=1,pagebox=mediabox]{figure}
+\end{document}",
+    );
+    let opts = folio_doc::LayoutOptions {
+        dirs: folio_doc::SearchDirs::single(root),
+    };
+    let r = folio_doc::fixpoint(&doc, &ast, &k, &opts);
+    let errs: Vec<String> = r.laid.diags.iter().map(|d| d.message.clone()).collect();
+    assert!(errs.is_empty(), "{errs:?}");
+    let names: Vec<String> = (0..r.laid.images.len())
+        .filter_map(|i| r.laid.images.path(folio_layout::ImageId(i)))
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["example-image.pdf", "gray.png", "figure.pdf"]);
+}
+
+// SPEC §8: with hyperref, `\ref` links to the heading's named destination
+// (`section.1`), footnote marks to `Hfootnote.1`, and the destinations are in the
+// catalog's name tree (regression: links went to the label's own position).
+#[test]
+fn s8_hyperref_named_destinations() {
+    let (doc, ast, _) = build(
+        r"\documentclass{article}\usepackage{hyperref}\begin{document}
+\section{Intro}\label{sec:a}Some text.\footnote{A note.}
+\newpage See Section~\ref{sec:a}.
+\end{document}",
+    );
+    let k = kpse();
+    let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());
+    let opts = folio_pdf::PdfOptions {
+        compress_level: 0,
+        ..folio_pdf::PdfOptions::default()
+    };
+    let pdf = folio_doc::write_pdf_with(&doc, &r, &k, opts).unwrap();
+    let t = String::from_utf8_lossy(&pdf);
+    assert!(t.contains("/A << /S /GoTo /D (section.1) >>"), "ref link");
+    assert!(
+        t.contains("/A << /S /GoTo /D (Hfootnote.1) >>"),
+        "footnote link"
+    );
+    assert!(t.contains("(section.1) ["), "named destination");
+    assert!(t.contains("(Hfootnote.1) ["), "footnote destination");
 }
 
 proptest! {

@@ -1,0 +1,11 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 73 text b9a9b25df42a034d
+  first "An ICML Paper"
+  last  "054"
+page 2 lines 58 text e8ddffb3f57d422d
+  first "A Running Title"
+  last  "109"
+diag Warning W0301 x1

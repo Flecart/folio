@@ -28,6 +28,8 @@ pub(crate) struct NatCfg {
     pub sort: bool,
     /// `compress` / `sort&compress`
     pub compress: bool,
+    /// Text after the separator's space (`IEEEtran`'s `[1], [2]`: `],` + space + `[`).
+    pub sep_after: String,
 }
 
 /// natbib's options processed in declaration order (`\ProcessOptions`), then the
@@ -38,6 +40,7 @@ pub(crate) fn natbib_config(
     author_year: bool,
 ) -> NatCfg {
     let mut c = NatCfg {
+        sep_after: String::new(),
         natbib: opts.is_some(),
         numbers: false,
         sup: false,
@@ -141,11 +144,17 @@ pub(crate) fn natbib_config(
 impl Engine<'_> {
     fn nat_cfg(&self) -> NatCfg {
         let s = &self.doc.settings;
-        natbib_config(
+        let mut c = natbib_config(
             s.packages.get("natbib").map(Vec::as_slice),
             s.bib.style.as_deref(),
             s.bib.author_year || s.bib.labels.is_empty(),
-        )
+        );
+        if !c.natbib && s.class_style.module == Some("IEEEtran") {
+            // IEEEtran's \@citess: every number in its own brackets, `[1], [2]`
+            c.sep = "],".into();
+            c.sep_after = "[".into();
+        }
+        c
     }
 
     fn label(&mut self, key: &str) -> Option<BibLabel> {
@@ -190,6 +199,12 @@ impl Engine<'_> {
     }
 
     /// A citation command (SPEC §7.1).
+    /// A part of a citation (names, year or number) linked to the entry of `key`, as
+    /// natbib does with hyperref: each part is its own link (SPEC §8).
+    fn cite_part(&mut self, key: &str, f: impl FnOnce(&mut Self)) {
+        self.linked(Some(format!("cite.{key}")), super::links::LinkKind::Cite, f);
+    }
+
     pub(crate) fn cite(
         &mut self,
         cmd: &str,
@@ -234,7 +249,7 @@ impl Engine<'_> {
                         space(self);
                     }
                     match l {
-                        Some(l) => self.short(l, star, cap),
+                        Some(l) => self.cite_part(&keys[i], |e| e.short(l, star, cap)),
                         None => self.missing_cite(),
                     }
                 }
@@ -250,7 +265,7 @@ impl Engine<'_> {
                         space(self);
                     }
                     match l {
-                        Some(l) => self.nodes(&l.year),
+                        Some(l) => self.cite_part(&keys[i], |e| e.nodes(&l.year)),
                         None => self.missing_cite(),
                     }
                 }
@@ -273,12 +288,12 @@ impl Engine<'_> {
                     if i == 0 {
                         pre_note(self);
                     }
-                    self.short(l, star, cap && i == 0);
+                    self.cite_part(&keys[i], |e| e.short(l, star, cap && i == 0));
                     self.tie();
                     if paren {
                         self.text(&cfg.open);
                     }
-                    self.nodes(&l.year);
+                    self.cite_part(&keys[i], |e| e.nodes(&l.year));
                     if i + 1 == labels.len() {
                         post_note(self);
                     }
@@ -298,10 +313,10 @@ impl Engine<'_> {
                         self.missing_cite();
                         continue;
                     };
-                    self.short(l, star, cap && i == 0);
+                    self.cite_part(&keys[i], |e| e.short(l, star, cap && i == 0));
                     self.tie();
                     self.text(&cfg.open);
-                    self.nodes(&l.num);
+                    self.cite_part(&keys[i], |e| e.nodes(&l.num));
                     if i + 1 == labels.len() {
                         post_note(self);
                     }
@@ -312,7 +327,8 @@ impl Engine<'_> {
                 // citep, citealp, citenum, parencite, ...
                 let brackets = base != "citealp" && base != "citenum";
                 if cfg.sup && brackets {
-                    self.cite_super(&labels);
+                    let k = keys.first().cloned().unwrap_or_default();
+                    self.cite_part(&k, |e| e.cite_super(&labels));
                     return;
                 }
                 if brackets {
@@ -320,7 +336,7 @@ impl Engine<'_> {
                 }
                 pre_note(self);
                 if (cfg.numbers || !cfg.natbib) && (cfg.sort || cfg.compress) {
-                    self.cite_numbers_sorted(&labels, &cfg);
+                    self.cite_numbers_sorted(&labels, keys, &cfg);
                     post_note(self);
                     if brackets {
                         self.text(&cfg.close);
@@ -342,8 +358,11 @@ impl Engine<'_> {
                         if i > 0 {
                             self.text(&cfg.sep);
                             space(self);
+                            if !cfg.sep_after.is_empty() {
+                                self.text(&cfg.sep_after);
+                            }
                         }
-                        self.nodes(&l.num);
+                        self.cite_part(&keys[i], |e| e.nodes(&l.num));
                         continue;
                     }
                     let sh = crate::tree::plain_text(&l.short);
@@ -351,17 +370,17 @@ impl Engine<'_> {
                         // natbib merges the years of one author: (Knuth, 1984, 1986)
                         self.text(&cfg.yysep);
                         space(self);
-                        self.nodes(&l.year);
+                        self.cite_part(&keys[i], |e| e.nodes(&l.year));
                         continue;
                     }
                     if i > 0 {
                         self.text(&cfg.sep);
                         space(self);
                     }
-                    self.short(l, star, cap && i == 0);
+                    self.cite_part(&keys[i], |e| e.short(l, star, cap && i == 0));
                     self.text(&cfg.aysep);
                     space(self);
-                    self.nodes(&l.year);
+                    self.cite_part(&keys[i], |e| e.nodes(&l.year));
                     prev_short = Some(sh);
                 }
                 post_note(self);
@@ -373,14 +392,15 @@ impl Engine<'_> {
     }
 
     /// natbib's `sort`/`compress`: numbers in order, runs of three or more as `1–3`.
-    fn cite_numbers_sorted(&mut self, labels: &[Option<BibLabel>], cfg: &NatCfg) {
-        let mut nums: Vec<(i64, Vec<Node>)> = Vec::new();
-        let mut other: Vec<Option<Vec<Node>>> = Vec::new();
-        for l in labels {
+    fn cite_numbers_sorted(&mut self, labels: &[Option<BibLabel>], keys: &[String], cfg: &NatCfg) {
+        // each number links to its entry; a range `1–3` links its two ends (natbib)
+        let mut nums: Vec<(i64, Vec<Node>, &str)> = Vec::new();
+        let mut other: Vec<Option<(Vec<Node>, &str)>> = Vec::new();
+        for (l, k) in labels.iter().zip(keys) {
             match l {
                 Some(l) => match crate::tree::plain_text(&l.num).trim().parse::<i64>() {
-                    Ok(n) => nums.push((n, l.num.clone())),
-                    Err(_) => other.push(Some(l.num.clone())),
+                    Ok(n) => nums.push((n, l.num.clone(), k.as_str())),
+                    Err(_) => other.push(Some((l.num.clone(), k.as_str()))),
                 },
                 None => other.push(None),
             }
@@ -388,7 +408,7 @@ impl Engine<'_> {
         if cfg.sort {
             nums.sort_by_key(|x| x.0);
         }
-        let mut parts: Vec<Vec<Node>> = Vec::new();
+        let mut parts: Vec<Vec<(Vec<Node>, Option<&str>)>> = Vec::new();
         let mut i = 0;
         while i < nums.len() {
             let mut j = i;
@@ -396,25 +416,36 @@ impl Engine<'_> {
                 j += 1;
             }
             if j >= i + 2 {
-                let mut p = nums[i].1.clone();
-                p.push(Node::Text("\u{2013}".into()));
-                p.extend(nums[j].1.iter().cloned());
-                parts.push(p);
+                parts.push(vec![
+                    (nums[i].1.clone(), Some(nums[i].2)),
+                    (vec![Node::Text("\u{2013}".into())], None),
+                    (nums[j].1.clone(), Some(nums[j].2)),
+                ]);
                 i = j + 1;
             } else {
-                parts.push(nums[i].1.clone());
+                parts.push(vec![(nums[i].1.clone(), Some(nums[i].2))]);
                 i += 1;
             }
         }
+        let others = other
+            .into_iter()
+            .map(|o| o.map(|(n, k)| vec![(n, Some(k))]));
         let mut first = true;
-        for p in parts.into_iter().map(Some).chain(other) {
+        for p in parts.into_iter().map(Some).chain(others) {
             if !first {
                 self.text(&cfg.sep);
                 self.space();
             }
             first = false;
             match p {
-                Some(p) => self.nodes(&p),
+                Some(p) => {
+                    for (n, k) in p {
+                        match k {
+                            Some(k) => self.cite_part(k, |e| e.nodes(&n)),
+                            None => self.nodes(&n),
+                        }
+                    }
+                }
                 None => self.missing_cite(),
             }
         }
@@ -487,6 +518,10 @@ impl Engine<'_> {
         };
         self.addvspace(top);
         self.push_state();
+        if let Some(sz) = self.doc.settings.class_style.bib_size {
+            // the class's bibliography size (IEEEtran \footnotesize, llncs \small)
+            self.font_decl(FontDecl::Size(sz));
+        }
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
         let em = self.em();

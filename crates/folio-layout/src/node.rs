@@ -21,7 +21,7 @@
 //! | `Whatsit::Marker` | document layer (an opaque [`MarkerId`] into its own table: page style, numbering, float and wrap instructions, leaders) | the creating document layer only (page builder, post-passes); ignored by layout and output |
 //! | `Whatsit::Save`/`SetMatrix`/`Restore` | document layer (graphicx, adjustbox) | PDF `q`/`cm`/`Q` |
 //! | `Whatsit::Color` | document layer (xcolor, colortbl, hyperref `colorlinks`) | PDF colour stack (SPEC §6.6) |
-//! | `Whatsit::Source` | document layer (`--synctex`: before words, a byte of the parsed source) | `SyncTeX` records of the PDF writer (SPEC §9.4); ignored by layout |
+//! | `Whatsit::Fill` | document layer (tcolorbox's frame and backgrounds; later `TikZ`) | PDF `q`, fill colour, path, `f`/`f*`, `Q` |
 //!
 //! Pairing invariants (the document layer guarantees them; the PDF writer
 //! tolerates violations without panicking):
@@ -336,13 +336,38 @@ pub enum Whatsit {
     },
     /// pdfTeX's `\pdfrestore` (PDF `Q`).
     Restore,
-    /// A `SyncTeX` point (SPEC §9.4): the material that follows comes from this byte of
-    /// the parsed source. Zero-width and ignored by layout; the PDF writer records its
-    /// position and that of the enclosing line.
-    Source(u32),
     /// An operation on the colour stack (SPEC §6.6), like pdfTeX's
     /// `\pdfcolorstack 0 push/pop/set`.
     Color(ColorOp),
+    /// A filled vector path at the current point (SPEC §6.1, §8), in its own colour:
+    /// what pgf's `\pgfusepath{fill}` writes through `\pdfliteral`. Layout ignores it
+    /// (zero size); the document layer reserves the room for it.
+    Fill(Box<FillPath>),
+}
+
+/// A filled path (`Whatsit::Fill`): PDF's `m`, `l`, `c`, `h` and `f`/`f*` operators.
+/// Coordinates are relative to the current point, x to the right and y upwards.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FillPath {
+    /// The fill colour; the colour stack is not changed.
+    pub color: Color,
+    /// The even-odd rule (`f*`) instead of nonzero winding (`f`).
+    pub even_odd: bool,
+    /// The subpaths.
+    pub segments: Vec<PathSeg>,
+}
+
+/// One segment of a [`FillPath`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathSeg {
+    /// `x y m`: start a subpath.
+    MoveTo(Scaled, Scaled),
+    /// `x y l`: a straight line.
+    LineTo(Scaled, Scaled),
+    /// `x1 y1 x2 y2 x3 y3 c`: a cubic Bézier curve with two control points.
+    CurveTo([(Scaled, Scaled); 3]),
+    /// `h`: close the subpath.
+    Close,
 }
 
 /// A colour in a PDF device colour space (SPEC §6.6). Components are

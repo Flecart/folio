@@ -18,13 +18,12 @@ Implementation: `xtask/src/conform/` (`mod.rs` runs the engines, caches and repo
 
 ## Pipeline per document
 
-1. **Oracle.** By default this is `../slimtex/target/release/slimtex`, which is
-   byte-identical to pdflatex 1.40.25. If slimtex isn't there, `pdflatex`/`pdftex` is
-   used. The oracle runs in `target/conform/work/<doc>/oracle/` with `tests/corpus/fixtures/`
+1. **Oracle.** TeX Live's `pdflatex` (`pdftex` for `fmt=pdftex` docs), from `/usr/bin`
+   or `PATH`, or from the directory of an explicit `--oracle .../pdflatex` (ADR-0011).
+   The oracle runs in `target/conform/work/<doc>/oracle/` with `tests/corpus/fixtures/`
    copied alongside. It is invoked as `-fmt=<fmt> -progname=<fmt> -interaction=nonstopmode`,
    `runs` times, with bibtex/biber/makeindex after the first run as the doc's `%!` header
-   says. This is the same header format as slimtex's `tests/compare.py`:
-   `%! fmt=pdflatex runs=2 bib=bibtex|biber index=makeindex expect_fail=1 stress=1`.
+   says (`%! fmt=pdflatex runs=2 bib=bibtex|biber index=makeindex expect_fail=1 stress=1`).
    The environment is deterministic: `SOURCE_DATE_EPOCH=0 FORCE_SOURCE_DATE=1 TZ=UTC
    LC_ALL=C.UTF-8`, with the `TEXINPUTS` family unset.
 2. **Candidate.** `folio <doc>.tex` runs in `target/conform/work/<doc>/cand/`, in the
@@ -95,8 +94,7 @@ The `oracle s` column shows the oracle time, with a `c` suffix when it came from
 
 After the quality checks, a perf phase (`xtask/src/conform/perf.rs`) builds every doc
 `--perf-runs` times (default 3) with the **reference**, the real TeX Live
-`/usr/bin/pdflatex` (`pdftex` for `fmt=pdftex` docs). It never uses slimtex here, because
-slimtex is a separate engine; slimtex stays the oracle for the correctness checks. The
+`/usr/bin/pdflatex` (`pdftex` for `fmt=pdftex` docs), the same engine as the oracle. The
 **candidate** gets the same number of runs. The runs are fresh and uncached, one doc at a
 time, so runs don't compete for cores.
 
@@ -107,7 +105,7 @@ time, so runs don't compete for cores.
 - **Peak RSS.** `ru_maxrss` from `wait4`, via GNU `/usr/bin/time -f %M`. The build's peak
   is the max over its processes, and the median over runs is reported. Linux carries
   `ru_maxrss` across `execve`, so forking directly from xtask could report xtask's own
-  size (the slimtex bench.py pitfall). `/usr/bin/time` is a ~1 MB process that does the
+  size. `/usr/bin/time` is a ~1 MB process that does the
   fork/exec itself. Its floor is measured on `/bin/true` at startup and printed as
   `rss floor` (1.1 MB on croco). Without GNU time, RSS shows `-`.
 - **Table.** Per doc: ref s, cand s, speedup (ref/cand), ref MB, cand MB, ratio
@@ -117,8 +115,8 @@ time, so runs don't compete for cores.
   candidate doesn't build are marked `*` and left out of the aggregates, because timing
   a binary that does nothing is meaningless.
 - The numbers go into report.json and into the history line as `perf`.
-- `--self-test --perf-only` measures slimtex against pdflatex. That's a sanity check:
-  slimtex is about 1.5x faster at about 2.3x the RSS.
+- `--self-test --perf-only` measures pdflatex against itself (a sanity check of the
+  meter).
 
 ## History
 
@@ -126,7 +124,8 @@ A full-corpus run (no doc filter, stress docs and visual check included, default
 candidate, not `--self-test`) appends one JSON line to `tests/conformance/history.jsonl`:
 
 ```json
-{"ts":"2026-11-05T11:20:00Z","git":"abc1234-dirty","oracle":"slimtex",
+{"ts":"2026-11-05T11:20:00Z","git":"abc1234-dirty","oracle":"pdflatex",
+ "oracle_version":"pdfTeX 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian)",
  "candidate":"target/release/folio","candidate_present":true,
  "subset":false,"docs":28,"levels":{"A":0,"B":0,"C":0,"F":28,"-":0},
  "thresholds":{"text":0.98,"ssim":0.95},"wall_secs":7.6,"grades":{"01_plain_hello":"F",...},
@@ -135,8 +134,14 @@ candidate, not `--self-test`) appends one JSON line to `tests/conformance/histor
          "docs":{"04_amsmath":{"ref_s":1.187,"ref_rss_kb":69760,"cand_s":0.004,"cand_rss_kb":1920,"cand_valid":false},...}}}
 ```
 
-Every line also carries `"slimtex"`: the slimtex commit resolved from `Cargo.lock`
-(ADR-0004), or `path:<sha>[-dirty]` when the local `[patch]` override is active.
+Lines before 0.1.0-alpha.2 carry `"oracle":"slimtex"` and `"slimtex"`, the slimtex commit
+of that build (ADR-0004, superseded by ADR-0011): slimtex was byte-identical to pdflatex
+1.40.25, so those grades compare with the new ones.
+
+**Links** (informational, not graded): every line also has `"links"`, per document the
+number of link annotations in the oracle's and folio's PDF, how many named destinations
+both link to, and on how many of those the target page is the same (mupdf's
+`resolveLinkDestination`). The run prints the totals.
 
 Records must be reproducible, so recording needs a clean folio tree (`history.jsonl`
 itself is ignored by the check). An explicit `--record` on a dirty tree is refused before
@@ -153,8 +158,8 @@ numbers. The full per-check report of the latest run is in `target/conform/repor
 
 ## Corpus
 
-`tests/corpus/` is a copy of slimtex's corpus: 28 docs plus `fixtures/`, as of
-2026-11-05. `01_plain_hello` and `02_plain_tables_math` are plain TeX (`fmt=pdftex`).
+`tests/corpus/` holds 28 docs plus `fixtures/` (written for the sibling project slimtex
+and copied on 2026-11-05). `01_plain_hello` and `02_plain_tables_math` are plain TeX (`fmt=pdftex`).
 These are outside folio's scope as a LaTeX-document compiler (SPEC §0), but they are
 graded like any other doc. `27_errors` is `expect_fail`. `99_stress` (`stress=1`, about
 100 pages) is skipped with `--no-stress`.
