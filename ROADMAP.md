@@ -93,6 +93,10 @@ Gaps, by priority:
   ~/slimtex/bench/BASELINE.md).
 
 ## Session log
+- **2026-11-05:** P5a–e all committed (ca78744, 02b54cf, d88e6bc, 05ed4ea, 7ad2c10).
+  - **Paper:** compiles natively by default, 51 pages (ref 49), word similarity 0.911, a font set identical to pdflatex's, 0 undefined citations. 0.91 s / 92 MB vs 12.4 s / 100 MB per pdflatex run (42 s for the full build).
+  - **Corpus:** A 12 / B 2 / C 14, geomean 22.5x.
+  - **Launched:** P5f (paper fidelity), maintainability wave 1 infra (R4/R5/R8/R9/R10 plus making ci green), and wave 1 doc refactors (R1/R2/R6/R7).
 - **2026-11-05:** Maintainability review (two reviewers) written up as docs/MAINTAINABILITY.md (waves 1–3) and ADR-0004..0009. Wave 1 starts after P5c/d/e land. The IR exhaustive-match fix and `LinkTarget` were handed to P5d immediately. Slimtex rustfmt churn (from `cargo fmt --all` over path deps) was stashed in slimtex as stash@{0}.
 - **2026-11-05:** P3 committed (8adf973).
   - Corpus: A 10, ≥B 13/28; geomean 10.8x faster than pdflatex; geomean RSS ratio 0.22.
