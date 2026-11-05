@@ -1,6 +1,8 @@
-# folio: orientation for new sessions
+# folio: orientation for agents and new sessions (AGENTS.md)
 
 folio is a spec-first LaTeX-*document* compiler in Rust. It compiles real papers to PDF in a single invocation: one run, no `.aux` round-trips, no external bibtex. It is about 10–20x faster than pdflatex and needs no TeX Live, because it ships its own data tree. It has best-effort compatibility with the LaTeX authoring language, and **its own consistent semantics**; it is not a TeX emulator.
+
+This file follows the AGENTS.md convention, so any coding agent reads it. Keep it current when you change the layout of the code or the rules.
 
 Read these in order before changing anything substantial:
 1. `ROADMAP.md`: phases, the decisions log, and the **session log** (newest first). The session log tells you what is in flight.
