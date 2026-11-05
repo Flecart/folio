@@ -125,6 +125,20 @@ pub enum GlueKind {
     Space,
     /// `\splittopskip` glue.
     SplitTopSkip,
+    /// `\thinmuskip` between math atoms.
+    ThinMuSkip,
+    /// `\medmuskip` between math atoms.
+    MedMuSkip,
+    /// `\thickmuskip` between math atoms.
+    ThickMuSkip,
+    /// `\abovedisplayskip`.
+    AboveDisplaySkip,
+    /// `\belowdisplayskip`.
+    BelowDisplaySkip,
+    /// `\abovedisplayshortskip`.
+    AboveDisplayShortSkip,
+    /// `\belowdisplayshortskip`.
+    BelowDisplayShortSkip,
 }
 
 /// A glue item.

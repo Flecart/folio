@@ -327,6 +327,41 @@ punct, inner). It covers fractions, radicals, scripts, `\left..\right`, `\middle
 accents, operators with limits, matrices, `cases`, and the amsmath display environments
 (`equation`, `align`, `gather`, `multline`, `split`, `aligned`, the `*` variants),
 `\tag`, `\notag`, `\intertext`. `$$..$$` is accepted as `\[..\]` and gives a warning.
+Normative details (implemented by `folio-math`):
+- A formula is translated into TeX's noads as LaTeX's definitions would build them: the
+  kernel's `fontmath.ltx` and, when loaded, `amsmath.sty`, `amsopn.sty`, `amstext.sty`,
+  `amsbsy.sty`, `amsfonts.sty`/`amssymb.sty` and mathtools' colon relations. In
+  particular a braced group is an ord atom whose nucleus is the group, simplified to the
+  inner character when it holds a single scriptless ord (TeX §1186); `\frac` is
+  `{\begingroup#1\endgroup\over#2}`; `\genfrac`, `\binom`, `\dfrac`, `\tfrac` and `\cfrac`
+  follow amsmath's pdfTeX definitions; operator names are `\mathop{\kern0pt\operator@font
+  ..}` with amsopn's limits conventions (`\int` has `\nolimits`, `\sum` and `\lim`
+  `\displaylimits`); `\big`..`\Bigg` are amsmath's `\bBigg@` (1, 1.5, 2, 2.5 ×
+  `\big@size`); `\dots` looks at the next item as amsmath's `\mdots@@` does; `\text` is
+  typeset by the document layer at the size of the style (amstext's `\mathchoice`);
+  `\phantom`, `\smash`, `\sqrt[n]`, nested accents, `\pmb`, `\boldsymbol`,
+  `\overrightarrow`, `\xrightarrow`, `\overbrace`, `\cong`, `\notin` and `\vdots` build the
+  boxes of their LaTeX definitions in the style in effect (`\mathpalette`).
+- Mathcodes and delcodes are the `\DeclareMathSymbol`/`\DeclareMathDelimiter`/
+  `\DeclareMathAccent`/`\DeclareMathRadical` values of those files (generated tables);
+  class-7 characters take the family of `\mathrm`, `\mathbf`, ... when one is active.
+- Arrays (`matrix` and its delimited variants, `cases`, `array`, `smallmatrix`,
+  `\substack`, `aligned`, `alignedat`, `gathered`, `split`) are `\halign`s in a
+  `\vcenter`: column widths are the widest entries, LaTeX's `\@arstrut` (scaled by
+  `\arraystretch`; 1.2 for `cases`) or amsmath's `\strut@` sets minimum row sizes,
+  interline glue follows each environment's `\baselineskip`/`\lineskip` settings
+  (`\openup\jot` for the amsmath ones).
+- Displays follow TeX's `after_math` (§1199–§1206): centering, the equation number on
+  the same line or (if the formula is too wide, after squeezing its shrink) on its own
+  line, `\abovedisplayskip`/`\belowdisplayskip` or the short skips by
+  `\predisplaysize`, `\predisplaypenalty`/`\postdisplaypenalty`, and baseline-skip
+  glue relative to the line before. `equation` holding a `split` is amsmath's
+  `\gather@split`. `align`, `flalign`, `alignat`, `gather` and `multline` follow
+  amsmath's `\measure@`/`\calc@shift@align`/`\place@tag`, `\gather@` and `\multline@`:
+  column pairs `rl`, `\eqnshift@` and `\alignsep@` from the free width, tags `\llap`ped
+  at the right margin or moved to their own line when they do not fit, rows with
+  `\openup\jot` interline glue and `\interdisplaylinepenalty` (10000). The document layer
+  supplies the equation numbers as boxes and `\intertext` paragraphs.
 
 **§5.7 Classes.** `article`, `report`, `book`, `amsart`, `beamer` (phase 3), and `memoir`
 (best effort) are *native class modules*. They provide the size tables, the sectioning
@@ -441,7 +476,41 @@ malformed TFM is an error, never a crash. Fonts are found with kpathsea rules.
 
 **§6.5 Math layout** follows TeX's Appendix G rules (TeXbook ch. 17–18 and App. G), using
 the font parameters (`\fontdimen` of the symbol and extension fonts). This is a
-specification we adopt verbatim, because it is well defined.
+specification we adopt verbatim, because it is well defined. Normative details:
+- The algorithm is `mlist_to_hlist`, TeX: The Program §719–§767, with eTeX's `\middle`:
+  `clean_box` with the trivial-box simplification, `fetch`, `make_ord` (lig/kern
+  between adjacent characters of one family), `make_op` (display successors, italic
+  correction, axis centering, limits per §750–§751), `make_scripts` (`sup1`–`sup3`,
+  `sub1`, `sub2`, `sup_drop`, `sub_drop`, `\scriptspace`, the 4θ gap rule),
+  `make_fraction` (`num1`–`num3`, `denom1`/`denom2`, `delim1`/`delim2`, clearances 3θ/7θ
+  or θ/3θ), `make_radical` (clearance θ+|x|/4 in display, θ+θ/4 otherwise), `make_over`,
+  `make_under`, `make_vcenter`, `make_math_accent` (skew from the `\skewchar` kern,
+  successor accents up to the nucleus width), `var_delimiter` (variants through the
+  charlists of the small then the large family, scriptscript to text size, extensible
+  recipes built bottom up), `make_left_right` with `\delimiterfactor` 901 and
+  `\delimitershortfall` 5pt, and the second pass with TeX's 8×8 spacing table
+  (`\thinmuskip` 3mu, `\medmuskip` 4mu plus 2mu minus 4mu, `\thickmuskip` 5mu plus 5mu,
+  conditional entries only below script style), `\binoppenalty` 700 and `\relpenalty`
+  500 in paragraph math. Arithmetic is TeX's: `half`, `x_over_n`, `xn_over_d`,
+  `nx_plus_y` and `math_glue`'s mu conversion with `\mu` = `math_quad`/18.
+- Families are LaTeX's: `operators` (cmr), `letters` (cmmi, `\skewchar` 127), `symbols`
+  (cmsy, `\skewchar` 48), `largesymbols` (cmex: `sfixed*cmex10`, or cmex7–10 by size when
+  amsfonts is loaded), `AMSa`/`AMSb` (msam/msbm), and the alphabets cmbx, cmti, cmss,
+  cmtt, eufm, cmmib/cmbsy (bold math). Text/script/scriptscript sizes are
+  `\DeclareMathSizes` (10/7/5pt for `10pt`, 10.95/8/6pt for `11pt`, 12/8/6pt for `12pt`),
+  and each family's TFM per size is taken from its `.fd` file.
+- Leaders inside math (arrow fills, `\overbrace`) are expanded into the boxes and rules
+  that `hlist_out` would place (§626–§628), since the layout IR has no leaders (D-017).
+- Validation: `crates/folio-math/tests/oracle.rs` compares glyph and rule positions and
+  box sizes with pdflatex's `\showbox` output (stored, so the test needs no TeX). On its
+  203 formulas (10/11/12pt; every construct above, and every formula of the corpus
+  outside the plain-TeX, expl3, tikz and stress documents) all 203 match to the scaled
+  point. On its 29 displays (`equation` with numbers, `\tag`, squeezing and own-line
+  numbers, `split`, `cases`, matrices; `align`, `align*`, `flalign`, `alignat`, `gather`,
+  `multline` with tags moved to their own line; the corpus's amsmath displays) all 29
+  match exactly. The test fails if either agreement drops below 100%. Not covered:
+  `fleqn`, `leqno` in `align` (tags are placed at the left margin without amsmath's
+  own-line shifting), `\intertext` paragraphs (typeset by the document layer).
 
 ---
 

@@ -1,0 +1,49 @@
+---
+source: crates/folio-math/tests/snapshots_math.rs
+expression: dump
+---
+\hbox(16.51393+12.79865)x48.75697
+.\mathon
+.\vbox(16.51393+12.79865)x14.44447
+..\kern1.0
+..\hbox(3.01389+0.0)x14.44447, glue set 4.75058fil
+...\glue 0.0 plus 1.0fil minus 1.0fil
+...\cmmi7 n
+...\glue 0.0 plus 1.0fil minus 1.0fil
+..\kern1.99998
+..\hbox(10.50006+5.50006)x14.44447
+...\hbox(1.0+15.00012)x14.44447, shifted -9.50006
+....\cmex10 X
+..\kern1.66666
+..\hbox(4.63193+0.0)x14.44447, glue set 0.74507fil
+...\glue 0.0 plus 1.0fil minus 1.0fil
+...\cmmi7 i
+...\cmr7 =
+...\cmr7 1
+...\glue 0.0 plus 1.0fil minus 1.0fil
+..\kern1.0
+.\glue(\thinmuskip) 1.66663
+.\hbox(0.0+22.22246)x5.55557, shifted -13.61122
+..\cmex10 Z
+.\vbox(24.76135+0.0)x8.93057, shifted 9.11122
+..\hbox(4.51111+0.0)x4.48613, shifted 4.44444
+...\cmr7 1
+..\kern15.73914
+..\hbox(4.51111+0.0)x4.48613
+...\cmr7 0
+.\glue(\thinmuskip) 1.66663
+.\vbox(6.94444+7.17776)x16.4931
+..\hbox(6.94444+0.0)x16.4931, glue set 1.3021fil
+...\glue 0.0 plus 1.0fil minus 1.0fil
+...\kern 0.0
+...\cmr10 l
+...\cmr10 i
+...\cmr10 m
+...\glue 0.0 plus 1.0fil minus 1.0fil
+..\kern1.66666
+..\hbox(4.51111+0.0)x16.4931
+...\cmmi7 x
+...\cmsy7 !
+...\cmr7 0
+..\kern1.0
+.\mathoff

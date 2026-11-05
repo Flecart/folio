@@ -1,0 +1,32 @@
+---
+source: crates/folio-math/tests/snapshots_math.rs
+expression: dump
+---
+\hbox(9.57779+2.8223)x42.7964
+.\mathon
+.\kern 0.0
+.\kern 2.77771
+.\hbox(3.22221+0.0)x3.40283, shifted -4.05333
+..\cmr5 3
+.\kern -5.55542
+.\kern 0.0
+.\hbox(9.57779+2.8223)x42.17128
+..\hbox(9.57779+2.8223)x42.17128
+...\hbox(0.39998+11.60013)x10.00002, shifted -8.77783
+....\cmex10 p
+...\vbox(9.57779+1.94444)x32.17126
+....\kern0.39998
+....\rule(0.39998+0.0)x*
+....\kern1.37784
+....\hbox(7.4+1.94444)x32.17126
+.....\cmmi10 x
+.....\hbox(4.51111+0.0)x4.48613, shifted -2.88889
+......\cmr7 2
+.....\glue(\medmuskip) 2.22217 plus 1.11108pt minus 2.22217pt
+.....\cmr10 +
+.....\glue(\medmuskip) 2.22217 plus 1.11108pt minus 2.22217pt
+.....\cmmi10 y
+.....\kern0.35878
+.....\hbox(4.51111+0.0)x4.48613, shifted -2.88889
+......\cmr7 2
+.\mathoff

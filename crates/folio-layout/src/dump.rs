@@ -131,6 +131,13 @@ fn write_node(s: &mut String, n: &Node, fonts: &FontStore, depth: usize) {
                         GlueKind::TopSkip => "(\\topskip)",
                         GlueKind::ParFillSkip => "(\\parfillskip)",
                         GlueKind::SplitTopSkip => "(\\splittopskip)",
+                        GlueKind::ThinMuSkip => "(\\thinmuskip)",
+                        GlueKind::MedMuSkip => "(\\medmuskip)",
+                        GlueKind::ThickMuSkip => "(\\thickmuskip)",
+                        GlueKind::AboveDisplaySkip => "(\\abovedisplayskip)",
+                        GlueKind::BelowDisplaySkip => "(\\belowdisplayskip)",
+                        GlueKind::AboveDisplayShortSkip => "(\\abovedisplayshortskip)",
+                        GlueKind::BelowDisplayShortSkip => "(\\belowdisplayshortskip)",
                     };
                     let _ = write!(s, "\\glue{} {}", name, g.spec);
                 }

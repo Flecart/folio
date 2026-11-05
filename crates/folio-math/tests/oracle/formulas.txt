@@ -1,0 +1,221 @@
+# Oracle corpus for SPEC §6.5 (tests/oracle.rs). One formula per line:
+#   <id> <style> <latex>
+# style: t = \hbox{$..$}, d = \hbox{$\displaystyle ..$}. Lines `@size 11` switch the class
+# size (10, 11, 12) for the lines that follow. Rule numbers refer to TeXbook Appendix G.
+@size 10
+ord_x t x
+bin_xy t x+y
+rel_ab t a=b
+r18_sup t x^2
+r18_sub t x_i
+r18_subsup t x_i^2
+r18_supgroup t x^{2y}
+r18_exp t e^{-x^2}
+r18_prime t f'(x)
+r18_primes t f''
+r18_nested t a_{i_1}^{n_2}
+r18_tower t a^{b^{c}}
+r15_frac t \frac{a}{b}
+r15_frac_d d \frac{1}{2}+\frac{x+y}{z}
+r15_dtfrac t \dfrac{a}{b}+\tfrac{c}{d}
+r15_binom t \binom{n}{k}
+r15_binom_d d \binom{n}{k}
+r15_over t {a \over b}+{a \atop b}+{n \choose k}
+r15_genfrac t \genfrac{[}{]}{0pt}{}{a}{b}
+r15_nested_d d \frac{\frac{a}{b}}{\frac{c}{d}}
+r11_sqrt t \sqrt{x}
+r11_sqrt2 t \sqrt{x^2+y^2}
+r11_root t \sqrt[3]{x}
+r11_sqrt_d d \sqrt{\frac{a}{b}}
+r11_sqrt_big d \sqrt{\frac{\frac{a}{b}}{\frac{c}{d}}}
+r19_paren t \left( x \right)
+r19_bracket_d d \left[ \frac{a}{b} \right]
+r19_brace d \left\{ \sum_i x_i \right\}
+r19_ext_d d \left( \frac{\frac{a}{b}}{\frac{c}{d}} \right)
+r19_middle t \left\langle x \middle| y \right\rangle
+r19_big t \big( \Big( \bigg( \Bigg(
+r19_bigl t \bigl( x \bigr)
+r19_norm_d d \left\lVert \sum_{i=1}^n \alpha_i v_i \right\rVert_2
+r13_sum t \sum_{i=1}^n i
+r13_sum_d d \sum_{i=1}^n i
+r13_int t \int_0^\infty f(x)\,dx
+r13_int_d d \int_0^\infty f(x)\,dx
+r13_lim_d d \prod_{k} \lim_{n\to\infty} a_n
+r13_limits_d d \sum\nolimits_i x + \int\limits_a^b y
+r13_oint d \oint_{\partial\Omega}\omega
+r12_accents t \hat{x} \tilde{y} \bar{z} \vec{v} \dot{a} \ddot{b}
+r12_accent_cap t \hat{A}+\check{B}+\acute{e}
+r12_wide t \widehat{xyz}+\widetilde{ab}
+r12_accent_scripts t \hat{x}^2+\bar{y}_1
+r9_overline t \overline{x+y}
+r10_underline t \underline{z}
+r6_atoms t \mathop{x} \mathbin{+} \mathrel{=} \mathord{+}
+r5_bins t a \cdot b \times c \pm d - -e
+greek t \alpha\beta\gamma\Gamma\Delta\varepsilon\phi
+r20_spacing t a+b=c,d;e:f
+r20_script_spacing t x^{a+b=c}
+text t x \text{ if } x>0
+text_script t x_{\text{max}}
+opname t \operatorname{tr}(A)+\sin x+\log x
+opname_max_d d \max_i x_i + \det A
+alphabets t \mathrm{d}x+\mathbf{v}+\mathit{fi}+\mathsf{A}+\mathtt{x}
+alphabets2 t \mathcal{L}+\mathbb{R}+\mathfrak{g}
+styles t \displaystyle \frac ab \textstyle \frac ab \scriptstyle \frac ab
+phantom t \phantom{x}y+\hphantom{xx}z+\vphantom{\int} a
+smash t \smash{\int} x
+spaces t a\,b\:c\;d\!e\quad f\qquad g
+pmatrix t \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+bmatrix t \begin{bmatrix}1&2&3\\4&5&6\end{bmatrix}
+vmatrix t \begin{vmatrix}a&b\\c&d\end{vmatrix}
+Vmatrix t \begin{Vmatrix}a\end{Vmatrix}
+matrix t \begin{matrix}x&y\\z&w\end{matrix}
+cases t \begin{cases} x & x>0 \\ -x & \text{otherwise} \end{cases}
+smallmatrix t \begin{smallmatrix} a&b\\c&d \end{smallmatrix}
+rels t a\leq b \geq c \neq d \in e \subset f \subseteq g
+notin t x\notin A
+arrows t a\to b \mapsto c \longrightarrow d \Rightarrow e \iff f
+dots t a_1,\ldots,a_n + b_1+\cdots+b_n
+vdots t \vdots \ddots
+mod t x \bmod y = a \pmod{p}
+angle t \langle a, b \rangle
+floor t \lfloor x \rfloor + \lceil y \rceil
+bars t |x|+\|y\|
+overbrace d \overbrace{a+b}^{n} + \underbrace{x+y}_{2}
+overset t \overset{\text{def}}{=} \stackrel{?}{=} \underset{x}{\mathrm{min}}
+substack d \sum_{\substack{i<n\\j<m}} a_{ij}
+boxed t \boxed{x=1}
+cong t a\cong b \doteq c
+aligned t \begin{aligned} a &= b \\ c &= d \end{aligned}
+amssymb t a\lesssim b \gtrapprox c \varnothing \mathbb{N} \curlyvee \boxtimes
+maxwell t \nabla\cdot\mathbf{E} = \frac{\rho}{\varepsilon_0}
+euler t e^{i\pi}+1=0
+zeta_d d \zeta(s)=\sum_{n=1}^{\infty}\frac{1}{n^s}=\prod_{p}\frac{1}{1-p^{-s}}
+lim_d d \lim_{n\to\infty}\Bigl(1+\frac1n\Bigr)^n=e
+gauss_d d \int_{-\infty}^{\infty} e^{-(x^2+y^2)}\,dx\,dy
+quadratic_d d x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+ligature t \mathrm{ff}+\mathit{fi}
+kern_ord t \mathrm{AV}+\mathit{Te}
+nested_scripts t \sum_{i=1}^{n^2} x_{i}^{2}
+cramped_d d \sqrt{x^2}+\overline{y^2}
+subsup_big d \Bigl( x \Bigr)_a^b
+inner t \left( a \right) \left( b \right)
+@size 11
+size11_frac t \frac{a}{b}+x^2
+size11_sum_d d \sum_{i=1}^n \frac{1}{i}
+@size 12
+size12_frac t \frac{a}{b}+x_i^2
+size12_root d \sqrt[n]{\frac{x}{y}}
+# ---- second batch: edge cases -------------------------------------------------------
+@size 10
+r19_nested d \left( a + \left[ b \over c \right] \right)
+r19_null t \left. \frac{dy}{dx} \right|_{x=0}
+r19_middles t \left\{ x \middle| x > 0 \middle| y \right\}
+r19_bigm t a \bigm| b \Bigm\| c
+r19_scripts t \left( x \right)^2_i
+r19_matrix_d d \left( \begin{matrix} a & b \\ c & d \end{matrix} \right)
+r19_Bigg t \Bigg\langle \bigg\lfloor x \bigg\rfloor \Bigg\rangle
+r13_coprod_d d \coprod_{i} \bigcup_{j=1}^{m} \bigoplus_k
+r13_iint t \iint_D f + \iiint g
+r13_limsup_d d \limsup_{n\to\infty} a_n + \liminf_n b_n
+r13_opstar_d d \operatorname*{arg\,max}_{x} f(x)
+r13_sumlimits t \sum\limits_{i=1}^{n} i
+r13_res_d d \mathop{\mathrm{Res}}_{z=0} f
+r11_sqrt_scripts t \sqrt{x}^2 + \sqrt{y}_1
+r11_root_n d \sqrt[n+1]{a+b}
+r11_sqrt_script t x^{\sqrt{y}}
+r12_nested_accent t \hat{\bar{x}}
+r12_vec_cap t \vec{A} + \dot{\imath} + \mathring{a} + \breve{u}
+r12_acc_group t {\hat x}^2
+r15_frac_script t x^{\frac{1}{2}} + y_{\frac ab}
+r15_dbinom t \dbinom{n}{k}+\tbinom{n}{k}
+r15_brack t {n \brack k} + {n \brace k}
+r15_above t {a \above 2pt b}
+r15_empty t \frac{}{} + x^{}
+r15_cfrac d \cfrac{1}{1+\cfrac{1}{x}}
+r18_prime_sub t f'_1 + f_1' + g'''
+r18_script_text t x_{\text{min}}^{\text{max}}
+r20_nonscript t x_{a\nonscript\;b}+a\nonscript\;b
+r20_quad_script t x_{a\quad b}
+punct t f\colon A\to B, a\mid b, \lvert x\rvert
+numbers t 3.14 + 2{,}5
+mathbf_greek t \mathbf{\alpha} + \mathbf{\Gamma} + \mathit{\Gamma} + \mathrm{\Omega}
+symbols t \hbar + \ell + \Re + \partial + \infty + \nabla + \forall + \exists
+not t a \not\subset b \not= c
+mathchoice t \mathchoice{D}{T}{S}{SS} x^{\mathchoice{D}{T}{S}{SS}}
+kerns t a\kern-3pt b\mkern18mu c\hspace{1cm}d\mspace{4mu}e
+array t \begin{array}{cc} a & b \\ c & d \end{array}
+array_lr t \left[\begin{array}{lr} 1 & 22 \\ 333 & 4 \end{array}\right]
+cases_d d f(x)=\begin{cases} 1 & x\in\mathbb{Q} \\ 0 & \text{else} \end{cases}
+gathered t \begin{gathered} a=b \\ c+d=e \end{gathered}
+alignedat t \begin{alignedat}{2} a &= b &\quad c &= d \\ e &= f & g &= h \end{alignedat}
+underset_text d \underset{\text{min}}{\arg} f
+phantom_sup t x^{\phantom{2}} + \smash[b]{y_p} + \smash[t]{y^p}
+boldsymbol t \boldsymbol{\alpha} + \boldsymbol{x} + \pmb{\beta}
+xarrows t a \leftarrow b \Leftrightarrow c \hookrightarrow d \longmapsto e
+dotsc t 1,2,\dots,n \quad x_1+\dots+x_n
+lr_spacing t a+\left(b\right)+c
+specials t \#\%\&+\$
+empty_group t {}+{}_2 + {}^{3}
+@size 12
+size12_matrix t \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+size12_cases d \begin{cases} x \\ y \end{cases}
+@size 11
+size11_big t \big( \Big( \bigg( \Bigg( \Bigg)
+size11_op_d d \int_0^1 \prod_{i} x_i
+# ---- third batch: harder constructs -------------------------------------------------
+@size 10
+overrightarrow t \overrightarrow{AB} + \overleftarrow{x}
+xrightarrow t a \xrightarrow{f} b \xleftarrow[g]{h} c
+dddot t \dddot{x} + \ddddot{y}
+double_overline t \overline{\overline{x}} + \sqrt{\sqrt{x}}
+deep_scripts t x^{y^{z^{w}}}_{a_{b_{c}}}
+frac_ss t x^{y^{\frac{a}{b}}}
+big_script t x^{\big( a \big)}
+left_script t x^{\left( \frac{a}{b} \right)}
+opname_hyphen t \operatorname{ker-f}(x) + \operatorname{Hom}
+alphabets3 t \mathcal{AB} + \mathbb{ZQ} + \mathfrak{abc} + \mathsf{xy} + \mathtt{ab}
+hat_hat t \hat{\hat{x}} + \tilde{\hat{A}}
+underbrace_sub d \underbrace{a+\cdots+a}_{n\text{ times}}
+sideset d \sideset{_a^b}{_c^d}\sum
+text_math t \text{for all $x$}
+binom_script t x^{\binom{n}{k}}
+sum_text t \sum\nolimits_{i} \prod\limits_{j}
+widehat_long t \widehat{abcdef} + \widetilde{wxyz}
+lvert t \lvert x \rvert + \lVert y \rVert
+int_d_limits d \int\limits_{0}^{1} \int_{0}^{1} \oint
+implies t A \implies B \impliedby C \iff D
+neg_spaces t a\negthinspace b\negmedspace c\negthickspace d
+stack_big d \left( \sum_{i=1}^{n} \left( \frac{x_i}{y_i} \right)^2 \right)^{1/2}
+@size 12
+size12_ams t \mathbb{R}^n + \mathfrak{g} + \lesssim
+size12_big d \Bigg( \int_0^\infty \Bigg)
+@size 11
+size11_text t x_{\text{max}} + \text{ and }
+# ---- corpus formulas (tests/corpus, excluding plain TeX, expl3, tikz and the stress doc) ----
+@size 10
+corpus04_00 t S\subseteq\mathbb{R}
+corpus04_01 t \forall x\in S\ \exists\varepsilon>0
+corpus04_02 t a^2+b^2=c^2
+corpus04_03 t \mathfrak{g}\cong\mathcal{L}(\mathbb{H})
+corpus04_04 t \varnothing\subsetneq\{1\}\nsubseteq\mathbb{N}_0
+corpus04_05 t \lesssim
+corpus04_06 t \gtrapprox
+corpus04_07 t \curlyvee
+corpus04_08 t \boxtimes
+corpus04_09 t \binom{n}{k}=\frac{n!}{k!(n-k)!}
+corpus04_10 t \dfrac12
+corpus04_11 t \tfrac34
+corpus04_12 t \sqrt[3]{x}
+corpus04_13 t \overset{\text{def}}{=}
+corpus04_14 t \underbrace{a+\dots+a}_{n}
+corpus05_15 t \alpha
+corpus11_16 t x
+corpus11_17 t f(x)
+corpus11_18 t x^2
+corpus11_19 t e^x/4
+corpus14_20 t \star
+corpus23_21 t \gamma
+corpus24_22 t \int_0^1 x\,dx=\frac12
+# ---- sideset ----
+sideset_prime d \sideset{}{'}\sum_{n<k} a_n
+sideset_both t \sideset{_1^2}{_3^4}\prod

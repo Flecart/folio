@@ -1,0 +1,34 @@
+# Display oracle (SPEC §6.5, TeX §1199-§1206, amsmath displays). One display per line:
+#   <id> <env> <body>
+# Each is typeset as \setbox0\vbox{\hsize=345pt\noindent\begin{env}body\end{env}} with the
+# equation counter reset; `\\` separates rows.
+eq_simple equation x=1
+eq_star equation* a+b=c
+eq_frac equation \sum_{i=1}^n i = \frac{n(n+1)}{2}
+eq_tag equation x^2 \tag{A}
+eq_long equation a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z+a+b+c+d+e+f+g+h+i+j+k+l+m+n
+eq_wide equation \sum_{i=1}^{n} a_i b_i c_i d_i + \int_0^1 f(x)\,dx = \prod_k \frac{x_k}{y_k} + \mathbb{E}\left[ X^2 \right] + 1234567890
+align_two align a &= b \\ c &= d+e
+align_star align* x &= 1 & y &= 2 \\ z &= 3 & w &= 4
+align_notag align (a+b)^2 &= a^2+2ab+b^2 \notag \\ (a-b)^2 &= a^2-2ab+b^2
+align_three align f(x) &= \int_0^x g \\ &= G(x) \\ &= h
+gather_two gather e^{i\pi}+1=0 \\ \zeta(s)=\sum_{n=1}^{\infty}\frac{1}{n^s}
+gather_star gather* a=b \\ c=d
+multline_three multline a+b+c \\ d+e+f \\ g+h+i
+flalign_two flalign a &= b & c &= d \\ e &= f & g &= h
+eq_split equation \begin{split} a &= b+c \\ &= d \end{split}
+eq_aligned equation \begin{aligned} a &= b \\ c &= d \end{aligned}
+eq_cases equation f(x)=\begin{cases} x & x\ge 0,\\ -x & \text{otherwise.}\end{cases}
+eq_matrix equation \begin{pmatrix}1&2&3\\4&5&6\\7&8&9\end{pmatrix}\begin{bmatrix}x_1\\x_2\\x_3\end{bmatrix}=\begin{vmatrix}a&b\\c&d\end{vmatrix}
+align_tagshift align a &= b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z+a+b+c+d+e+f+g+h+i+j \\ c &= d
+align_tag align a &= b \tag{*} \\ c &= d
+gather_long gather a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z+a+b+c+d+e+f+g+h+i+j+k \\ c=d
+multline_two multline \int_{-\infty}^{\infty} e^{-x^2}\,dx \\ = \sqrt{\pi}
+alignat_two alignat {2} x &= y+z &\quad& \text{(given)} \\ ab &= ba && \text{(cyclic)}
+# ---- corpus displays (04_amsmath.tex) ----
+c04_gather gather e^{i\pi}+1=0 \\ \zeta(s)=\sum_{n=1}^{\infty}\frac{1}{n^s}=\prod_{p\in\mathbb{P}}\frac{1}{1-p^{-s}}
+c04_multline multline \int_{-\infty}^{\infty}\int_{-\infty}^{\infty} e^{-(x^2+y^2)}\,dx\,dy = \int_0^{2\pi}\int_0^\infty e^{-r^2} r\,dr\,d\theta \\ = 2\pi\cdot\frac12 = \pi.
+c04_matrix equation \begin{pmatrix}1&2&3\\4&5&6\\7&8&9\end{pmatrix} \begin{bmatrix}x_1\\x_2\\x_3\end{bmatrix}= \begin{vmatrix}a&b\\c&d\end{vmatrix},\quad \left\lVert \sum_{i=1}^n \alpha_i v_i \right\rVert_2 \leqslant \sum_i|\alpha_i|\,\|v_i\|
+c04_maxwell align \nabla\cdot\mathbf{E} &= \frac{\rho}{\varepsilon_0}\\ \nabla\times\mathbf{B} &= \mu_0\mathbf{J}+\mu_0\varepsilon_0\frac{\partial\mathbf{E}}{\partial t}
+c04_limits equation* \lim_{n\to\infty}\Bigl(1+\frac1n\Bigr)^n=e,\qquad \oint_{\partial\Omega}\omega=\int_\Omega d\omega,\qquad \xrightarrow[\text{below}]{\text{above}}
+c04_align align (a+b)^2 &= a^2 + 2ab + b^2 \\ (a-b)^2 &= a^2 - 2ab + b^2 \notag\\ a^2-b^2 &= (a+b)(a-b)

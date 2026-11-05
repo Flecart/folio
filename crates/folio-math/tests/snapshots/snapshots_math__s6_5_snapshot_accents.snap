@@ -1,0 +1,43 @@
+---
+source: crates/folio-math/tests/snapshots_math.rs
+expression: dump
+---
+\hbox(8.31667+1.94444)x51.48831
+.\mathon
+.\vbox(6.94444+0.0)x5.71527
+..\hbox(6.94444+0.0)x0.0, shifted 0.63542
+...\cmr10 ^
+..\kern-4.30554
+..\hbox(4.30554+0.0)x5.71527
+...\cmmi10 x
+.\glue(\medmuskip) 2.22217 plus 1.11108pt minus 2.22217pt
+.\cmr10 +
+.\glue(\medmuskip) 2.22217 plus 1.11108pt minus 2.22217pt
+.\vbox(7.5+1.94444)x16.06717
+..\hbox(7.5+0.0)x0.0, shifted 0.81136
+...\cmex10 d
+..\kern-4.30554
+..\hbox(4.30554+1.94444)x16.06717
+...\cmmi10 x
+...\cmmi10 y
+...\kern0.35878
+...\cmmi10 z
+...\kern0.4398
+.\glue(\medmuskip) 2.22217 plus 1.11108pt minus 2.22217pt
+.\cmr10 +
+.\glue(\medmuskip) 2.22217 plus 1.11108pt minus 2.22217pt
+.\vbox(8.31667+1.94444)x6.37274
+..\hbox(6.94444+0.0)x0.0, shifted 0.68637
+...\cmr10 ^
+..\kern-4.30554
+..\vbox(5.67776+1.94444)x6.37274
+...\hbox(5.67776+0.0)x0.0, shifted 0.68637
+....\cmr10 ^^V
+...\kern-4.30554
+...\hbox(4.30554+1.94444)x6.37274
+....\hbox(4.30554+1.94444)x5.2616
+....\kern 1.11115
+.\kern -6.37274
+.\cmmi10 y
+.\kern0.35878
+.\mathoff
