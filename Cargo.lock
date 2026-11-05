@@ -223,6 +223,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-doc"
+version = "0.1.0"
+
+[[package]]
 name = "folio-layout"
 version = "0.1.0"
 dependencies = [
@@ -232,6 +236,10 @@ dependencies = [
  "proptest",
  "slimtex-kpse",
 ]
+
+[[package]]
+name = "folio-math"
+version = "0.1.0"
 
 [[package]]
 name = "folio-pdf"
