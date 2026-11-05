@@ -739,7 +739,8 @@ impl Parser<'_> {
                 )),
             );
         }
-        let effective = self.existence_check(form, Ns::Env, &name, nspan);
+        let effective = self.existence_check(form, Ns::Env, &name, nspan)
+            && !crate::ast::native_env_redefinition(&self.ast, &name, &begin.nodes);
         if effective {
             let mut e = Entry::command(sig.clone(), Origin::User(nspan));
             if let Some(inner) = begin.dangling.last() {

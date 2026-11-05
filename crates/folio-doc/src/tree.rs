@@ -493,10 +493,17 @@ pub enum BoxKind {
     },
     /// `\scalebox`/`\resizebox` (horizontal and vertical factors ×1000).
     Scale(i32, i32),
-    /// `\rotatebox` (degrees, typeset unrotated with a warning)
-    Rotate,
+    /// `\rotatebox{deg}` (degrees anticlockwise, SPEC §6.1)
+    Rotate(LengthExpr),
     /// adjustbox (`\adjustbox{keys}{..}`, the `adjustbox` environment) (SPEC §5.8).
     Adjust(Box<AdjustSpec>),
+    /// `\multirow{n}{width}{..}`: centred over `n` rows, without height (SPEC §5.1).
+    MultiRow {
+        /// Rows spanned.
+        rows: i32,
+        /// Width (`None` for `*`).
+        width: Option<LengthExpr>,
+    },
 }
 
 /// The adjustbox keys folio implements (SPEC §5.8).
@@ -514,6 +521,9 @@ pub struct AdjustSpec {
     pub scale: Option<i32>,
     /// `center`
     pub center: bool,
+    /// `height` is the total height (`totalheight`, `\resizebox*`); otherwise the
+    /// height above the baseline, as graphicx's `height`
+    pub total: bool,
 }
 
 /// Kind of a list of floats/sections.
@@ -966,6 +976,11 @@ pub struct Settings {
     pub colors: crate::color::ColorTable,
     /// The bibliography request (SPEC §7.1).
     pub bib: BibRequest,
+    /// Size-table entries replaced by a class or package (`\renewcommand\small{\@setfontsize
+    /// \small\@ixpt\@xpt}`, SPEC §5.8): size index → (font size, `\baselineskip`) in sp.
+    pub size_overrides: BTreeMap<usize, (i32, i32)>,
+    /// Heading parameters replaced by `\@startsection` definitions (§5.8), per level.
+    pub section_styles: BTreeMap<i32, crate::class::SectionStyle>,
 }
 
 /// What the document asks of the bibliography stage (SPEC §7.1): the `\citation`s,

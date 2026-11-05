@@ -85,8 +85,18 @@ impl Engine<'_> {
                 }
             }
             Node::Math { body, display } => self.inline_math(body, *display),
-            Node::Ref { kind, keys, text } => self.reference(*kind, keys, text.as_deref()),
-            Node::Cite { cmd, keys, notes } => self.cite(cmd, keys, notes),
+            Node::Ref { kind, keys, text } => {
+                let anchor = keys.first().map(|k| format!("L:{k}"));
+                self.linked(anchor, super::links::LinkKind::Internal, |e| {
+                    e.reference(*kind, keys, text.as_deref());
+                });
+            }
+            Node::Cite { cmd, keys, notes } => {
+                let anchor = keys.first().map(|k| format!("cite.{k}"));
+                self.linked(anchor, super::links::LinkKind::Cite, |e| {
+                    e.cite(cmd, keys, notes);
+                });
+            }
             Node::Footnote {
                 mark,
                 body,
@@ -94,11 +104,14 @@ impl Engine<'_> {
             } => self.footnote(mark, body, *minipage),
             Node::FootnoteMark(m) => self.fn_mark_only(m),
             Node::Link { target, body } => {
-                self.push_node(LNode::Whatsit(Box::new(Whatsit::LinkStart {
-                    target: target.clone(),
-                })));
+                let kind = if target.starts_with('#') {
+                    super::links::LinkKind::Internal
+                } else {
+                    super::links::LinkKind::Url
+                };
+                self.link_open(target, kind);
                 self.group(body);
-                self.push_node(LNode::Whatsit(Box::new(Whatsit::LinkEnd)));
+                self.link_close(kind);
             }
             Node::Url(u) => self.url(u),
             Node::Anchor(a) => self.anchor(a),
@@ -154,6 +167,21 @@ impl Engine<'_> {
                 }
             }
             Node::Box { kind, body } => self.box_node(kind, body),
+            // `\hrule` (empty width, SPEC §4.5): a rule in the vertical list
+            Node::Rule {
+                raise: None,
+                width,
+                height,
+            } if width.0.is_empty() => {
+                self.par_end();
+                let h = self.dimen_of(&height.0);
+                let w = self.line_width();
+                self.vpush(LNode::Rule(Rule {
+                    width: Some(w),
+                    height: Some(h),
+                    depth: Some(Scaled::ZERO),
+                }));
+            }
             Node::Rule {
                 raise,
                 width,
@@ -437,7 +465,13 @@ impl Engine<'_> {
             self.chapter_head(level, number, title, mark, anchor, appendix, is_book);
             return;
         }
-        let style = class::section_style(level);
+        let style = self
+            .doc
+            .settings
+            .section_styles
+            .get(&level)
+            .cloned()
+            .unwrap_or_else(|| class::section_style(level));
         self.par_end();
         // \@startsection: \addpenalty\@secpenalty \addvspace{beforeskip}
         self.push_state();
@@ -491,6 +525,9 @@ impl Engine<'_> {
         if style.bold {
             self.font_decl(FontDecl::Series(Series::Bold));
         }
+        if style.small_caps {
+            self.font_decl(FontDecl::Shape(crate::tree::Shape::SmallCaps));
+        }
         if style.run_in {
             // run-in heading: the title starts the next paragraph
             let mut items: Vec<HItem> = Vec::new();
@@ -542,7 +579,7 @@ impl Engine<'_> {
         self.nodes(title);
         self.par_override = Some(ParOverride {
             inter_line: 10_000,
-            raggedright: false,
+            raggedright: style.raggedright,
             hang: Some(numbox_w),
         });
         self.par_end();
@@ -712,9 +749,8 @@ impl Engine<'_> {
             }
             return;
         }
-        let size = self.doc.class.size;
         let total_depth = depth.1;
-        let lp = class::list_params(size, total_depth);
+        let lp = self.list_params_at(total_depth);
         let em = {
             self.push_state();
             self.font_decl(FontDecl::Size(Size::Normal));
@@ -744,7 +780,9 @@ impl Engine<'_> {
             Some(s) => self.dimen_of(s),
             None => em.div_int(2),
         };
-        let mut leftmargin = em.xn_over_d(lp.left_margin_em, 1000);
+        let mut leftmargin = self
+            .list_left_margin(total_depth)
+            .unwrap_or_else(|| em.xn_over_d(lp.left_margin_em, 1000));
         // label boxes (typeset first, for leftmargin=*)
         let mut label_font: Vec<Node> = Vec::new();
         if kind == ListKind::Description {
@@ -866,9 +904,8 @@ impl Engine<'_> {
     // ------------------------------------------------------------ environments
 
     fn env(&mut self, kind: EnvKind, body: &[Node]) {
-        let size = self.doc.class.size;
         let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
-        let lp = class::list_params(size, depth);
+        let lp = self.list_params_at(depth);
         let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
         let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
         self.addpenalty(-51);
@@ -884,7 +921,9 @@ impl Engine<'_> {
             EnvKind::FlushLeft => self.node(&Node::Par(ParDecl::RaggedRight)),
             EnvKind::FlushRight => self.node(&Node::Par(ParDecl::RaggedLeft)),
             EnvKind::Quote | EnvKind::Quotation | EnvKind::Verse => {
-                let lm = em.xn_over_d(class::list_params(size, depth).left_margin_em, 1000);
+                let lm = self
+                    .list_left_margin(depth)
+                    .unwrap_or_else(|| em.xn_over_d(lp.left_margin_em, 1000));
                 let c = self.ctx_last();
                 c.width -= lm.mul_int(2);
                 c.left += lm;
@@ -1822,31 +1861,6 @@ impl Engine<'_> {
 
     // ------------------------------------------------------------ bibliography
 
-    fn bibliography(&mut self, _items: &[crate::tree::BibItem]) {
-        self.warn_once(
-            "bib",
-            "bibliographies are not supported yet (SPEC §7, phase P5)".into(),
-        );
-    }
-
-    fn cite(
-        &mut self,
-        cmd: &str,
-        keys: &[String],
-        _notes: &(Option<Vec<Node>>, Option<Vec<Node>>),
-    ) {
-        let _ = cmd;
-        for k in keys {
-            let key = format!("cite:{k}");
-            if self.warned.insert(key) {
-                self.diags.push(folio_diag::Diagnostic::new(
-                    folio_diag::codes::DOC_UNDEFINED_CITE,
-                    format!("citation `{k}` is undefined"),
-                ));
-            }
-        }
-        self.text("[?]");
-    }
 }
 
 fn add(a: Glue, b: Glue) -> Glue {
@@ -1961,4 +1975,69 @@ fn fill_leaders(
     repl.push(LNode::kern(gw - used));
     line.list.splice(pos..=pos + 1, repl);
     let _ = GlueKind::Normal;
+}
+
+impl Engine<'_> {
+    /// A preamble setting of `name` (`\setlength` or register syntax), last one wins.
+    fn preamble_length(&mut self, name: &str) -> Option<Glue> {
+        let v = self
+            .doc
+            .settings
+            .lengths
+            .iter()
+            .rev()
+            .find(|(n, _, add)| n == name && !add)
+            .map(|(_, v, _)| v.0.clone())?;
+        Some(self.glue_of(&v))
+    }
+
+    /// The list parameters of `depth`: the class's, with a class or package's preamble
+    /// `\topsep`, `\itemsep`, `\parsep`, `\partopsep` at the first level (§5.8).
+    pub(crate) fn list_params_at(&mut self, depth: u8) -> class::ListParams {
+        let mut lp = class::list_params(self.doc.class.size, depth);
+        if depth == 1 {
+            if let Some(g) = self.preamble_length("topsep") {
+                lp.top_sep = g;
+            }
+            if let Some(g) = self.preamble_length("itemsep") {
+                lp.item_sep = g;
+            }
+            if let Some(g) = self.preamble_length("parsep") {
+                lp.par_sep = g;
+            }
+            if let Some(g) = self.preamble_length("partopsep") {
+                lp.par_top_sep = g;
+            }
+        }
+        lp
+    }
+
+    /// `\leftmargini`.. set in the preamble (§5.8).
+    pub(crate) fn list_left_margin(&mut self, depth: u8) -> Option<Scaled> {
+        let name = match depth {
+            1 => "leftmargini",
+            2 => "leftmarginii",
+            3 => "leftmarginiii",
+            4 => "leftmarginiv",
+            5 => "leftmarginv",
+            _ => return None,
+        };
+        let v = self
+            .doc
+            .settings
+            .lengths
+            .iter()
+            .rev()
+            .find(|(n, _, add)| n == name && !add)
+            .map(|(_, v, _)| v.0.clone())?;
+        // `\leftmargini\leftmargin`: resolve through the preamble value
+        let v = match v.trim() {
+            "\\leftmargin" => self.preamble_length("leftmargin").map(|g| g.width)?,
+            other => {
+                let other = other.to_string();
+                self.dimen_of(&other)
+            }
+        };
+        Some(v)
+    }
 }

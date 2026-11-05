@@ -585,6 +585,17 @@ pub fn native_redefinition(ast: &Ast, name: &str, body: &[NodeId]) -> bool {
     }
 }
 
+/// `true` if a redefinition of environment `name` with this begin code keeps the native
+/// environment (SPEC §5.8): `figure`/`table` (and starred) redefined around LaTeX's
+/// internal `\@float`/`\@dblfloat`.
+pub fn native_env_redefinition(ast: &Ast, name: &str, begin: &[NodeId]) -> bool {
+    matches!(name, "figure" | "table" | "figure*" | "table*")
+        && begin.iter().any(|&n| {
+            matches!(ast.kind(n), NodeKind::Command(c)
+                if matches!(ast.str(c.name), "@float" | "@dblfloat"))
+        })
+}
+
 /// Statistics collected while parsing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ParseStats {

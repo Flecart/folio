@@ -326,54 +326,21 @@ impl Expander<'_> {
                         _ => {}
                     }
                 }
+                let _ = width;
                 let sp = Span::empty(self.src.file, 0);
                 let height = height.unwrap_or_else(|| {
                     let s = self.sym("0.4pt");
                     vec![self.emit_node(NodeKind::Text(s), sp, None)]
                 });
-                let width = width.unwrap_or_else(|| {
-                    let cmd = Command {
-                        name: self.sym("linewidth"),
-                        args: Vec::new(),
-                        known: true,
-                        transparent: false,
-                    };
-                    vec![self.emit_node(NodeKind::Command(Box::new(cmd)), sp, None)]
-                });
-                for n in ["par", "noindent"] {
-                    let cmd = Command {
-                        name: self.sym(n),
-                        args: Vec::new(),
-                        known: true,
-                        transparent: false,
-                    };
-                    out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
-                }
-                let arg = |v: Vec<NodeId>| Arg {
-                    shape: ArgShape::Brace,
-                    value: ArgValue::Nodes(v),
-                    math: false,
-                    span: None,
-                };
+                // a vertical rule of the line width: `\hrule{h}` for the document stage
                 let cmd = Command {
-                    name: self.sym("rule"),
-                    args: vec![
-                        Arg {
-                            shape: ArgShape::Bracket,
-                            value: ArgValue::Absent,
-                            math: false,
-                            span: None,
-                        },
-                        arg(width),
-                        arg(height),
-                    ],
-                    known: true,
-                    transparent: false,
-                };
-                out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
-                let cmd = Command {
-                    name: self.sym("par"),
-                    args: Vec::new(),
+                    name: c.name,
+                    args: vec![Arg {
+                        shape: ArgShape::Brace,
+                        value: ArgValue::Nodes(height),
+                        math: false,
+                        span: None,
+                    }],
                     known: true,
                     transparent: false,
                 };

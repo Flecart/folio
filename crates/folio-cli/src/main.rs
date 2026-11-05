@@ -239,7 +239,6 @@ fn run(args: &Args) -> u8 {
         t: start,
     };
     let renderer = Renderer::for_stderr(args.color);
-    let mut sm = SourceMap::new();
     let mut sink = DiagSink::new();
     let output = args
         .output
@@ -342,9 +341,9 @@ fn run(args: &Args) -> u8 {
         return 2;
     };
     let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
-    sm = sm2;
+    let sm = sm2;
     sink = s2;
-    sink.extend(notes);
+    sink.extend(notes.iter().cloned());
     tm.lap("load");
     tm.lap("parse");
     tm.lap("expand");
@@ -386,6 +385,45 @@ fn run(args: &Args) -> u8 {
         folio_doc::BuildOptions { today: today() },
         &mut sink,
     );
+    // SPEC §7.1: the bibliography stage runs in process, and the document is built
+    // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there)
+    let (sm, doc, ex) = match folio_doc::bib::prepare(&doc, &base_dir) {
+        Some(bbl) => {
+            let mut text = sm.file(file).text().to_string();
+            let (a, b) = (bbl.span.0 as usize, bbl.span.1 as usize);
+            if a <= b && b <= text.len() && text.is_char_boundary(a) && text.is_char_boundary(b) {
+                text.replace_range(a..b, &bbl.text);
+            }
+            let mut s3 = pre.clone();
+            s3.extend(notes.iter().cloned());
+            s3.extend(bbl.diags);
+            let mut sm3 = SourceMap::new();
+            let (f3, d) = folio_syntax::load_source(&mut sm3, &name, text.as_bytes());
+            s3.extend(d);
+            let Some(f3) = f3 else {
+                eprint!("{}", renderer.render_all(s3.diagnostics(), &sm3));
+                return 2;
+            };
+            let (ast3, d) = folio_syntax::parse(&sm3, f3);
+            s3.extend(d);
+            let ex3 = folio_syntax::expand_with(
+                &ast3,
+                folio_syntax::ExpandOptions {
+                    file_exists: oracle.clone(),
+                    ..Default::default()
+                },
+                &mut s3,
+            );
+            let doc3 = folio_doc::build(
+                &ex3.ast,
+                folio_doc::BuildOptions { today: today() },
+                &mut s3,
+            );
+            sink = s3;
+            (sm3, doc3, ex3)
+        }
+        None => (sm, doc, ex),
+    };
     tm.lap("build");
     let kpse = folio_layout::KpseResolver::new("pdflatex");
     let base_dir = args

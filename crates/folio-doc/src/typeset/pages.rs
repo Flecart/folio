@@ -462,12 +462,7 @@ impl Loop<'_> {
     fn float(&mut self, f: usize) {
         let pageht = self.pageht();
         let deferred = self.placer.s.deferlist.clone();
-        let dbg_r = self.placer.add(f, pageht, false, &deferred);
-        if std::env::var_os("FOLIO_DBG_FLOATS").is_some() { // DBGFLOAT
-            let fl = &self.placer.floats[f]; // DBGFLOAT
-            eprintln!("float {f} kind {} ht {} flags h{}t{}b{}p{}!{} page {} pageht {} colroom {} -> {:?} defer {:?}", fl.kind, ht(fl), fl.h, fl.t, fl.b, fl.p, fl.bang, self.out.len(), pageht, self.placer.s.colroom, dbg_r, self.placer.s.deferlist); // DBGFLOAT
-        } // DBGFLOAT
-        match dbg_r {
+        match self.placer.add(f, pageht, false, &deferred) {
             Placed::Here => {
                 let sep = self.placer.p.in_text_sep;
                 let b = self.placer.floats[f].vbox.clone();
@@ -522,6 +517,16 @@ impl Loop<'_> {
     }
 }
 
+fn wrap_marker(n: &LNode) -> Option<(Scaled, Scaled)> {
+    let LNode::Whatsit(w) = n else { return None };
+    let Whatsit::Dest { name } = &**w else {
+        return None;
+    };
+    let rest = name.strip_prefix("\u{2}WRAP:")?;
+    let (a, b) = rest.split_once(':')?;
+    Some((Scaled(a.parse().ok()?), Scaled(b.parse().ok()?)))
+}
+
 fn is_marker(n: &LNode, tag: &str) -> bool {
     matches!(n, LNode::Whatsit(w) if matches!(&**w, Whatsit::Dest { name } if name.strip_prefix('\u{2}') == Some(tag)))
 }
@@ -558,6 +563,15 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 VItem::N(n) => {
                     if is_marker(&n, "NOTOP") {
                         lp.placer.s.topnum = 0;
+                    }
+                    if let Some((size, min_room)) = wrap_marker(&n) {
+                        // wrapfig (SPEC §5.8): a figure that does not fit in the room
+                        // left starts the next page when that room is small
+                        let total = lp.pb.page_total();
+                        let room = lp.pb.page_goal() - total;
+                        if total > Scaled::ZERO && size > room && min_room > room {
+                            lp.contribute(LNode::Penalty(-10_000));
+                        }
                     }
                     lp.contribute(n);
                 }
@@ -1193,5 +1207,30 @@ mod tests {
             p.add(0, Scaled::pt(10), false, &[]),
             Placed::Top(Scaled::pt(520))
         );
+    }
+
+    #[test]
+    fn s6_3_floats_f4_resethfps_h_becomes_ht() {
+        // floats.md §F.11.9: a deferred `h`-only float gets `t`
+        let fl = [fb(300, false, false, false, true)];
+        let mut p = placer(&fl);
+        assert_eq!(p.add(0, Scaled::pt(400), false, &[]), Placed::Deferred);
+        p.defer(0);
+        p.reset();
+        let pending = std::mem::take(&mut p.s.deferlist);
+        assert_eq!(pending, vec![0]);
+        assert_eq!(
+            p.add(0, Scaled::ZERO, true, &[]),
+            Placed::Top(Scaled::pt(320))
+        );
+    }
+
+    #[test]
+    fn s6_3_floats_f1_fractions_scale_like_tex() {
+        // floats.md §F.11.8: 0.85\@colht with TeX's decimal scanning
+        let f = crate::keyval::parse_factor("0.85").unwrap();
+        assert_eq!(scale(Scaled::pt(100), f), Scaled::pt(100).xn_over_d(f, 65_536));
+        assert_eq!(scale(Scaled::pt(100), 65_536), Scaled::pt(100));
+        assert_eq!(scale(Scaled::pt(100), 2 * 65_536 + 32_768), Scaled::pt(250));
     }
 }

@@ -101,9 +101,7 @@ impl Engine<'_> {
     /// `\colorbox` and `\fcolorbox`.
     pub(crate) fn color_box(&mut self, frame: Option<Color>, bg: Option<Color>, body: &[Node]) {
         let inner = self.hbox_of(body);
-        let sep = self
-            .register("fboxsep")
-            .map_or(Scaled::pt(3), |g| g.width);
+        let sep = self.register("fboxsep").map_or(Scaled::pt(3), |g| g.width);
         let rule = if frame.is_some() {
             self.register("fboxrule")
                 .map_or(crate::class::pt("0.4"), |g| g.width)
@@ -222,7 +220,8 @@ fn paint_rules(list: &mut NodeList, c: Color) {
     let old = std::mem::take(list);
     let mut prev_push = false;
     for n in old {
-        let is_push = matches!(&n, LNode::Whatsit(w) if matches!(**w, Whatsit::Color(ColorOp::Push(_))));
+        let is_push =
+            matches!(&n, LNode::Whatsit(w) if matches!(**w, Whatsit::Color(ColorOp::Push(_))));
         match n {
             LNode::Rule(r) if !prev_push => {
                 list.push(op(ColorOp::Push(c)));
@@ -245,7 +244,12 @@ fn paint_rules(list: &mut NodeList, c: Color) {
 
 /// Left and right overhangs of a cell background: the `\tabcolsep`s of its
 /// boundaries (none at an `@{..}` boundary).
-pub(crate) fn overhangs(t: &Tabular, from: usize, to: usize, tabcolsep: Scaled) -> (Scaled, Scaled) {
+pub(crate) fn overhangs(
+    t: &Tabular,
+    from: usize,
+    to: usize,
+    tabcolsep: Scaled,
+) -> (Scaled, Scaled) {
     let at = |i: usize| {
         if i < t.columns.len() {
             t.columns[i].sep_before.is_some()

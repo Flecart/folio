@@ -678,6 +678,7 @@ impl Builder<'_> {
     }
 
     fn begin_document(&mut self) {
+        self.boxes.in_body = true;
         // class-dependent counters were set at \documentclass
         self.language.clone_from(&self.settings.language);
         self.settings
@@ -814,6 +815,22 @@ impl Builder<'_> {
             NodeKind::Definition(d) => {
                 let d = (**d).clone();
                 self.definition(&d);
+                // \renewcommand{\arraystretch}{f} is scoped like a length (SPEC §5.1)
+                if self.s(d.name) == "arraystretch" {
+                    let v = self.src(&d.body).trim().to_string();
+                    if crate::keyval::parse_factor(&v).is_some() {
+                        let value = LengthExpr(format!("{v}pt"));
+                        if !self.boxes.in_body {
+                            let n = "@arraystretch".to_string();
+                            self.settings.lengths.push((n, value.clone(), false));
+                        }
+                        out.push(Node::SetLength {
+                            name: "@arraystretch".into(),
+                            value,
+                            add: false,
+                        });
+                    }
+                }
             }
             NodeKind::Assignment(a) => {
                 let a = (**a).clone();
@@ -848,6 +865,10 @@ impl Builder<'_> {
 
     fn definition(&mut self, d: &folio_syntax::ast::Definition) {
         let name = self.s(d.name).to_string();
+        if folio_syntax::ast::native_redefinition(self.ast, &name, &d.body) {
+            self.native_table_definition(&name, &d.body);
+            return;
+        }
         if let Some(counter) = name.strip_prefix("the") {
             if self.counters.exists(counter) {
                 let fmt = self.format_template(&d.body);
@@ -1628,37 +1649,75 @@ impl Builder<'_> {
                 });
             }
             "scalebox" => {
-                let f = self.arg_text(a(0)).unwrap_or_default();
-                let f = (f.trim().parse::<f64>().unwrap_or(1.0) * 1000.0) as i32;
+                // \scalebox{h}[v]{..} (SPEC §6.1)
+                let f = |s: Option<String>| {
+                    (s.and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(1.0) * 1000.0) as i32
+                };
+                let h = f(self.arg_text(a(0)));
+                let v = match a(1).map(|x| &x.value) {
+                    Some(ArgValue::Nodes(_)) => f(self.arg_text(a(1))),
+                    _ => h,
+                };
                 let body = self.conv_arg(args.last());
                 out.push(Node::Box {
-                    kind: BoxKind::Scale(f, f),
+                    kind: BoxKind::Scale(h, v),
                     body,
                 });
             }
-            "resizebox" | "rotatebox" | "reflectbox" => {
+            "reflectbox" => {
                 let body = self.conv_arg(args.last());
-                let kind = if name == "rotatebox" {
-                    BoxKind::Rotate
-                } else {
-                    BoxKind::Make {
-                        width: None,
-                        pos: 'c',
-                    }
+                out.push(Node::Box {
+                    kind: BoxKind::Scale(-1000, 1000),
+                    body,
+                });
+            }
+            "rotatebox" => {
+                let deg = self.arg_text(args.get(args.len().saturating_sub(2))).unwrap_or_default();
+                let body = self.conv_arg(args.last());
+                out.push(Node::Box {
+                    kind: BoxKind::Rotate(LengthExpr(deg)),
+                    body,
+                });
+            }
+            "resizebox" => {
+                // \resizebox{w}{h}{..}: `!` keeps the aspect ratio (SPEC §5.8)
+                let star = matches!(a(0).map(|x| &x.value), Some(ArgValue::Bool(true)));
+                let w = self.arg_src(args.get(args.len().saturating_sub(3))).unwrap_or_default();
+                let h = self.arg_src(args.get(args.len().saturating_sub(2))).unwrap_or_default();
+                let len = |s: &str| (s.trim() != "!").then(|| LengthExpr(s.to_string()));
+                let spec = crate::tree::AdjustSpec {
+                    width: len(&w),
+                    height: len(&h),
+                    total: star,
+                    ..Default::default()
                 };
-                if name == "reflectbox" {
-                    // typeset reversed, as a mirrored box reads in pdftotext
-                    let mut rev = Vec::new();
-                    for n in body.into_iter().rev() {
-                        match n {
-                            Node::Text(t) => rev.push(Node::Text(t.chars().rev().collect())),
-                            o => rev.push(o),
-                        }
-                    }
-                    out.push(Node::Box { kind, body: rev });
-                } else {
-                    out.push(Node::Box { kind, body });
-                }
+                let body = self.conv_arg(args.last());
+                out.push(Node::Box {
+                    kind: BoxKind::Adjust(Box::new(spec)),
+                    body,
+                });
+            }
+            "centerline" | "leftline" | "rightline" => {
+                // \par\hbox to\hsize{..}: a one-line paragraph of its own
+                let decl = match name.as_str() {
+                    "centerline" => ParDecl::Centering,
+                    "leftline" => ParDecl::RaggedRight,
+                    _ => ParDecl::RaggedLeft,
+                };
+                let mut inner = vec![Node::Par(decl), Node::NoIndent];
+                inner.extend(self.conv_arg(a(0)));
+                inner.push(Node::ParBreak);
+                out.push(Node::ParBreak);
+                out.push(Node::Group(inner));
+            }
+            "hrule" if !args.is_empty() => {
+                // `\hrule height h` as the expander reads it (SPEC §4.5)
+                let h = self.arg_src(a(0)).unwrap_or_else(|| "0.4pt".into());
+                out.push(Node::Rule {
+                    raise: None,
+                    width: LengthExpr(String::new()),
+                    height: LengthExpr(h),
+                });
             }
             "rule" => {
                 let raise = self.arg_src(a(0)).filter(|s| !s.is_empty()).map(LengthExpr);
@@ -1824,7 +1883,20 @@ impl Builder<'_> {
                 let inner = packages::siunitx(self, &name, c);
                 out.push(Node::Group(inner));
             }
-            "multicolumn" | "multirow" => {
+            "multirow" => {
+                let rows = self
+                    .arg_text(a(1))
+                    .and_then(|t| t.trim().parse::<i32>().ok())
+                    .unwrap_or(1);
+                let w = self.arg_src(a(3)).unwrap_or_default();
+                let width = (!matches!(w.trim(), "*" | "=" | "")).then(|| LengthExpr(w));
+                let body = self.conv_arg(args.last());
+                out.push(Node::Box {
+                    kind: BoxKind::MultiRow { rows, width },
+                    body,
+                });
+            }
+            "multicolumn" => {
                 let body = self.conv_arg(args.last());
                 out.push(Node::Group(body));
             }
@@ -2064,11 +2136,19 @@ impl Builder<'_> {
             (0, 1)
         };
         let kind = self.in_float.unwrap_or(FloatKind::Figure);
-        if self.sub_counter > 0 {
+        if self.sub_counter > 0 && self.boxes.in_sub > 0 {
             // a subcaption inside a subfigure
             let sub = crate::counters::NumStyle::Alph.format(i64::from(self.sub_counter));
             let parent = self.parent_float_counter(kind);
-            let value = format!("{}{}", self.counters.the(parent), sub);
+            // subcaption: the float's number is the one its own \caption will take
+            let num = if self.boxes.main_caption {
+                self.counters.the(parent)
+            } else {
+                let mut c = self.counters.clone();
+                c.step(parent);
+                c.the(parent)
+            };
+            let value = format!("{num}{sub}");
             let anchor = self.new_anchor();
             self.cur = Some(CurLabel {
                 value,
@@ -2108,6 +2188,7 @@ impl Builder<'_> {
             return;
         }
         let anchor = self.refstep(counter, crate::tree::plain_text(&text));
+        self.boxes.main_caption = true;
         let number = self.counters.the(counter);
         out.push(Node::Anchor(anchor.clone()));
         let toc_title = short.unwrap_or_else(|| text.clone());
@@ -2296,8 +2377,13 @@ impl Builder<'_> {
                     std::mem::take(&mut self.float_pending_labels),
                     std::mem::replace(&mut self.float_has_caption, false),
                 );
+                // subfigure letters restart in every float (SPEC §5.4)
+                let saved_sub = std::mem::replace(&mut self.sub_counter, 0);
+                let saved_mc = std::mem::replace(&mut self.boxes.main_caption, false);
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
+                self.sub_counter = saved_sub;
+                self.boxes.main_caption = saved_mc;
                 for (key, _) in std::mem::take(&mut self.float_pending_labels) {
                     self.bind_label(&key);
                 }
@@ -2321,8 +2407,10 @@ impl Builder<'_> {
                     .unwrap_or_default();
                 self.sub_counter += 1;
                 let saved_sub = self.sub_counter;
+                self.boxes.in_sub += 1;
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
+                self.boxes.in_sub -= 1;
                 self.sub_counter = saved_sub;
                 out.push(Node::Box {
                     kind: BoxKind::Par {
@@ -3539,6 +3627,171 @@ pub(crate) trait BuilderAccess {
 impl BuilderAccess for Builder<'_> {
     fn text_of(&self, a: Option<&Arg>) -> Option<String> {
         self.arg_src(a)
+    }
+}
+
+// ------------------------------------------------- class-author subset (SPEC §5.8)
+
+/// The text of the kernel's size macros and registers (`\@xpt` → `10`, `\p@` → `pt`).
+fn kernel_constant(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "@vpt" | "vpt" => "5",
+        "@vipt" | "vipt" => "6",
+        "@viipt" | "viipt" => "7",
+        "@viiipt" | "viiipt" => "8",
+        "@ixpt" | "ixpt" => "9",
+        "@xpt" | "xpt" => "10",
+        "@xipt" | "xipt" => "10.95",
+        "@xiipt" | "xiipt" => "12",
+        "@xivpt" | "xivpt" => "14.4",
+        "@xviipt" | "xviipt" => "17.28",
+        "@xxpt" | "xxpt" => "20.74",
+        "@xxvpt" | "xxvpt" => "24.88",
+        "p@" => "pt",
+        "z@" => "0pt",
+        "@plus" => " plus ",
+        "@minus" => " minus ",
+        _ => return None,
+    })
+}
+
+/// Replaces the kernel constants in printed source.
+fn replace_constants(src: &str) -> String {
+    let mut out = String::new();
+    let mut rest = src;
+    while let Some(i) = rest.find('\\') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let n = after
+            .find(|c: char| !(c.is_ascii_alphabetic() || c == '@'))
+            .unwrap_or(after.len());
+        match kernel_constant(&after[..n]) {
+            Some(t) if n > 0 => out.push_str(t),
+            _ => {
+                out.push('\\');
+                out.push_str(&after[..n]);
+            }
+        }
+        rest = &after[n..];
+    }
+    out.push_str(rest);
+    out
+}
+
+impl Builder<'_> {
+    /// A size or heading definition that replaces a native table (§5.8).
+    fn native_table_definition(&mut self, name: &str, body: &[NodeId]) {
+        let find = |ids: &[NodeId], names: &[&str]| {
+            ids.iter().copied().find(|&n| {
+                matches!(self.ast.kind(n), NodeKind::Command(c) if names.contains(&self.s(c.name)))
+            })
+        };
+        if let Some(size) = Size::from_command(name) {
+            let Some(id) = find(body, &["@setfontsize", "@setsize", "fontsize"]) else {
+                return;
+            };
+            let NodeKind::Command(c) = self.ast.kind(id) else {
+                return;
+            };
+            let arg = |i: usize| {
+                self.arg_src(c.args.get(i))
+                    .map(|s| replace_constants(&s).trim().trim_end_matches("pt").trim().to_string())
+            };
+            let (sz, skip) = match self.s(c.name) {
+                "@setfontsize" => (arg(1), arg(2)),
+                "@setsize" => (arg(3), arg(1)),
+                _ => (arg(0), arg(1)),
+            };
+            let to_sp = |v: Option<String>| -> Option<i32> {
+                let v = v?;
+                folio_layout::Scaled::parse(&format!("{v}pt")).map(|s| s.0)
+            };
+            if let (Some(a), Some(b)) = (to_sp(sz), to_sp(skip)) {
+                self.settings.size_overrides.insert(size.index(), (a, b));
+            }
+            if size == Size::Normal {
+                self.display_skips(body);
+            }
+            return;
+        }
+        // \@startsection{name}{level}{indent}{beforeskip}{afterskip}{style}
+        let Some(id) = find(body, &["@startsection"]) else {
+            return;
+        };
+        let NodeKind::Command(c) = self.ast.kind(id) else {
+            return;
+        };
+        let a = |i: usize| self.arg_src(c.args.get(i)).unwrap_or_default();
+        let Ok(level) = a(1).trim().parse::<i32>() else {
+            return;
+        };
+        let indent = folio_layout::Scaled::parse(replace_constants(&a(2)).trim())
+            .unwrap_or(folio_layout::Scaled::ZERO);
+        let Some((before, _)) = crate::class::startsection_skip(&replace_constants(&a(3))) else {
+            return;
+        };
+        let Some((after, neg_after)) = crate::class::startsection_skip(&replace_constants(&a(4)))
+        else {
+            return;
+        };
+        let style = a(5);
+        let mut size = Size::Normal;
+        for w in style.split('\\') {
+            let w = w.trim().trim_end_matches(['{', '}']);
+            if let Some(s) = Size::from_command(w) {
+                size = s;
+            }
+        }
+        let has = |k: &[&str]| {
+            style
+                .split(|c: char| c == '\\' || c.is_whitespace() || c == '{' || c == '}')
+                .any(|w| k.contains(&w))
+        };
+        let st = crate::class::SectionStyle {
+            indent,
+            before,
+            after,
+            size,
+            bold: has(&["bf", "bfseries", "textbf"]),
+            run_in: neg_after,
+            raggedright: has(&["raggedright"]),
+            small_caps: has(&["sc", "scshape", "textsc"]),
+        };
+        self.settings.section_styles.insert(level, st);
+    }
+
+    /// `\abovedisplayskip 7\p@ ...` in a `\normalsize` definition: preamble lengths.
+    fn display_skips(&mut self, body: &[NodeId]) {
+        let src = replace_constants(&self.src(body));
+        let mut prev: Option<(String, String)> = None;
+        let mut pending: Option<String> = None;
+        for part in src.split('\\').skip(1) {
+            let n = part
+                .find(|c: char| !c.is_ascii_alphabetic())
+                .unwrap_or(part.len());
+            let (name, val) = part.split_at(n);
+            let val = val.trim();
+            if let Some(target) = pending.take() {
+                // `\belowdisplayskip \abovedisplayskip`: copy the previous value
+                if let Some((pn, pv)) = &prev {
+                    if pn == name {
+                        let pv = pv.clone();
+                        self.settings.lengths.push((target, LengthExpr(pv), false));
+                    }
+                }
+            }
+            if !name.ends_with("skip") {
+                continue;
+            }
+            if val.is_empty() {
+                pending = Some(name.to_string());
+            } else {
+                self.settings
+                    .lengths
+                    .push((name.to_string(), LengthExpr(val.to_string()), false));
+                prev = Some((name.to_string(), val.to_string()));
+            }
+        }
     }
 }
 

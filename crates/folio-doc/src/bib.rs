@@ -21,7 +21,12 @@ pub struct BblSplice {
     pub diags: Vec<Diagnostic>,
 }
 
-fn find(base: &Path, name: &str, ext: &str, kpse: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+fn find(
+    base: &Path,
+    name: &str,
+    ext: &str,
+    kpse: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
     let file = if Path::new(name).extension().is_some_and(|e| e == ext) {
         name.to_string()
     } else {
@@ -127,7 +132,9 @@ pub fn sanitize(bbl: &str) -> String {
         out.push_str(line);
         out.push('\n');
     }
-    out
+    // `\penalty0` (a break point the styles put in volume/number/pages) is
+    // `\allowbreak`: folio has no `\penalty` with an unbraced number
+    out.replace("\\penalty0", "\\allowbreak")
 }
 
 #[cfg(test)]
@@ -141,5 +148,6 @@ mod tests {
         assert!(!s.contains("expandafter"));
         assert!(s.contains("\\providecommand{\\doi}[1]{doi: #1}\n"));
         assert!(s.contains("\\bibitem{a}\nA."));
+        assert_eq!(sanitize("9\\penalty0 (7)"), "9\\allowbreak (7)\n");
     }
 }

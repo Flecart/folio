@@ -9,9 +9,11 @@
 //! list then goes through the page builder with the float placement of
 //! `spec/floats.md` ([`pages`]).
 
+mod bib;
 mod blocks;
 mod boxes;
 mod color;
+mod links;
 mod inline;
 pub mod pages;
 mod table;
@@ -30,6 +32,7 @@ use folio_syntax::Ast;
 use std::collections::BTreeMap;
 
 pub use inline::HItem;
+pub(crate) use links::link_borders;
 
 /// Page-dependent values from the previous iteration (§7): anchor/label → page string.
 pub type PageRefs = BTreeMap<String, String>;
@@ -189,7 +192,7 @@ pub struct Engine<'a> {
     pub(crate) hyph: Hyphenator,
     langs: BTreeMap<String, u8>,
     pub(crate) images: folio_pdf::ImageStore,
-    image_cache: BTreeMap<String, Option<(usize, Scaled, Scaled)>>,
+    image_cache: BTreeMap<String, Option<(folio_layout::ImageId, Scaled, Scaled)>>,
     pub(crate) diags: Vec<Diagnostic>,
     warned: std::collections::BTreeSet<String>,
     stack: Vec<State>,
@@ -470,7 +473,14 @@ impl<'a> Engine<'a> {
     pub(crate) fn size_sp(&self) -> i32 {
         self.st()
             .size_sp
-            .unwrap_or_else(|| class::font_size(self.doc.class.size, self.st().size).0)
+            .unwrap_or_else(|| {
+                let (sz, _) = class::sized(
+                    self.doc.class.size,
+                    self.st().size,
+                    &self.doc.settings.size_overrides,
+                );
+                sz.0
+            })
     }
 
     /// The `\baselineskip` of the current size.
@@ -478,7 +488,11 @@ impl<'a> Engine<'a> {
         if let Some(g) = self.st().lengths.get("baselineskip") {
             return *g;
         }
-        let (_, b) = class::size_table(self.doc.class.size)[self.st().size.index()];
+        let (_, b) = class::sized(
+            self.doc.class.size,
+            self.st().size,
+            &self.doc.settings.size_overrides,
+        );
         let stretch = self
             .doc
             .settings
@@ -1142,7 +1156,7 @@ impl<'a> Engine<'a> {
 
 /// Image lookup (relative to the document, `\graphicspath`, default extensions).
 impl Engine<'_> {
-    pub(crate) fn image(&mut self, path: &str) -> Option<(usize, Scaled, Scaled)> {
+    pub(crate) fn image(&mut self, path: &str) -> Option<(folio_layout::ImageId, Scaled, Scaled)> {
         if let Some(r) = self.image_cache.get(path) {
             return *r;
         }

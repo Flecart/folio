@@ -83,6 +83,7 @@ pub fn write_pdf(
     opts.info.subject = info.get("pdfsubject").cloned();
     opts.info.keywords = info.get("pdfkeywords").cloned();
     opts.outlines.clone_from(&r.laid.outlines);
+    opts.link_borders = typeset::link_borders(&doc.settings);
     folio_pdf::write_pdf(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
 }
 

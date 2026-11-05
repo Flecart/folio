@@ -325,8 +325,14 @@ The expander turns `\newlength`, `\setlength`, `\addtolength`, `\settowidth`/`he
 `\newcounter`, `\setcounter`, `\addtocounter`, `\stepcounter` and `\refstepcounter` into
 assignment nodes holding the target, the (expanded) value, and the value parsed as a
 literal glue (`1.5pt plus 1fil`, `0.5\textwidth`, factors in 1/65536) or integer when it is
-one. Evaluation, including expressions, happens in the document stage (P3). TeX's direct
-register syntax (`\parindent=0pt`) is not parsed specially.
+one. Evaluation, including expressions, happens in the document stage (P3). TeX's register
+syntax is recognised by the expander for LaTeX's dimen and skip parameters (`\parindent`,
+`\textheight`, `\topsep`, ... and registers from `\newlength`/`\newskip`/`\newdimen`):
+`\reg [=] <glue>` is `\setlength`, `\advance\reg [by] <glue>` is `\addtolength`, where
+`<glue>` is read from the following text as TeX does (`9.0 true in`, `4pt plus 1pt minus
+2pt`, `0.5\textwidth`, `\leftmarginii`). `\vskip <glue>`/`\hskip <glue>` are `\vspace`/
+`\hspace`, and `\hrule [height h] [width w]` a rule of the line width (0.4pt high by
+default) in its own paragraph. A register not followed by a glue is left as it is.
 
 ---
 
@@ -481,9 +487,10 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   tikz, pgfplots, siunitx) sets it from `\paperwidth`/`\paperheight`.
 
 **§5.8 Packages.** `\usepackage[opts]{name}` loads a **native package module**: Rust code
-that registers signatures, environments, counters and layout hooks. There is no `.sty`
-interpretation. Unknown packages produce a warning and are ignored. The command-level
-fallback in §3.3 keeps the rest of the document compiling. The v0 module list is in §9.1.
+that registers signatures, environments, counters and layout hooks. A package (or class)
+without a native module whose file is found is **executed in the class-author subset**
+(below); otherwise it produces a warning and is ignored. The command-level fallback in
+§3.3 keeps the rest of the document compiling. The v0 module list is in §9.1.
 Details (P3):
 - A module implements the `Package` trait (`crates/folio-doc/src/packages.rs`, ADR-0002):
   a name and a `load(options, settings)` hook that records what layout needs. The command
@@ -495,11 +502,139 @@ Details (P3):
   surrounding mode (D-007). Constructs recognised but not yet native (TikZ pictures,
   `\marginpar`, two-column output, `multicols` balancing, bibliographies) give warning
   `W0301` and are left out or set in one column. `figure*`/`table*` are `figure`/`table`.
+- **Class-author subset (P5c).** A `.sty` (`.cls` for `\documentclass`) with no native
+  module — no `Package` module, no signature file, not on the loader's never-execute list
+  (line numbers, `environ`, expl3/pgf/key-value internals, biblatex, ...) — is looked up
+  next to the document, then through kpathsea, and spliced into the source at its
+  `\usepackage`/`\RequirePackage`/`\documentclass`, after `\input` splicing, as
+  `\FolioPackage{name}{options}%` + line end + the file's text (up to a `\endinput` at
+  the start of a line) + `\FolioEndPackage{name}`. Its own `\RequirePackage`s are spliced
+  the same way; each package at most once; a class's `\LoadClass` becomes
+  `\documentclass`; native names stay in the `\usepackage`. A file with unbalanced braces
+  or expl3 code is not executed (ignored as above). Inside a region `@` is a letter
+  (lexically, restored after it, as D-010).
+  The subset, executed by the expander like document code, is:
+  - identification: `\NeedsTeXFormat`, `\ProvidesPackage`/`Class`/`File` (no effect);
+    `\PackageWarning`/`Info`/`Error` (no output);
+  - options: `\DeclareOption{o}{code}`, `\DeclareOption*{code}` (with
+    `\CurrentOption`), `\ExecuteOptions{list}`, `\ProcessOptions` (declared options in
+    declaration order if given to the package or to the class, then `\DeclareOption*`
+    for the others; `\ProcessOptions*` in the order given), `\PassOptionsToPackage`
+    (added to a later executed package's options and to a native `\usepackage`'s);
+  - `\RequirePackage` (native module or recursively the subset), `\@ifpackageloaded`,
+    `\@ifundefined`, `\IfFileExists`, `\ifdefined`, `\ifcsname`, `\ifx` (§4.4);
+  - `\newif` with `\@xtrue`/`\@xfalse`/`\if@x`; `\newcommand`/`\renewcommand`/
+    `\providecommand`/`\def`/`\gdef`/`\let` of internal `@` names (§4.1; inside a package
+    `\newcommand` of a name defined by an option's code is not an error, since only one
+    option runs); `\@namedef`, `\@nameuse`, `\g@addto@macro` (`\appto`); `\edef`/`\xdef`
+    as `\def`/`\gdef` (§4.1);
+  - lengths and counters: `\newlength`, `\setlength`, `\addtolength`, `\setcounter`, and
+    TeX's register syntax (§4.5); the kernel constants `\z@`, `\p@`, `\@plus`, `\@minus`,
+    `\m@ne`..`\thr@@`, `\@M` and the size macros `\@vpt`..`\@xxvpt` stand for their text
+    (`7\p@` is `7pt`, `\@xpt` is `10`);
+  - size commands redefined with `\@setfontsize\x{size}{skip}`, `\@setsize`, or
+    `\fontsize{size}{skip}`: such a definition replaces the entry of the class size table
+    (§5.7) and is not a macro; `\rmdefault`, `\sfdefault`, `\ttdefault` redefined set the
+    NFSS families (§5.3);
+  - sectioning commands defined as `\@startsection{name}{level}{indent}{beforeskip}
+    {afterskip}{style}`: such a definition replaces the class's heading parameters (§5.7)
+    and is not a macro (the command keeps its signature `s o m`);
+  - `\renewcommand\maketitle`/`\@maketitle` and the title internals: `\title`,
+    `\author`, `\date` also define `\@title`, `\@author`, `\@date`; a user
+    `\maketitle` is expanded like any macro (user-macro layout), with `\vbox{..}`,
+    `\hrule height h`, `\vskip`, `\centering`, `tabular` (a `\\` that an argument brings
+    into a cell ends the row) and `\@float{type}[pos]..\end@float` (a float of that type;
+    unknown types such as `noticebox` are figures without a caption);
+  - `\renewenvironment{figure|table}` around `\@float` keeps the native float;
+  - `\AtBeginDocument{code}`/`\AtEndDocument{code}` (and `\AtEndPreamble`): the code is
+    expanded at the start (end) of the `document` environment; inside the document it runs
+    at once.
+  Constructs outside the subset inside a package region (catcode changes, delimited
+  `\def`, `\loop`, undecidable `\if..`, ...) are skipped with warning `W0113` naming the
+  construct and its line in the package file (the first three per package, then a count)
+  and never make the document need the fallback (§9.3). Other parse diagnostics inside a
+  region (unknown commands, mode errors) are counted in one `W0113` summary. If expanding
+  the spliced packages exceeds the recursion or node limits (§4.2), the document is
+  re-read without the kpathsea packages, then without any, with a `W0113` note: a package
+  the subset cannot run never makes a document worse than ignoring it.
+- **P5e package modules** (`crates/folio-doc/src/{keyval.rs,build/boxes.rs,typeset/boxes.rs}`):
+  - *Key–value options* are parsed with one parser (`keyval.rs`): items split at commas
+    at brace depth 0, `key=value` at the first `=` at depth 0, spaces trimmed, one pair
+    of braces around a whole value stripped, empty items skipped; command and group
+    arguments stay whole inside their value. Unknown keys of a package give `W0301`
+    once per key.
+  - *tcolorbox*: `\newtcolorbox[init]{name}[n][default]{options}` defines an
+    environment with `\newcommand`'s signature whose `#n` are substituted into the
+    options; `\tcbset` options apply first. Keys: `colback`, `colframe`, `coltitle`,
+    `colbacktitle`, `coltext`, `title`, `fonttitle`, `fontupper`, `boxrule`,
+    `titlerule`, `arc`, `boxsep`, `left`/`right`/`top`/`bottom` (and `*upper`,
+    `*title`), `width`, `before skip`/`after skip`/`beforeafter skip` (and `balanced`),
+    `nobeforeafter`, `sharp corners`, `rounded corners`, `halign`, `breakable` (set
+    unbroken); skins and drawing keys are accepted. Defaults are `reset@core` with
+    `size=normal` (rule .5mm, boxsep 1mm, left/right 4mm, top/bottom 2mm, arc 1mm,
+    `beforeafter skip balanced=.5\baselineskip plus 2pt`). The standard skin's box is
+    `rule | boxsep+lefttitle title righttitle+boxsep | titlerule | boxsep+top upper
+    bottom+boxsep | rule`, the upper part a minipage of `width − 2 rule − 2 boxsep −
+    left − right`. Balanced skips add `.3\baselineskip − \prevdepth` before and set
+    `\prevdepth` to `.3\baselineskip` after.
+  - *adjustbox*: `\adjustbox{keys}{..}` and the environment with `width`, `height`,
+    `totalheight`, `max width`, `max height`, `scale`, `center`; graphicx's
+    `\scalebox{h}[v]`, `\resizebox{w}{h}` (`!` keeps the ratio; `*` total height),
+    `\reflectbox` and `\rotatebox{deg}` build the transformed box of §6.1.
+  - *wrapfig*: `wrapfigure`/`wraptable` `[lines]{r|l|i|o}[overhang]{width}` set the
+    figure in a box of the width and narrow the following paragraphs' lines by width +
+    `\columnsep` − overhang (`\parshape`): `[n]` narrows n + 1 lines, otherwise
+    `(total + 2.6\baselineskip + 2\intextsep) / \baselineskip` lines. The figure top
+    is at the first wrapped baseline lowered by `\intextsep`. As wrapfig's
+    `\WF@putfigmaybe`, the page is broken before the paragraph when the figure (plus
+    1.5`\baselineskip` + 2`\intextsep`) does not fit in the room left and less than
+    2.5`\baselineskip` is left.
+  - *caption*: `\captionsetup[kind]{..}` keys `font` (sizes, `it`, `bf`, `sc`, `sf`,
+    ...), `labelfont`/`textfont` (as `font`), `skip`, `position`; with `position=auto`
+    a caption with no box before it in its float is at the top, and `\abovecaptionskip`
+    and `\belowcaptionskip` swap. `\captionof{kind}` numbers a caption outside a float.
+  - *subcaption*: sub-captions only inside `subfigure`/`subtable`; letters restart in
+    every float.
+  - `\renewcommand{\arraystretch}{f}` is scoped like a length (the table in which it
+    appears), as in LaTeX.
+  - `comment` environments are dropped; `\nicefrac{a}{b}` sets `a` raised in the
+    script size, `/` and `b`; `tikz` loads with `\usetikzlibrary` as a no-op and
+    pictures are left out (`W0301`, phase 3); `algorithm` is a float package (no
+    algorithmic).
 - `\input{f}`, `\input f` and `\include{f}` are spliced into the source before parsing,
   recursively, relative to the main file's directory (trying `f` and `f.tex`), so that
   definitions and scopes run across files as in LaTeX; `\include` adds `\clearpage` before
   and after. A missing file is warning `W0311`. Diagnostics in included files point into
   the combined text.
+
+**§5.9 Colour (xcolor, colortbl).** Colours are evaluated when the document is built, in
+document order, into `ColorDecl` tree nodes holding a §6.6 `Color`; the named-colour table at
+the end of the build is kept in the settings for colour keys read at layout (tcolorbox).
+- Names: xcolor's base colours in their own models (`red`…`violet` rgb; `cyan`, `magenta`,
+  `yellow`, `olive` cmyk; `black`, `darkgray`, `gray`, `lightgray`, `white` gray), the
+  `dvipsnames` set (cmyk) and the `svgnames` set (rgb), with the values of TeX Live's
+  `dvipsnam.def`/`svgnam.def`. Options accumulate over several `\usepackage{xcolor}`; when
+  both sets are loaded `svgnames` wins (xcolor processes it later). `table` loads colortbl.
+- `\definecolor[type]{name}{model}{spec}` for `rgb`, `cmyk`, `cmy`, `gray` (components
+  truncated to five decimals and clamped to [0, 1], as `\XC@calcN`), `RGB`, `Gray` and `HTML`
+  (divided by 255 or 15 with xcolor's `\rdivide`: five decimals, plus 1sp when the sixth is
+  ≥ 5), and `hsb`; `model1/model2` lists use the first. `\providecolor`, `\colorlet`.
+- Expressions: `[-]name[!p[!name]]…`. Each `!p!c` mixes p% of the colour so far with (100−p)%
+  of `c` converted to its model (a missing last name is `white`), with xcolor's arithmetic
+  (`⟨decimal⟩⟨dimen⟩` products, `\rrshift` re-reading the printed value); `-` takes the
+  complement. Conversions use `\adjustUCRBG` = 1,1,1,1 and the NTSC gray weights. Postfix
+  `!!` operators and `rgb:..` extended expressions are not supported (warning). `.` is black.
+- Commands: `\color[model]{spec}` (a declaration until the group ends), `\textcolor`,
+  `\normalcolor`, `\colorbox`, `\fcolorbox` (background over the `\fboxsep` area, frame in
+  the frame colour, text in the current colour), `\pagecolor`/`\nopagecolor` (D-024).
+  Undefined colours are a warning and the command is ignored.
+- colortbl: a cell's background is `\cellcolor` in the cell, else `\rowcolor` in the row's
+  first cell or the `\rowcolors{start}{odd}{even}` alternation (rows with cells, from 1),
+  else `\columncolor` in the column's `>{..}`. It is a running rule (the row's height and
+  depth) over the cell and its `\tabcolsep`s (none at an `@{..}` boundary), painted before
+  the content. `\arrayrulecolor` colours the table's rules. Overhang arguments are ignored.
+- Validation: on swatches of every model and mix form, and on the paper target's
+  `\cellcolor[HTML]` tables, the colour operators are byte-identical to pdflatex's.
 
 ---
 
@@ -763,6 +898,32 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   on the stack as BibTeX's `max_strings` (200000) (`E0712`); the text written up to
   that point is kept. Undefined cite keys warn (`W0704`) and their citations render as
   `[?]` (resolution follows the reference rules of this section).
+- **Wiring** (P5e, `crates/folio-doc/src/{bib.rs,build/bib.rs,typeset/bib.rs}`). The
+  document is built once to collect the request (keys, style, databases and the byte
+  range of `\bibliography`); `folio_doc::bib::prepare` runs the style and the source is
+  built again with the `.bbl` text in place of the `\bibliography` command (style and
+  databases are looked up next to the main file, then through kpathsea). Before
+  parsing, the styles' `\expandafter\ifx\csname urlstyle\endcsname ..\fi` setup (§9.3)
+  becomes `\providecommand{\doi}[1]{doi: #1}` and `\penalty0` becomes `\allowbreak`.
+  `thebibliography` splits its body at `\bibitem`; an item's label is its number, or
+  natbib's `Short(Year)Long` split at the first `(` and the following `)`. The list is
+  LaTeX's (`\section*{\refname}`, labels `[n]` in a box of the widest label's width
+  plus `\labelsep`) or natbib's (`\bibhang` 1em hanging indentation, `\bibsep` =
+  `\itemsep` + `\parsep` of `\@listi`, `\sloppy`, `\sfcode\`.` 1000).
+- **Citation formats.** Without natbib, `\cite{a,b}[n]` is `[1, 2, n]`. natbib's
+  options are processed in its declaration order (`numbers`, `super`, `authoryear`,
+  `round`, `square`, `angle`, `curly`, `comma`, `semicolon`); unless one of them selects
+  `nobibstyle`, `\bibliographystyle{plain|abbrv|alpha|unsrt}` gives `[`,`]`,`,`
+  numerical and `{plain,abbrv,unsrt}nat` gives `[`,`]`,`,` author–year
+  (`\bibstyle@..`). If a `\bibitem` has no author–year label, citations are numerical.
+  Author–year: `\citet` is `Short (Year[, post])`, `\citep` is
+  `(pre Short, Year; Short, Year[, post])` with the years of consecutive citations of
+  one author merged (`Knuth, 1984, 1986`), `\citealt`/`\citealp` drop the parentheses,
+  `\citeauthor`/`\citeyear`/`\citeyearpar`, starred forms use the long author list,
+  capitalised forms capitalise the first letter; `\cite` is `\citet` (author–year) or
+  `\citep` (numerical). Numerical: `[1, 2]`, `\citet` is `Short [n]`, `sort` and
+  `compress` order the numbers and write runs of three or more as `1–3`, `super`
+  raises them. An undefined key prints a bold `?` (`W0305`).
 
 ---
 
@@ -788,13 +949,34 @@ timestamps unless requested. Normative details:
   Type 1 subsets with subset tags, `/Widths`, font descriptors, and `ToUnicode` maps from
   `glyphtounicode.tex`). Virtual fonts are expanded at ship-out and fonts without a map
   entry are Type 3 fonts from PK files (§6.4).
-- Images are referenced by `Image` nodes and written as XObjects by `slimtex-images`.
+- Images are referenced by `Image` nodes (an `ImageId` into the image store) and each file
+  is written once, however often and under whatever name it is used. PNGs are written
+  natively: gray, RGB and palette images without transparency are copied (the IDAT stream with
+  `/DecodeParms << /Predictor 15 … >>`; pdfTeX also refuses the copy for `gAMA`, `sRGB`,
+  `iCCP` and similar chunks, but writes the same pixels since it applies no gamma by
+  default); a gray/RGB `tRNS` key is a `/Mask` colour-key array (IDAT still copied); palette
+  images with `tRNS` keep the copied indices and get an `/SMask`; gray+alpha and RGBA images
+  are inflated and unfiltered row by row, split into colour and alpha, refiltered with each
+  row's PNG filter and deflated (miniz level 1) as they go, so no decoded bitmap is held, and a
+  fully opaque alpha channel is dropped. PNGs are encoded on worker threads, largest first,
+  and written in image order (the output does not depend on scheduling). Interlaced PNGs,
+  JPEG, JBIG2 and PDF go through `slimtex-images`; a PDF page is a Form XObject placed with
+  `w/width 0 0 h/height x y cm` (six decimals), other images as the unit square.
 - `Save`/`Restore` whatsits are `q`/`Q`; `SetMatrix{a,b,c,d}` at the current point
   (x, y) is `1 0 0 1 x y cm a b c d 0 0 cm 1 0 0 1 −x −y cm` (pdfTeX's
   `\pdfsetmatrix`), with the entries printed with at most 5 decimals. Text objects are
   closed before each of them.
-- Links (`LinkStart`/`LinkEnd` whatsits → URI annotations) and bookmarks (outline
-  entries with page destinations) are minimal stubs until P5.
+- Links: `LinkStart{target}`…`LinkEnd` whatsits give one `/Link` annotation, its rectangle
+  from the start to the end point on the end's line (height and depth of that line) grown by
+  `\pdflinkmargin` (1pt). `LinkTarget::Uri` is a `/URI` action; `LinkTarget::Dest(name)` is a
+  `/GoTo` to the anchor whatsit `Dest{"\u{1}name"}` (`/XYZ` at its position), and no
+  annotation is written when the anchor does not exist. With hyperref the document layer
+  links `\ref`-like references to `L:key` and citations to `cite.key` (the first key); the
+  border is hyperref's default (`/Border [0 0 1]`, `/C` red for internal links, green for
+  citations, cyan for URIs) unless `colorlinks`, `hidelinks` or `pdfborder={0 0 0}`;
+  `colorlinks` instead colours the link text with `linkcolor`/`citecolor`/`urlcolor` (red,
+  green, magenta). Bookmarks are outline entries with page destinations.
+- `/ID` uses a block-wise MD5; it is the RFC 1321 digest.
 
 ---
 
@@ -831,7 +1013,8 @@ specific message:
 - `\loop...\repeat`.
 
 In `--fallback=auto` mode, if any of these is hit the whole document is compiled with
-slimtex instead, and folio says so. A source without `\documentclass` (plain TeX, out of
+slimtex instead, and folio says so. Hits inside executed package code (§5.8) do not count:
+they are skipped. A source without `\documentclass` (plain TeX, out of
 scope by §0) also takes the fallback. `auto` is the CLI's default (`--fallback=never` or
 `FOLIO_FALLBACK=never` disables it); the fallback reruns slimtex while its log asks for a
 rerun (at most 4 runs) and writes the PDF where folio would have.

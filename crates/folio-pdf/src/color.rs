@@ -98,6 +98,7 @@ pub(crate) fn component(v: u32) -> String {
 
 /// Fill and stroke operators for a colour (`rg RG`, `k K`, `g G`), as
 /// xcolor's pdftex driver writes them.
+#[allow(clippy::many_single_char_names)] // colour components
 pub(crate) fn operators(c: Color) -> String {
     let mut s = String::new();
     match c {

@@ -508,3 +508,105 @@ fn s9_3_plain_documents_do_not_need_fallback() {
     let (_, e, _) = expand(r"\documentclass{article}\begin{document}Hi\end{document}");
     assert!(!e.needs_fallback);
 }
+
+// ---- §5.8 class-author subset ---------------------------------------------------------
+
+/// A package region as the loader splices it (§5.8).
+fn pkg(name: &str, opts: &str, body: &str) -> String {
+    format!("\\FolioPackage{{{name}}}{{{opts}}}%\n{body}\n\\FolioEndPackage{{{name}}}")
+}
+
+#[test]
+fn s5_8_options_are_processed() {
+    let p = pkg(
+        "sty",
+        "final,extra",
+        r"\newif\if@final\@finalfalse\DeclareOption{final}{\@finaltrue}\DeclareOption*{\def\other{\CurrentOption}}\ProcessOptions\relax\if@final F\else S\fi",
+    );
+    let out = ex(&format!("{p}\\other"));
+    assert!(out.contains('F') && out.ends_with("extra"), "{out}");
+}
+
+#[test]
+fn s5_8_execute_options_and_pass_options() {
+    let p = pkg(
+        "sty",
+        "",
+        r"\DeclareOption{a}{A}\DeclareOption{b}{B}\ExecuteOptions{b}\ProcessOptions",
+    );
+    assert!(ex(&p).contains('B'));
+    let out = ex(r"\PassOptionsToPackage{numbers}{natbib}\usepackage{natbib}");
+    assert!(out.contains(r"\usepackage[numbers]{natbib}"), "{out}");
+}
+
+#[test]
+fn s5_8_package_constructs_are_skipped_without_fallback() {
+    let p = pkg("sty", "", r"\def\x#1.{y}\catcode`\@=11 \newcommand\ok{ok}");
+    let (pr, e, _) = expand(&format!("{p}\\ok"));
+    assert!(!e.needs_fallback);
+    assert!(codes(&pr.diags).contains(&"W0113"));
+    assert!(!codes(&pr.diags).contains(&"W0106"));
+    // `@` is a letter inside the region only
+    let (pr, _, _) = expand(&format!("{}\\a@b", pkg("s", "", r"\def\a@b{z}")));
+    assert!(codes(&pr.diags).contains(&"W0001"));
+}
+
+#[test]
+fn s5_8_ifpackageloaded_sees_executed_packages() {
+    let p = pkg("mysty", "", "");
+    let out = ex(&format!(r"{p}\makeatletter\@ifpackageloaded{{mysty}}{{Y}}{{N}}"));
+    assert!(out.ends_with(r"\makeatletter Y"), "{out}");
+}
+
+#[test]
+fn s5_8_at_begin_document_runs_at_begin() {
+    let out = ex(r"\AtBeginDocument{B}\begin{document}x\end{document}");
+    assert!(out.contains(r"\begin{document}Bx"), "{out}");
+}
+
+#[test]
+fn s5_8_startsection_and_size_definitions_stay_native() {
+    let src = r"\makeatletter\renewcommand\section{\@startsection{section}{1}{\z@}{-2ex}{1ex}{\large\bf}}\renewcommand\small{\@setfontsize\small\@ixpt\@xpt}\section{T}\small";
+    let out = ex(src);
+    assert!(out.contains(r"\section{T}") && out.ends_with(r"\small"), "{out}");
+}
+
+#[test]
+fn s4_5_register_syntax_and_vskip() {
+    let (_, e, _) = expand(r"\makeatletter\topsep 4\p@ \@plus 1\p@ \textheight 9.0 true in\vskip 0.1in X");
+    let a: Vec<String> = e
+        .ast
+        .root_children()
+        .iter()
+        .filter_map(|&n| match e.ast.kind(n) {
+            NodeKind::Assignment(a) => Some(format!(
+                "{}={}",
+                e.ast.str(a.target),
+                folio_syntax::print_nodes(&e.ast, &a.value)
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(a, vec!["topsep=4pt plus 1pt", "textheight=9.0 true in"]);
+    let out = folio_syntax::print(&e.ast, false);
+    assert!(out.contains(r"\vspace{0.1in}") && out.trim_end().ends_with('X'), "{out}");
+}
+
+#[test]
+fn s3_1_row_end_from_argument_splits_rows() {
+    let (_, e, _) = expand(r"\newcommand\au{A\\B}\begin{tabular}{c}\au\end{tabular}");
+    let rows = e
+        .ast
+        .root_children()
+        .iter()
+        .filter_map(|&n| match e.ast.kind(n) {
+            NodeKind::Environment(env) => env.body.first().copied(),
+            _ => None,
+        })
+        .filter_map(|b| match e.ast.kind(b) {
+            NodeKind::Rows(r) => Some(r.len()),
+            _ => None,
+        })
+        .next();
+    assert_eq!(rows, Some(2));
+}

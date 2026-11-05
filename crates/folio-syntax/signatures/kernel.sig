@@ -10,7 +10,7 @@
 \NeedsTeXFormat                m o @targ=all @lenient
 \PackageWarning \PackageInfo \ClassWarning \ClassInfo \PackageError \ClassError  m m @targ=all @lenient
 \PackageWarningNoLine \ClassWarningNoLine  m m @targ=all @lenient
-\DeclareOption                 s m m @transparent
+\DeclareOption                 s m g @transparent
 \ExecuteOptions                m
 \ProcessOptions                s
 \PassOptionsToPackage \PassOptionsToClass  m m @lenient
@@ -28,7 +28,7 @@
 \@gobble                       m
 \@gobbletwo                    m m
 \@empty \@nil \relax \empty \null \@ehc \@eha
-\makeatletter \makeatother
+\makeatletter \makeatother \begingroup \endgroup \slash
 # package regions inserted by the class-author-subset loader (§5.8)
 \FolioPackage                   m m @targ=all @lenient
 \FolioEndPackage                m @targ=all
@@ -166,7 +166,7 @@
 \cite                          o m @targ=all @lenient
 \nocite                        m @targ=all @lenient
 \bibliography \bibliographystyle  m @targ=all
-\bibitem                       o m @targ=2
+\bibitem                       o m @targ=2 @lenient
 \newblock
 \caption                       o m
 \listoffiguresname \listtablename \contentsname \refname \bibname \indexname \figurename \tablename \partname \chaptername \appendixname \abstractname

@@ -910,4 +910,28 @@ mod tests {
         assert!(r.has("geometry") && r.has("hyperref") && r.has("enumitem"));
         assert!(!r.has("pgfplots"));
     }
+
+    #[test]
+    fn s5_8_splice_local_packages() {
+        let dir = std::env::temp_dir().join(format!("folio-splice-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        std::fs::write(dir.join("mine.sty"), "\\RequirePackage{inner}\\def\\a@b{x}\n\\endinput\nafter")
+            .expect("write");
+        std::fs::write(dir.join("inner.sty"), "\\newcommand\\inner{i}").expect("write");
+        std::fs::write(dir.join("bad.sty"), "\\def\\x{").expect("write");
+        let none = |_: &str| None;
+        let (t, done) = splice_packages(
+            "\\documentclass{article}\\usepackage[opt]{amsmath,mine,bad}\\usepackage{mine}\\begin{document}\\usepackage{x}",
+            &dir,
+            &none,
+            SpliceMode::All,
+        );
+        assert!(t.contains("\\usepackage[opt]{amsmath,bad}"), "{t}");
+        assert!(t.contains("\\FolioPackage{mine}{opt}%\n\\FolioPackage{inner}{}%\n\\newcommand"), "{t}");
+        assert!(!t.contains("after"));
+        assert_eq!(done.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["mine", "inner"]);
+        assert!(t.ends_with("\\begin{document}\\usepackage{x}"));
+        let (t2, _) = splice_packages("\\usepackage{mine}", &dir, &none, SpliceMode::None);
+        assert_eq!(t2, "\\usepackage{mine}");
+    }
 }

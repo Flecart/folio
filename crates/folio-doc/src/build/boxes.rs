@@ -24,6 +24,12 @@ pub(crate) struct BoxState {
     tcb: BTreeMap<String, TcbDef>,
     /// `\tcbset{..}` options, applied before each box's own.
     tcbset: Vec<Piece<NodeId>>,
+    /// Depth of `subfigure`/`subtable` environments (their captions are sub-captions).
+    pub(crate) in_sub: u32,
+    /// The current float's own `\caption` has been numbered.
+    pub(crate) main_caption: bool,
+    /// `\begin{document}` has been seen.
+    pub(crate) in_body: bool,
 }
 
 impl Builder<'_> {
@@ -103,10 +109,7 @@ impl Builder<'_> {
     }
 
     /// Replaces `#n` in text pieces by the pieces of argument `n`.
-    fn kv_subst(
-        pieces: Vec<Piece<NodeId>>,
-        args: &[Vec<Piece<NodeId>>],
-    ) -> Vec<Piece<NodeId>> {
+    fn kv_subst(pieces: Vec<Piece<NodeId>>, args: &[Vec<Piece<NodeId>>]) -> Vec<Piece<NodeId>> {
         let mut out = Vec::new();
         for p in pieces {
             let Piece::Text(t) = p else {
@@ -169,7 +172,11 @@ impl Builder<'_> {
                 let kind = self.arg_text(args.first()).unwrap_or_default();
                 let items = keyval::parse(self.arg_pieces(args.get(1)));
                 for it in items {
-                    let v = it.value.as_deref().map(|v| self.kv_text(v)).unwrap_or_default();
+                    let v = it
+                        .value
+                        .as_deref()
+                        .map(|v| self.kv_text(v))
+                        .unwrap_or_default();
                     self.settings.caption.push((kind.clone(), it.key, v));
                 }
             }
@@ -187,6 +194,13 @@ impl Builder<'_> {
                     .collect();
                 self.caption(&fake, out);
                 self.in_float = saved;
+            }
+            "newblock" => {
+                // natbib/LaTeX \newblock (not openbib): \hskip .11em plus .33em minus .07em
+                out.push(Node::HSpace {
+                    len: LengthExpr(".11em plus .33em minus .07em".into()),
+                    star: false,
+                });
             }
             "nicefrac" => {
                 // \nicefrac{a}{b}: raised small numerator, slash, small denominator
@@ -214,7 +228,11 @@ impl Builder<'_> {
             let v = it.value.as_deref().map(|v| self.kv_text(v));
             match it.key.as_str() {
                 "width" => k.width = v.map(LengthExpr),
-                "height" | "totalheight" => k.height = v.map(LengthExpr),
+                "height" => k.height = v.map(LengthExpr),
+                "totalheight" => {
+                    k.height = v.map(LengthExpr);
+                    k.total = true;
+                }
                 "max width" => k.max_width = v.map(LengthExpr),
                 "max height" | "max totalheight" => k.max_height = v.map(LengthExpr),
                 "scale" => {
@@ -434,12 +452,33 @@ impl Builder<'_> {
             "halign" | "halign upper" => b.center = text == "center",
             "coltext" | "colupper" => b.coltext = Some(text),
             // drawing engines and skins do not change the layout of a standard box
-            "enhanced" | "standard" | "skin" | "frame hidden" | "boxed title" | "parbox"
-            | "autoparskip" | "noparskip" | "sharpish corners" | "drop shadow"
-            | "drop fuzzy shadow" | "shadow" | "opacityback" | "opacityframe" | "code"
-            | "label" | "nophantom" | "float" | "floatplacement" | "attach boxed title to top center"
-            | "attach boxed title to top left" | "boxed title style" | "pad at break"
-            | "pad at break*" | "segmentation style" | "colbacklower" | "fontlower" => {}
+            "enhanced"
+            | "standard"
+            | "skin"
+            | "frame hidden"
+            | "boxed title"
+            | "parbox"
+            | "autoparskip"
+            | "noparskip"
+            | "sharpish corners"
+            | "drop shadow"
+            | "drop fuzzy shadow"
+            | "shadow"
+            | "opacityback"
+            | "opacityframe"
+            | "code"
+            | "label"
+            | "nophantom"
+            | "float"
+            | "floatplacement"
+            | "attach boxed title to top center"
+            | "attach boxed title to top left"
+            | "boxed title style"
+            | "pad at break"
+            | "pad at break*"
+            | "segmentation style"
+            | "colbacklower"
+            | "fontlower" => {}
             other => self.warn_once(
                 &format!("tcolorbox:{other}"),
                 self.ast.span(id),

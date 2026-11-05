@@ -153,6 +153,60 @@ impl Expander<'_> {
                 self.define(sym, Meaning::Macro(Rc::new(def)), global);
                 true
             }
+            "@float" | "@dblfloat" => {
+                // `\@float{type}[pos] .. \end@float` in the same list: a float (§5.8)
+                let ty = self.arg_text(c, 0, env, cx).unwrap_or_default();
+                let pos = self.arg_text(c, 1, env, cx);
+                let endname = if nm == "@float" { "end@float" } else { "end@dblfloat" };
+                let mut items = Vec::new();
+                let mut closed = false;
+                while let Some(it) = stack.pop() {
+                    if let Item::Node(id, ..) = &it {
+                        if self.src.command_name(*id) == Some(endname) {
+                            closed = true;
+                            break;
+                        }
+                    }
+                    items.push(it);
+                }
+                if !closed {
+                    // no matching end in this list: leave the material in place
+                    for it in items.into_iter().rev() {
+                        stack.push(it);
+                    }
+                    return true;
+                }
+                let mut body = Vec::new();
+                self.push_scope();
+                self.expand_items(items, false, &mut body);
+                self.pop_scope();
+                let span = cx.origin.unwrap_or(folio_diag::Span::empty(self.src.file, 0));
+                let name = match ty.as_str() {
+                    "table" => "table",
+                    _ => "figure",
+                };
+                let name = if nm == "@dblfloat" { format!("{name}*") } else { name.to_owned() };
+                let pos = pos.unwrap_or_else(|| "tbp".into());
+                let ps = self.sym(&pos);
+                let pnode = self.emit_node(NodeKind::Text(ps), span, cx.origin);
+                let e = crate::ast::Environment {
+                    name: self.sym(&name),
+                    args: vec![Arg {
+                        shape: crate::ast::ArgShape::Bracket,
+                        value: crate::ast::ArgValue::Nodes(vec![pnode]),
+                        math: false,
+                        span: None,
+                    }],
+                    body,
+                    math: false,
+                    known: true,
+                    begin_span: span,
+                    end_span: Some(span),
+                    dangling: false,
+                };
+                out.push(self.emit_node(NodeKind::Environment(Box::new(e)), span, cx.origin));
+                true
+            }
             "@nameuse" => {
                 let Some(name) = self.arg_text(c, 0, env, cx) else {
                     return false;

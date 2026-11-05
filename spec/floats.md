@@ -252,3 +252,11 @@ applied when a page (both columns) starts.
    `\intextsep` above and below.
 7. `figure*`/`table*` are treated as `figure`/`table` while two-column output is not
    supported (§F.9 is not implemented yet).
+8. (P5e) The parameters of §F.1 are read from the preamble: `\renewcommand{\topfraction}`
+   (and `\bottomfraction`, `\textfraction`, `\floatpagefraction`) as decimal factors
+   scanned like TeX's `0.7\@colht` (`round_decimals`, then `nx_plus_y`),
+   `\setcounter{topnumber}` (and `bottomnumber`, `totalnumber`), and
+   `\setlength{\floatsep}` (and `\textfloatsep`, `\intextsep`).
+9. (P5e) `defer(F)` applies `\@resethfps`: a float whose specifier is only `h` (or `!h`)
+   gets `t` when it is deferred, so it can go to the top of a later page instead of
+   waiting for the next `\clearpage`.

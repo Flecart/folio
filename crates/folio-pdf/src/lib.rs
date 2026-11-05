@@ -21,7 +21,7 @@ mod objects;
 pub use fonts::FontFiles;
 
 use content::PageWriter;
-use folio_layout::{FontStore, PageBox, Scaled};
+use folio_layout::{FontStore, ImageId, LinkTarget, PageBox, Scaled};
 use fonts::UsedFonts;
 use objects::Objects;
 use std::fmt::{self, Write as _};
@@ -73,6 +73,7 @@ pub struct DocInfo {
 
 /// Options of the writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent switches
 pub struct PdfOptions {
     /// zlib compression level 0–9 (0 disables compression and object
     /// streams).
@@ -92,6 +93,10 @@ pub struct PdfOptions {
     pub tounicode: bool,
     /// Bookmarks.
     pub outlines: Vec<Outline>,
+    /// Draw hyperref's link borders (`/Border [0 0 1]`, red for internal links,
+    /// green for citations (`#cite.` targets), cyan for URIs); `false` is
+    /// `hidelinks`/`colorlinks`.
+    pub link_borders: bool,
 }
 
 impl Default for PdfOptions {
@@ -105,6 +110,7 @@ impl Default for PdfOptions {
             font_map_cache: true,
             tounicode: true,
             outlines: Vec::new(),
+            link_borders: false,
         }
     }
 }
@@ -123,13 +129,14 @@ impl PdfOptions {
     }
 }
 
-/// Images referenced by `Node::Image` (by index).
+/// Images referenced by `Node::Image` (by [`ImageId`]).
 #[derive(Clone, Debug, Default)]
 pub struct ImageStore {
     paths: Vec<PathBuf>,
     /// Canonical path → index and size, so that a file referenced under
     /// several names is included once.
-    seen: std::collections::HashMap<PathBuf, (usize, ImageInfo)>,
+    seen: std::collections::HashMap<PathBuf, (ImageId, ImageInfo)>,
+    infos: Vec<ImageInfo>,
 }
 
 /// Natural size of an image: pixels and resolution (0 = unknown, 72 dpi
@@ -144,12 +151,18 @@ pub struct ImageInfo {
     pub x_res: i32,
     /// Vertical resolution (dpi).
     pub y_res: i32,
+    /// A PDF page, written as a Form `XObject`; `width` and `height` are then
+    /// its size in sp.
+    pub form: bool,
 }
 
 impl ImageInfo {
     /// The natural size as TeX dimensions (72 dpi if the resolution is
     /// unknown).
     pub fn natural_size(&self) -> (Scaled, Scaled) {
+        if self.form {
+            return (Scaled(self.width), Scaled(self.height));
+        }
         let conv = |px: i32, res: i32| {
             let res = if res <= 0 { 72 } else { res };
             Scaled((f64::from(px) * 72.27 / f64::from(res) * 65536.0).round() as i32)
@@ -189,8 +202,8 @@ impl ImageStore {
     }
 
     /// Registers an image file (PNG, JPEG, JBIG2 or PDF) and returns the
-    /// index to use in `Node::Image`, with its natural size.
-    pub fn add(&mut self, path: impl Into<PathBuf>) -> Result<(usize, ImageInfo), PdfError> {
+    /// id to use in `Node::Image`, with its natural size.
+    pub fn add(&mut self, path: impl Into<PathBuf>) -> Result<(ImageId, ImageInfo), PdfError> {
         let path = path.into();
         let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         if let Some(&r) = self.seen.get(&key) {
@@ -198,7 +211,8 @@ impl ImageStore {
         }
         let info = probe(&path)?;
         self.paths.push(path);
-        let r = (self.paths.len() - 1, info);
+        let r = (ImageId(self.paths.len() - 1), info);
+        self.infos.push(info);
         self.seen.insert(key, r);
         Ok(r)
     }
@@ -230,6 +244,7 @@ fn probe(path: &Path) -> Result<ImageInfo, PdfError> {
         height: images.image_height(i),
         x_res: images.image_x_res(i),
         y_res: images.image_y_res(i),
+        form: images.is_pdf_image(i),
     })
 }
 
@@ -295,6 +310,8 @@ pub fn write_pdf(
     let mut page_annots: Vec<Vec<content::LinkRect>> = Vec::new();
     let mut page_res: Vec<(Vec<folio_layout::FontId>, Vec<usize>)> = Vec::new();
     let mut colors = color::ColorStack::default();
+    let mut dests: std::collections::HashMap<String, (usize, i64, i64)> =
+        std::collections::HashMap::new();
     for page in pages {
         let page_obj = objs.alloc();
         let content_obj = objs.alloc();
@@ -302,15 +319,23 @@ pub fn write_pdf(
         // the colour stack lives across pages (SPEC §6.6)
         colors.begin_page();
         w.colors = std::mem::take(&mut colors);
+        w.forms = images
+            .infos
+            .iter()
+            .map(|i| i.form.then(|| (i64::from(i.width), i64::from(i.height))))
+            .collect();
         w.vlist(&page.content, i64::from(page.x.0), i64::from(page.y.0));
         colors = std::mem::take(&mut w.colors);
         let imgs: Vec<usize> = w
             .images
             .iter()
-            .copied()
+            .map(|i| i.0)
             .filter(|&i| i < image_objs.len())
             .collect();
         let links = std::mem::take(&mut w.links);
+        for (name, h, v) in std::mem::take(&mut w.dests) {
+            dests.entry(name).or_insert((page_objs.len(), h, v));
+        }
         let text = w.finish();
         objs.add_stream(content_obj, "", text.as_bytes());
         page_objs.push((page_obj, content_obj));
@@ -337,9 +362,7 @@ pub fn write_pdf(
         .iter()
         .zip(&used_imgs)
         .map(|(p, &u)| {
-            let png = p
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+            let png = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
             if u && png {
                 std::fs::read(p).ok()
             } else {
@@ -399,8 +422,9 @@ pub fn write_pdf(
         if !page_annots[k].is_empty() {
             d.push_str(" /Annots [");
             for l in &page_annots[k] {
-                let r: Vec<String> = l.rect.iter().map(|&v| bp_round(Scaled(v as i32))).collect();
-                let _ = write!(d, " << /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [{}] /A << /S /URI /URI {} >> >>", r.join(" "), pdf_string(&l.target));
+                if let Some(a) = link_annot(l, opts.link_borders, &dests, &page_objs, pages) {
+                    d.push_str(&a);
+                }
             }
             d.push_str(" ]");
         }
@@ -450,6 +474,57 @@ pub fn write_pdf(
     objs.add(info, inf);
     let id = objs.digest();
     Ok(objs.assemble(catalog, info, id))
+}
+
+/// One link annotation (SPEC §8): `#name` targets go to the named anchor (a
+/// `/GoTo` with an explicit `/XYZ` destination), others are URIs. The
+/// rectangle grows by pdfTeX's `\pdflinkmargin` (1pt).
+#[allow(clippy::many_single_char_names)]
+fn link_annot(
+    l: &content::LinkRect,
+    borders: bool,
+    dests: &std::collections::HashMap<String, (usize, i64, i64)>,
+    page_objs: &[(i32, i32)],
+    pages: &[PageBox],
+) -> Option<String> {
+    let margin = 65_536;
+    let r = [
+        l.rect[0] - margin,
+        l.rect[1] - margin,
+        l.rect[2] + margin,
+        l.rect[3] + margin,
+    ];
+    let r: Vec<String> = r.iter().map(|&v| bp_round(Scaled(v as i32))).collect();
+    let (action, color) = if let LinkTarget::Dest(name) = &l.target {
+        let &(p, h, v) = dests.get(name)?;
+        let (pobj, _) = page_objs.get(p)?;
+        let y = i64::from(pages[p].height.0) - v;
+        let a = format!(
+            "/A << /S /GoTo /D [{pobj} 0 R /XYZ {} {} null] >>",
+            bp_round(Scaled(h as i32)),
+            bp_round(Scaled(y as i32))
+        );
+        let c = if name.starts_with("cite.") {
+            "0 1 0"
+        } else {
+            "1 0 0"
+        };
+        (a, c)
+    } else {
+        let LinkTarget::Uri(u) = &l.target else {
+            return None;
+        };
+        (format!("/A << /S /URI /URI {} >>", pdf_string(u)), "0 1 1")
+    };
+    let border = if borders {
+        format!("/Border [0 0 1] /H /I /C [{color}]")
+    } else {
+        "/Border [0 0 0]".to_string()
+    };
+    Some(format!(
+        " << /Type /Annot /Subtype /Link {border} /Rect [{}] {action} >>",
+        r.join(" ")
+    ))
 }
 
 fn bp_round(s: Scaled) -> String {

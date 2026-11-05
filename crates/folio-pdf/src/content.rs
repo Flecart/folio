@@ -3,7 +3,9 @@
 
 use crate::fonts::{width_units, UsedFonts};
 use crate::objects::Objects;
-use folio_layout::{BoxNode, FontId, FontStore, GlueSet, Node, Scaled, VfOp, Whatsit};
+use folio_layout::{
+    BoxNode, FontId, FontStore, GlueSet, ImageId, LinkTarget, Node, Scaled, VfOp, Whatsit,
+};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -33,6 +35,7 @@ fn bp(sp: i64) -> String {
 }
 
 /// Formats a 16.16 fixed-point matrix entry with at most 5 decimals.
+#[allow(clippy::many_single_char_names)] // TeX's print_scaled names
 fn fixed(v: i32) -> String {
     let u = (i64::from(v) * 100_000 + if v < 0 { -32_768 } else { 32_768 }) / 65_536;
     let neg = u < 0;
@@ -53,7 +56,7 @@ fn fixed(v: i32) -> String {
 /// A link rectangle collected while writing a page (P5 stub).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LinkRect {
-    pub target: String,
+    pub target: LinkTarget,
     pub rect: [i64; 4],
 }
 
@@ -75,11 +78,16 @@ pub(crate) struct PageWriter<'a, 'f> {
     line_h: i64,
     /// PDF pen position relative to the line origin, in 1/10000 em
     pen: i64,
-    pub images: BTreeSet<usize>,
+    pub images: BTreeSet<ImageId>,
     pub links: Vec<LinkRect>,
-    open_link: Option<(String, i64, i64)>,
+    open_link: Option<(LinkTarget, i64, i64)>,
     /// The colour stack (SPEC §6.6); carried from page to page by the caller.
     pub colors: crate::color::ColorStack,
+    /// Natural size (sp) of the images that are Form `XObjects` (PDF pages).
+    pub forms: Vec<Option<(i64, i64)>>,
+    /// Named destinations on this page (anchors `\u{1}name`): name, h, v (sp from
+    /// the top-left corner).
+    pub dests: Vec<(String, i64, i64)>,
 }
 
 impl<'a, 'f> PageWriter<'a, 'f> {
@@ -106,6 +114,8 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             links: Vec::new(),
             open_link: None,
             colors: crate::color::ColorStack::default(),
+            forms: Vec::new(),
+            dests: Vec::new(),
         }
     }
 
@@ -371,54 +381,10 @@ impl<'a, 'f> PageWriter<'a, 'f> {
                 Node::Kern(k) => *cur_h += i64::from(k.width.0),
                 Node::Math(m) => *cur_h += i64::from(m.width.0),
                 Node::Disc(d) => self.hitems(&d.replace, b, cur_h, base, glue),
-                Node::Whatsit(w) => match &**w {
-                    Whatsit::LinkStart { target } => {
-                        self.open_link = Some((target.clone(), *cur_h, base));
-                    }
-                    Whatsit::LinkEnd => {
-                        if let Some((target, h0, v0)) = self.open_link.take() {
-                            let (ht, dp) = (i64::from(b.height.0), i64::from(b.depth.0));
-                            self.links.push(LinkRect {
-                                target,
-                                rect: [
-                                    h0,
-                                    self.page_height - (v0 + dp),
-                                    *cur_h,
-                                    self.page_height - (base - ht),
-                                ],
-                            });
-                        }
-                    }
-                    Whatsit::Save => {
-                        self.end_text();
-                        self.out.push_str("q\n");
-                        self.colors.save();
-                    }
-                    Whatsit::SetMatrix { a, b, c, d } => {
-                        // pdfTeX's \pdfsetmatrix: about the current point
-                        self.end_text();
-                        let (x, y) = (*cur_h, self.page_height - base);
-                        let _ = writeln!(
-                            self.out,
-                            "1 0 0 1 {} {} cm {} {} {} {} 0 0 cm 1 0 0 1 {} {} cm",
-                            bp(x),
-                            bp(y),
-                            fixed(*a),
-                            fixed(*b),
-                            fixed(*c),
-                            fixed(*d),
-                            bp(-x),
-                            bp(-y)
-                        );
-                    }
-                    Whatsit::Restore => {
-                        self.end_text();
-                        self.out.push_str("Q\n");
-                        self.colors.restore();
-                    }
-                    Whatsit::Color(op) => self.colors.apply(*op),
-                    _ => {}
-                },
+                Node::Whatsit(w) => {
+                    let (ht, dp) = (i64::from(b.height.0), i64::from(b.depth.0));
+                    self.whatsit(w, *cur_h, base, ht, dp);
+                }
                 Node::Penalty(_) | Node::Mark(_) | Node::Insert(_) => {}
             }
         }
@@ -462,29 +428,117 @@ impl<'a, 'f> PageWriter<'a, 'f> {
                 }
                 Node::Glue(g) => cur_v += glue.advance(&g.spec),
                 Node::Kern(k) => cur_v += i64::from(k.width.0),
-                Node::Whatsit(w) => {
-                    if let Whatsit::Color(op) = &**w {
-                        self.colors.apply(*op);
-                    }
-                }
-                _ => {}
+                // in a vertical list the current point is (left, cur_v); a link
+                // there has no height of its own
+                Node::Whatsit(w) => self.whatsit(w, left, cur_v, 0, 0),
+                // glyphs and the like cannot occur in vlists (TeX's vlist_out
+                // confusion); math nodes and discretionaries neither; penalties,
+                // marks and inserts produce no output
+                Node::Glyph(_)
+                | Node::Ligature(_)
+                | Node::Disc(_)
+                | Node::Math(_)
+                | Node::Penalty(_)
+                | Node::Mark(_)
+                | Node::Insert(_) => {}
             }
         }
     }
 
-    fn image(&mut self, id: usize, h: i64, v_bottom: i64, w: i64, ht: i64) {
+    /// A whatsit at the current point `(h, v)` (`v` is the baseline in an hlist);
+    /// `ht`/`dp` are the enclosing line's, for link rectangles.
+    #[allow(clippy::many_single_char_names)] // h, v, a–d as in TeX and PDF
+    fn whatsit(&mut self, w: &Whatsit, h: i64, v: i64, ht: i64, dp: i64) {
+        match w {
+            Whatsit::Language { .. } => {}
+            Whatsit::LinkStart { target } => {
+                self.open_link = Some((target.clone(), h, v));
+            }
+            Whatsit::LinkEnd => {
+                if let Some((target, h0, _v0)) = self.open_link.take() {
+                    // a link broken across lines is approximated by one
+                    // rectangle on its last line
+                    self.links.push(LinkRect {
+                        target,
+                        rect: [
+                            h0.min(h),
+                            self.page_height - (v + dp),
+                            h0.max(h),
+                            self.page_height - (v - ht),
+                        ],
+                    });
+                }
+            }
+            Whatsit::Dest { name } => {
+                if let Some(n) = name.strip_prefix('\u{1}') {
+                    self.dests.push((n.to_string(), h, v - ht));
+                }
+            }
+            Whatsit::Save => {
+                self.end_text();
+                self.out.push_str("q\n");
+                self.colors.save();
+            }
+            Whatsit::SetMatrix { a, b, c, d } => {
+                // pdfTeX's \pdfsetmatrix: about the current point
+                self.end_text();
+                let (x, y) = (h, self.page_height - v);
+                let _ = writeln!(
+                    self.out,
+                    "1 0 0 1 {} {} cm {} {} {} {} 0 0 cm 1 0 0 1 {} {} cm",
+                    bp(x),
+                    bp(y),
+                    fixed(*a),
+                    fixed(*b),
+                    fixed(*c),
+                    fixed(*d),
+                    bp(-x),
+                    bp(-y)
+                );
+            }
+            Whatsit::Restore => {
+                self.end_text();
+                self.out.push_str("Q\n");
+                self.colors.restore();
+            }
+            Whatsit::Color(op) => self.colors.apply(*op),
+        }
+    }
+
+    fn image(&mut self, id: ImageId, h: i64, v_bottom: i64, w: i64, ht: i64) {
         self.end_text();
         self.images.insert(id);
+        // an image XObject is the unit square; a form is in its own units (bp),
+        // scaled as pdfTeX does (`w / image_width`, six decimals)
+        let (sx, sy) = match self.forms.get(id.0).copied().flatten() {
+            Some((nw, nh)) if nw > 0 && nh > 0 => (ratio(w, nw), ratio(ht, nh)),
+            _ => (bp(w), bp(ht)),
+        };
         let _ = writeln!(
             self.out,
-            "q {} 0 0 {} {} {} cm /Im{} Do Q",
-            bp(w),
-            bp(ht),
+            "q {sx} 0 0 {sy} {} {} cm /Im{} Do Q",
             bp(h),
             bp(self.page_height - v_bottom),
-            id + 1
+            id.0 + 1
         );
     }
+}
+
+/// `a / b` with at most six decimals (pdfTeX's `pdf_print_real(.., 6)`).
+#[allow(clippy::many_single_char_names)]
+fn ratio(a: i64, b: i64) -> String {
+    // round(a * 10^6 / b), half away from zero
+    let n = a * 1_000_000;
+    let q = (2 * n + b.signum() * b) / (2 * b);
+    let neg = q < 0;
+    let q = q.unsigned_abs();
+    let (i, f) = (q / 1_000_000, q % 1_000_000);
+    let mut s = if neg { format!("-{i}") } else { i.to_string() };
+    if f != 0 {
+        s.push('.');
+        s.push_str(format!("{f:06}").trim_end_matches('0'));
+    }
+    s
 }
 
 /// Positions glue by cumulative totals, as TeX's `hlist_out` does (§625).

@@ -570,6 +570,20 @@ impl Expander<'_> {
         }
     }
 
+    /// Expands a sequence of stack items (outermost first) into `out`.
+    fn expand_items(&mut self, items: Vec<Item>, math: bool, out: &mut Vec<NodeId>) {
+        let mut stack: Vec<Item> = items.into_iter().rev().collect();
+        while let Some(item) = stack.pop() {
+            match item {
+                Item::Leftover(arg, env, cx) => self.leftover(&arg, &env, math, out, &cx),
+                Item::Node(id, env, cx) => self.item(id, &env, math, out, &cx, &mut stack),
+                Item::Text(sym, span, cx) => {
+                    out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
+                }
+            }
+        }
+    }
+
     fn leftover(&mut self, arg: &Arg, env: &EnvRef, math: bool, out: &mut Vec<NodeId>, cx: &Ctxt) {
         let Some(nodes) = arg.nodes() else { return };
         let span = arg.span.unwrap_or(Span::empty(self.src.file, 0));
@@ -677,6 +691,8 @@ impl Expander<'_> {
                 out.push(self.emit_node(NodeKind::Rows(v), span, origin));
             }
             NodeKind::Row(r) => {
+                // a row terminator that a macro argument brought into a cell (`\\` in
+                // `\@author` inside a title tabular) ends the row there (§3.1)
                 let mut cells = Vec::new();
                 for &c in &r.cells {
                     let cspan = src.span(c);
@@ -687,7 +703,23 @@ impl Expander<'_> {
                     let mut inner = Vec::new();
                     self.expand_list(items, env, math, &mut inner, cx);
                     self.pop_scope();
-                    cells.push(self.emit_node(NodeKind::Cell(inner), cspan, origin));
+                    let mut seg = Vec::new();
+                    for n in inner {
+                        let is_end = matches!(self.out.kind(n), NodeKind::Command(k)
+                            if matches!(self.out.str(k.name), "\\" | "tabularnewline"));
+                        if is_end {
+                            let cell = std::mem::take(&mut seg);
+                            cells.push(self.emit_node(NodeKind::Cell(cell), cspan, origin));
+                            let row = Row {
+                                cells: std::mem::take(&mut cells),
+                                end: Some(n),
+                            };
+                            out.push(self.emit_node(NodeKind::Row(Box::new(row)), span, origin));
+                        } else {
+                            seg.push(n);
+                        }
+                    }
+                    cells.push(self.emit_node(NodeKind::Cell(seg), cspan, origin));
                 }
                 let end = r.end.and_then(|e| {
                     let mut v = Vec::new();
@@ -847,6 +879,8 @@ impl Expander<'_> {
                     global,
                 );
             }
+            f if f.is_environment()
+                && crate::ast::native_env_redefinition(self.src, self.src.str(d.name), &d.body) => {}
             f if f.is_environment() => {
                 let def = EnvDef {
                     sig: d.signature.clone(),

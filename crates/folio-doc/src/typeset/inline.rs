@@ -280,7 +280,12 @@ impl Engine<'_> {
             if let Some((shape, fig)) = self.wrap_shape(params.hsize, left) {
                 params.par_shape = shape;
                 wrapped = true;
-                if let Some(f) = fig {
+                if let Some((f, size, min_room)) = fig {
+                    // wrapfig's \WF@putfigmaybe: the page builder breaks the page here
+                    // if the figure does not fit and little room is left (pages.rs)
+                    self.vpush(LNode::Whatsit(Box::new(Whatsit::Dest {
+                        name: format!("\u{2}WRAP:{}:{}", size.0, min_room.0),
+                    })));
                     self.vpush(f.into_hlist());
                 }
             }
@@ -1039,13 +1044,19 @@ impl Engine<'_> {
                 let b = super::boxes::scaled_box(b, f(*x), f(*y));
                 self.push_node(b.into_hlist());
             }
+            BoxKind::MultiRow { rows, width } => {
+                let b = self.multirow(*rows, width.as_ref(), body);
+                self.push_node(b.into_hlist());
+            }
             BoxKind::Adjust(k) => {
                 let b = self.hbox_of(body);
                 let b = self.adjust(b, k);
                 self.push_node(b.into_hlist());
             }
-            BoxKind::Rotate => {
+            BoxKind::Rotate(deg) => {
                 let b = self.hbox_of(body);
+                let d = deg.0.trim().parse::<f64>().unwrap_or(0.0);
+                let b = super::boxes::rotated_box(b, d);
                 self.push_node(b.into_hlist());
             }
         }

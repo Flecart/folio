@@ -17,6 +17,10 @@ pub(crate) struct WrapState {
     pub cut: Scaled,
     /// `true`: the figure is on the left.
     pub left: bool,
+    /// wrapfig's `\WF@size`: the room the figure needs on the page.
+    pub size: Scaled,
+    /// Below this much room the figure moves to the next page (`2.5\baselineskip`).
+    pub min_room: Scaled,
     /// The figure's top below the zero-size line placed before the first wrapped line
     /// (the first baseline, lowered by `\intextsep` as wrapfig does).
     pub drop: Scaled,
@@ -46,7 +50,10 @@ fn ratio(a: Scaled, b: Scaled) -> i32 {
 /// `x × f` for a 16.16 factor.
 fn mul(x: Scaled, f: i32) -> Scaled {
     let v = i64::from(x.0) * i64::from(f) / 65_536;
-    Scaled(v.clamp(-i64::from(Scaled::MAX_DIMEN.0), i64::from(Scaled::MAX_DIMEN.0)) as i32)
+    Scaled(v.clamp(
+        -i64::from(Scaled::MAX_DIMEN.0),
+        i64::from(Scaled::MAX_DIMEN.0),
+    ) as i32)
 }
 
 /// graphicx's `\Gscale@box` with pdftex.def: the result has the scaled dimensions and
@@ -64,17 +71,75 @@ pub(crate) fn scaled_box(b: BoxNode, sx: i32, sy: i32) -> BoxNode {
         list: vec![b.into_hlist()],
         ..BoxNode::default()
     };
+    // a negative x factor mirrors about the right edge of the result (\reflectbox)
+    let wd = mul(w, sx);
+    let mut list = Vec::new();
+    if wd < Scaled::ZERO {
+        list.push(LNode::kern(-wd));
+    }
+    let (h2, d2) = if sy < 0 {
+        (mul(d, -sy), mul(h, -sy))
+    } else {
+        (mul(h, sy), mul(d, sy))
+    };
+    list.extend([
+        LNode::Whatsit(Box::new(Whatsit::Save)),
+        LNode::Whatsit(Box::new(Whatsit::SetMatrix {
+            a: sx,
+            b: 0,
+            c: 0,
+            d: sy,
+        })),
+        lap.into_hlist(),
+        LNode::Whatsit(Box::new(Whatsit::Restore)),
+    ]);
     BoxNode {
-        width: mul(w, sx),
-        height: mul(h, sy),
-        depth: mul(d, sy),
+        width: wd.abs(),
+        height: h2,
+        depth: d2,
+        list,
+        ..BoxNode::default()
+    }
+}
+
+/// graphicx's `\Grot@box` with pdftex.def: rotation by `deg` degrees anticlockwise
+/// about the reference point; the result is the bounding box of the rotated box
+/// (SPEC §6.1).
+pub(crate) fn rotated_box(b: BoxNode, deg: f64) -> BoxNode {
+    let r = deg.to_radians();
+    let (sin, cos) = (r.sin(), r.cos());
+    let fx = |v: f64| (v * 65_536.0).round() as i32;
+    let (w, h, d) = (
+        f64::from(b.width.0),
+        f64::from(b.height.0),
+        f64::from(-b.depth.0),
+    );
+    let pts = [(0.0, h), (w, h), (0.0, d), (w, d)];
+    let xs: Vec<f64> = pts.iter().map(|(x, y)| x * cos - y * sin).collect();
+    let ys: Vec<f64> = pts.iter().map(|(x, y)| x * sin + y * cos).collect();
+    let fold = |v: &[f64], f: fn(f64, f64) -> f64, init: f64| v.iter().copied().fold(init, f);
+    let (minx, maxx) = (fold(&xs, f64::min, f64::MAX), fold(&xs, f64::max, f64::MIN));
+    let (miny, maxy) = (fold(&ys, f64::min, f64::MAX), fold(&ys, f64::max, f64::MIN));
+    let (bh, bd) = (b.height, b.depth);
+    let lap = BoxNode {
+        width: Scaled::ZERO,
+        height: bh,
+        depth: bd,
+        list: vec![b.into_hlist()],
+        ..BoxNode::default()
+    };
+    BoxNode {
+        width: Scaled((maxx - minx).round() as i32),
+        height: Scaled(maxy.round() as i32),
+        depth: Scaled((-miny).round() as i32),
         list: vec![
+            LNode::kern(Scaled((-minx).round() as i32)),
             LNode::Whatsit(Box::new(Whatsit::Save)),
             LNode::Whatsit(Box::new(Whatsit::SetMatrix {
-                a: sx,
-                b: 0,
-                c: 0,
-                d: sy,
+                a: fx(cos),
+                b: fx(sin),
+                c: fx(-sin),
+                d: fx(cos),
             })),
             lap.into_hlist(),
             LNode::Whatsit(Box::new(Whatsit::Restore)),
@@ -95,7 +160,7 @@ impl Engine<'_> {
         }
         if let Some(t) = &k.height {
             let th = self.dimen_of(&t.0);
-            sy = Some(ratio(th, total));
+            sy = Some(ratio(th, if k.total { total } else { b.height }));
         }
         // keep the aspect ratio when only one dimension is given
         let (mut sx, mut sy) = match (sx, sy) {
@@ -131,6 +196,66 @@ impl Engine<'_> {
             }
         }
         out
+    }
+
+    /// multirow's `\@xmultirow` (vpos `c`): the text centred over `rows` rows of
+    /// `\@arstrutbox` height, in a box of no height or depth (SPEC §5.1).
+    pub(crate) fn multirow(
+        &mut self,
+        rows: i32,
+        width: Option<&crate::tree::LengthExpr>,
+        body: &[Node],
+    ) -> BoxNode {
+        let stretch = self
+            .register("@arraystretch")
+            .map_or(65_536, |g| g.width.0);
+        let bs = self.baselineskip().width;
+        let sh = mul(bs.xn_over_d(7, 10), stretch);
+        let sd = mul(bs.xn_over_d(3, 10), stretch);
+        let n = rows.abs().max(1);
+        let big_h = (sh + sd).mul_int(n);
+        let b = match width {
+            Some(w) => {
+                let w = self.dimen_of(&w.0);
+                self.push_state();
+                self.st_mut().align = crate::tree::ParDecl::RaggedRight;
+                let list = self.vlist_of(body, w, false);
+                self.pop_state();
+                let mut v = vbox_nat(list);
+                v.width = w;
+                // \vtop: the height is the first line's
+                let first = v
+                    .list
+                    .iter()
+                    .find_map(|n| match n {
+                        LNode::HList(x) | LNode::VList(x) => Some(x.height),
+                        _ => None,
+                    })
+                    .unwrap_or(Scaled::ZERO)
+                    .max(sh);
+                let total = (v.height + v.depth).max(sh + sd);
+                v.height = first;
+                v.depth = total - first;
+                hbox_nat(vec![v.into_vlist()])
+            }
+            None => {
+                let mut h = self.hbox_of(body);
+                h.height = h.height.max(sh);
+                h.depth = h.depth.max(sd);
+                h
+            }
+        };
+        let total = b.height + b.depth;
+        let mut b = b;
+        let w = b.width;
+        b.shift = -sh + (big_h - total).div_int(2) + b.height;
+        BoxNode {
+            width: w,
+            height: Scaled::ZERO,
+            depth: Scaled::ZERO,
+            list: vec![b.into_hlist()],
+            ..BoxNode::default()
+        }
     }
 
     /// The caption options for a caption of `kind` (SPEC §5.8).
@@ -360,13 +485,17 @@ impl Engine<'_> {
         self.pop_state();
         let mut b = vbox_nat(list);
         b.width = width;
-        let col_sep = self.register("columnsep").map_or(Scaled::pt(10), |g| g.width);
+        let col_sep = self
+            .register("columnsep")
+            .map_or(Scaled::pt(10), |g| g.width);
         let over = w
             .overhang
             .as_ref()
             .map_or(Scaled::ZERO, |o| self.dimen_of(&o.0));
         let bs = self.baselineskip().width;
-        let isep = self.register("intextsep").map_or(Scaled::pt(12), |g| g.width);
+        let isep = self
+            .register("intextsep")
+            .map_or(Scaled::pt(12), |g| g.width);
         // wrapfig's \WF@startwrapping: `[n]` wraps n+1 lines; otherwise
         // (total + 1.5\baselineskip + 2\intextsep + 1.1\baselineskip) / \baselineskip
         let lines = w.lines.map_or_else(
@@ -386,6 +515,8 @@ impl Engine<'_> {
             return;
         }
         self.wrap = Some(WrapState {
+            size: b.height + b.depth + bs.xn_over_d(15, 10) + isep.mul_int(2),
+            min_room: bs.xn_over_d(25, 10),
             drop: bs.xn_over_d(7, 10) + isep,
             figure: Some(b),
             lines,
@@ -400,7 +531,7 @@ impl Engine<'_> {
         &mut self,
         hsize: Scaled,
         left: Scaled,
-    ) -> Option<(Vec<(Scaled, Scaled)>, Option<BoxNode>)> {
+    ) -> Option<(Vec<(Scaled, Scaled)>, Option<(BoxNode, Scaled, Scaled)>)> {
         let ws = self.wrap.as_mut()?;
         if ws.lines == 0 {
             self.wrap = None;
@@ -412,7 +543,11 @@ impl Engine<'_> {
         shape.push((left, hsize));
         let fig = ws.figure.take().map(|f| {
             // a zero-size line holding the figure, its top at the next line's top
-            let x = if ws.left { left } else { left + hsize - f.width };
+            let x = if ws.left {
+                left
+            } else {
+                left + hsize - f.width
+            };
             let mut fb = f;
             fb.shift = fb.height + ws.drop;
             BoxNode {
@@ -423,6 +558,7 @@ impl Engine<'_> {
                 ..BoxNode::default()
             }
         });
+        let fig = fig.map(|f| (f, ws.size, ws.min_room));
         Some((shape, fig))
     }
 
@@ -493,8 +629,26 @@ mod tests {
         assert_eq!(s.width, Scaled::pt(50));
         assert_eq!(s.height, Scaled::pt(5));
         assert_eq!(s.depth, Scaled::pt(2));
-        assert!(matches!(&s.list[1], LNode::Whatsit(w) if matches!(**w, Whatsit::SetMatrix { a: 32_768, d: 32_768, .. })));
+        assert!(
+            matches!(&s.list[1], LNode::Whatsit(w) if matches!(**w, Whatsit::SetMatrix { a: 32_768, d: 32_768, .. }))
+        );
         assert!(matches!(&s.list[2], LNode::HList(c) if c.width == Scaled::ZERO));
+    }
+
+    #[test]
+    fn s6_1_rotated_box_bounding_box() {
+        // SPEC §6.1: \rotatebox{90} of a 100pt × (10pt + 4pt) box
+        let b = BoxNode {
+            width: Scaled::pt(100),
+            height: Scaled::pt(10),
+            depth: Scaled::pt(4),
+            ..BoxNode::default()
+        };
+        let r = rotated_box(b, 90.0);
+        assert_eq!(r.width, Scaled::pt(14));
+        assert_eq!(r.height, Scaled::pt(100));
+        assert_eq!(r.depth, Scaled::ZERO);
+        assert!(matches!(&r.list[0], LNode::Kern(k) if k.width == Scaled::pt(10)));
     }
 
     #[test]

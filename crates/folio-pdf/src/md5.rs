@@ -95,6 +95,7 @@ impl Md5 {
         }
     }
 
+    #[allow(clippy::many_single_char_names)] // RFC 1321's names
     fn block(state: &mut [u32; 4], b: &[u8]) {
         let mut m = [0u32; 16];
         for (w, c) in m.iter_mut().zip(b.chunks_exact(4)) {
@@ -172,7 +173,11 @@ mod tests {
     use super::Md5;
 
     fn hex(d: [u8; 16]) -> String {
-        d.iter().map(|b| format!("{b:02x}")).collect()
+        d.iter().fold(String::new(), |mut s, b| {
+            use std::fmt::Write as _;
+            let _ = write!(s, "{b:02x}");
+            s
+        })
     }
 
     // SPEC §8: the /ID digest is RFC 1321 MD5.

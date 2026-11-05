@@ -202,3 +202,148 @@ fn s8_png_image() {
 fn slimtex_kpse_format() -> slimtex_kpse::FileFormat {
     slimtex_kpse::FileFormat::Tex
 }
+
+/// Every whatsit variant (the exhaustive match makes this test fail to compile
+/// when a variant is added, so the contract test below covers it).
+fn every_whatsit() -> Vec<Whatsit> {
+    let all = vec![
+        Whatsit::Language {
+            lang: 0,
+            left_min: 2,
+            right_min: 3,
+        },
+        Whatsit::LinkStart {
+            target: LinkTarget::Dest("x".into()),
+        },
+        Whatsit::LinkEnd,
+        Whatsit::Dest {
+            name: "\u{1}x".into(),
+        },
+        Whatsit::Save,
+        Whatsit::SetMatrix {
+            a: 65_536,
+            b: 0,
+            c: 0,
+            d: 65_536,
+        },
+        Whatsit::Restore,
+        // balanced: Set replaces the colour pushed just before
+        Whatsit::Color(ColorOp::Push(Color::Rgb(65_536, 0, 0))),
+        Whatsit::Color(ColorOp::Set(Color::Gray(0))),
+        Whatsit::Color(ColorOp::Pop),
+    ];
+    for w in &all {
+        match w {
+            Whatsit::Language { .. }
+            | Whatsit::LinkStart { .. }
+            | Whatsit::LinkEnd
+            | Whatsit::Dest { .. }
+            | Whatsit::Save
+            | Whatsit::SetMatrix { .. }
+            | Whatsit::Restore
+            | Whatsit::Color(_) => {}
+        }
+    }
+    all
+}
+
+fn wnode(w: Whatsit) -> Node {
+    Node::Whatsit(Box::new(w))
+}
+
+// SPEC §6.6, §8 (IR contract, node.rs): every whatsit goes through hpack, line
+// breaking, page building and both hlist and vlist output; the content streams
+// keep q/Q balanced, and a colour pushed before a page break is reinstated on
+// the next page.
+#[test]
+fn s6_6_ir_contract_whatsits_through_the_pipeline() {
+    let Some((kpse, fonts, rm)) = setup() else {
+        return;
+    };
+    assert_eq!(every_whatsit().len(), 10);
+    let par = ParParams::default();
+    let mut v = VListBuilder::new();
+    let red = Color::Rgb(65_536, 0, 0);
+    for i in 0..60 {
+        let mut b = HListBuilder::new(&fonts, rm, TextParams::default());
+        b.indent(Scaled::pt(15));
+        b.push(wnode(Whatsit::Save));
+        b.push(wnode(every_whatsit()[5].clone()));
+        b.text("Scaled words");
+        b.push(wnode(Whatsit::Restore));
+        if i == 3 {
+            // red from here to paragraph 50, across page breaks
+            b.push(wnode(Whatsit::Color(ColorOp::Push(red))));
+        }
+        b.push(wnode(every_whatsit()[0].clone()));
+        b.push(wnode(every_whatsit()[1].clone()));
+        b.text(&format!(
+            "Paragraph {i}: a link and the office of Mr. Bennet, which is quite difficult to find."
+        ));
+        b.push(wnode(Whatsit::LinkEnd));
+        if i == 50 {
+            b.push(wnode(Whatsit::Color(ColorOp::Pop)));
+        }
+        b.push(wnode(every_whatsit()[3].clone()));
+        let packed = hpack(b.finish(), PackSpec::Natural, &PackParams::default());
+        // through hpack, then line breaking of the same material
+        let list = packed.node.list;
+        let p = break_paragraph(list, &par, &fonts, None);
+        v.append_paragraph(p, &par);
+        // whatsits directly in the vertical list
+        for w in every_whatsit() {
+            v.push(wnode(w));
+        }
+    }
+    let pages: Vec<PageBox> = build_pages(v.finish(), &PageParams::default())
+        .into_iter()
+        .map(|p| compose_page(p, &PageLayout::default(), vec![], vec![]))
+        .collect();
+    assert!(pages.len() >= 3, "needs page breaks inside the red region");
+    let opts = PdfOptions {
+        compress_level: 0,
+        ..PdfOptions::default()
+    };
+    let pdf = write_pdf(&pages, &fonts, &ImageStore::new(), &kpse, &opts).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    let mut streams = Vec::new();
+    for part in text.split(">>\nstream\n").skip(1) {
+        if let Some(end) = part.find("\nendstream") {
+            let s = &part[..end];
+            if s.starts_with("BT\n") || s.contains(" Tf\n1 0 0 1 ") {
+                streams.push(s.to_string());
+            }
+        }
+    }
+    assert_eq!(streams.len(), pages.len());
+    for (k, s) in streams.iter().enumerate() {
+        let mut depth = 0i32;
+        for l in s.lines() {
+            for tok in l.split_whitespace() {
+                match tok {
+                    "q" => depth += 1,
+                    "Q" => depth -= 1,
+                    _ => {}
+                }
+                assert!(depth >= 0, "page {k}: Q without q");
+            }
+        }
+        assert_eq!(depth, 0, "page {k}: unbalanced q/Q");
+    }
+    // the red region starts on page 1 and ends later; every page in between
+    // reinstates it before its first text
+    let red_ops = "1 0 0 rg 1 0 0 RG";
+    let inner = &streams[1];
+    let first_red = inner.find(red_ops).expect("page 2 is red");
+    let first_text = inner.find("TJ").expect("page 2 has text");
+    assert!(
+        first_red < first_text,
+        "colour reinstated at the top of page 2"
+    );
+    let last = streams.last().unwrap();
+    assert!(
+        last.contains("0 g 0 G"),
+        "the colour is popped back to black"
+    );
+    assert!(text.contains("/S /GoTo"), "links to the anchor `x`");
+}

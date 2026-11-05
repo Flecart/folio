@@ -132,13 +132,11 @@ impl Engine<'_> {
         let arw = self
             .register("arrayrulewidth")
             .map_or(class::pt("0.4"), |g| g.width);
+        // \arraystretch in effect here (a scoped pseudo-length set by \renewcommand;
+        // 1pt = 1.0)
         let stretch = self
-            .doc
-            .settings
-            .names
-            .get("arraystretch")
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .unwrap_or(1.0);
+            .register("@arraystretch")
+            .map_or(1.0, |g| f64::from(g.width.0) / 65_536.0);
         let bs = self.baselineskip().width;
         let strut_h = Scaled((f64::from(bs.xn_over_d(7, 10).0) * stretch).round() as i32)
             + self

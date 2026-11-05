@@ -133,11 +133,7 @@ fn norm_component(s: &str) -> Option<u32> {
         return Some(0);
     }
     let (i, f) = s.split_once('.').unwrap_or((s, ""));
-    let ip: u64 = if i.is_empty() {
-        0
-    } else {
-        i.parse().ok()?
-    };
+    let ip: u64 = if i.is_empty() { 0 } else { i.parse().ok()? };
     if !f.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -459,6 +455,7 @@ impl ColorTable {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -547,8 +544,16 @@ mod tests {
 
         fn name() -> impl Strategy<Value = &'static str> {
             prop::sample::select(vec![
-                "red", "green", "blue", "cyan", "black", "white", "gray", "orange",
-                "ForestGreen", "Apricot",
+                "red",
+                "green",
+                "blue",
+                "cyan",
+                "black",
+                "white",
+                "gray",
+                "orange",
+                "ForestGreen",
+                "Apricot",
             ])
         }
 

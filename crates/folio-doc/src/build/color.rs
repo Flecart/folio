@@ -26,7 +26,9 @@ impl Builder<'_> {
     /// expression) when it cannot be evaluated.
     fn color_arg(&mut self, c: &Command, span: Span, m: usize, s: usize) -> Option<Color> {
         let model = self.arg_text(c.args.get(m)).filter(|x| !x.is_empty());
-        let spec = self.arg_text(c.args.get(s)).filter(|x| !x.trim().is_empty())?;
+        let spec = self
+            .arg_text(c.args.get(s))
+            .filter(|x| !x.trim().is_empty())?;
         if !self.settings.colors.loaded {
             // \color without xcolor: LaTeX errors; we still know the base colours
             self.settings.colors.load_options(&[]);

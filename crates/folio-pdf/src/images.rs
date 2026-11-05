@@ -33,7 +33,7 @@ use std::sync::Mutex;
 /// four times faster; it is the speed of a decoder-bound copy.
 const RECOMPRESS_LEVEL: i32 = 1;
 
-/// A finished image XObject: its dictionary entries (without `/Length` and
+/// A finished image `XObject`: its dictionary entries (without `/Length` and
 /// `/Filter`) and its stream data, plus an optional soft mask.
 #[derive(Debug)]
 pub(crate) struct Encoded {
@@ -197,7 +197,7 @@ pub(crate) fn encode_png(data: &[u8]) -> Option<Encoded> {
                 dict: image_dict(w, h, bd, &cs, 1),
                 data: copy(),
                 flate: true,
-                smask: alpha.map(|a| (smask_dict(w, h, 8), a)),
+                smask: alpha.smask.map(|a| (smask_dict(w, h, 8), a)),
             })
         }
         (4 | 6, _) => split_alpha(&png, &cs),
@@ -399,12 +399,20 @@ fn unpaeth<const B: usize>(cur: &mut [u8], prev: &[u8]) {
     }
 }
 
+/// Called with each unfiltered row, its PNG filter type and the alpha row to fill.
+type RowFn<'a> = dyn FnMut(&[u8], u8, &mut [u8]) + 'a;
+
+/// The result of streaming a PNG's rows.
+struct Decoded {
+    /// The compressed alpha rows, or `None` if every pixel is opaque.
+    smask: Option<Vec<u8>>,
+}
+
 /// Streams the unfiltered rows of a non-interlaced PNG to
 /// `each(row, ft, alpha)`, which fills `alpha` with the alpha bytes of the
-/// row. The alpha rows are compressed as they come; the result is
-/// `Some(None)` when every alpha value was opaque, and `None` on a decoding
-/// error.
-fn decode(png: &Png<'_>, each: &mut dyn FnMut(&[u8], u8, &mut [u8])) -> Option<Option<Vec<u8>>> {
+/// row. The alpha rows are compressed as they come; the result is `None` on a
+/// decoding error.
+fn decode(png: &Png<'_>, each: &mut RowFn<'_>) -> Option<Decoded> {
     let ch = channels(png.color_type);
     let bits = ch * usize::from(png.bit_depth);
     let bpp = bits.div_ceil(8);
@@ -466,7 +474,9 @@ fn decode(png: &Png<'_>, each: &mut dyn FnMut(&[u8], u8, &mut [u8])) -> Option<O
             }
         }
     }
-    Some((!opaque).then(|| alpha.finish()))
+    Some(Decoded {
+        smask: (!opaque).then(|| alpha.finish()),
+    })
 }
 
 /// Gray+alpha and RGBA: separate colour and alpha streams.
@@ -514,7 +524,7 @@ fn split_alpha(png: &Png<'_>, cs: &str) -> Option<Encoded> {
         dict: image_dict(w, h, bd, cs, nc),
         data: color.finish(),
         flate: true,
-        smask: alpha.map(|a| (smask_dict(w, h, bd), a)),
+        smask: alpha.smask.map(|a| (smask_dict(w, h, bd), a)),
     })
 }
 
@@ -552,6 +562,7 @@ pub(crate) fn encode_all(jobs: &[Option<Vec<u8>>], threads: usize) -> Vec<Option
 }
 
 #[cfg(test)]
+#[allow(clippy::many_single_char_names, clippy::similar_names)] // PNG field names
 mod tests {
     use super::*;
 

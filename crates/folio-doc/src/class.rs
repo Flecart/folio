@@ -305,8 +305,20 @@ pub fn apply_geometry(
     out
 }
 
+/// The (font size, `\baselineskip`) of a size command, with the overrides of §5.8.
+pub fn sized(
+    base: u8,
+    s: Size,
+    overrides: &std::collections::BTreeMap<usize, (i32, i32)>,
+) -> (Scaled, Scaled) {
+    match overrides.get(&s.index()) {
+        Some(&(a, b)) => (Scaled(a), Scaled(b)),
+        None => size_table(base)[s.index()],
+    }
+}
+
 /// `\@startsection` parameters of a heading level.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionStyle {
     /// Indent of the heading.
     pub indent: Scaled,
@@ -321,6 +333,50 @@ pub struct SectionStyle {
     pub bold: bool,
     /// Run-in (afterskip < 0): `-1em` horizontal space.
     pub run_in: bool,
+    /// `\raggedright` in the style (§5.8).
+    pub raggedright: bool,
+    /// Small capitals (`\sc`, `\scshape`) in the style (§5.8).
+    pub small_caps: bool,
+}
+
+/// Parses a `\@startsection` skip (`-2.0ex \@plus -0.5ex \@minus -0.2ex`, after the kernel
+/// constants are replaced) into (natural, stretch, shrink) in thousandths of ex or em, and
+/// whether the natural part is negative.
+pub fn startsection_skip(s: &str) -> Option<((i32, i32, i32), bool)> {
+    let s = s
+        .replace("\\@plus", " plus ")
+        .replace("\\@minus", " minus ")
+        .replace("\\p@", "pt")
+        .replace("\\z@", "0pt");
+    let mut parts = [0i32; 3];
+    let mut neg = false;
+    let mut idx = 0;
+    for w in s.split_whitespace().flat_map(|w| {
+        // `plus2pt` → `plus`, `2pt`
+        let (a, b) = w
+            .find(|c: char| c.is_ascii_digit() || c == '-' || c == '.')
+            .filter(|&i| i > 0 && w[..i].chars().all(|c| c.is_ascii_alphabetic()))
+            .map_or((w, ""), |i| w.split_at(i));
+        [a.to_string(), b.to_string()]
+    }) {
+        match w.as_str() {
+            "" => {}
+            "plus" => idx = 1,
+            "minus" => idx = 2,
+            v => {
+                let num: String = v
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-' || *c == '+')
+                    .collect();
+                let f: f64 = num.parse().ok()?;
+                if idx == 0 {
+                    neg = f < 0.0;
+                }
+                parts[idx] = (f.abs() * 1000.0).round() as i32;
+            }
+        }
+    }
+    Some(((parts[0], parts[1], parts[2]), neg))
 }
 
 /// The heading styles of the standard classes (levels 1..5).
@@ -333,6 +389,8 @@ pub fn section_style(level: i32) -> SectionStyle {
             size: Size::Large2,
             bold: true,
             run_in: false,
+            raggedright: false,
+            small_caps: false,
         },
         2 => SectionStyle {
             indent: Scaled::ZERO,
@@ -341,6 +399,8 @@ pub fn section_style(level: i32) -> SectionStyle {
             size: Size::Large1,
             bold: true,
             run_in: false,
+            raggedright: false,
+            small_caps: false,
         },
         3 => SectionStyle {
             indent: Scaled::ZERO,
@@ -349,6 +409,8 @@ pub fn section_style(level: i32) -> SectionStyle {
             size: Size::Normal,
             bold: true,
             run_in: false,
+            raggedright: false,
+            small_caps: false,
         },
         _ => SectionStyle {
             indent: Scaled::ZERO,
@@ -357,6 +419,8 @@ pub fn section_style(level: i32) -> SectionStyle {
             size: Size::Normal,
             bold: true,
             run_in: true,
+            raggedright: false,
+            small_caps: false,
         },
     }
 }

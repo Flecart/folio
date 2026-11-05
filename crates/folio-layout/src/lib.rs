@@ -58,8 +58,8 @@ pub use linebreak::{
     break_paragraph, BreakKind, Fitness, Line, ParParams, Paragraph, VListBuilder,
 };
 pub use node::{
-    BoxNode, Color, ColorOp, Disc, GlueKind, GlueNode, Glyph, ImageNode, Insert, Kern, KernKind, Ligature, Mark,
-    MathNode, Node, NodeList, Rule, Whatsit,
+    BoxNode, Color, ColorOp, Disc, GlueKind, GlueNode, Glyph, ImageId, ImageNode, Insert, Kern,
+    KernKind, Ligature, LinkTarget, Mark, MathNode, Node, NodeList, Rule, Whatsit,
 };
 pub use output::{compose_page, PageBox, PageLayout};
 pub use pack::{hpack, vpack, BoxProblem, PackParams, PackSpec, Packed};

@@ -2,6 +2,35 @@
 //!
 //! Lists are plain `Vec<Node>`; a box owns its list. There are no shared or
 //! cyclic references, so trees can be moved, sliced and compared freely.
+//!
+//! # IR contract
+//!
+//! Who creates (C) and who consumes (U) each variant. Every consumer matches
+//! [`Node`] and [`Whatsit`] exhaustively (no `_` arms), so a new variant fails
+//! to compile wherever it must be handled.
+//!
+//! | Variant | Created by | Consumed by |
+//! |---|---|---|
+//! | `Glyph`, `Ligature`, `Kern`, `Glue`, `Disc`, `Math`, `Penalty` | text builder, math layout | packing, line and page breaking, PDF text |
+//! | `HList`, `VList`, `Rule` | everywhere | packing, PDF output |
+//! | `Mark`, `Insert` | document layer | page builder (removed from the page body) |
+//! | `Image` | document layer (`\includegraphics`, an [`ImageId`] from `folio-pdf`'s image store) | PDF output |
+//! | `Whatsit::Language` | document layer | hyphenation; ignored by output |
+//! | `Whatsit::LinkStart`/`LinkEnd` | document layer (hyperref, `\url`) | PDF link annotations |
+//! | `Whatsit::Dest` | document layer (anchors `\u{1}name`; other prefixes are internal page markers) | page-reference resolution, PDF destinations |
+//! | `Whatsit::Save`/`SetMatrix`/`Restore` | document layer (graphicx, adjustbox) | PDF `q`/`cm`/`Q` |
+//! | `Whatsit::Color` | document layer (xcolor, colortbl, hyperref `colorlinks`) | PDF colour stack (SPEC §6.6) |
+//!
+//! Pairing invariants (the document layer guarantees them; the PDF writer
+//! tolerates violations without panicking):
+//! - `Save` … `Restore` are balanced within one box, with `SetMatrix` only
+//!   between them; the writer emits `q`/`Q` so the content stream stays balanced.
+//! - `LinkStart` … `LinkEnd` pair up in document order and do not nest.
+//! - Every `ColorOp::Push` has a matching `ColorOp::Pop` later in document
+//!   order, possibly on a later line or page (the stack persists); an
+//!   unmatched `Pop` is ignored.
+//! - Layout treats all whatsits as zero-size, non-discardable items that are
+//!   not breakpoints, and keeps them at line and page breaks.
 
 use crate::font::FontId;
 use crate::glue::{Glue, GlueSet};
@@ -224,14 +253,34 @@ pub struct Insert {
 /// An external image, sized like a rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageNode {
-    /// Index into the document's image table (see `folio-pdf`).
-    pub image: usize,
+    /// The image in the document's image table (see `folio-pdf`).
+    pub image: ImageId,
     /// Width.
     pub width: Scaled,
     /// Height.
     pub height: Scaled,
     /// Depth.
     pub depth: Scaled,
+}
+
+/// An image in the document's image table (`folio_pdf::ImageStore`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ImageId(pub usize);
+
+impl std::fmt::Display for ImageId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Where a link goes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LinkTarget {
+    /// An external URI (`\url`, `\href`).
+    Uri(String),
+    /// A destination in the document: the name of an anchor (`Dest` whatsit
+    /// `\u{1}name`), e.g. `L:key` for a label or `cite.key` for a citation.
+    Dest(String),
 }
 
 /// Non-typesetting items.
@@ -246,14 +295,14 @@ pub enum Whatsit {
         /// `\righthyphenmin`.
         right_min: u8,
     },
-    /// Start of a hyperlink (stub for P5).
+    /// Start of a hyperlink (SPEC §8).
     LinkStart {
-        /// Target URI or named destination.
-        target: String,
+        /// Where the link goes.
+        target: LinkTarget,
     },
-    /// End of a hyperlink (stub for P5).
+    /// End of a hyperlink.
     LinkEnd,
-    /// A named destination (stub for P5).
+    /// A named destination or an internal page marker (by its first character).
     Dest {
         /// Destination name.
         name: String,
