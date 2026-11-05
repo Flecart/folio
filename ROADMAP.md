@@ -38,13 +38,14 @@ macro-level design is not worth reproducing exactly.
 | P7 | tikz subset | |
 
 ## Open questions (decide as we go; record decisions here)
-- Q1: Should line and page breaking match pdflatex exactly, which needs TeX's
+- Q1 (decided, ADR-0001): Should line and page breaking match pdflatex exactly, which needs TeX's
   exact parameters and algorithms (tempting, because the visual check then becomes nearly
   exact), or just be "TeX-quality"? Current answer: use TeX's algorithms and parameters,
   but don't promise identity.
-- Q2: Should native package modules be Rust code only, or should there also be a small
+- Q2 (decided, ADR-0002): Should native package modules be Rust code only, or should there also be a small
   declarative layer (signature + template), so that simple `.sty` files can be described
   without Rust?
 
 ## Session log
+- **2026-11-05:** ADRs 0001–0003, ENGINEERING.md (quality gates), and the workspace scaffold. Agents launched for P1 (syntax), P2 (layout+pdf) and infra (xtask, CI, conformance harness).
 - **2026-11-05:** Spec v0.1 and the deviations log (D-001..D-007) written; repo created.
