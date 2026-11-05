@@ -1,4 +1,5 @@
 /target
+/target-*
 /tests/out
 *.pdf
 !tests/**/fixtures/**/*.pdf
