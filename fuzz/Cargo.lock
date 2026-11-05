@@ -167,7 +167,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 [[package]]
 name = "slimtex-fonts"
 version = "0.1.0"
-source = "git+file:///home/flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
+source = "git+https://github.com/Flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
 dependencies = [
  "libc",
 ]
@@ -175,7 +175,7 @@ dependencies = [
 [[package]]
 name = "slimtex-images"
 version = "0.1.0"
-source = "git+file:///home/flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
+source = "git+https://github.com/Flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
 dependencies = [
  "miniz_oxide",
 ]
@@ -183,7 +183,7 @@ dependencies = [
 [[package]]
 name = "slimtex-kpse"
 version = "0.1.0"
-source = "git+file:///home/flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
+source = "git+https://github.com/Flecart/slimtex?rev=f3e776905e582c98e9683bb770f3f80279eade40#f3e776905e582c98e9683bb770f3f80279eade40"
 dependencies = [
  "libc",
 ]

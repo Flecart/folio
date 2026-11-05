@@ -51,4 +51,4 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # slimtex (ADR-0004). Replace with the Forgejo URL once slimtex is pushed there.
-allow-git = ["file:///home/flecart/slimtex"]
+allow-git = ["https://github.com/Flecart/slimtex"]

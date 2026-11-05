@@ -23,10 +23,9 @@ jobs:
       image: rust:1.86-bookworm
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
-      # slimtex is a git dependency pinned by rev (ADR-0004). Its URL is still
-      # file:///home/flecart/slimtex, which the runner cannot reach: once slimtex is on
-      # Forgejo, switch the URL in Cargo.toml (and deny.toml's allow-git) and this job
-      # fetches it like any git dependency.
+      # slimtex is a private GitHub repo pinned by rev (ADR-0004). This runner needs a
+      # credential for it (e.g. a git insteadOf with a read-only token, as in
+      # .github/workflows/ci.yml); GitHub Actions is the primary CI.
       - name: TeX Live
         # `cargo xtask ci` runs the tests with FOLIO_REQUIRE_TEXLIVE=1, so every TFM, PK,
         # .bst and pattern file a test needs must be here, or the test fails (R5).

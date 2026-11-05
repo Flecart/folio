@@ -28,7 +28,7 @@ tree instead, append this to the root `Cargo.toml` and **do not commit it** (nor
 `Cargo.lock` change it causes):
 
 ```toml
-[patch."file:///home/flecart/slimtex"]
+[patch."https://github.com/Flecart/slimtex"]
 slimtex-kpse = { path = "../slimtex/crates/kpse" }
 slimtex-fonts = { path = "../slimtex/crates/fonts" }
 slimtex-images = { path = "../slimtex/crates/images" }
@@ -82,14 +82,16 @@ members; use `rustfmt <file>` on files you change.
 `crates/folio-doc/tests/golden.rs` snapshots every corpus document (`tests/corpus`)
 and every per-package document (`crates/folio-doc/tests/golden/*.tex`): the
 `Document::dump()` tree (`<name>.tree`) and a layout summary (`<name>.layout`: pages,
-fixpoint, lines per page with the first and last line, diagnostic codes). Documents that
-go to the §9.3 fallback record only that.
+fixpoint, lines per page with a digest of their text and the first and last line,
+diagnostic codes). Documents that go to the §9.3 fallback record only that.
 
 - These snapshots are **deliberately brittle**. They are the safety net for refactors of
   the builder and the typesetter: a refactor must leave them unchanged.
-- Regenerate them only for an **intended** behaviour change
-  (`INSTA_UPDATE=always cargo test -p folio-doc --test golden`, then review the diff),
-  and give the reason in the commit message (`snapshots: <doc> changes because …`).
+- Regenerate them only for an **intended** behaviour change, and give the reason in the
+  commit message (`snapshots: <doc> changes because …`). A failing tree snapshot stops
+  its test before the layout one is compared, so review with
+  `INSTA_FORCE_PASS=1 cargo test -p folio-doc --test golden` (writes every `.snap.new`)
+  and then `cargo insta review`, or accept all with `INSTA_UPDATE=always`.
 - A new corpus document or a new native package needs a golden document; the
   `all_documents_are_covered` and manifest tests fail until it has one.
 

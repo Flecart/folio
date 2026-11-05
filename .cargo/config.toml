@@ -11,3 +11,8 @@ opt-level = 3
 # that support rust-version = 1.86 instead of failing later (e.g. proptest 1.12 needs 1.88).
 [resolver]
 incompatible-rust-versions = "fallback"
+
+# slimtex is a private GitHub repo (ADR-0004): fetch with the git CLI so the user's
+# credential helper / gh auth is used instead of libgit2's anonymous HTTPS.
+[net]
+git-fetch-with-cli = true

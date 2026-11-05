@@ -39,9 +39,9 @@ folio-testkit = { path = "crates/folio-testkit" }
 # slimtex is pinned to a git rev (ADR-0004). To build against a local slimtex checkout,
 # use the uncommitted `[patch]` override documented in CONTRIBUTING.md. Never change the
 # URL or rev without updating Cargo.lock in the same commit.
-slimtex-kpse = { git = "file:///home/flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
-slimtex-fonts = { git = "file:///home/flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
-slimtex-images = { git = "file:///home/flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
+slimtex-kpse = { git = "https://github.com/Flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
+slimtex-fonts = { git = "https://github.com/Flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
+slimtex-images = { git = "https://github.com/Flecart/slimtex", rev = "f3e776905e582c98e9683bb770f3f80279eade40" }
 insta = "1"
 proptest = "1"
 
