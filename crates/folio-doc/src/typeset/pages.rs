@@ -48,9 +48,9 @@ impl Default for FloatParams {
             top_number: 2,
             bottom_number: 1,
             total_number: 3,
-            top_fraction: 45875,       // .7
-            bottom_fraction: 19661,    // .3
-            text_fraction: 13107,      // .2
+            top_fraction: 45875,        // .7
+            bottom_fraction: 19661,     // .3
+            text_fraction: 13107,       // .2
             float_page_fraction: 32768, // .5
             float_sep: Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)),
             text_float_sep: Glue::new(Scaled::pt(20), Scaled::pt(2), Scaled::pt(4)),
@@ -1228,8 +1228,12 @@ mod tests {
     #[test]
     fn s6_3_floats_f1_fractions_scale_like_tex() {
         // floats.md §F.11.8: 0.85\@colht with TeX's decimal scanning
-        let f = crate::keyval::parse_factor("0.85").unwrap();
-        assert_eq!(scale(Scaled::pt(100), f), Scaled::pt(100).xn_over_d(f, 65_536));
+        let f = crate::keyval::parse_factor("0.85").unwrap_or_default();
+        assert_eq!(f, 55_706);
+        assert_eq!(
+            scale(Scaled::pt(100), f),
+            Scaled::pt(100).xn_over_d(f, 65_536)
+        );
         assert_eq!(scale(Scaled::pt(100), 65_536), Scaled::pt(100));
         assert_eq!(scale(Scaled::pt(100), 2 * 65_536 + 32_768), Scaled::pt(250));
     }

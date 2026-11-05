@@ -121,6 +121,8 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         pkgs: Vec::new(),
         passed: FxHashMap::default(),
         class_options: Vec::new(),
+        pkg_budget_used: 0,
+        counter_vals: FxHashMap::default(),
     };
     ex.seed_constants();
     let mut root = Vec::new();
@@ -233,7 +235,8 @@ enum Item {
 }
 
 /// A hook collected by `\AtBeginDocument`/`\AtEndDocument`.
-type Hook = (Vec<NodeId>, EnvRef, Ctxt);
+/// The package (§5.8) whose code registered it, if any.
+type Hook = (Vec<NodeId>, EnvRef, Ctxt, Option<Sym>);
 
 /// Counter names (`c@x`, `\thex`) LaTeX's `article` defines.
 fn article_counters() -> std::collections::HashSet<String> {
@@ -263,6 +266,10 @@ fn article_counters() -> std::collections::HashSet<String> {
 }
 
 const MAX_NESTING: u32 = 300;
+/// Recursion limit inside executed package code (§5.8).
+const PKG_RECURSION_LIMIT: u32 = 200;
+/// Output nodes executed package code may produce (§5.8).
+const PKG_NODE_BUDGET: usize = 200_000;
 
 #[allow(clippy::struct_excessive_bools)] // independent "reported once" flags
 struct Expander<'a> {
@@ -293,6 +300,10 @@ struct Expander<'a> {
     passed: FxHashMap<String, Vec<String>>,
     /// The `\documentclass` options (global options for `\ProcessOptions`).
     class_options: Vec<String>,
+    /// Nodes produced while executing package code.
+    pkg_budget_used: usize,
+    /// Counter values as far as literal assignments decide them (for `\ifcsname`).
+    counter_vals: FxHashMap<String, i64>,
 }
 
 fn shape_matches(kind: &ArgKind, shape: ArgShape) -> bool {
@@ -380,11 +391,26 @@ impl Expander<'_> {
 
     fn emit_node(&mut self, kind: NodeKind, span: Span, origin: Option<Span>) -> NodeId {
         self.budget_used += 1;
+        if !self.pkgs.is_empty() {
+            self.pkg_budget_used += 1;
+        }
         self.out.push_with_origin(kind, span, origin)
     }
 
+    /// The recursion limit: smaller while executing package code (§5.8), so that a
+    /// package the subset cannot run is detected quickly.
+    fn recursion_limit(&self) -> u32 {
+        if self.pkgs.is_empty() {
+            self.opts.recursion_limit
+        } else {
+            self.opts.recursion_limit.min(PKG_RECURSION_LIMIT)
+        }
+    }
+
     fn over_budget(&mut self, span: Span) -> bool {
-        if self.budget_used <= self.opts.node_budget {
+        if self.budget_used <= self.opts.node_budget
+            && (self.pkgs.is_empty() || self.pkg_budget_used <= PKG_NODE_BUDGET)
+        {
             return false;
         }
         if !self.budget_reported {
@@ -880,7 +906,8 @@ impl Expander<'_> {
                 );
             }
             f if f.is_environment()
-                && crate::ast::native_env_redefinition(self.src, self.src.str(d.name), &d.body) => {}
+                && crate::ast::native_env_redefinition(self.src, self.src.str(d.name), &d.body) => {
+            }
             f if f.is_environment() => {
                 let def = EnvDef {
                     sig: d.signature.clone(),
@@ -1112,7 +1139,7 @@ impl Expander<'_> {
         if let Some(m) = self.lookup(name).cloned() {
             match m {
                 Meaning::Macro(def) => {
-                    if cx.depth >= self.opts.recursion_limit {
+                    if cx.depth >= self.recursion_limit() {
                         self.recursion_error(name, span, cx);
                         out.push(self.copy_node(id, origin));
                         return;
@@ -1442,6 +1469,41 @@ impl Expander<'_> {
             _ => None,
         };
         let global = std::mem::take(&mut self.pending_global);
+        {
+            let name = self.out.str(target).to_owned();
+            let v = match &parsed {
+                Some(AssignValue::Int(i)) => Some(*i),
+                _ => None,
+            };
+            match op {
+                AssignOp::NewCounter => {
+                    self.counter_vals.insert(name, 0);
+                }
+                AssignOp::SetCounter => {
+                    if let Some(v) = v {
+                        self.counter_vals.insert(name, v);
+                    } else {
+                        self.counter_vals.remove(&name);
+                    }
+                }
+                AssignOp::AddToCounter => match v {
+                    Some(v) => {
+                        if let Some(c) = self.counter_vals.get_mut(&name) {
+                            *c += v;
+                        }
+                    }
+                    None => {
+                        self.counter_vals.remove(&name);
+                    }
+                },
+                AssignOp::StepCounter | AssignOp::RefStepCounter => {
+                    if let Some(c) = self.counter_vals.get_mut(&name) {
+                        *c += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
         let a = Assignment {
             op,
             target,
@@ -1493,6 +1555,8 @@ impl Expander<'_> {
             Some(false) => {
                 Self::push_nodes(stack, c.else_branch.as_ref().unwrap_or(&empty), env, cx);
             }
+            // a skipped construct inside package code produces nothing (§5.8)
+            None if !self.pkgs.is_empty() => {}
             None => {
                 let span = self.src.span(id);
                 let branches = c
@@ -1537,7 +1601,7 @@ impl Expander<'_> {
             self.lookup_env(e.name)
         };
         if let Some(def) = user {
-            if cx.depth >= self.opts.recursion_limit {
+            if cx.depth >= self.recursion_limit() {
                 self.recursion_error(e.name, span, cx);
                 out.push(self.copy_node(id, origin));
                 self.leave();

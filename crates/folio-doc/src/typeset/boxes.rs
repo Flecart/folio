@@ -4,7 +4,11 @@
 
 use super::{hbox_nat, hbox_to, vbox_nat, Engine, VItem};
 use crate::tree::{AdjustSpec, FloatKind, FontDecl, Node, Series, Shape, Size, TcBox, WrapFloat};
-use folio_layout::{BoxNode, Glue, Node as LNode, NodeList, Rule, Scaled, Whatsit};
+use folio_layout::{BoxNode, Color, ColorOp, Glue, Node as LNode, NodeList, Rule, Scaled, Whatsit};
+
+/// The paragraph shape of a wrapped paragraph, and the figure (with wrapfig's
+/// `\WF@size` and the minimum room) to place before its first line.
+pub(crate) type WrapShape = (Vec<(Scaled, Scaled)>, Option<(BoxNode, Scaled, Scaled)>);
 
 /// A `wrapfigure` waiting for or shaping the following paragraphs.
 #[derive(Debug, Clone)]
@@ -206,16 +210,14 @@ impl Engine<'_> {
         width: Option<&crate::tree::LengthExpr>,
         body: &[Node],
     ) -> BoxNode {
-        let stretch = self
-            .register("@arraystretch")
-            .map_or(65_536, |g| g.width.0);
+        let stretch = self.register("@arraystretch").map_or(65_536, |g| g.width.0);
         let bs = self.baselineskip().width;
         let sh = mul(bs.xn_over_d(7, 10), stretch);
         let sd = mul(bs.xn_over_d(3, 10), stretch);
         let n = rows.abs().max(1);
         let big_h = (sh + sd).mul_int(n);
-        let b = match width {
-            Some(w) => {
+        let b = if let Some(w) = width {
+            {
                 let w = self.dimen_of(&w.0);
                 self.push_state();
                 self.st_mut().align = crate::tree::ParDecl::RaggedRight;
@@ -238,12 +240,11 @@ impl Engine<'_> {
                 v.depth = total - first;
                 hbox_nat(vec![v.into_vlist()])
             }
-            None => {
-                let mut h = self.hbox_of(body);
-                h.height = h.height.max(sh);
-                h.depth = h.depth.max(sd);
-                h
-            }
+        } else {
+            let mut h = self.hbox_of(body);
+            h.height = h.height.max(sh);
+            h.depth = h.depth.max(sd);
+            h
         };
         let total = b.height + b.depth;
         let mut b = b;
@@ -375,7 +376,52 @@ impl Engine<'_> {
             let g = sub(before, parskip);
             self.addvspace(g);
         }
-        // the parts
+        // colours (SPEC §5.9): frame, title background and text, upper background
+        let colour = |e: &Self, x: &str| e.doc.settings.colors.eval(x).ok();
+        let c_frame = colour(self, &b.colframe);
+        let c_back = colour(self, &b.colback);
+        let c_title = colour(self, &b.coltitle);
+        let c_backtitle = b
+            .colbacktitle
+            .as_deref()
+            .and_then(|x| colour(self, x))
+            .or(c_frame);
+        let c_text = b.coltext.as_deref().and_then(|x| colour(self, x));
+        // a part: `kern above, [left kern, content], kern below` on a background
+        let part = |content: BoxNode,
+                    left: Scaled,
+                    above: Scaled,
+                    below: Scaled,
+                    bg: Option<Color>,
+                    fg: Option<Color>|
+         -> LNode {
+            let mut row = Vec::new();
+            if let Some(c) = fg {
+                row.push(cop(ColorOp::Push(c)));
+            }
+            row.extend([LNode::kern(left), content.into_vlist()]);
+            if fg.is_some() {
+                row.push(cop(ColorOp::Pop));
+            }
+            row.push(LNode::glue(fil()));
+            let mut v = vbox_nat(vec![
+                LNode::kern(above),
+                hbox_to(row, inner).into_hlist(),
+                LNode::kern(below),
+            ]);
+            v.width = inner;
+            let mut line = Vec::new();
+            if let Some(c) = bg {
+                line.extend(super::color::backdrop(
+                    c,
+                    inner,
+                    Some(v.height),
+                    Some(v.depth),
+                ));
+            }
+            line.push(v.into_vlist());
+            hbox_nat(line).into_hlist()
+        };
         let mut col: NodeList = Vec::new();
         if let Some(t) = &b.title {
             let wt = inner - sep.mul_int(2) - padt[0] - padt[1];
@@ -384,24 +430,15 @@ impl Engine<'_> {
             self.pop_state();
             let mut tb = vbox_nat(list);
             tb.width = wt;
-            col.push(LNode::kern(sep + padt[2]));
-            col.push(
-                hbox_to(
-                    vec![
-                        LNode::kern(sep + padt[0]),
-                        tb.into_vlist(),
-                        LNode::glue(fil()),
-                    ],
-                    inner,
-                )
-                .into_hlist(),
-            );
-            col.push(LNode::kern(padt[3] + sep));
-            col.push(LNode::Rule(Rule {
-                width: None,
-                height: Some(trule),
-                depth: Some(Scaled::ZERO),
-            }));
+            col.push(part(
+                tb,
+                sep + padt[0],
+                sep + padt[2],
+                padt[3] + sep,
+                c_backtitle,
+                c_title,
+            ));
+            col.push(self.frame_rule(Some(inner), Some(trule), c_frame));
         }
         let wu = inner - sep.mul_int(2) - pad[0] - pad[1];
         self.push_state();
@@ -416,38 +453,25 @@ impl Engine<'_> {
             .collect();
         let mut ub = vbox_nat(list);
         ub.width = wu;
-        col.push(LNode::kern(sep + pad[2]));
-        col.push(
-            hbox_to(
-                vec![
-                    LNode::kern(sep + pad[0]),
-                    ub.into_vlist(),
-                    LNode::glue(fil()),
-                ],
-                inner,
-            )
-            .into_hlist(),
-        );
-        col.push(LNode::kern(pad[3] + sep));
+        col.push(part(
+            ub,
+            sep + pad[0],
+            sep + pad[2],
+            pad[3] + sep,
+            c_back,
+            c_text,
+        ));
         let mut colbox = vbox_nat(col);
         colbox.width = inner;
-        // the frame: \fcolorbox-like rules around the column (colours: see colour IR)
-        let vrule = || {
-            LNode::Rule(Rule {
-                width: Some(rule),
-                height: None,
-                depth: None,
-            })
+        // the frame: rules around the column in the frame colour
+        let (ch, cd) = (colbox.height, colbox.depth);
+        let vr = |e: &Self| e.frame_side(rule, ch, cd, c_frame);
+        let mid = hbox_nat(vec![vr(self), colbox.into_vlist(), vr(self)]);
+        let hr = |e: &Self| {
+            let r = e.frame_rule(Some(width), Some(rule), c_frame);
+            hbox_nat(vec![r]).into_hlist()
         };
-        let mid = hbox_nat(vec![vrule(), colbox.into_vlist(), vrule()]);
-        let hrule = || {
-            LNode::Rule(Rule {
-                width: None,
-                height: Some(rule),
-                depth: Some(Scaled::ZERO),
-            })
-        };
-        let mut outer = vbox_nat(vec![hrule(), mid.into_hlist(), hrule()]);
+        let mut outer = vbox_nat(vec![hr(self), mid.into_hlist(), hr(self)]);
         outer.width = width;
         // the box is set like a \noindent paragraph of one line at the left margin
         let left = self.left_margin();
@@ -462,9 +486,65 @@ impl Engine<'_> {
         if self.is_main() || started {
             self.addvspace(sub(after, parskip));
         }
-        if let Some(c) = self.ctx.last_mut() {
-            c.endpe = true;
+    }
+
+    /// A vertical rule of the frame, `w × (h + d)`, in its colour.
+    fn frame_side(&self, w: Scaled, h: Scaled, d: Scaled, c: Option<Color>) -> LNode {
+        let r = LNode::Rule(Rule {
+            width: Some(w),
+            height: Some(h),
+            depth: Some(d),
+        });
+        let Some(c) = c else { return r };
+        BoxNode {
+            width: w,
+            height: h,
+            depth: d,
+            list: vec![cop(ColorOp::Push(c)), r, cop(ColorOp::Pop)],
+            ..BoxNode::default()
         }
+        .into_hlist()
+    }
+
+    /// A rule of the frame in its colour: `width` `None` and `height` given is a
+    /// horizontal rule of the enclosing width, `width` given and `height` `None` a
+    /// vertical rule of the enclosing height.
+    fn frame_rule(&self, width: Option<Scaled>, height: Option<Scaled>, c: Option<Color>) -> LNode {
+        let r = LNode::Rule(Rule {
+            width,
+            height,
+            depth: if height.is_some() {
+                Some(Scaled::ZERO)
+            } else {
+                None
+            },
+        });
+        let Some(c) = c else { return r };
+        if width.is_some() && height.is_none() {
+            // in an hlist: colour around the rule
+            let w = width.unwrap_or_default();
+            let b = BoxNode {
+                width: w,
+                list: vec![cop(ColorOp::Push(c)), r, cop(ColorOp::Pop)],
+                ..BoxNode::default()
+            };
+            return b.into_hlist();
+        }
+        // a horizontal rule in a vlist: an hbox of the rule's colour
+        let h = height.unwrap_or_default();
+        let w = width.unwrap_or_default();
+        let inner = LNode::Rule(Rule {
+            width: Some(w),
+            height: Some(h),
+            depth: Some(Scaled::ZERO),
+        });
+        let b = BoxNode {
+            width: w,
+            height: h,
+            list: vec![cop(ColorOp::Push(c)), inner, cop(ColorOp::Pop)],
+            ..BoxNode::default()
+        };
+        b.into_hlist()
     }
 
     // ------------------------------------------------------------ wrapfig
@@ -496,18 +576,20 @@ impl Engine<'_> {
         let isep = self
             .register("intextsep")
             .map_or(Scaled::pt(12), |g| g.width);
-        // wrapfig's \WF@startwrapping: `[n]` wraps n+1 lines; otherwise
+        // wrapfig's \WF@startwrapping: `[n]` wraps n lines; otherwise one less than
         // (total + 1.5\baselineskip + 2\intextsep + 1.1\baselineskip) / \baselineskip
         let lines = w.lines.map_or_else(
             || {
                 let h = b.height + b.depth + bs.xn_over_d(26, 10) + isep.mul_int(2);
                 if bs.0 > 0 {
-                    (h.0 / bs.0).max(1) as u32
+                    (h.0 / bs.0 - 1).max(1) as u32
                 } else {
                     1
                 }
             },
-            |n| n + 1,
+            // `\c@WF@wrappedlines` is n + 1, and wrapfig's empty `\@@par` before the
+            // first wrapped paragraph uses one of them: n lines are narrowed
+            |n| n,
         );
         if !self.is_main() {
             // inside a box: set in place
@@ -527,11 +609,7 @@ impl Engine<'_> {
 
     /// The paragraph shape of a wrapped paragraph and the figure to place before its
     /// first line (called by `par_end`).
-    pub(crate) fn wrap_shape(
-        &mut self,
-        hsize: Scaled,
-        left: Scaled,
-    ) -> Option<(Vec<(Scaled, Scaled)>, Option<(BoxNode, Scaled, Scaled)>)> {
+    pub(crate) fn wrap_shape(&mut self, hsize: Scaled, left: Scaled) -> Option<WrapShape> {
         let ws = self.wrap.as_mut()?;
         if ws.lines == 0 {
             self.wrap = None;
@@ -571,6 +649,10 @@ impl Engine<'_> {
             }
         }
     }
+}
+
+fn cop(o: ColorOp) -> LNode {
+    super::color::op(o)
 }
 
 fn fil() -> Glue {

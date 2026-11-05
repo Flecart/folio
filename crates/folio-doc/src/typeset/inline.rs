@@ -1064,6 +1064,12 @@ impl Engine<'_> {
 
     /// `\url`: typewriter text with break points after `/` and `.`.
     pub(crate) fn url(&mut self, u: &str) {
+        let hyphens = self
+            .doc
+            .settings
+            .packages
+            .get("url")
+            .is_some_and(|o| o.iter().any(|x| x.trim() == "hyphens"));
         self.push_state();
         self.st_mut().family = crate::tree::Family::Mono;
         self.st_mut().series = crate::tree::Series::Medium;
@@ -1078,8 +1084,33 @@ impl Engine<'_> {
             } else {
                 self.text(&c.to_string());
             }
-            if matches!(c, '/' | '.' | '-') && i + 1 < chars.len() {
-                self.push_node(LNode::Penalty(100));
+            // url.sty: \UrlBreaks are bin atoms (\binoppenalty 700), \UrlBigBreaks
+            // rel atoms (\relpenalty 500): `:`, and `-` with the `hyphens` option
+            if i + 1 < chars.len() {
+                if matches!(
+                    c,
+                    '.' | '@'
+                        | '\\'
+                        | '/'
+                        | '!'
+                        | '_'
+                        | '|'
+                        | ';'
+                        | '>'
+                        | ']'
+                        | ')'
+                        | ','
+                        | '?'
+                        | '&'
+                        | '\''
+                        | '+'
+                        | '='
+                        | '#'
+                ) {
+                    self.push_node(LNode::Penalty(700));
+                } else if c == ':' || (c == '-' && hyphens) {
+                    self.push_node(LNode::Penalty(500));
+                }
             }
         }
         self.pop_state();

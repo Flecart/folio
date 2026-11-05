@@ -554,7 +554,9 @@ fn s5_8_package_constructs_are_skipped_without_fallback() {
 #[test]
 fn s5_8_ifpackageloaded_sees_executed_packages() {
     let p = pkg("mysty", "", "");
-    let out = ex(&format!(r"{p}\makeatletter\@ifpackageloaded{{mysty}}{{Y}}{{N}}"));
+    let out = ex(&format!(
+        r"{p}\makeatletter\@ifpackageloaded{{mysty}}{{Y}}{{N}}"
+    ));
     assert!(out.ends_with(r"\makeatletter Y"), "{out}");
 }
 
@@ -568,12 +570,16 @@ fn s5_8_at_begin_document_runs_at_begin() {
 fn s5_8_startsection_and_size_definitions_stay_native() {
     let src = r"\makeatletter\renewcommand\section{\@startsection{section}{1}{\z@}{-2ex}{1ex}{\large\bf}}\renewcommand\small{\@setfontsize\small\@ixpt\@xpt}\section{T}\small";
     let out = ex(src);
-    assert!(out.contains(r"\section{T}") && out.ends_with(r"\small"), "{out}");
+    assert!(
+        out.contains(r"\section{T}") && out.ends_with(r"\small"),
+        "{out}"
+    );
 }
 
 #[test]
 fn s4_5_register_syntax_and_vskip() {
-    let (_, e, _) = expand(r"\makeatletter\topsep 4\p@ \@plus 1\p@ \textheight 9.0 true in\vskip 0.1in X");
+    let (_, e, _) =
+        expand(r"\makeatletter\topsep 4\p@ \@plus 1\p@ \textheight 9.0 true in\vskip 0.1in X");
     let a: Vec<String> = e
         .ast
         .root_children()
@@ -587,9 +593,12 @@ fn s4_5_register_syntax_and_vskip() {
             _ => None,
         })
         .collect();
-    assert_eq!(a, vec!["topsep=4pt plus 1pt", "textheight=9.0 true in"]);
+    assert_eq!(a, vec!["topsep=4pt plus 1pt", "textheight=9.0in"]);
     let out = folio_syntax::print(&e.ast, false);
-    assert!(out.contains(r"\vspace{0.1in}") && out.trim_end().ends_with('X'), "{out}");
+    assert!(
+        out.contains(r"\vspace{0.1in}") && out.trim_end().ends_with('X'),
+        "{out}"
+    );
 }
 
 #[test]
@@ -603,10 +612,9 @@ fn s3_1_row_end_from_argument_splits_rows() {
             NodeKind::Environment(env) => env.body.first().copied(),
             _ => None,
         })
-        .filter_map(|b| match e.ast.kind(b) {
+        .find_map(|b| match e.ast.kind(b) {
             NodeKind::Rows(r) => Some(r.len()),
             _ => None,
-        })
-        .next();
+        });
     assert_eq!(rows, Some(2));
 }

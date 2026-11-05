@@ -303,8 +303,7 @@ fn run(args: &Args) -> u8 {
                     use folio_layout::FileResolver;
                     k.find(f, folio_layout::FileKind::Tex)
                 };
-                let (t, spliced) =
-                    folio_doc::packages::splice_packages(t, &base_dir, &find, *mode);
+                let (t, spliced) = folio_doc::packages::splice_packages(t, &base_dir, &find, *mode);
                 (t.into_bytes(), spliced)
             }
             Err(_) => (bytes.clone(), Vec::new()),
@@ -344,9 +343,7 @@ fn run(args: &Args) -> u8 {
     let sm = sm2;
     sink = s2;
     sink.extend(notes.iter().cloned());
-    tm.lap("load");
-    tm.lap("parse");
-    tm.lap("expand");
+    tm.lap("load+expand");
     let plain = !sm.file(file).text().contains("\\documentclass");
     if args.fallback == Fallback::Auto && (ex.needs_fallback || plain) {
         let why = if plain {

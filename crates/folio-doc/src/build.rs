@@ -1672,7 +1672,9 @@ impl Builder<'_> {
                 });
             }
             "rotatebox" => {
-                let deg = self.arg_text(args.get(args.len().saturating_sub(2))).unwrap_or_default();
+                let deg = self
+                    .arg_text(args.get(args.len().saturating_sub(2)))
+                    .unwrap_or_default();
                 let body = self.conv_arg(args.last());
                 out.push(Node::Box {
                     kind: BoxKind::Rotate(LengthExpr(deg)),
@@ -1682,8 +1684,12 @@ impl Builder<'_> {
             "resizebox" => {
                 // \resizebox{w}{h}{..}: `!` keeps the aspect ratio (SPEC §5.8)
                 let star = matches!(a(0).map(|x| &x.value), Some(ArgValue::Bool(true)));
-                let w = self.arg_src(args.get(args.len().saturating_sub(3))).unwrap_or_default();
-                let h = self.arg_src(args.get(args.len().saturating_sub(2))).unwrap_or_default();
+                let w = self
+                    .arg_src(args.get(args.len().saturating_sub(3)))
+                    .unwrap_or_default();
+                let h = self
+                    .arg_src(args.get(args.len().saturating_sub(2)))
+                    .unwrap_or_default();
                 let len = |s: &str| (s.trim() != "!").then(|| LengthExpr(s.to_string()));
                 let spec = crate::tree::AdjustSpec {
                     width: len(&w),
@@ -1889,7 +1895,7 @@ impl Builder<'_> {
                     .and_then(|t| t.trim().parse::<i32>().ok())
                     .unwrap_or(1);
                 let w = self.arg_src(a(3)).unwrap_or_default();
-                let width = (!matches!(w.trim(), "*" | "=" | "")).then(|| LengthExpr(w));
+                let width = (!matches!(w.trim(), "*" | "=" | "")).then_some(LengthExpr(w));
                 let body = self.conv_arg(args.last());
                 out.push(Node::Box {
                     kind: BoxKind::MultiRow { rows, width },
@@ -2065,7 +2071,14 @@ impl Builder<'_> {
             }
         }
         self.color_package(name, &opts);
-        self.settings.packages.insert(name.to_string(), opts);
+        // a package loaded again keeps its options and adds new ones (LaTeX loads it
+        // once; later options are checked against the first load)
+        let e = self.settings.packages.entry(name.to_string()).or_default();
+        for o in opts {
+            if !e.contains(&o) {
+                e.push(o);
+            }
+        }
     }
 
     fn heading(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) {
@@ -3059,6 +3072,8 @@ impl Builder<'_> {
         let mut rows = Vec::new();
         let mut caption = None;
         let mut head_rows = 0;
+        let mut lt_seg = 0usize;
+        let mut last_foot: Vec<TabRow> = Vec::new();
         let saved_float = self.in_float;
         if kind == TabularKind::Long {
             self.in_float = Some(FloatKind::Table);
@@ -3084,7 +3099,19 @@ impl Builder<'_> {
                     let content = content.clone();
                     let mut ids: Vec<NodeId> = Vec::new();
                     let mut leading = true;
+                    let mut skip_count = false;
                     for id in content {
+                        if std::mem::take(&mut skip_count) {
+                            if let NodeKind::Text(t) = self.ast.kind(id) {
+                                let t = self.s(*t);
+                                if t.split_once('=').is_some_and(|(a, b)| {
+                                    a.bytes().all(|c| c.is_ascii_digit())
+                                        && b.trim().bytes().all(|c| c.is_ascii_digit())
+                                }) {
+                                    continue;
+                                }
+                            }
+                        }
                         if leading {
                             match self.ast.kind(id) {
                                 // a blank line in a tabular is `\@empty` until a cell
@@ -3102,19 +3129,22 @@ impl Builder<'_> {
                                     }
                                     match cn.as_str() {
                                         "endfirsthead" | "endhead" | "endfoot" | "endlastfoot" => {
-                                            if cn == "endfirsthead"
-                                                || (cn == "endhead" && head_rows == 0)
-                                            {
-                                                head_rows = rows.len();
+                                            // longtable: the first head stays; the
+                                            // continuation head and foot are not set in
+                                            // one-page mode; the last foot goes last
+                                            match cn.as_str() {
+                                                "endfirsthead" => head_rows = rows.len(),
+                                                "endhead" if head_rows == 0 => {
+                                                    head_rows = rows.len();
+                                                }
+                                                "endlastfoot" => {
+                                                    let mut f =
+                                                        rows.split_off(lt_seg.min(rows.len()));
+                                                    last_foot.append(&mut f);
+                                                }
+                                                _ => rows.truncate(lt_seg.min(rows.len())),
                                             }
-                                            if cn == "endfoot" || cn == "endhead" {
-                                                // continuation material: not typeset in one-page mode
-                                                rows.truncate(if cn == "endhead" {
-                                                    head_rows
-                                                } else {
-                                                    rows.len()
-                                                });
-                                            }
+                                            lt_seg = rows.len();
                                             skip_row = true;
                                             continue;
                                         }
@@ -3142,7 +3172,12 @@ impl Builder<'_> {
                                             ids.push(id);
                                             continue;
                                         }
-                                        "count" | "noalign" => continue,
+                                        "count" => {
+                                            // \count255=0: the register assignment is dropped
+                                            skip_count = true;
+                                            continue;
+                                        }
+                                        "noalign" => continue,
                                         _ => {}
                                     }
                                     leading = false;
@@ -3221,6 +3256,7 @@ impl Builder<'_> {
                 });
             }
         }
+        rows.append(&mut last_foot);
         if kind == TabularKind::Long {
             self.in_float = saved_float;
         }

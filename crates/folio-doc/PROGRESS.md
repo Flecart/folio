@@ -49,3 +49,27 @@ Tracked with `cargo xtask conform` (SPEC §9.2). Grades: A all checks, B compile
 3. Display spacing/reading order (folio-math displays + `\abovedisplayskip` logic): 04, 99, 26.
 4. Box transformations (rotate/scale via PDF matrices) and colour in the IR: 06, 09 (A).
 5. longtable page-break heads/feet: 12. listings: 13. microtype: 18.
+
+## P5e: boxes, floats, tables, bibliography wiring (NeurIPS paper target)
+
+Paper: `main.tex` (pdflatex reference 49 pages, 12.4 s, 100 MB). `proxy.tex` is the same
+paper with `neurips_2026.sty` replaced by its geometry/parskip/float settings, to measure
+P5e independently of the `.sty` work (P5c). Similarity = word-sequence ratio vs
+`ref.pdf` (pdftotext, words ≥ 3 letters).
+
+| step | main pages | main sim | proxy pages | proxy sim | notes |
+|---|---|---|---|---|---|
+| start | 65 | – | 53 | 0.791 | main-text floats waited for `\clearpage` (pages 11–13), appendix floats after the checklist |
+| float params from preamble + `\@resethfps` (h → ht) | – | – | 51 | 0.805 | main text now aligned with ref pages 1–10 |
+| tabular: blank lines before rules; keyval; tcolorbox; adjustbox; wrapfig; captionsetup; transforms IR | – | – | 52 | 0.826 | |
+| folio-bib wired (natbib author–year, `[Author, Year]`) | 57 | 0.918 | 59 | 0.903 | 66 `[?]` gone; 6 reference pages |
+| `\arraystretch` scoped, subcaption fixes, multirow, url breaks | 51 | 0.924 | 57 | 0.925 | main includes P5b/P5c/P5d progress |
+
+Remaining gaps on the paper (by owner): Times metrics are close but the text is still
+~2 pages longer (fonts/expander); `framing-effects.pdf` with `trim=` overflows its
+wrapfigure (graphicx trim, P5d); the side-by-side minipages of Figure 4/5 stack in
+`main.tex` only (not with the proxy preamble: neurips `.sty` interplay, P5c); `\hline`
+and `|` in math `array` (folio-math); the checklist macros (`\answerYes`, P5c).
+
+Corpus after P5e: A 12, ≥B 14 (16_natbib_bibtex C → A; 12_tables text 0.834 → 0.943,
+26_kitchen_sink 0.884 → 0.938, 06_graphicx < 0.80 → 0.805). No regressions.

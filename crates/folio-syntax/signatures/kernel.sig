@@ -165,7 +165,7 @@
 \marginpar                     o m
 \cite                          o m @targ=all @lenient
 \nocite                        m @targ=all @lenient
-\bibliography \bibliographystyle  m @targ=all
+\bibliography \bibliographystyle  m @targ=all @lenient
 \bibitem                       o m @targ=2 @lenient
 \newblock
 \caption                       o m

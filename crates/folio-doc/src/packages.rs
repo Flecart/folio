@@ -258,13 +258,53 @@ impl PackageRegistry {
 /// effect is either not wanted (line numbers) or their code is far outside the
 /// class-author subset (SPEC §5.8).
 const NEVER_EXECUTE: &[&str] = &[
-    "lineno", "environ", "expl3", "l3keys2e", "xparse", "pgf", "pgfcore", "pgfkeys",
-    "pgfrcs", "pgfsys", "xkeyval", "kvsetkeys", "kvdefinekeys", "ltxcmds", "infwarerr",
-    "pdftexcmds", "iftex", "ifpdf", "ifxetex", "ifluatex", "atbegshi", "everyshi",
-    "eso-pic", "fontawesome5", "tikz", "pgfplots", "luatex85", "scrlfile", "fix-cm",
-    "biblatex", "logreq", "blx-compat", "biblatex2", "fontspec", "unicode-math", "polyglossia",
-    "luacode", "minted", "fvextra", "fancyvrb", "hyperxmp", "tikzpagenodes", "forest",
-    "tcolorbox", "listingsutf8", "pdfpages", "standalone",
+    "lineno",
+    "environ",
+    "expl3",
+    "l3keys2e",
+    "xparse",
+    "pgf",
+    "pgfcore",
+    "pgfkeys",
+    "pgfrcs",
+    "pgfsys",
+    "xkeyval",
+    "kvsetkeys",
+    "kvdefinekeys",
+    "ltxcmds",
+    "infwarerr",
+    "pdftexcmds",
+    "iftex",
+    "ifpdf",
+    "ifxetex",
+    "ifluatex",
+    "atbegshi",
+    "everyshi",
+    "eso-pic",
+    "fontawesome5",
+    "tikz",
+    "pgfplots",
+    "luatex85",
+    "scrlfile",
+    "fix-cm",
+    "biblatex",
+    "logreq",
+    "blx-compat",
+    "biblatex2",
+    "fontspec",
+    "unicode-math",
+    "polyglossia",
+    "luacode",
+    "minted",
+    "fvextra",
+    "fancyvrb",
+    "hyperxmp",
+    "tikzpagenodes",
+    "forest",
+    "tcolorbox",
+    "listingsutf8",
+    "pdfpages",
+    "standalone",
 ];
 
 /// Which files the loader may execute (§5.8).
@@ -325,7 +365,10 @@ pub fn is_native(registry: &PackageRegistry, name: &str) -> bool {
     registry.has(name)
         || folio_syntax::sigtable::sig_file(name).is_some()
         || NEVER_EXECUTE.contains(&name)
-        || matches!(name, "article" | "report" | "book" | "amsart" | "beamer" | "memoir")
+        || matches!(
+            name,
+            "article" | "report" | "book" | "amsart" | "beamer" | "memoir"
+        )
 }
 
 /// Splices the package and class files that have no native module into the source,
@@ -348,12 +391,24 @@ pub fn splice_packages(
         return (text.to_string(), Vec::new());
     }
     let none = |_: &str| None;
-    let find: &dyn Fn(&str) -> Option<std::path::PathBuf> =
-        if mode == SpliceMode::LocalOnly { &none } else { find };
+    let find: &dyn Fn(&str) -> Option<std::path::PathBuf> = if mode == SpliceMode::LocalOnly {
+        &none
+    } else {
+        find
+    };
     let registry = PackageRegistry::new();
     let mut done = Vec::new();
     let mut budget = 8usize << 20;
-    let out = splice_rec(text, base_dir, find, &registry, &mut done, 0, false, &mut budget);
+    let out = splice_rec(
+        text,
+        base_dir,
+        find,
+        &registry,
+        &mut done,
+        0,
+        false,
+        &mut budget,
+    );
     (out, done)
 }
 
@@ -369,11 +424,14 @@ struct Use {
 fn parse_use(text: &str, at: usize, kw: &str, class: bool) -> Option<Use> {
     let b = text.as_bytes();
     let mut i = at + kw.len();
-    if b.get(i).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'@') {
+    if b.get(i)
+        .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'@')
+    {
         return None;
     }
     let skip_ws = |i: &mut usize| {
-        while *i < b.len() && (b[*i] == b' ' || b[*i] == b'\t' || b[*i] == b'\n' || b[*i] == b'\r') {
+        while *i < b.len() && (b[*i] == b' ' || b[*i] == b'\t' || b[*i] == b'\n' || b[*i] == b'\r')
+        {
             *i += 1;
         }
     };
@@ -444,7 +502,9 @@ fn splice_rec(
     in_class: bool,
     budget: &mut usize,
 ) -> String {
-    if depth > 10 || !(text.contains("package") || text.contains("Package") || text.contains("class")) {
+    if depth > 10
+        || !(text.contains("package") || text.contains("Package") || text.contains("class"))
+    {
         return text.to_string();
     }
     let mut out = String::with_capacity(text.len());
@@ -497,7 +557,11 @@ fn splice_rec(
             }
             continue;
         };
-        let kw = if in_class && kw == "\\LoadClass" { "\\documentclass" } else { kw };
+        let kw = if in_class && kw == "\\LoadClass" {
+            "\\documentclass"
+        } else {
+            kw
+        };
         let mut native = Vec::new();
         let mut spliced = String::new();
         for name in &u.names {
@@ -915,8 +979,11 @@ mod tests {
     fn s5_8_splice_local_packages() {
         let dir = std::env::temp_dir().join(format!("folio-splice-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp dir");
-        std::fs::write(dir.join("mine.sty"), "\\RequirePackage{inner}\\def\\a@b{x}\n\\endinput\nafter")
-            .expect("write");
+        std::fs::write(
+            dir.join("mine.sty"),
+            "\\RequirePackage{inner}\\def\\a@b{x}\n\\endinput\nafter",
+        )
+        .expect("write");
         std::fs::write(dir.join("inner.sty"), "\\newcommand\\inner{i}").expect("write");
         std::fs::write(dir.join("bad.sty"), "\\def\\x{").expect("write");
         let none = |_: &str| None;
@@ -927,9 +994,15 @@ mod tests {
             SpliceMode::All,
         );
         assert!(t.contains("\\usepackage[opt]{amsmath,bad}"), "{t}");
-        assert!(t.contains("\\FolioPackage{mine}{opt}%\n\\FolioPackage{inner}{}%\n\\newcommand"), "{t}");
+        assert!(
+            t.contains("\\FolioPackage{mine}{opt}%\n\\FolioPackage{inner}{}%\n\\newcommand"),
+            "{t}"
+        );
         assert!(!t.contains("after"));
-        assert_eq!(done.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["mine", "inner"]);
+        assert_eq!(
+            done.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+            ["mine", "inner"]
+        );
         assert!(t.ends_with("\\begin{document}\\usepackage{x}"));
         let (t2, _) = splice_packages("\\usepackage{mine}", &dir, &none, SpliceMode::None);
         assert_eq!(t2, "\\usepackage{mine}");

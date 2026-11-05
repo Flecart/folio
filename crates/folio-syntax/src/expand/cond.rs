@@ -188,7 +188,28 @@ impl Expander<'_> {
             CondKind::Csname => {
                 let mut v = Vec::new();
                 self.expand_list(test, env, false, &mut v, cx);
-                let name = self.out.plain_text(&v)?;
+                // `\thex`/`\arabic{x}` of a counter whose value is known: its digits
+                let mut name = String::new();
+                for &n in &v {
+                    match self.out.kind(n) {
+                        NodeKind::Command(c) => {
+                            let cn = self.out.str(c.name);
+                            let ctr = if let Some(x) = cn.strip_prefix("the") {
+                                Some(x.to_owned())
+                            } else if cn == "arabic" {
+                                c.args
+                                    .first()
+                                    .and_then(crate::ast::Arg::nodes)
+                                    .and_then(|a| self.out.plain_text(a))
+                            } else {
+                                None
+                            };
+                            let val = ctr.and_then(|x| self.counter_vals.get(x.trim()).copied())?;
+                            name.push_str(&val.to_string());
+                        }
+                        _ => name.push_str(&self.out.plain_text(&[n])?),
+                    }
+                }
                 Some(self.is_defined(name.trim(), false))
             }
             CondKind::Ifx => {

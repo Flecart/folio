@@ -298,7 +298,7 @@ Details:
   aliases: both undefined → true; the same built-in → true; two macros → true if they
   are the same definition or have equal signatures and equal bodies (the same AST);
   a macro with no arguments and an empty body equals `\@empty`; a control sequence
-  `\let` to a character equals that character.
+  `\let` to a character equals that character (D-027).
 - `\@ifpackageloaded{p}{T}{F}` (`\@ifclassloaded`) is true once `\usepackage`,
   `\RequirePackage` or `\documentclass` of `p` has been expanded, including packages
   executed in the class-author subset (§5.8). `\IfFileExists{f}{T}{F}` asks the file
@@ -502,7 +502,7 @@ Details (P3):
   surrounding mode (D-007). Constructs recognised but not yet native (TikZ pictures,
   `\marginpar`, two-column output, `multicols` balancing, bibliographies) give warning
   `W0301` and are left out or set in one column. `figure*`/`table*` are `figure`/`table`.
-- **Class-author subset (P5c).** A `.sty` (`.cls` for `\documentclass`) with no native
+- **Class-author subset (P5c, D-025).** A `.sty` (`.cls` for `\documentclass`) with no native
   module — no `Package` module, no signature file, not on the loader's never-execute list
   (line numbers, `environ`, expl3/pgf/key-value internals, biblatex, ...) — is looked up
   next to the document, then through kpathsea, and spliced into the source at its
@@ -538,7 +538,7 @@ Details (P3):
     NFSS families (§5.3);
   - sectioning commands defined as `\@startsection{name}{level}{indent}{beforeskip}
     {afterskip}{style}`: such a definition replaces the class's heading parameters (§5.7)
-    and is not a macro (the command keeps its signature `s o m`);
+    and is not a macro (the command keeps its signature `s o m`; D-026);
   - `\renewcommand\maketitle`/`\@maketitle` and the title internals: `\title`,
     `\author`, `\date` also define `\@title`, `\@author`, `\@date`; a user
     `\maketitle` is expanded like any macro (user-macro layout), with `\vbox{..}`,
@@ -583,8 +583,9 @@ Details (P3):
     `\reflectbox` and `\rotatebox{deg}` build the transformed box of §6.1.
   - *wrapfig*: `wrapfigure`/`wraptable` `[lines]{r|l|i|o}[overhang]{width}` set the
     figure in a box of the width and narrow the following paragraphs' lines by width +
-    `\columnsep` − overhang (`\parshape`): `[n]` narrows n + 1 lines, otherwise
-    `(total + 2.6\baselineskip + 2\intextsep) / \baselineskip` lines. The figure top
+    `\columnsep` − overhang (`\parshape`): `[n]` narrows n lines (wrapfig's counter n + 1, less the line of its
+    empty `\@@par`), otherwise `(total + 2.6\baselineskip + 2\intextsep) /
+    \baselineskip − 1` lines. The figure top
     is at the first wrapped baseline lowered by `\intextsep`. As wrapfig's
     `\WF@putfigmaybe`, the page is broken before the paragraph when the figure (plus
     1.5`\baselineskip` + 2`\intextsep`) does not fit in the room left and less than
@@ -595,6 +596,15 @@ Details (P3):
     and `\belowcaptionskip` swap. `\captionof{kind}` numbers a caption outside a float.
   - *subcaption*: sub-captions only inside `subfigure`/`subtable`; letters restart in
     every float.
+  - *url*: `\url` may break after url.sty's `\UrlBreaks` (`.@\/!_|;>])?,&'+=#`, penalty
+    700, `\binoppenalty`) and `\UrlBigBreaks` (`:`, and `-` with the `hyphens` option,
+    penalty 500), never after the last character. A package loaded twice keeps the
+    union of its options.
+  - *multirow*: `\multirow{n}{w}{text}` (vpos `c`) is a box without height or depth
+    whose text (`*`: an hbox; else a ragged-right parbox of width `w`) is centred over
+    `n` rows of `\@arstrutbox` (scaled by `\arraystretch`), as `\@xmultirow`.
+  - *longtable*: the first head stays, the continuation head and foot are dropped and
+    `\endlastfoot` rows go last (one-page mode); `\count255=0` in a row is dropped.
   - `\renewcommand{\arraystretch}{f}` is scoped like a length (the table in which it
     appears), as in LaTeX.
   - `comment` environments are dropped; `\nicefrac{a}{b}` sets `a` raised in the

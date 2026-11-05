@@ -12,19 +12,79 @@ use folio_diag::Span;
 
 /// LaTeX's dimen and skip parameters (those a class or package sets directly).
 const LENGTH_REGISTERS: &[&str] = &[
-    "parindent", "parskip", "baselineskip", "leftskip", "rightskip", "textwidth",
-    "textheight", "linewidth", "columnwidth", "hsize", "vsize", "oddsidemargin",
-    "evensidemargin", "topmargin", "headheight", "headsep", "footskip", "marginparwidth",
-    "marginparsep", "marginparpush", "topskip", "footnotesep", "columnsep", "columnseprule",
-    "tabcolsep", "arraycolsep", "arrayrulewidth", "doublerulesep", "fboxsep", "fboxrule",
-    "unitlength", "itemsep", "topsep", "partopsep", "parsep", "leftmargin", "leftmargini",
-    "leftmarginii", "leftmarginiii", "leftmarginiv", "leftmarginv", "leftmarginvi",
-    "rightmargin", "labelwidth", "labelsep", "itemindent", "listparindent",
-    "abovedisplayskip", "belowdisplayskip", "abovedisplayshortskip", "belowdisplayshortskip",
-    "jot", "mathindent", "floatsep", "textfloatsep", "intextsep", "dblfloatsep",
-    "dbltextfloatsep", "abovecaptionskip", "belowcaptionskip", "emergencystretch", "hfuzz",
-    "vfuzz", "lineskip", "lineskiplimit", "parfillskip", "maxdepth", "splittopskip",
-    "paperwidth", "paperheight", "smallskipamount", "medskipamount", "bigskipamount",
+    "parindent",
+    "parskip",
+    "baselineskip",
+    "leftskip",
+    "rightskip",
+    "textwidth",
+    "textheight",
+    "linewidth",
+    "columnwidth",
+    "hsize",
+    "vsize",
+    "oddsidemargin",
+    "evensidemargin",
+    "topmargin",
+    "headheight",
+    "headsep",
+    "footskip",
+    "marginparwidth",
+    "marginparsep",
+    "marginparpush",
+    "topskip",
+    "footnotesep",
+    "columnsep",
+    "columnseprule",
+    "tabcolsep",
+    "arraycolsep",
+    "arrayrulewidth",
+    "doublerulesep",
+    "fboxsep",
+    "fboxrule",
+    "unitlength",
+    "itemsep",
+    "topsep",
+    "partopsep",
+    "parsep",
+    "leftmargin",
+    "leftmargini",
+    "leftmarginii",
+    "leftmarginiii",
+    "leftmarginiv",
+    "leftmarginv",
+    "leftmarginvi",
+    "rightmargin",
+    "labelwidth",
+    "labelsep",
+    "itemindent",
+    "listparindent",
+    "abovedisplayskip",
+    "belowdisplayskip",
+    "abovedisplayshortskip",
+    "belowdisplayshortskip",
+    "jot",
+    "mathindent",
+    "floatsep",
+    "textfloatsep",
+    "intextsep",
+    "dblfloatsep",
+    "dbltextfloatsep",
+    "abovecaptionskip",
+    "belowcaptionskip",
+    "emergencystretch",
+    "hfuzz",
+    "vfuzz",
+    "lineskip",
+    "lineskiplimit",
+    "parfillskip",
+    "maxdepth",
+    "splittopskip",
+    "paperwidth",
+    "paperheight",
+    "smallskipamount",
+    "medskipamount",
+    "bigskipamount",
 ];
 
 #[derive(Clone, Debug)]
@@ -225,7 +285,14 @@ impl Expander<'_> {
                 }
             }
         }
-        let t = text.trim().to_owned();
+        // `true` units: there is no magnification, so `9 true in` is `9in`
+        let t = text
+            .replace("true", " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace(" pt", "pt")
+            .replace(" in", "in");
         if !t.is_empty() {
             let s = self.sym(&t);
             nodes.push(self.emit_node(NodeKind::Text(s), span, None));
@@ -243,7 +310,9 @@ impl Expander<'_> {
         if let Some(off) = last_off {
             let (txt, span, cx) = match &last {
                 Item::Node(id, _, cx) => match self.src.kind(*id) {
-                    NodeKind::Text(t) => (self.src.str(*t).to_owned(), self.src.span(*id), cx.clone()),
+                    NodeKind::Text(t) => {
+                        (self.src.str(*t).to_owned(), self.src.span(*id), cx.clone())
+                    }
                     _ => (String::new(), span, cx.clone()),
                 },
                 Item::Text(s, sp, cx) => (self.out.str(*s).to_owned(), *sp, cx.clone()),
@@ -277,7 +346,11 @@ impl Expander<'_> {
                 let Some(value) = self.take_glue(stack, false, false) else {
                     return false;
                 };
-                let target = if nm.starts_with('v') { "vspace" } else { "hspace" };
+                let target = if nm.starts_with('v') {
+                    "vspace"
+                } else {
+                    "hspace"
+                };
                 let cmd = Command {
                     name: self.sym(target),
                     args: vec![
@@ -301,50 +374,7 @@ impl Expander<'_> {
                 true
             }
             "hrule" => {
-                // \hrule [height h] [depth d] [width w] → a full-width rule paragraph
-                let mut height = None;
-                let mut width = None;
-                loop {
-                    let pieces = self.pieces(stack);
-                    let mut sc = Scan { p: &pieces, i: 0 };
-                    sc.spaces();
-                    let which = ["height", "depth", "width"]
-                        .into_iter()
-                        .find(|k| sc.keyword(k));
-                    let Some(which) = which else { break };
-                    // consume the keyword by splitting the items
-                    let n = sc.i;
-                    if !self.drop_pieces(stack, &pieces, n) {
-                        break;
-                    }
-                    let Some(v) = self.take_glue(stack, true, false) else {
-                        break;
-                    };
-                    match which {
-                        "height" => height = Some(v),
-                        "width" => width = Some(v),
-                        _ => {}
-                    }
-                }
-                let _ = width;
-                let sp = Span::empty(self.src.file, 0);
-                let height = height.unwrap_or_else(|| {
-                    let s = self.sym("0.4pt");
-                    vec![self.emit_node(NodeKind::Text(s), sp, None)]
-                });
-                // a vertical rule of the line width: `\hrule{h}` for the document stage
-                let cmd = Command {
-                    name: c.name,
-                    args: vec![Arg {
-                        shape: ArgShape::Brace,
-                        value: ArgValue::Nodes(height),
-                        math: false,
-                        span: None,
-                    }],
-                    known: true,
-                    transparent: false,
-                };
-                out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
+                self.hrule(c, span, out, cx, stack);
                 true
             }
             "advance" => {
@@ -376,6 +406,62 @@ impl Expander<'_> {
             }
             _ => false,
         }
+    }
+
+    /// `\hrule [height h] [depth d] [width w]` → `\hrule{h}` for the document stage.
+    fn hrule(
+        &mut self,
+        c: &Command,
+        span: Span,
+        out: &mut Vec<NodeId>,
+        cx: &super::Ctxt,
+        stack: &mut Vec<Item>,
+    ) {
+        let origin = cx.origin;
+        // \hrule [height h] [depth d] [width w] → a full-width rule paragraph
+        let mut height = None;
+        let mut width = None;
+        loop {
+            let pieces = self.pieces(stack);
+            let mut sc = Scan { p: &pieces, i: 0 };
+            sc.spaces();
+            let which = ["height", "depth", "width"]
+                .into_iter()
+                .find(|k| sc.keyword(k));
+            let Some(which) = which else { break };
+            // consume the keyword by splitting the items
+            let n = sc.i;
+            if !self.drop_pieces(stack, &pieces, n) {
+                break;
+            }
+            let Some(v) = self.take_glue(stack, true, false) else {
+                break;
+            };
+            match which {
+                "height" => height = Some(v),
+                "width" => width = Some(v),
+                _ => {}
+            }
+        }
+        let _ = width;
+        let sp = Span::empty(self.src.file, 0);
+        let height = height.unwrap_or_else(|| {
+            let s = self.sym("0.4pt");
+            vec![self.emit_node(NodeKind::Text(s), sp, None)]
+        });
+        // a vertical rule of the line width: `\hrule{h}` for the document stage
+        let cmd = Command {
+            name: c.name,
+            args: vec![Arg {
+                shape: ArgShape::Brace,
+                value: ArgValue::Nodes(height),
+                math: false,
+                span: None,
+            }],
+            known: true,
+            transparent: false,
+        };
+        out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
     }
 
     /// Drops the first `n` pieces (all characters) from the top of `stack`.

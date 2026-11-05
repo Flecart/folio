@@ -157,7 +157,11 @@ impl Expander<'_> {
                 // `\@float{type}[pos] .. \end@float` in the same list: a float (§5.8)
                 let ty = self.arg_text(c, 0, env, cx).unwrap_or_default();
                 let pos = self.arg_text(c, 1, env, cx);
-                let endname = if nm == "@float" { "end@float" } else { "end@dblfloat" };
+                let endname = if nm == "@float" {
+                    "end@float"
+                } else {
+                    "end@dblfloat"
+                };
                 let mut items = Vec::new();
                 let mut closed = false;
                 while let Some(it) = stack.pop() {
@@ -180,12 +184,18 @@ impl Expander<'_> {
                 self.push_scope();
                 self.expand_items(items, false, &mut body);
                 self.pop_scope();
-                let span = cx.origin.unwrap_or(folio_diag::Span::empty(self.src.file, 0));
+                let span = cx
+                    .origin
+                    .unwrap_or(folio_diag::Span::empty(self.src.file, 0));
                 let name = match ty.as_str() {
                     "table" => "table",
                     _ => "figure",
                 };
-                let name = if nm == "@dblfloat" { format!("{name}*") } else { name.to_owned() };
+                let name = if nm == "@dblfloat" {
+                    format!("{name}*")
+                } else {
+                    name.to_owned()
+                };
                 let pos = pos.unwrap_or_else(|| "tbp".into());
                 let ps = self.sym(&pos);
                 let pnode = self.emit_node(NodeKind::Text(ps), span, cx.origin);
@@ -253,6 +263,25 @@ impl Expander<'_> {
                     return false;
                 };
                 let code = c.args.get(1).and_then(Arg::nodes).unwrap_or(&[]).to_vec();
+                // appending is charged to the node budget, so a runaway loop of
+                // `\g@addto@macro` stops (§4.2)
+                let cost = 1 + self.lookup(name).map_or(0, |m| {
+                    if let Meaning::Macro(m) = m {
+                        m.extra.len()
+                    } else {
+                        0
+                    }
+                });
+                self.budget_used += cost;
+                if !self.pkgs.is_empty() {
+                    self.pkg_budget_used += cost;
+                }
+                let span = self
+                    .src
+                    .span(target.first().copied().unwrap_or(self.src.root));
+                if self.over_budget(span) {
+                    return true;
+                }
                 let new = match self.lookup(name).cloned() {
                     Some(Meaning::Macro(m)) => {
                         let mut extra = m.extra.clone();
@@ -287,7 +316,12 @@ impl Expander<'_> {
                 let Some(code) = c.args.first().and_then(Arg::nodes) else {
                     return true;
                 };
-                let hook = (code.to_vec(), env.clone(), cx.clone());
+                let hook = (
+                    code.to_vec(),
+                    env.clone(),
+                    cx.clone(),
+                    self.pkgs.last().map(|p| p.name),
+                );
                 if self.in_document && nm != "AtEndDocument" {
                     Self::push_nodes(stack, code, env, cx);
                 } else if nm == "AtEndDocument" {
@@ -355,8 +389,21 @@ impl Expander<'_> {
         } else {
             std::mem::take(&mut self.at_begin)
         };
-        for (code, env, cx) in hooks {
+        for (code, env, cx, pkg) in hooks {
+            // package hooks run with the package's skip rules (§5.8)
+            if let Some(name) = pkg {
+                self.pkgs.push(super::package::PkgFrame {
+                    name,
+                    options: Vec::new(),
+                    declared: Vec::new(),
+                    star: None,
+                    processed: true,
+                });
+            }
             self.expand_list(&code, &env, math, out, &cx);
+            if pkg.is_some() {
+                self.pkgs.pop();
+            }
         }
     }
 }
