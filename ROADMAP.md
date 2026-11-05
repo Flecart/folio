@@ -63,6 +63,7 @@ macro-level design is not worth reproducing exactly.
   ~/slimtex/bench/BASELINE.md).
 
 ## Session log
+- **2026-11-05:** P4a committed (714ccc0): folio-math matches pdflatex on 203/203 formulas and 29/29 displays to the sp, at 8.7 µs per formula. Follow-ups: fix the folio-syntax .sig files (`\genfrac` takes 6 args, `\sideset` takes 3, and `\\` should split rows in `\substack`); fleqn; leqno shifting in align; `\shoveleft`/`\shoveright`. P4b (tables) is still open.
 - **2026-11-05:** P1 committed (111 tests; corpus parses; 25 ms for the stress doc) and P2 committed (100% line-break agreement, 198/198 paragraphs). Conformance harness with speed and RSS. Launched P3 (folio-doc + folio-cli) and P4a (folio-math, Appendix G) in parallel.
 - **2026-11-05:** ADRs 0001–0003, ENGINEERING.md (quality gates), and the workspace scaffold. Agents launched for P1 (syntax), P2 (layout+pdf) and infra (xtask, CI, conformance harness).
 - **2026-11-05:** Spec v0.1 and the deviations log (D-001..D-007) written; repo created.
