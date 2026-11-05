@@ -29,8 +29,8 @@ macro-level design is not worth reproducing exactly.
 | Phase | Deliverable | Done when |
 |---|---|---|
 | P0 | Spec v0.1, repo set up | ✅ 2026-11-05 |
-| P1 | Lexer, parser and AST with spans; diagnostics; macro expander (§2–4) | Parses 100% of the corpus without panics; spec tests pass |
-| P2 | Box/glue model, TFM fonts, Knuth–Plass, hyphenation, simple page builder, PDF writer | A plain article with sections renders, and its text matches pdflatex |
+| P1 ✅ | Lexer, parser and AST with spans; diagnostics; macro expander (§2–4) | Parses 100% of the corpus without panics; spec tests pass |
+| P2 ✅ | Box/glue model, TFM fonts, Knuth–Plass, hyphenation, simple page builder, PDF writer | A plain article with sections renders, and its text matches pdflatex |
 | P3 | Document model: article/report/book, counters, refs, TOC, fixpoint (§7), lists, footnotes, floats | Level B on ≥ 60% of the corpus |
 | P4 | Math layout (App. G) + amsmath; tables (tabular, booktabs, tabularx, longtable) | Level A on the math and table corpus docs |
 | P5 | Phase-1 packages (§9.1), bibliography (BibTeX styles), hyperref, graphicx | Level A on ≥ 70% of the corpus |
@@ -63,5 +63,6 @@ macro-level design is not worth reproducing exactly.
   ~/slimtex/bench/BASELINE.md).
 
 ## Session log
+- **2026-11-05:** P1 committed (111 tests; corpus parses; 25 ms for the stress doc) and P2 committed (100% line-break agreement, 198/198 paragraphs). Conformance harness with speed and RSS. Launched P3 (folio-doc + folio-cli) and P4a (folio-math, Appendix G) in parallel.
 - **2026-11-05:** ADRs 0001–0003, ENGINEERING.md (quality gates), and the workspace scaffold. Agents launched for P1 (syntax), P2 (layout+pdf) and infra (xtask, CI, conformance harness).
 - **2026-11-05:** Spec v0.1 and the deviations log (D-001..D-007) written; repo created.
