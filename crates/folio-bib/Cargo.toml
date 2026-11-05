@@ -1,0 +1,21 @@
+[package]
+name = "folio-bib"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Folio's in-process BibTeX: a .bib parser, a BibTeX 0.99d-exact .bst interpreter and a typed .bbl reader (SPEC §7.1)"
+
+[lints]
+workspace = true
+
+[dependencies]
+slimtex-kpse.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+criterion = { version = "0.5", default-features = false }
+
+[[bench]]
+name = "paper"
+harness = false

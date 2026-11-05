@@ -1,0 +1,145 @@
+\newcommand{\noopsort}[1]{} \newcommand{\x}{y}
+\begin{thebibliography}{10}
+
+\bibitem{unbal}
+a.
+
+\bibitem{inner}
+x.
+
+\bibitem{nums}
+123456, 0.
+
+\bibitem{dup}
+first copy, 2000.
+
+\bibitem{commented}
+Inside a comment, 2001.
+
+\bibitem{badfield}
+ok, 2002.
+
+\bibitem{undefmacro}
+text, 2004.
+
+\bibitem{longurl}
+Long url.
+\newblock
+  \url{https://example.com/a/very/long/path/that/does/not/contain/any/white/space/at/all/and/keeps/going/on/and/on/forever.html},
+  2005.
+
+\bibitem{procy}
+{\em Proc Y\/} (2011), P.
+
+\bibitem{lastentry}
+Last, 2018.
+
+\bibitem{crlf}
+Crlf line endings, 2020.
+
+\bibitem{notrail}
+no trailing newline, 2021.
+
+\bibitem{abc}
+{\sc Author, S.}
+\newblock Same sort key a, 2000.
+
+\bibitem{abd}
+{\sc Author, S.}
+\newblock Same sort key b, 2000.
+
+\bibitem{abe}
+{\sc Author, S.}
+\newblock Same sort key c, 2000.
+
+\bibitem{tab}
+{\sc Bed, T.}
+\newblock Tabs are white.
+\newblock {\em J\/} (2010).
+
+\bibitem{child2}
+{\sc Cdef, A.~B., Opqr, G.-K., and Yz, S.~V.}
+\newblock Second child.
+\newblock In Itor \cite{procx}, pp.~5--9.
+
+\bibitem{lowercase}
+{\sc e.~e. cummings}.
+\newblock lowercase.
+\newblock {\em j\/} (1950).
+
+\bibitem{procx}
+{\sc Itor, E.}, Ed.
+\newblock {\em Proceedings of the 1st Workshop\/} (Feb. 2010), Pub.
+
+\bibitem{trailingcomma}
+{\sc Last, F.}
+\newblock Trailing comma, 2014.
+
+\bibitem{commas}
+{\sc Last, First, J.~E.}
+\newblock Too many commas, 2013.
+
+\bibitem{paren1}
+{\sc M{\"u}ller, H.-J., O{\aa}sen, {\AA}., and {\L}ukasiewicz, J.}
+\newblock Paren-delimited.
+\newblock In Itor \cite{procx}.
+
+\bibitem{lonely}
+{\sc One, O.}
+\newblock Single crossref.
+\newblock  \cite{procy}.
+
+\bibitem{weirdnames}
+{\sc {\"O}zt{\"u}rk, {\c C}., de~la Cruz, M., van~der Waals, J.~D., {von
+  Neumann}, J., jean-paul sartre, and Mc{C}all, B.}
+\newblock Weird names, 2015.
+
+\bibitem{jrname}
+{\sc Smith, Jr., J., Brinch~Hansen, P., {Barnes and Noble, Inc.}, et~al.}
+\newblock {\em {TeX} and {\LaTeX}: {\"U}ber {\ss}pecial {\AE}sthetics {\i}n
+  {\o}slo}, second~ed.
+\newblock Cambridge University Press, spaced Cambridge, 2005.
+
+\bibitem{phd1}
+{\sc Tor, D.}
+\newblock {\em Thesis}.
+\newblock PhD thesis, Uni, 2017.
+
+\bibitem{onlyeditor}
+{\sc Tor, E., et~al.}, Eds.
+\newblock {\em Edited}, vol.~3 of {\em Ser}.
+\newblock P, 2012.
+
+\bibitem{spaces}
+{\sc Trail, L.}, 2009.
+
+\bibitem{vonx}
+{\sc van Beethoven, L., de~la Fontaine, J., de~la Vall{\'e}e~Poussin, C. L.
+  X.~J., and Dupont, {\relax Ch}.}
+\newblock The {Art}: of {\em computer} programming: a test of title case.
+\newblock {\em Association for Computing Machinery 12}, 3 (Jan.~1 1999), 1--10.
+
+\bibitem{tr1}
+{\sc Writer, T.}
+\newblock Report.
+\newblock Memo TR-1, Inst, 2016.
+
+\bibitem{weird}
+{\sc Y, X.}
+\newblock Unknown type, 2007.
+
+\bibitem{longtitle}
+{\sc Zulu, Z.}
+\newblock aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff
+  gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjjjjjj kkkkkkkkkk llllllllll mmmmmmmmmm
+  nnnnnnnnnn oooooooooo pppppppppp qqqqqqqqqq rrrrrrrrrr ssssssssss tttttttttt
+  uuuuuuuuuu vvvvvvvvvv wwwwwwwwww xxxxxxxxxx yyyyyyyyyy zzzzzzzzzz aaaaaaaaaa
+  bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh
+  iiiiiiiiii jjjjjjjjjj kkkkkkkkkk llllllllll mmmmmmmmmm nnnnnnnnnn oooooooooo
+  pppppppppp qqqqqqqqqq rrrrrrrrrr ssssssssss tttttttttt uuuuuuuuuu, 2006.
+
+\bibitem{utf8}
+{\sc Łukasz Żółć, Ærøskøbing Ångström, and 小龙, �.}
+\newblock Ünïcödé títle: «quotes», 2008.
+
+\end{thebibliography}

@@ -1,0 +1,30 @@
+\begin{thebibliography}{4}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Knuth(1984)]{knuth1984}
+Donald~E. Knuth.
+\newblock Literate programming.
+\newblock \emph{The Computer Journal}, 27\penalty0 (2):\penalty0 97--111, 1984.
+\newblock \doi{10.1093/comjnl/27.2.97}.
+
+\bibitem[Knuth(1986)]{knuth1986}
+Donald~E. Knuth.
+\newblock \emph{The {\TeX}book}, volume~A of \emph{Computers and Typesetting}.
+\newblock Addison-Wesley, 1986.
+
+\bibitem[Lamport(1994)]{lamport1994}
+Leslie Lamport.
+\newblock \emph{{\LaTeX}: A Document Preparation System}.
+\newblock Addison-Wesley, Reading, MA, 2 edition, 1994.
+
+\bibitem[Plass and Knuth(1981)]{plass1981}
+Michael~F. Plass and Donald~E. Knuth.
+\newblock Breaking paragraphs into lines.
+\newblock \emph{Software: Practice and Experience}, 11:\penalty0 1119--1184,
+  1981.
+
+\end{thebibliography}

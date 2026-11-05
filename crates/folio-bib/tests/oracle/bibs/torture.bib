@@ -1,0 +1,85 @@
+% torture test for folio-bib
+@preamble{ "\newcommand{\noopsort}[1]{} " # "\newcommand{\x}{y}" }
+@string{ acm = "Association for   Computing Machinery" }
+@STRING( cup = {Cambridge} # " " # {University Press} )
+@string{ empty = "" }
+@string{ sp = "  spaced  " }
+@comment{ @misc{commented, title = {Inside a comment}, year = 2001} }
+
+@article{vonx,
+  author = {Ludwig van Beethoven and Jean de la Fontaine and Charles Louis Xavier Joseph de la Vall{\'e}e Poussin and {\relax Ch}arles Dupont},
+  title = {The {Art}: of {\em computer} programming: a  test   of title case},
+  journal = acm,
+  year = 1999,
+  month = jan # "~1",
+  volume = "12",
+  number = 3,
+  pages = {1--10},
+}
+
+@book{jrname,
+  author = {Smith, Jr., John and Brinch Hansen, Per and {Barnes and Noble, Inc.} and others},
+  editor = {Doe, J. and Roe, R.},
+  title = "{TeX} and {\LaTeX}: {\"U}ber {\ss}pecial {\AE}sthetics {\i}n {\o}slo",
+  publisher = cup,
+  address = sp # "Cambridge",
+  year = {2005},
+  edition = {Second},
+}
+
+@inproceedings(paren1,
+  author = "M{\"u}ller, Hans-J{\"o}rg and O{\aa}sen, {\AA}se and {\L}ukasiewicz, Jan",
+  title = {Paren-delimited},
+  booktitle = {Proceedings of the 1st Workshop},
+  year = 2010,
+  crossref = {procx}
+)
+
+@inproceedings{child2,
+  author = {A. B. Cdef and Ghij-Klmn Opqr and Stu~Vwx Yz},
+  title = {Second child},
+  pages = {5--9},
+  crossref = {PROCX},
+}
+
+@proceedings{procx,
+  editor = {Ed Itor},
+  title = {Proceedings of the 1st Workshop},
+  booktitle = {Proceedings of the 1st Workshop},
+  publisher = {Pub},
+  year = 2010,
+  month = feb,
+}
+
+@inproceedings{lonely,
+  author = {Only One},
+  title = {Single crossref},
+  crossref = {procy},
+  year = 2011,
+}
+@proceedings{procy, title = {Proc Y}, year = 2011, publisher = {P}}
+
+@misc{dup, title = {first copy}, year = 2000}
+@misc{DUP, title = {second copy, with email a@b.com and @misc{inner, title={x}}}, year = 2001}
+
+@misc{badfield, title = {ok}, year = 2002 note = {missing comma}}
+@misc{unbal, title = {a}b}}, year = 2003}
+@misc{undefmacro, title = nosuchmacro # { text}, year = 2004}
+@misc{longurl, howpublished = {\url{https://example.com/a/very/long/path/that/does/not/contain/any/white/space/at/all/and/keeps/going/on/and/on/forever.html}}, title = {Long URL}, year = 2005}
+@misc{longtitle, title = {aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjjjjjj kkkkkkkkkk llllllllll mmmmmmmmmm nnnnnnnnnn oooooooooo pppppppppp qqqqqqqqqq rrrrrrrrrr ssssssssss tttttttttt uuuuuuuuuu vvvvvvvvvv wwwwwwwwww xxxxxxxxxx yyyyyyyyyy zzzzzzzzzz aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjjjjjj kkkkkkkkkk llllllllll mmmmmmmmmm nnnnnnnnnn oooooooooo pppppppppp qqqqqqqqqq rrrrrrrrrr ssssssssss tttttttttt uuuuuuuuuu}, author = {Zed Zulu}, year = 2006}
+@unknowntype{weird, title = {Unknown type}, author = {X Y}, year = 2007}
+@misc{utf8, author = {Łukasz Żółć and Ærøskøbing Ångström and 李 小龙}, title = {Ünïcödé títle: «quotes»}, year = 2008}
+@misc{spaces, author = {   Lead   Trail   }, title = {   }, note = "  ", year = {  2009  }}
+@article{tab,	author	=	{Tab	Bed},	title	=	{Tabs	are	white},	journal = {J},	year = 2010}
+@misc{nums, title = 123 # 456, year = 0}
+@book{onlyeditor, editor = {Edi Tor and others}, title = {Edited}, publisher = {P}, year = 2012, volume = 3, series = {Ser}}
+@misc{commas, author = {Last, First, Jr, Extra}, title = {Too many commas}, year = 2013}
+@misc{trailingcomma, author = {Last, First,}, title = {Trailing comma}, year = 2014}
+@misc{weirdnames, author = {{\"O}zt{\"u}rk, {\c C}a{\u g}lar and de~la Cruz, Maria and van der Waals, J. D. and {von Neumann}, John and jean-paul sartre and Mc{C}all, Bob}, title = {Weird names}, year = 2015}
+@article{lowercase, author = {e. e. cummings}, title = {lowercase}, journal = {j}, year = 1950}
+@misc{abc, title = {Same sort key A}, author = {Same Author}, year = 2000}
+@misc{abd, title = {Same sort key B}, author = {Same Author}, year = 2000}
+@misc{abe, title = {Same sort key C}, author = {Same Author}, year = 2000}
+@techreport{tr1, author = {Tech Writer}, title = {Report}, institution = {Inst}, year = 2016, type = {Memo}, number = {TR-1}}
+@phdthesis{phd1, author = {Doc Tor}, title = {Thesis}, school = {Uni}, year = 2017}
+@misc{lastentry, title = {Last}, year = 2018} @misc{sameline, title = {Same line after last}, year = 2019}

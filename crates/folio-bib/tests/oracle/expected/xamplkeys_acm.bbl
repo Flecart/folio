@@ -1,0 +1,43 @@
+\newcommand{\noopsort}[1]{} \newcommand{\printfirst}[2]{#1}
+  \newcommand{\singleletter}[1]{#1} \newcommand{\switchargs}[2]{#2#1}
+\begin{thebibliography}{1}
+
+\bibitem{ARTICLE-full}
+{\sc Aamport, L.~A.}
+\newblock The gnats and gnus document preparation system.
+\newblock {\em \mbox{G-Animal's} Journal 41}, 7 (July 1986), 73+.
+\newblock This is a full ARTICLE entry.
+
+\bibitem{whole-set}
+{\sc Knuth, D.~E.}
+\newblock {\em The Art of Computer Programming}.
+\newblock Four volumes. Addison-Wesley,
+  {\noopsort{1973a}}{\switchargs{--90}{1968}}.
+\newblock Seven volumes planned (this is a cross-referenced set of BOOKs).
+
+\bibitem{inbook-crossref}
+{\sc Knuth, D.~E.}
+\newblock {\em Fundamental Algorithms}, second~ed.
+\newblock Vol.~1 of {\em The Art of Computer Programming\/} \cite{whole-set},
+  {\noopsort{1973b}}1973, section 1.2.
+\newblock This is a cross-referencing INBOOK entry.
+
+\bibitem{book-full}
+{\sc Knuth, D.~E.}
+\newblock {\em Seminumerical Algorithms}, second~ed., vol.~2 of {\em The Art of
+  Computer Programming}.
+\newblock Addison-Wesley, Reading, Massachusetts, 10~Jan.
+  {\noopsort{1973c}}1981.
+\newblock This is a full BOOK entry.
+
+\bibitem{misc-minimal}
+This is a minimal MISC entry.
+
+\bibitem{inproceedings-crossref}
+{\sc Oaho, A.~V., Ullman, J.~D., and Yannakakis, M.}
+\newblock On notions of information transfer in {VLSI} circuits.
+\newblock In {\em Proc. Fifteenth Annual ACM Symposium on the Theory of
+  Computing\/} (Boston, 1983), pp.~133--139.
+\newblock This is a cross-referencing INPROCEEDINGS entry.
+
+\end{thebibliography}

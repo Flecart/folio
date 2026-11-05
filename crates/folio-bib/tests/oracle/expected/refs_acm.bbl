@@ -1,0 +1,34 @@
+\begin{thebibliography}{1}
+
+\bibitem{ctan}
+{\sc {CTAN Team}}.
+\newblock The comprehensive {\TeX} archive network.
+\newblock \url{https://ctan.org}, 2023.
+\newblock Accessed 2023-01-01.
+
+\bibitem{knuth1984}
+{\sc Knuth, D.~E.}
+\newblock Literate programming.
+\newblock {\em The Computer Journal 27}, 2 (1984), 97--111.
+
+\bibitem{knuth1986}
+{\sc Knuth, D.~E.}
+\newblock {\em The {\TeX}book}, vol.~A of {\em Computers and Typesetting}.
+\newblock Addison-Wesley, 1986.
+
+\bibitem{lamport1994}
+{\sc Lamport, L.}
+\newblock {\em {\LaTeX}: A Document Preparation System}, 2~ed.
+\newblock Addison-Wesley, Reading, MA, 1994.
+
+\bibitem{plass1981}
+{\sc Plass, M.~F., and Knuth, D.~E.}
+\newblock Breaking paragraphs into lines.
+\newblock {\em Software: Practice and Experience 11\/} (1981), 1119--1184.
+
+\bibitem{thanh2000}
+{\sc Th{\`a}nh, H.~T.}
+\newblock Micro-typographic extensions to the {\TeX} typesetting system.
+\newblock In {\em Proceedings of TUG 2000\/} (2000), pp.~1--10.
+
+\end{thebibliography}

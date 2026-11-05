@@ -1,0 +1,50 @@
+\newcommand{\noopsort}[1]{} \newcommand{\printfirst}[2]{#1}
+  \newcommand{\singleletter}[1]{#1} \newcommand{\switchargs}[2]{#2#1}
+\begin{thebibliography}{6}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Aamport(1986)]{ARTICLE-full}
+L.~A. Aamport.
+\newblock The gnats and gnus document preparation system.
+\newblock \emph{\mbox{G-Animal's} Journal}, 41\penalty0 (7):\penalty0 73+, July
+  1986.
+\newblock This is a full ARTICLE entry.
+
+\bibitem[Knuth({\noopsort{1973a}}{\switchargs{--90}{1968}})]{whole-set}
+D.~E. Knuth.
+\newblock \emph{The Art of Computer Programming}.
+\newblock Four volumes. Addison-Wesley,
+  {\noopsort{1973a}}{\switchargs{--90}{1968}}.
+\newblock Seven volumes planned (this is a cross-referenced set of BOOKs).
+
+\bibitem[Knuth({\noopsort{1973b}}1973)]{inbook-crossref}
+D.~E. Knuth.
+\newblock \emph{Fundamental Algorithms}, section 1.2.
+\newblock Volume~1 of \emph{The Art of Computer Programming} \citet{whole-set},
+  second edition, {\noopsort{1973b}}1973.
+\newblock This is a cross-referencing INBOOK entry.
+
+\bibitem[Knuth({\noopsort{1973c}}1981)]{book-full}
+D.~E. Knuth.
+\newblock \emph{Seminumerical Algorithms}, volume~2 of \emph{The Art of
+  Computer Programming}.
+\newblock Addison-Wesley, Reading, Massachusetts, second edition, 10~Jan.
+  {\noopsort{1973c}}1981.
+\newblock This is a full BOOK entry.
+
+\bibitem[Missilany()]{misc-minimal}
+Missilany.
+\newblock This is a minimal MISC entry.
+
+\bibitem[Oaho et~al.(1983)Oaho, Ullman, and Yannakakis]{inproceedings-crossref}
+A.~V. Oaho, J.~D. Ullman, and M.~Yannakakis.
+\newblock On notions of information transfer in {VLSI} circuits.
+\newblock In \emph{Proc. Fifteenth Annual ACM Symposium on the Theory of
+  Computing}, pages 133--139, Boston, 1983.
+\newblock This is a cross-referencing INPROCEEDINGS entry.
+
+\end{thebibliography}

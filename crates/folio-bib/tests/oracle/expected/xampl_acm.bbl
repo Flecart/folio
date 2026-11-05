@@ -1,0 +1,214 @@
+\newcommand{\noopsort}[1]{} \newcommand{\printfirst}[2]{#1}
+  \newcommand{\singleletter}[1]{#1} \newcommand{\switchargs}[2]{#2#1}
+\begin{thebibliography}{10}
+
+\bibitem{article-minimal}
+{\sc Aamport, L.~A.}
+\newblock The gnats and gnus document preparation system.
+\newblock {\em \mbox{G-Animal's} Journal\/} (1986).
+
+\bibitem{article-full}
+{\sc Aamport, L.~A.}
+\newblock The gnats and gnus document preparation system.
+\newblock {\em \mbox{G-Animal's} Journal 41}, 7 (July 1986), 73+.
+\newblock This is a full ARTICLE entry.
+
+\bibitem{article-crossref}
+{\sc Aamport, L.~A.}
+\newblock The gnats and gnus document preparation system.
+\newblock In {\em \mbox{G-Animal's} Journal\/} \cite{whole-journal}, pp.~73+.
+\newblock This is a cross-referencing ARTICLE entry.
+
+\bibitem{whole-journal}
+{\em \mbox{G-Animal's} Journal 41}, 7 (July 1986).
+\newblock The entire issue is devoted to gnats and gnus (this entry is a
+  cross-referenced ARTICLE (journal)).
+
+\bibitem{whole-set}
+{\sc Knuth, D.~E.}
+\newblock {\em The Art of Computer Programming}.
+\newblock Four volumes. Addison-Wesley,
+  {\noopsort{1973a}}{\switchargs{--90}{1968}}.
+\newblock Seven volumes planned (this is a cross-referenced set of BOOKs).
+
+\bibitem{inbook-minimal}
+{\sc Knuth, D.~E.}
+\newblock {\em Fundamental Algorithms}.
+\newblock Addison-Wesley, {\noopsort{1973b}}1973, ch.~1.2.
+
+\bibitem{inbook-full}
+{\sc Knuth, D.~E.}
+\newblock {\em Fundamental Algorithms}, second~ed., vol.~1 of {\em The Art of
+  Computer Programming}.
+\newblock Addison-Wesley, Reading, Massachusetts, 10~Jan.
+  {\noopsort{1973b}}1973, section 1.2, pp.~10--119.
+\newblock This is a full INBOOK entry.
+
+\bibitem{inbook-crossref}
+{\sc Knuth, D.~E.}
+\newblock {\em Fundamental Algorithms}, second~ed.
+\newblock Vol.~1 of {\em The Art of Computer Programming\/} \cite{whole-set},
+  {\noopsort{1973b}}1973, section 1.2.
+\newblock This is a cross-referencing INBOOK entry.
+
+\bibitem{book-minimal}
+{\sc Knuth, D.~E.}
+\newblock {\em Seminumerical Algorithms}.
+\newblock Addison-Wesley, {\noopsort{1973c}}1981.
+
+\bibitem{book-full}
+{\sc Knuth, D.~E.}
+\newblock {\em Seminumerical Algorithms}, second~ed., vol.~2 of {\em The Art of
+  Computer Programming}.
+\newblock Addison-Wesley, Reading, Massachusetts, 10~Jan.
+  {\noopsort{1973c}}1981.
+\newblock This is a full BOOK entry.
+
+\bibitem{book-crossref}
+{\sc Knuth, D.~E.}
+\newblock {\em Seminumerical Algorithms}, second~ed.
+\newblock Vol.~2 of {\em The Art of Computer Programming\/} \cite{whole-set},
+  {\noopsort{1973c}}1981.
+\newblock This is a cross-referencing BOOK entry.
+
+\bibitem{booklet-minimal}
+The programming of computer art.
+
+\bibitem{booklet-full}
+{\sc Knvth, J.~C.}
+\newblock The programming of computer art.
+\newblock Vernier Art Center, Stanford, California, Feb. 1988.
+\newblock This is a full BOOKLET entry.
+
+\bibitem{incollection-minimal}
+{\sc Lincoll, D.~D.}
+\newblock Semigroups of recurrences.
+\newblock In {\em High Speed Computer and Algorithm Organization}. Academic
+  Press, 1977.
+
+\bibitem{incollection-full}
+{\sc Lincoll, D.~D.}
+\newblock Semigroups of recurrences.
+\newblock In {\em High Speed Computer and Algorithm Organization}, D.~J.
+  Lipcoll, D.~H. Lawrie, and A.~H. Sameh, Eds., third~ed., no.~23 in Fast
+  Computers. Academic Press, New York, Sept. 1977, part~3, pp.~179--183.
+\newblock This is a full INCOLLECTION entry.
+
+\bibitem{incollection-crossref}
+{\sc Lincoll, D.~D.}
+\newblock Semigroups of recurrences.
+\newblock In Lipcoll et~al. \cite{whole-collection}, pp.~179--183.
+\newblock This is a cross-referencing INCOLLECTION entry.
+
+\bibitem{whole-collection}
+{\sc Lipcoll, D.~J., Lawrie, D.~H., and Sameh, A.~H.}, Eds.
+\newblock {\em High Speed Computer and Algorithm Organization}, third~ed.
+\newblock No.~23 in Fast Computers. Academic Press, New York, Sept. 1977.
+\newblock This is a cross-referenced BOOK (collection) entry.
+
+\bibitem{manual-minimal}
+{\em The Definitive Computer Manual}.
+
+\bibitem{manual-full}
+{\sc Manmaker, L.}
+\newblock {\em The Definitive Computer Manual}, silver~ed.
+\newblock Chips-R-Us, Silicon Valley, Apr.-May 1986.
+\newblock This is a full MANUAL entry.
+
+\bibitem{mastersthesis-minimal}
+{\sc Masterly, {\'{E}}.}
+\newblock Mastering thesis writing.
+\newblock Master's thesis, Stanford University, 1988.
+
+\bibitem{mastersthesis-full}
+{\sc Masterly, {\'{E}}.}
+\newblock Mastering thesis writing.
+\newblock Master's project, Stanford University, English Department, June-Aug.
+  1988.
+\newblock This is a full MASTERSTHESIS entry.
+
+\bibitem{misc-minimal}
+This is a minimal MISC entry.
+
+\bibitem{misc-full}
+{\sc Missilany, J.-B.}
+\newblock Handing out random pamphlets in airports.
+\newblock Handed out at O'Hare, Oct. 1984.
+\newblock This is a full MISC entry.
+
+\bibitem{inproceedings-minimal}
+{\sc Oaho, A.~V., Ullman, J.~D., and Yannakakis, M.}
+\newblock On notions of information transfer in {VLSI} circuits.
+\newblock In {\em Proc. Fifteenth Annual ACM Symposium on the Theory of
+  Computing\/} (1983).
+
+\bibitem{inproceedings-full}
+{\sc Oaho, A.~V., Ullman, J.~D., and Yannakakis, M.}
+\newblock On notions of information transfer in {VLSI} circuits.
+\newblock In {\em Proc. Fifteenth Annual ACM Symposium on the Theory of
+  Computing\/} (Boston, Mar. 1983), W.~V. Oz and M.~Yannakakis, Eds., no.~17 in
+  All ACM Conferences, The OX Association for Computing Machinery, Academic
+  Press, pp.~133--139.
+\newblock This is a full INPROCEDINGS entry.
+
+\bibitem{inproceedings-crossref}
+{\sc Oaho, A.~V., Ullman, J.~D., and Yannakakis, M.}
+\newblock On notions of information transfer in {VLSI} circuits.
+\newblock In OX{\singleletter{stoc}} \cite{whole-proceedings}, pp.~133--139.
+\newblock This is a cross-referencing INPROCEEDINGS entry.
+
+\bibitem{whole-proceedings}
+{\sc The OX Association for Computing Machinery}.
+\newblock {\em Proc. Fifteenth Annual Symposium on the Theory of Computing\/}
+  (Boston, 1983).
+\newblock This is a cross-referenced PROCEEDINGS.
+
+\bibitem{proceedings-minimal}
+{\em Proc. Fifteenth Annual Symposium on the Theory of Computing\/} (1983).
+
+\bibitem{proceedings-full}
+{\sc Oz, W.~V., and Yannakakis, M.}, Eds.
+\newblock {\em Proc. Fifteenth Annual Symposium on the Theory of Computing\/}
+  (Boston, Mar. 1983), no.~17 in All ACM Conferences, The OX Association for
+  Computing Machinery, Academic Press.
+\newblock This is a full PROCEEDINGS entry.
+
+\bibitem{phdthesis-minimal}
+{\sc Phony-Baloney, F.~P.}
+\newblock {\em Fighting Fire with Fire: Festooning {F}rench Phrases}.
+\newblock PhD thesis, Fanstord University, 1988.
+
+\bibitem{phdthesis-full}
+{\sc Phony-Baloney, F.~P.}
+\newblock {\em Fighting Fire with Fire: Festooning {F}rench Phrases}.
+\newblock {PhD} dissertation, Fanstord University, Department of French,
+  June-Aug. 1988.
+\newblock This is a full PHDTHESIS entry.
+
+\bibitem{techreport-minimal}
+{\sc Terrific, T.}
+\newblock An {$O(n \log n / \! \log\log n)$} sorting algorithm.
+\newblock Tech. rep., Fanstord University, 1988.
+
+\bibitem{techreport-full}
+{\sc T{\'{e}}rrific, T.}
+\newblock An {$O(n \log n / \! \log\log n)$} sorting algorithm.
+\newblock Wishful Research Result~7, Fanstord University, Computer Science
+  Department, Fanstord, California, Oct. 1988.
+\newblock This is a full TECHREPORT entry.
+
+\bibitem{unpublished-minimal}
+{\sc {\"{U}}nderwood, U., {\~N}et, N., and {\={P}}ot, P.}
+\newblock Lower bounds for wishful research results.
+\newblock Talk at Fanstord University (this is a minimal UNPUBLISHED entry).
+
+\bibitem{unpublished-full}
+{\sc {\"{U}}nderwood, U., {\~N}et, N., and {\={P}}ot, P.}
+\newblock Lower bounds for wishful research results.
+\newblock Talk at Fanstord University (this is a full UNPUBLISHED entry), Nov.,
+  Dec. 1988.
+
+\bibitem{random-note-crossref}
+Volume~2 is listed under Knuth \cite{book-full}.
+
+\end{thebibliography}

@@ -1,0 +1,146 @@
+\newcommand{\noopsort}[1]{} \newcommand{\x}{y}
+\begin{thebibliography}{10}
+
+\bibitem{commented}
+Inside a comment, 2001.
+
+\bibitem{vonx}
+Ludwig van Beethoven, Jean de~la Fontaine, Charles Louis Xavier~Joseph de~la
+  Vall{\'e}e~Poussin, and {\relax Ch}arles Dupont.
+\newblock The {Art}: of {\em computer} programming: a test of title case.
+\newblock {\em Association for Computing Machinery}, 12(3):1--10, January~1
+  1999.
+
+\bibitem{jrname}
+John Smith, Jr., Per Brinch~Hansen, {Barnes and Noble, Inc.}, et~al.
+\newblock {\em {TeX} and {\LaTeX}: {\"U}ber {\ss}pecial {\AE}sthetics {\i}n
+  {\o}slo}.
+\newblock Cambridge University Press, spaced Cambridge, second edition, 2005.
+
+\bibitem{paren1}
+Hans-J{\"o}rg M{\"u}ller, {\AA}se O{\aa}sen, and Jan {\L}ukasiewicz.
+\newblock Paren-delimited.
+\newblock In Itor \cite{procx}.
+
+\bibitem{child2}
+A.~B. Cdef, Ghij-Klmn Opqr, and Stu~Vwx Yz.
+\newblock Second child.
+\newblock In Itor \cite{procx}, pages 5--9.
+
+\bibitem{procx}
+Ed~Itor, editor.
+\newblock {\em Proceedings of the 1st Workshop}. Pub, February 2010.
+
+\bibitem{lonely}
+Only One.
+\newblock Single crossref.
+\newblock  \cite{procy}.
+
+\bibitem{procy}
+{\em Proc Y}. P, 2011.
+
+\bibitem{dup}
+first copy, 2000.
+
+\bibitem{inner}
+x.
+
+\bibitem{badfield}
+ok, 2002.
+
+\bibitem{unbal}
+a.
+
+\bibitem{undefmacro}
+text, 2004.
+
+\bibitem{longurl}
+Long url.
+\newblock
+  \url{https://example.com/a/very/long/path/that/does/not/contain/any/white/space/at/all/and/keeps/going/on/and/on/forever.html},
+  2005.
+
+\bibitem{longtitle}
+Zed Zulu.
+\newblock aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff
+  gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjjjjjj kkkkkkkkkk llllllllll mmmmmmmmmm
+  nnnnnnnnnn oooooooooo pppppppppp qqqqqqqqqq rrrrrrrrrr ssssssssss tttttttttt
+  uuuuuuuuuu vvvvvvvvvv wwwwwwwwww xxxxxxxxxx yyyyyyyyyy zzzzzzzzzz aaaaaaaaaa
+  bbbbbbbbbb cccccccccc dddddddddd eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh
+  iiiiiiiiii jjjjjjjjjj kkkkkkkkkk llllllllll mmmmmmmmmm nnnnnnnnnn oooooooooo
+  pppppppppp qqqqqqqqqq rrrrrrrrrr ssssssssss tttttttttt uuuuuuuuuu, 2006.
+
+\bibitem{weird}
+X~Y.
+\newblock Unknown type, 2007.
+
+\bibitem{utf8}
+Łukasz Żółć, Ærøskøbing Ångström, and 李 小龙.
+\newblock Ünïcödé títle: «quotes», 2008.
+
+\bibitem{spaces}
+Lead Trail, 2009.
+
+\bibitem{tab}
+Tab Bed.
+\newblock Tabs are white.
+\newblock {\em J}, 2010.
+
+\bibitem{nums}
+123456, 0.
+
+\bibitem{onlyeditor}
+Edi Tor et~al., editors.
+\newblock {\em Edited}, volume~3 of {\em Ser}.
+\newblock P, 2012.
+
+\bibitem{commas}
+Jr~Extra Last, First.
+\newblock Too many commas, 2013.
+
+\bibitem{trailingcomma}
+First Last.
+\newblock Trailing comma, 2014.
+
+\bibitem{weirdnames}
+{\c C}a{\u g}lar {\"O}zt{\"u}rk, Maria de~la Cruz, J.~D. van~der Waals, John
+  {von Neumann}, jean-paul sartre, and Bob Mc{C}all.
+\newblock Weird names, 2015.
+
+\bibitem{lowercase}
+e.~e. cummings.
+\newblock lowercase.
+\newblock {\em j}, 1950.
+
+\bibitem{abc}
+Same Author.
+\newblock Same sort key a, 2000.
+
+\bibitem{abd}
+Same Author.
+\newblock Same sort key b, 2000.
+
+\bibitem{abe}
+Same Author.
+\newblock Same sort key c, 2000.
+
+\bibitem{tr1}
+Tech Writer.
+\newblock Report.
+\newblock Memo TR-1, Inst, 2016.
+
+\bibitem{phd1}
+Doc Tor.
+\newblock {\em Thesis}.
+\newblock PhD thesis, Uni, 2017.
+
+\bibitem{lastentry}
+Last, 2018.
+
+\bibitem{crlf}
+Crlf line endings, 2020.
+
+\bibitem{notrail}
+no trailing newline, 2021.
+
+\end{thebibliography}
