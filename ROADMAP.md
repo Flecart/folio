@@ -105,6 +105,7 @@ Gaps, by priority:
   A data file folio starts reading must be added to `dist/selection.txt` (+ `cargo xtask dist manifest`).
 
 ## Session log
+- **2026-11-05:** **0.1.0-alpha.1 released**: signed tag v0.1.0-alpha.1 (0eb7b61), a GitHub pre-release and the signed APT suite `alpha` at https://flecart.github.io/folio-apt. Verified end to end: `apt install folio` works in a clean ubuntu:24.04 with no TeX Live. Launched for alpha.2: slimtex removal (with extensionless `\includegraphics` and the `\today` fixes) and two-column layout plus native conference classes.
 - **2026-11-05:** Committed in one batch: P5f fidelity (paper 49/49 pages, word similarity 0.988, microtype), maintainability R1/R2/R6/R7 (113 golden snapshots, package manifest, typed markers), the no-TeX-Live distribution (ADR-0010; 30.5 MiB .deb, hermetic container check) and the release tooling (0.1.0-alpha.1, reproducible container build, GPL source tarball, folio-apt APT repo). Next: release alpha.1, then for alpha.2 remove slimtex (plan approved), add two-column layout and the IEEEtran/acmart/llncs/elsarticle classes, and fix the extensionless `\includegraphics`, the `\today`=1970 bug with a bibliography, and the llncs runaway.
 - **2026-11-05:** P5a–e all committed (ca78744, 02b54cf, d88e6bc, 05ed4ea, 7ad2c10).
   - **Paper:** compiles natively by default, 51 pages (ref 49), word similarity 0.911, a font set identical to pdflatex's, 0 undefined citations. 0.91 s / 92 MB vs 12.4 s / 100 MB per pdflatex run (42 s for the full build).
