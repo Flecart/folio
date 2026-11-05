@@ -1,0 +1,1943 @@
+//! Block material: headings (`\@startsection`), lists, environments, theorems, title,
+//! abstract, TOC/LOF/LOT, floats, verbatim and display math.
+
+use super::inline::HItem;
+use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, VItem};
+use crate::class;
+use crate::tree::{
+    BoxKind, Caption, EnvKind, FloatKind, FontDecl, Item, ListKind, ListOf, ListOpts, MathEnv,
+    Node, ParDecl, Series, Shape, Size, Theorem, TitleData,
+};
+use folio_layout::{Glue, GlueKind, Node as LNode, NodeList, Order, Rule, Scaled, Whatsit};
+
+/// Paragraph parameters a block overrides for one paragraph (headings).
+#[derive(Clone, Copy, Debug)]
+pub struct ParOverride {
+    /// `\interlinepenalty`
+    pub inter_line: i32,
+    /// `\raggedright`
+    pub raggedright: bool,
+    /// `\hangindent`
+    pub hang: Option<Scaled>,
+}
+
+fn fil() -> Glue {
+    Glue {
+        stretch: Scaled::pt(1),
+        stretch_order: Order::Fil,
+        ..Glue::ZERO
+    }
+}
+
+impl Engine<'_> {
+    /// Dispatches one tree node.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn node(&mut self, n: &Node) {
+        match n {
+            Node::Text(t) => self.text(t),
+            Node::Space => self.space(),
+            Node::Tie => {
+                let f = self.font();
+                self.push_item(HItem::Tie(f));
+            }
+            Node::ControlSpace => {
+                let f = self.font();
+                self.push_item(HItem::CtrlSpace(f));
+            }
+            Node::SpaceFactor(s) => {
+                if self.cur_par().is_some() {
+                    self.push_item(HItem::Sf(*s));
+                }
+            }
+            Node::ItalicCorr => self.italic_corr(),
+            Node::Group(c) => self.group(c),
+            Node::Inline(c) => self.nodes(c),
+            Node::Font(d) => self.font_decl(*d),
+            Node::Par(d) => {
+                let st = self.st_mut();
+                st.align = *d;
+                if *d != ParDecl::Justified {
+                    st.lengths.insert("parindent".into(), Glue::ZERO);
+                }
+            }
+            Node::Symbol { font, code } => {
+                if let Some(f) = self.symbol_font(font) {
+                    self.push_item(HItem::Char(f, *code));
+                }
+            }
+            Node::Accent { accent, base } => {
+                let font = self.font();
+                let code = crate::encoding::accent_code(self.enc, *accent);
+                let bchar = match base.as_slice() {
+                    [Node::Text(t)] if t.chars().count() == 1 => t.chars().next(),
+                    _ => None,
+                };
+                match (code, bchar) {
+                    (Some(a), Some(b)) => {
+                        let bcode = match crate::encoding::encode(b, self.enc) {
+                            crate::encoding::Glyphs::Code(c) => c,
+                            _ => b as u16,
+                        };
+                        self.make_accent(font, a, font, bcode);
+                    }
+                    _ => self.group(base),
+                }
+            }
+            Node::Math { body, display } => self.inline_math(body, *display),
+            Node::Ref { kind, keys, text } => self.reference(*kind, keys, text.as_deref()),
+            Node::Cite { cmd, keys, notes } => self.cite(cmd, keys, notes),
+            Node::Footnote {
+                mark,
+                body,
+                minipage,
+            } => self.footnote(mark, body, *minipage),
+            Node::FootnoteMark(m) => self.fn_mark_only(m),
+            Node::Link { target, body } => {
+                self.push_node(LNode::Whatsit(Box::new(Whatsit::LinkStart {
+                    target: target.clone(),
+                })));
+                self.group(body);
+                self.push_node(LNode::Whatsit(Box::new(Whatsit::LinkEnd)));
+            }
+            Node::Url(u) => self.url(u),
+            Node::Anchor(a) => self.anchor(a),
+            Node::Label(k) => self.anchor(&format!("L:{k}")),
+            Node::Image { path, opts } => self.image_node(path, opts),
+            Node::HSpace { len, .. } => {
+                let g = self.glue_of(&len.0);
+                if self.cur_par().is_some() || !self.in_vertical() {
+                    self.push_node(LNode::glue(g));
+                } else {
+                    // \hspace at the start of a paragraph starts it
+                    self.push_node(LNode::glue(g));
+                }
+            }
+            Node::HFill(order) => {
+                let g = Glue {
+                    stretch: Scaled::pt(1),
+                    stretch_order: match order {
+                        1 => Order::Fil,
+                        3 => Order::Fil,
+                        _ => Order::Fill,
+                    },
+                    shrink: if *order == 3 {
+                        Scaled::pt(1)
+                    } else {
+                        Scaled::ZERO
+                    },
+                    shrink_order: if *order == 3 {
+                        Order::Fil
+                    } else {
+                        Order::Normal
+                    },
+                    ..Glue::ZERO
+                };
+                self.push_node(LNode::glue(g));
+            }
+            Node::Kern(len) => {
+                let w = self.dimen_of(&len.0);
+                if len.0.ends_with("em") && (len.0 == "1em" || len.0 == "2em" || len.0 == "0.5em") {
+                    self.push_node(LNode::glue(Glue::fixed(w)));
+                } else {
+                    self.push_node(LNode::kern(w));
+                }
+            }
+            Node::LineBreak { space, star } => {
+                self.line_break(space.as_ref().map(|s| s.0.as_str()), *star)
+            }
+            Node::Penalty(p) => {
+                if self.cur_par().is_some() {
+                    self.push_node(LNode::Penalty(*p));
+                } else if *p <= -10_000 {
+                    // \linebreak in vertical mode: ignored
+                }
+            }
+            Node::Box { kind, body } => self.box_node(kind, body),
+            Node::Rule {
+                raise,
+                width,
+                height,
+            } => self.rule(raise.as_ref().map(|r| r.0.as_str()), &width.0, &height.0),
+            Node::NoIndent => self.noindent(),
+            Node::Indent => {
+                if self.cur_par().is_some() {
+                    let w = self.register("parindent").map_or(Scaled::ZERO, |g| g.width);
+                    self.push_node(LNode::empty_hbox(w));
+                } else {
+                    self.ensure_par();
+                }
+            }
+            Node::ParBreak => {
+                let had_par = self.cur_par().is_some();
+                self.par_end();
+                self.resume_after_display = false;
+                if let Some(c) = self.ctx.last_mut() {
+                    c.endpe = false;
+                    if !had_par && !c.nobreak {
+                        c.no_indent_next = false;
+                    }
+                }
+            }
+            Node::SetLength { name, value, add } => self.set_length(name, &value.0, *add),
+            Node::Language(l) => {
+                self.set_language(l);
+                let lang = self.st().lang;
+                let (a, b) = self.hyphen_mins();
+                if let Some(p) = self.cur_par() {
+                    p.items
+                        .push(HItem::Node(LNode::Whatsit(Box::new(Whatsit::Language {
+                            lang,
+                            left_min: a,
+                            right_min: b,
+                        }))));
+                }
+            }
+            Node::Mark { left, right } => {
+                let l = match left {
+                    Some(l) => {
+                        self.cur_left_mark.clone_from(l);
+                        l.clone()
+                    }
+                    None => self.cur_left_mark.clone(),
+                };
+                let m = LNode::Mark(Box::new(folio_layout::Mark {
+                    class: 0,
+                    text: format!("{l}\u{1f}{right}"),
+                }));
+                if self.cur_par().is_some() {
+                    self.push_node(m);
+                } else {
+                    self.vpush(m);
+                }
+            }
+            Node::Verbatim {
+                text,
+                listing,
+                inline,
+            } => {
+                if *inline {
+                    self.verb(text);
+                } else {
+                    self.verbatim_block(text, *listing);
+                }
+            }
+            // ---- blocks
+            Node::Heading {
+                level,
+                number,
+                title,
+                mark,
+                anchor,
+                appendix,
+            } => self.heading(*level, number.as_deref(), title, mark, anchor, *appendix),
+            Node::VSpace { len, star } => {
+                let g = self.glue_of(&len.0);
+                if self.cur_par().is_some() {
+                    // \vspace in a paragraph: after the current line (\vadjust); we end
+                    // the paragraph's line at the next break instead
+                    self.pending_vspace.push(g);
+                } else {
+                    if *star {
+                        self.vpush(LNode::Rule(Rule {
+                            width: Some(Scaled::ZERO),
+                            height: Some(Scaled::ZERO),
+                            depth: Some(Scaled::ZERO),
+                        }));
+                        self.vpush(LNode::Penalty(10_000));
+                    }
+                    self.addvspace_or_skip(g);
+                }
+            }
+            Node::VFill => {
+                self.par_end();
+                self.vskip(Glue::fill());
+            }
+            Node::List {
+                kind,
+                depth,
+                items,
+                opts,
+            } => self.list(*kind, *depth, items, opts),
+            Node::Float {
+                kind,
+                placement,
+                body,
+                ..
+            } => self.float(*kind, placement, body),
+            Node::Caption(c) => self.caption(c),
+            Node::Tabular(t) => self.tabular(t),
+            Node::DisplayMath(m) => self.display_math(m),
+            Node::Env { kind, body } => self.env(*kind, body),
+            Node::Theorem(t) => self.theorem(t),
+            Node::TitleBlock(t) => self.title(t),
+            Node::Abstract(b) => self.abstract_env(b),
+            Node::ListOf(l) => self.list_of(*l),
+            Node::Bibliography(items) => self.bibliography(items),
+            Node::Index => self.print_index(),
+            Node::NewPage => {
+                self.par_end();
+                if self.is_main() {
+                    self.vskip(Glue::fil());
+                    self.vpush(LNode::Penalty(-10_000));
+                }
+            }
+            Node::ClearPage { double } => {
+                self.par_end();
+                if self.is_main() {
+                    self.vitem(VItem::Clear(u8::from(*double && self.doc.class.twoside)));
+                }
+            }
+            Node::PageStyle { style, this_page } => {
+                let tag = if *this_page { "TPS" } else { "PS" };
+                self.page_marker(&format!("{tag}:{style}"));
+            }
+            Node::PageNumbering(s) => self.page_marker(&format!("PN:{s}")),
+            Node::SetPage(n) => self.page_marker(&format!("SP:{n}")),
+            Node::Geometry(g) => {
+                self.par_end();
+                let geom = match g {
+                    Some(s) => {
+                        // \newgeometry keeps the paper options of the preamble
+                        let mut kv: Vec<(String, String)> = self
+                            .doc
+                            .settings
+                            .geometry
+                            .iter()
+                            .filter(|(k, _)| {
+                                // \newgeometry keeps the paper and head/foot sizes
+                                k.ends_with("paper")
+                                    || matches!(
+                                        k.as_str(),
+                                        "paper" | "landscape" | "headheight" | "headsep" | "footskip"
+                                    )
+                            })
+                            .cloned()
+                            .collect();
+                        kv.extend(crate::build::parse_kv(s));
+                        self.apply_geometry(&kv)
+                    }
+                    None => self.base_geom.clone(),
+                };
+                self.geom = geom.clone();
+                if let Some(c) = self.ctx.first_mut() {
+                    c.width = geom.text_width;
+                }
+                if self.is_main() {
+                    self.vitem(VItem::Geometry(Box::new(geom)));
+                }
+            }
+            Node::Columns(n) => {
+                if *n == 2 {
+                    self.warn_once(
+                        "twocolumn",
+                        "two-column output is not supported yet; typeset in one column".into(),
+                    );
+                }
+                self.par_end();
+                if self.is_main() {
+                    self.vitem(VItem::Clear(0));
+                }
+            }
+            Node::MultiCols { pre, body, .. } => {
+                self.warn_once("multicols", "`multicols` is typeset in one column".into());
+                self.par_end();
+                self.nodes(pre);
+                self.par_end();
+                self.nodes(body);
+                self.par_end();
+            }
+        }
+    }
+
+    pub(crate) fn is_main(&self) -> bool {
+        matches!(self.ctx.last().map(|c| &c.kind), Some(super::CtxKind::Main))
+    }
+
+    fn in_vertical(&self) -> bool {
+        self.ctx.last().is_some_and(|c| c.par.is_none())
+    }
+
+    fn page_marker(&mut self, s: &str) {
+        let w = LNode::Whatsit(Box::new(Whatsit::Dest {
+            name: format!("\u{2}{s}"),
+        }));
+        if self.cur_par().is_some() {
+            self.push_node(w);
+        } else {
+            self.vpush(w);
+        }
+    }
+
+    fn addvspace_or_skip(&mut self, g: Glue) {
+        self.vskip(g);
+    }
+
+    fn line_break(&mut self, space: Option<&str>, star: bool) {
+        if self.st().align != ParDecl::Justified || self.in_vertical() {
+            // \@centercr: \par, then cancel the next \parskip
+            if self.in_vertical() {
+                return;
+            }
+            self.par_end();
+            let ps = self.register("parskip").unwrap_or(Glue::ZERO);
+            self.vskip(Glue {
+                width: -ps.width,
+                stretch: -ps.stretch,
+                shrink: -ps.shrink,
+                ..ps
+            });
+            if let Some(s) = space {
+                let g = self.glue_of(s);
+                self.vskip(g);
+            }
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = false;
+            }
+            return;
+        }
+        if self.in_hbox() {
+            return;
+        }
+        if let Some(p) = self.cur_par() {
+            while matches!(p.items.last(), Some(HItem::Space(_))) {
+                p.items.pop();
+            }
+        }
+        if star {
+            self.push_node(LNode::Penalty(10_000));
+        }
+        self.push_node(LNode::Penalty(10_000));
+        self.push_node(LNode::glue(fil()));
+        self.push_node(LNode::Penalty(-10_000));
+        let _ = space;
+    }
+
+    // ------------------------------------------------------------ headings
+
+    #[allow(clippy::too_many_lines)]
+    fn heading(
+        &mut self,
+        level: i32,
+        number: Option<&str>,
+        title: &[Node],
+        mark: &str,
+        anchor: &str,
+        appendix: bool,
+    ) {
+        let is_book = matches!(self.doc.class.name.as_str(), "report" | "book");
+        if level <= 0 && (is_book || level == -1) {
+            self.chapter_head(level, number, title, mark, anchor, appendix, is_book);
+            return;
+        }
+        let style = class::section_style(level);
+        self.par_end();
+        // \@startsection: \addpenalty\@secpenalty \addvspace{beforeskip}
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.font_decl(FontDecl::Size(Size::Normal));
+        let ex = self.ex();
+        self.pop_state();
+        let exg = |t: (i32, i32, i32)| {
+            Glue::new(
+                ex.xn_over_d(t.0, 1000),
+                ex.xn_over_d(t.1, 1000),
+                ex.xn_over_d(t.2, 1000),
+            )
+        };
+        let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
+        if !nobreak {
+            self.addpenalty(-300);
+            self.addvspace(exg(style.before));
+        }
+        self.anchor(anchor);
+        // marks for running heads: \sectionmark / \subsectionmark
+        let ps = self.doc.settings.page_style.clone();
+        let is_book = matches!(self.doc.class.name.as_str(), "report" | "book");
+        let both_level = if is_book { 0 } else { 1 };
+        if matches!(ps.as_str(), "headings" | "fancy" | "myheadings") && level <= both_level + 1 {
+            let num = number
+                .map(|n| {
+                    if is_book {
+                        format!("{n}.\u{a0}")
+                    } else {
+                        format!("{n}\u{2003}")
+                    }
+                })
+                .unwrap_or_default();
+            let t = format!("{num}{mark}").to_uppercase();
+            if level == both_level {
+                self.node(&Node::Mark {
+                    left: Some(t),
+                    right: String::new(),
+                });
+            } else if ps == "headings" || is_book {
+                self.node(&Node::Mark {
+                    left: None,
+                    right: t,
+                });
+            }
+        }
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.font_decl(FontDecl::Size(style.size));
+        if style.bold {
+            self.font_decl(FontDecl::Series(Series::Bold));
+        }
+        if style.run_in {
+            // run-in heading: the title starts the next paragraph
+            let mut items: Vec<HItem> = Vec::new();
+            self.ctx.push(super::Ctx::new(
+                super::CtxKind::HBox,
+                self.line_width(),
+                Scaled::ZERO,
+            ));
+            self.ctx_last().par = Some(super::inline::Par::new(false));
+            if let Some(n) = number {
+                self.text(n);
+                let q = self.em();
+                self.push_node(LNode::glue(Glue::fixed(q)));
+            }
+            self.nodes(title);
+            let em = self.em();
+            if let Some(c) = self.ctx.pop() {
+                if let Some(p) = c.par {
+                    items = p.items;
+                }
+            }
+            items.push(HItem::Node(LNode::glue(Glue::fixed(em))));
+            self.pop_state();
+            if let Some(c) = self.ctx.last_mut() {
+                c.runin = Some(items);
+                c.no_indent_next = true;
+                c.nobreak = true;
+            }
+            return;
+        }
+        // \@hangfrom{\hskip indent \@svsec}{\interlinepenalty\@M title\@@par}
+        let mut numbox_w = Scaled::ZERO;
+        let mut numbox = None;
+        if let Some(n) = number {
+            let q = self.em();
+            let mut b = self.hlist_of(&[Node::Text(n.to_string())]);
+            b.push(LNode::glue(Glue::fixed(q)));
+            let bx = hbox_nat(b);
+            numbox_w = bx.width;
+            numbox = Some(bx);
+        }
+        if let Some(c) = self.ctx.last_mut() {
+            c.no_indent_next = true;
+        }
+        self.ensure_par();
+        if let Some(b) = numbox {
+            self.push_node(b.into_hlist());
+        }
+        self.nodes(title);
+        self.par_override = Some(ParOverride {
+            inter_line: 10_000,
+            raggedright: false,
+            hang: Some(numbox_w),
+        });
+        self.par_end();
+        self.pop_state();
+        // \nobreak \vskip afterskip \@afterheading
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(exg(style.after));
+        if let Some(c) = self.ctx.last_mut() {
+            c.nobreak = true;
+            c.no_indent_next = true;
+            c.club_next = true;
+        }
+    }
+
+    pub(crate) fn ctx_last(&mut self) -> &mut super::Ctx {
+        let n = self.ctx.len() - 1;
+        &mut self.ctx[n]
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn chapter_head(
+        &mut self,
+        level: i32,
+        number: Option<&str>,
+        title: &[Node],
+        mark: &str,
+        anchor: &str,
+        appendix: bool,
+        is_book: bool,
+    ) {
+        self.par_end();
+        let double = self.doc.class.openright && !self.clear_single;
+        self.clear_single = false;
+        if self.is_main() {
+            self.vitem(VItem::Clear(u8::from(double && self.doc.class.twoside)));
+        }
+        self.page_marker("TPS:plain");
+        self.page_marker("NOTOP");
+        self.anchor(anchor);
+        if level == -1 {
+            // \part: \null\vfil, centred "Part I" \\ title, \vfil\newpage
+            self.vpush(LNode::Rule(Rule {
+                width: Some(Scaled::ZERO),
+                height: Some(Scaled::ZERO),
+                depth: Some(Scaled::ZERO),
+            }));
+            self.vskip(Glue::fil());
+            self.push_state();
+            self.node(&Node::Par(ParDecl::Centering));
+            self.font_decl(FontDecl::Normal);
+            if let Some(n) = number {
+                self.font_decl(FontDecl::Size(Size::Huge1));
+                self.font_decl(FontDecl::Series(Series::Bold));
+                self.noindent();
+                self.text_with_spaces(&format!("Part {n}"));
+                self.par_end();
+                self.vskip(Glue::fixed(Scaled::pt(20)));
+            }
+            self.font_decl(FontDecl::Size(Size::Huge2));
+            self.font_decl(FontDecl::Series(Series::Bold));
+            self.noindent();
+            self.nodes(title);
+            self.par_end();
+            self.pop_state();
+            self.vskip(Glue::fil());
+            self.vskip(Glue::fil());
+            self.vpush(LNode::Penalty(-10_000));
+            if is_book && self.doc.class.twoside {
+                // \part in book leaves the back of the part page empty
+                self.vitem(VItem::Clear(2));
+            }
+            let _ = mark;
+            return;
+        }
+        // marks
+        let ps = self.doc.settings.page_style.clone();
+        if matches!(ps.as_str(), "headings" | "fancy") {
+            let num = number.map(|n| {
+                let name = if appendix { "Appendix" } else { "Chapter" };
+                format!("{} {n}.\u{a0}", name).to_uppercase()
+            });
+            let t = format!("{}{}", num.unwrap_or_default(), mark.to_uppercase());
+            self.node(&Node::Mark {
+                left: Some(t),
+                right: String::new(),
+            });
+        }
+        // \vspace*{50\p@}
+        self.vpush(LNode::Rule(Rule {
+            width: None,
+            height: Some(Scaled::ZERO),
+            depth: Some(Scaled::ZERO),
+        }));
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(Glue::fixed(Scaled::pt(50)));
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.st_mut().align = ParDecl::RaggedRight;
+        if let Some(n) = number {
+            self.font_decl(FontDecl::Size(Size::Huge1));
+            self.font_decl(FontDecl::Series(Series::Bold));
+            self.noindent();
+            let name = if appendix { "Appendix" } else { "Chapter" };
+            self.text(name);
+            self.space();
+            self.text(n);
+            self.par_end();
+            self.vpush(LNode::Penalty(10_000));
+            self.vskip(Glue::fixed(Scaled::pt(20)));
+        }
+        self.font_decl(FontDecl::Size(Size::Huge2));
+        self.font_decl(FontDecl::Series(Series::Bold));
+        self.noindent();
+        self.nodes(title);
+        self.par_override = Some(ParOverride {
+            inter_line: 10_000,
+            raggedright: true,
+            hang: None,
+        });
+        self.par_end();
+        self.pop_state();
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(Glue::fixed(Scaled::pt(40)));
+        if let Some(c) = self.ctx.last_mut() {
+            c.nobreak = true;
+            c.no_indent_next = true;
+            c.club_next = true;
+        }
+    }
+
+    // ------------------------------------------------------------ lists
+
+    /// LaTeX's `\list` + `\@trivlist` begin: returns the `\@topsepadd` for the end.
+    fn trivlist_begin(&mut self, topsep: Glue, partopsep: Glue) -> Glue {
+        let in_v = self.in_vertical();
+        let mut tsadd = topsep;
+        if in_v {
+            tsadd = add(tsadd, partopsep);
+        } else {
+            self.par_end();
+        }
+        tsadd
+    }
+
+    fn trivlist_end(&mut self, tsadd: Glue) {
+        self.par_end();
+        self.addpenalty(-51);
+        self.addvspace(tsadd);
+        if let Some(c) = self.ctx.last_mut() {
+            c.endpe = true;
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn list(&mut self, kind: ListKind, depth: (u8, u8), items: &[Item], opts: &ListOpts) {
+        if opts.inline {
+            // enumerate*: labels and items inline
+            for (i, it) in items.iter().enumerate() {
+                if i > 0 {
+                    self.space();
+                }
+                self.group(&it.label);
+                let f = self.font();
+                self.push_item(HItem::Space(f));
+                self.group(&it.body);
+            }
+            return;
+        }
+        let size = self.doc.class.size;
+        let total_depth = depth.1;
+        let lp = class::list_params(size, total_depth);
+        let em = {
+            self.push_state();
+            self.font_decl(FontDecl::Size(Size::Normal));
+            let e = self.em();
+            self.pop_state();
+            e
+        };
+        let mut topsep = lp.top_sep;
+        let mut parsep = lp.par_sep;
+        let mut itemsep = lp.item_sep;
+        let mut partopsep = lp.par_top_sep;
+        if opts.no_item_sep {
+            parsep = Glue::ZERO;
+            itemsep = Glue::ZERO;
+        }
+        if opts.no_sep {
+            topsep = Glue::ZERO;
+            partopsep = Glue::ZERO;
+        }
+        if let Some(s) = &opts.item_sep {
+            itemsep = self.glue_of(s);
+        }
+        if let Some(s) = &opts.top_sep {
+            topsep = self.glue_of(s);
+        }
+        let labelsep = match &opts.label_sep {
+            Some(s) => self.dimen_of(s),
+            None => em.div_int(2),
+        };
+        let mut leftmargin = em.xn_over_d(lp.left_margin_em, 1000);
+        // label boxes (typeset first, for leftmargin=*)
+        let mut label_font: Vec<Node> = Vec::new();
+        if kind == ListKind::Description {
+            label_font.push(Node::Font(FontDecl::Normal));
+            if opts.label_font.is_empty() {
+                label_font.push(Node::Font(FontDecl::Series(Series::Bold)));
+            } else {
+                for d in &opts.label_font {
+                    label_font.push(Node::Font(*d));
+                }
+            }
+        }
+        let labels: Vec<folio_layout::BoxNode> = items
+            .iter()
+            .map(|it| {
+                let mut v = label_font.clone();
+                v.extend(it.label.iter().cloned());
+                self.hbox_of(&v)
+            })
+            .collect();
+        let mut labelwidth = leftmargin - labelsep;
+        if let Some(lm) = &opts.left_margin {
+            if lm.trim() == "*" {
+                let widest = labels.iter().map(|b| b.width).max().unwrap_or(Scaled::ZERO);
+                labelwidth = widest;
+                leftmargin = widest + labelsep;
+            } else if let Some(v) = Some(self.dimen_of(lm)) {
+                leftmargin = v;
+                labelwidth = leftmargin - labelsep;
+            }
+        }
+        let mut itemindent = Scaled::ZERO;
+        if kind == ListKind::Description {
+            labelwidth = Scaled::ZERO;
+            itemindent = -leftmargin;
+        }
+        let tsadd = self.trivlist_begin(topsep, partopsep);
+        let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
+        let first_topsep = add(tsadd, outer_parskip);
+        self.push_state();
+        self.st_mut().lengths.insert("parskip".into(), parsep);
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.st_mut().align = ParDecl::Justified;
+        let (old_w, old_l) = {
+            let c = self.ctx_last();
+            let r = (c.width, c.left);
+            c.width -= leftmargin;
+            c.left += leftmargin;
+            c.list_depth += 1;
+            r
+        };
+        for (i, it) in items.iter().enumerate() {
+            self.par_end();
+            let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
+            if i == 0 {
+                if !nobreak {
+                    self.addpenalty(-51);
+                    self.addvspace(first_topsep);
+                    self.addvspace(neg(parsep));
+                }
+            } else {
+                self.addpenalty(-51);
+                self.addvspace(itemsep);
+            }
+            // \@labels: \hskip\itemindent \hskip-\labelwidth \hskip-\labelsep
+            //           \hbox to\labelwidth{\hfil label} \hskip\labelsep
+            let lb = labels[i].clone();
+            let label_box = if kind == ListKind::Description {
+                // \descriptionlabel: \hspace\labelsep label
+                let mut l = vec![LNode::glue(Glue::fixed(labelsep))];
+                l.push(lb.into_hlist());
+                hbox_nat(l)
+            } else if lb.width > labelwidth {
+                lb
+            } else {
+                hbox_to(vec![LNode::glue(fil()), lb.into_hlist()], labelwidth)
+            };
+            let row = vec![
+                LNode::glue(Glue::fixed(itemindent)),
+                LNode::glue(Glue::fixed(-labelwidth)),
+                LNode::glue(Glue::fixed(-labelsep)),
+                label_box.into_hlist(),
+                LNode::glue(Glue::fixed(labelsep)),
+            ];
+            let lbox = hbox_nat(row);
+            if let Some(c) = self.ctx.last_mut() {
+                c.label = Some(lbox.into_hlist());
+                c.nobreak = false;
+                c.endpe = false;
+            }
+            if opts.next_line && kind == ListKind::Description {
+                // style=nextline: the label is on its own line
+                self.ensure_par();
+                self.push_node(LNode::Penalty(10_000));
+                self.push_node(LNode::glue(fil()));
+                self.push_node(LNode::Penalty(-10_000));
+            }
+            let body_has_content = !it.body.is_empty();
+            if !body_has_content {
+                self.ensure_par();
+            }
+            self.nodes(&it.body);
+            if self.ctx.last().is_some_and(|c| c.label.is_some()) {
+                // an item without text still shows its label
+                self.ensure_par();
+            }
+        }
+        self.par_end();
+        {
+            let c = self.ctx_last();
+            c.width = old_w;
+            c.left = old_l;
+            c.list_depth -= 1;
+        }
+        self.pop_state();
+        self.trivlist_end(tsadd);
+    }
+
+    // ------------------------------------------------------------ environments
+
+    fn env(&mut self, kind: EnvKind, body: &[Node]) {
+        let size = self.doc.class.size;
+        let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
+        let lp = class::list_params(size, depth);
+        let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
+        let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
+        self.addpenalty(-51);
+        self.addvspace(add(tsadd, outer_parskip));
+        self.push_state();
+        let em = self.em();
+        let (old_w, old_l) = {
+            let c = self.ctx_last();
+            (c.width, c.left)
+        };
+        match kind {
+            EnvKind::Center => self.node(&Node::Par(ParDecl::Centering)),
+            EnvKind::FlushLeft => self.node(&Node::Par(ParDecl::RaggedRight)),
+            EnvKind::FlushRight => self.node(&Node::Par(ParDecl::RaggedLeft)),
+            EnvKind::Quote | EnvKind::Quotation | EnvKind::Verse => {
+                let lm = em.xn_over_d(class::list_params(size, depth).left_margin_em, 1000);
+                let c = self.ctx_last();
+                c.width -= lm.mul_int(2);
+                c.left += lm;
+                c.list_depth += 1;
+                let parsep = lp.par_sep;
+                self.st_mut().lengths.insert("parskip".into(), parsep);
+                if kind == EnvKind::Quotation {
+                    self.st_mut()
+                        .lengths
+                        .insert("parindent".into(), Glue::fixed(em.xn_over_d(15, 10)));
+                } else {
+                    self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+                }
+                self.addvspace(neg(parsep));
+            }
+        }
+        if matches!(
+            kind,
+            EnvKind::Center | EnvKind::FlushLeft | EnvKind::FlushRight
+        ) {
+            // \trivlist \item\relax: \parskip is the outer one minus itself
+            let ps = self.register("parskip").unwrap_or(Glue::ZERO);
+            self.addvspace(neg(ps));
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+        }
+        self.nodes(body);
+        self.par_end();
+        if matches!(kind, EnvKind::Quote | EnvKind::Quotation | EnvKind::Verse) {
+            let c = self.ctx_last();
+            c.width = old_w;
+            c.left = old_l;
+            c.list_depth -= 1;
+        }
+        self.pop_state();
+        self.trivlist_end(tsadd);
+    }
+
+    fn theorem(&mut self, t: &Theorem) {
+        let size = self.doc.class.size;
+        let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
+        let lp = class::list_params(size, depth);
+        self.par_end();
+        // amsthm: \thm@preskip = \topsep; trivlist
+        let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
+        let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
+        self.addpenalty(-51);
+        self.addvspace(add(tsadd, outer_parskip));
+        if let Some(c) = self.ctx.last_mut() {
+            c.no_indent_next = t.style != "proof";
+        }
+        self.push_state();
+        let ps = self.register("parskip").unwrap_or(Glue::ZERO);
+        self.addvspace(neg(ps));
+        self.ensure_par();
+        if t.style == "proof" {
+            // \proofname. in italics, indented by \parindent
+            self.push_state();
+            self.font_decl(FontDecl::Shape(Shape::Italic));
+            self.text_with_spaces(&t.head);
+            self.text(".");
+            self.pop_state();
+            let f = self.font();
+            self.push_item(HItem::Space(f));
+            let em = self.em();
+            self.push_node(LNode::glue(
+                Glue::fixed(em.div_int(2)).with_stretch(Scaled::ZERO),
+            ));
+        } else {
+            self.push_state();
+            match t.style.as_str() {
+                "remark" => self.font_decl(FontDecl::Shape(Shape::Italic)),
+                _ => self.font_decl(FontDecl::Series(Series::Bold)),
+            }
+            self.text_with_spaces(&t.head);
+            if let Some(note) = &t.note {
+                self.space();
+                self.push_state();
+                self.font_decl(FontDecl::Series(Series::Medium));
+                self.text("(");
+                self.nodes(note);
+                self.text(")");
+                self.pop_state();
+            }
+            self.text(".");
+            self.pop_state();
+            // \thm@headsep 5pt plus 1pt minus 1pt
+            self.push_node(LNode::glue(Glue::new(
+                Scaled::pt(5),
+                Scaled::pt(1),
+                Scaled::pt(1),
+            )));
+            if t.style == "plain" {
+                self.font_decl(FontDecl::Shape(Shape::Italic));
+            }
+        }
+        self.nodes(&t.body);
+        if t.style == "proof" {
+            // \qed: \hfill \openbox
+            self.ensure_par();
+            self.push_node(LNode::Penalty(10_000));
+            self.push_node(LNode::glue(Glue {
+                stretch: Scaled::pt(1),
+                stretch_order: Order::Fill,
+                ..Glue::ZERO
+            }));
+            let em = self.em();
+            let side = em.xn_over_d(6, 10);
+            let ht = em.xn_over_d(675, 1000);
+            let r = class::pt("0.4");
+            let inner = vbox_nat(vec![
+                LNode::Rule(Rule {
+                    width: Some(side),
+                    height: Some(r),
+                    depth: Some(Scaled::ZERO),
+                }),
+                LNode::glue(Glue::fixed(ht - r.mul_int(2))),
+                LNode::Rule(Rule {
+                    width: Some(side),
+                    height: Some(r),
+                    depth: Some(Scaled::ZERO),
+                }),
+            ]);
+            let b = hbox_to(
+                vec![
+                    LNode::glue(fil()),
+                    LNode::Rule(Rule {
+                        width: Some(r),
+                        height: None,
+                        depth: None,
+                    }),
+                    inner.into_vlist(),
+                    LNode::Rule(Rule {
+                        width: Some(r),
+                        height: None,
+                        depth: None,
+                    }),
+                    LNode::glue(fil()),
+                ],
+                em.xn_over_d(77778, 100_000),
+            );
+            self.push_node(b.into_hlist());
+        }
+        self.par_end();
+        self.pop_state();
+        self.trivlist_end(tsadd);
+    }
+
+    // ------------------------------------------------------------ title, abstract
+
+    fn title(&mut self, t: &TitleData) {
+        self.par_end();
+        let titlepage = self.doc.class.titlepage;
+        self.push_state();
+        if titlepage {
+            if self.is_main() {
+                self.vitem(VItem::Clear(0));
+            }
+            self.page_marker("TPS:empty");
+            self.page_marker("SP:1");
+            self.vpush(LNode::empty_hbox(Scaled::ZERO).hbox_as_null());
+            self.vskip(Glue::fil());
+            self.vskip(Glue::fixed(Scaled::pt(60)));
+        } else {
+            self.page_marker("NOTOP");
+            // \null \vskip 2em
+            self.append_box(folio_layout::BoxNode::default(), Glue::ZERO);
+            let em = {
+                self.push_state();
+                self.font_decl(FontDecl::Size(Size::Normal));
+                let e = self.em();
+                self.pop_state();
+                e
+            };
+            self.vskip(Glue::fixed(em.mul_int(2)));
+        }
+        self.node(&Node::Par(ParDecl::Centering));
+        if let Some(c) = self.ctx.last_mut() {
+            c.no_indent_next = true;
+        }
+        let lp = class::list_params(self.doc.class.size, 1);
+        let ps = self.register("parskip").unwrap_or(Glue::ZERO);
+        // center environment
+        if !titlepage {
+            self.addvspace(add(lp.top_sep, ps));
+            self.addvspace(neg(ps));
+        }
+        self.push_state();
+        self.font_decl(FontDecl::Size(Size::Large3));
+        if let Some(tt) = &t.title {
+            self.noindent();
+            self.nodes(tt);
+        }
+        self.par_end();
+        self.pop_state();
+        let em_n = {
+            self.push_state();
+            self.font_decl(FontDecl::Size(Size::Normal));
+            let e = self.em();
+            self.pop_state();
+            e
+        };
+        self.vskip(Glue::fixed(if titlepage {
+            em_n.mul_int(3)
+        } else {
+            em_n.xn_over_d(15, 10)
+        }));
+        self.push_state();
+        self.font_decl(FontDecl::Size(Size::Large1));
+        // authors: tabular[t]{c} boxes side by side
+        self.noindent();
+        for (i, a) in t.authors.iter().enumerate() {
+            if i > 0 {
+                let em = self.em();
+                self.push_node(LNode::glue(Glue::new(em, Scaled::ZERO, Scaled::ZERO)));
+            }
+            let b = self.hbox_of(a);
+            let tab = self
+                .register("tabcolsep")
+                .map_or(Scaled::pt(6), |g| g.width);
+            let row = hbox_nat(vec![LNode::kern(tab), b.into_hlist(), LNode::kern(tab)]);
+            self.push_node(row.into_hlist());
+        }
+        self.par_end();
+        self.pop_state();
+        self.vskip(Glue::fixed(if titlepage {
+            em_n.xn_over_d(15, 10)
+        } else {
+            em_n
+        }));
+        self.push_state();
+        self.font_decl(FontDecl::Size(Size::Large1));
+        self.noindent();
+        match &t.date {
+            Some(d) => self.nodes(d),
+            None => {
+                let s = crate::build::today(&self.st().lang_name.clone(), (1970, 1, 1));
+                self.text_with_spaces(&s);
+            }
+        }
+        self.par_end();
+        self.pop_state();
+        if titlepage {
+            self.vskip(Glue::fil());
+            self.vpush(LNode::Penalty(-10_000));
+            if !self.doc.class.twoside {
+                self.page_marker("SP:1");
+            }
+        } else {
+            // end of center + \vskip 1.5em
+            self.addvspace(lp.top_sep);
+            self.vskip(Glue::fixed(em_n.xn_over_d(15, 10)));
+            self.page_marker("TPS:plain");
+        }
+        self.pop_state();
+        // \thanks footnotes
+        if let Some(c) = self.ctx.last_mut() {
+            c.no_indent_next = false;
+        }
+    }
+
+    fn abstract_env(&mut self, body: &[Node]) {
+        self.par_end();
+        if self.doc.class.titlepage {
+            // report: own page, "Abstract" centred in bold
+            if self.is_main() {
+                self.vitem(VItem::Clear(0));
+            }
+            self.page_marker("TPS:empty");
+            self.page_marker("SP:1");
+            self.vpush(LNode::empty_hbox(Scaled::ZERO).hbox_as_null());
+            self.vskip(Glue::fil());
+            self.push_state();
+            self.node(&Node::Par(ParDecl::Centering));
+            self.font_decl(FontDecl::Series(Series::Bold));
+            self.noindent();
+            self.text("Abstract");
+            self.par_end();
+            self.pop_state();
+            self.env(EnvKind::Quotation, body);
+            self.vskip(Glue::fil());
+            self.vpush(LNode::Penalty(-10_000));
+            if !self.doc.class.twoside {
+                self.page_marker("SP:1");
+            }
+            return;
+        }
+        // article: \small \begin{center}\bfseries\abstractname\vspace{-.5em}\vspace{\z@}\end{center}\quotation
+        self.push_state();
+        self.font_decl(FontDecl::Size(Size::Small));
+        let em = self.em();
+        self.env(
+            EnvKind::Center,
+            &[
+                Node::Font(FontDecl::Series(Series::Bold)),
+                Node::Text("Abstract".into()),
+            ],
+        );
+        // \vspace{-.5em} inside the center env comes before its end skip; approximate
+        self.vskip(Glue::fixed(-em.div_int(2)));
+        self.env(EnvKind::Quotation, body);
+        self.pop_state();
+    }
+
+    // ------------------------------------------------------------ TOC, LOF, LOT
+
+    #[allow(clippy::too_many_lines)]
+    fn list_of(&mut self, which: ListOf) {
+        let doc = self.doc;
+        let is_book = matches!(doc.class.name.as_str(), "report" | "book");
+        let title = match which {
+            ListOf::Contents => "Contents",
+            ListOf::Figures => "List of Figures",
+            ListOf::Tables => "List of Tables",
+        };
+        let title_nodes = vec![Node::Text(title.into())];
+        let anchor = format!("@listof{which:?}");
+        let mark = title.to_uppercase();
+        if is_book {
+            self.chapter_head(0, None, &title_nodes, &mark, &anchor, false, true);
+        } else {
+            self.heading(1, None, &title_nodes, &mark, &anchor, false);
+            if matches!(doc.settings.page_style.as_str(), "headings" | "fancy") {
+                self.node(&Node::Mark {
+                    left: Some(mark.clone()),
+                    right: mark.clone(),
+                });
+            }
+        }
+        let em = {
+            self.push_state();
+            self.font_decl(FontDecl::Size(Size::Normal));
+            let e = self.em();
+            self.pop_state();
+            e
+        };
+        let pnum = em.xn_over_d(155, 100);
+        let tocrmarg = em.xn_over_d(255, 100);
+        let mut last_chapter: Option<usize> = None;
+        for (idx, e) in doc.toc.iter().enumerate() {
+            if e.list != which {
+                if which != ListOf::Contents && e.list == ListOf::Contents && e.level == 0 {
+                    last_chapter = Some(idx);
+                }
+                continue;
+            }
+            if which != ListOf::Contents && is_book {
+                // \addtocontents{lof}{\protect\addvspace{10\p@}} at each chapter
+                if last_chapter.is_some() {
+                    self.par_end();
+                    self.addvspace(Glue::fixed(Scaled::pt(10)));
+                    last_chapter = None;
+                }
+            }
+            let tocdepth = if is_book { 2 } else { 3 };
+            if e.level > tocdepth {
+                continue;
+            }
+            let page = self.page_of(&e.anchor).unwrap_or_default();
+            self.par_end();
+            let top_level = if is_book { 0 } else { 1 };
+            if which == ListOf::Contents && e.level <= top_level {
+                // \l@chapter / \l@section
+                if e.level == -1 {
+                    // \l@part: \addpenalty{-\@highpenalty}
+                    self.addpenalty(-301);
+                    self.addvspace(Glue::new(
+                        em.mul_int(2) + em.div_int(4),
+                        Scaled::pt(1),
+                        Scaled::ZERO,
+                    ));
+                } else {
+                    self.addpenalty(if is_book { -301 } else { -300 });
+                    self.addvspace(Glue::new(em, Scaled::pt(1), Scaled::ZERO));
+                }
+                self.push_state();
+                self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+                let numw = if e.level == -1 {
+                    em.mul_int(3)
+                } else {
+                    em.xn_over_d(15, 10)
+                };
+                self.st_mut()
+                    .lengths
+                    .insert("rightskip".into(), Glue::fixed(pnum));
+                if let Some(c) = self.ctx.last_mut() {
+                    c.no_indent_next = true;
+                }
+                self.ensure_par();
+                self.font_decl(FontDecl::Series(Series::Bold));
+                if e.level == -1 {
+                    self.font_decl(FontDecl::Size(Size::Large1));
+                }
+                if !e.number.is_empty() {
+                    let nb = self.hlist_of(&[Node::Text(e.number.clone())]);
+                    let mut l = nb;
+                    l.push(LNode::glue(fil()));
+                    self.push_node(hbox_to(l, numw).into_hlist());
+                }
+                self.nodes(&e.title);
+                self.push_node(LNode::Penalty(10_000));
+                self.push_node(LNode::glue(fil()));
+                self.push_node(LNode::Penalty(10_000));
+                let pb = self.hlist_of(&[Node::Text(page)]);
+                let mut l = vec![LNode::glue(
+                    Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_ss(),
+                )];
+                l.extend(pb);
+                self.push_node(hbox_to(l, pnum).into_hlist());
+                self.par_override = Some(ParOverride {
+                    inter_line: 0,
+                    raggedright: false,
+                    hang: None,
+                });
+                self.par_end_with_fill(-pnum);
+                self.pop_state();
+                if is_book && e.level <= 0 {
+                    // \penalty\@highpenalty after a chapter/part line
+                    self.vpush(LNode::Penalty(301));
+                }
+                continue;
+            }
+            // \@dottedtocline{level}{indent}{numwidth}
+            let (indent, numw) = match (is_book, which, e.level) {
+                (_, ListOf::Figures | ListOf::Tables, _) => {
+                    (em.xn_over_d(15, 10), em.xn_over_d(23, 10))
+                }
+                (true, _, 1) => (em.xn_over_d(15, 10), em.xn_over_d(23, 10)),
+                (true, _, 2) => (em.xn_over_d(38, 10), em.xn_over_d(32, 10)),
+                (true, _, _) => (em.mul_int(7), em.xn_over_d(41, 10)),
+                (false, _, 2) => (em.xn_over_d(15, 10), em.xn_over_d(23, 10)),
+                (false, _, 3) => (em.xn_over_d(38, 10), em.xn_over_d(32, 10)),
+                (false, _, 4) => (em.mul_int(7), em.xn_over_d(41, 10)),
+                _ => (em.mul_int(10), em.xn_over_d(5, 1)),
+            };
+            self.vskip(Glue::new(Scaled::ZERO, class::pt("0.2"), Scaled::ZERO));
+            self.push_state();
+            self.st_mut()
+                .lengths
+                .insert("leftskip".into(), Glue::fixed(indent + numw));
+            self.st_mut()
+                .lengths
+                .insert("rightskip".into(), Glue::fixed(tocrmarg));
+            self.st_mut()
+                .lengths
+                .insert("parindent".into(), Glue::fixed(indent));
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+            self.ensure_par();
+            // \null\nobreak\hskip -\leftskip {#4}
+            self.push_node(LNode::empty_hbox(Scaled::ZERO));
+            self.push_node(LNode::Penalty(10_000));
+            self.push_node(LNode::glue(Glue::fixed(-(indent + numw) + indent)));
+            if !e.number.is_empty() {
+                let nb = self.hlist_of(&[Node::Text(e.number.clone())]);
+                let mut l = nb;
+                l.push(LNode::glue(fil()));
+                self.push_node(hbox_to(l, numw).into_hlist());
+            } else {
+                self.push_node(LNode::glue(Glue::fixed(numw)));
+            }
+            self.nodes(&e.title);
+            self.push_node(LNode::Penalty(10_000));
+            // dot leaders: \leaders\hbox{$\m@th\mkern4.5mu\hbox{.}\mkern4.5mu$}\hfill
+            self.leaders_marker();
+            self.push_node(LNode::Penalty(10_000));
+            let pb = self.hlist_of(&[Node::Text(page)]);
+            let mut l = vec![LNode::glue(fil())];
+            l.extend(pb);
+            self.push_node(hbox_to(l, pnum).into_hlist());
+            self.par_override = Some(ParOverride {
+                inter_line: 10_000,
+                raggedright: false,
+                hang: None,
+            });
+            self.par_end_with_fill(-tocrmarg);
+            self.pop_state();
+        }
+        self.par_end();
+    }
+
+    /// A leaders placeholder: glue that the line post-processing fills with dots.
+    fn leaders_marker(&mut self) {
+        // record the dot box width (4.5mu + "." + 4.5mu) for the post-pass
+        let f = self.font();
+        let fnt = self.fonts.get(f);
+        let dot_w = fnt.char(46).map_or(Scaled::ZERO, |m| m.width);
+        let mu = fnt.quad().div_int(18);
+        let w = dot_w + mu.xn_over_d(9, 1);
+        self.leader_box = Some((f, w, mu.xn_over_d(45, 10)));
+        self.push_node(LNode::Whatsit(Box::new(Whatsit::Dest {
+            name: "\u{3}leaders".into(),
+        })));
+        self.push_node(LNode::glue(Glue {
+            stretch: Scaled::pt(1),
+            stretch_order: Order::Fill,
+            ..Glue::ZERO
+        }));
+    }
+
+    /// Ends a paragraph with `\parfillskip` = `fill` (as TOC lines do), and replaces
+    /// leaders markers with dots.
+    fn par_end_with_fill(&mut self, fill: Scaled) {
+        self.pending_parfill = Some(Glue::fixed(fill));
+        self.par_end();
+        self.pending_parfill = None;
+        if let Some((f, w, _pad)) = self.leader_box.take() {
+            // the last line box: replace leaders glue by dots aligned to multiples of w
+            let n = self.ctx.len() - 1;
+            let fonts = &self.fonts;
+            for it in self.ctx[n].v.items.iter_mut().rev() {
+                if let VItem::N(LNode::HList(b)) = it {
+                    fill_leaders(b, f, w, fonts);
+                    break;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ floats
+
+    fn float(&mut self, kind: FloatKind, placement: &str, body: &[Node]) {
+        let width = self.geom.text_width;
+        let here = placement.contains('H');
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.font_decl(FontDecl::Size(Size::Normal));
+        self.st_mut().align = ParDecl::Justified;
+        let list = self.vlist_of(body, width, false);
+        self.pop_state();
+        let mut b = vbox_nat(list);
+        b.width = width;
+        if here || !self.is_main() {
+            // [H]: a minipage in the text, with \intextsep around it
+            self.par_end();
+            let sep = Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2));
+            self.addvspace(sep);
+            self.vpush(LNode::Penalty(0));
+            let (h, d) = (b.height, b.depth);
+            let _ = h;
+            self.ctx_last().v.prev_depth = Some(d);
+            self.vpush(b.into_vlist());
+            self.vpush(LNode::Penalty(0));
+            self.vskip(sep);
+            self.ctx_last().v.prev_depth = None;
+            return;
+        }
+        let spec = if placement.is_empty() {
+            "tbp"
+        } else {
+            placement
+        };
+        let letters: String = spec.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+        let letters = if letters.is_empty() {
+            "tbp".to_string()
+        } else {
+            letters
+        };
+        let fb = FloatBox {
+            kind: match kind {
+                FloatKind::Figure => 0,
+                FloatKind::Table => 1,
+                FloatKind::Listing => 2,
+            },
+            vbox: b,
+            h: letters.contains('h'),
+            t: letters.contains('t'),
+            b: letters.contains('b'),
+            p: letters.contains('p'),
+            bang: spec.contains('!'),
+        };
+        self.floats.push(fb);
+        let id = self.floats.len() - 1;
+        if let Some(p) = self.cur_par() {
+            // a float in a paragraph is attached after the current line
+            let _ = p;
+            self.pending_floats.push(id);
+        } else {
+            self.vitem(VItem::Float(id));
+        }
+    }
+
+    fn caption(&mut self, c: &Caption) {
+        // \@makecaption: \vskip\abovecaptionskip \sbox{label: text} centred if it fits
+        self.par_end();
+        let above = self
+            .register("abovecaptionskip")
+            .unwrap_or(Glue::fixed(Scaled::pt(10)));
+        let below = self.register("belowcaptionskip").unwrap_or(Glue::ZERO);
+        if !c.sub {
+            self.vskip(above);
+        }
+        let mut nodes = Vec::new();
+        if !c.label.is_empty() {
+            nodes.push(Node::Text(c.label.clone()));
+            if !c.sub {
+                nodes.push(Node::Text(":".into()));
+            }
+            nodes.push(Node::Space);
+        }
+        nodes.extend(c.text.iter().cloned());
+        if c.sub {
+            self.push_state();
+            self.font_decl(FontDecl::Size(Size::Small));
+        }
+        let b = self.hbox_of(&nodes);
+        let w = self.line_width();
+        if b.width <= w {
+            let row = hbox_to(
+                vec![LNode::glue(fil()), b.into_hlist(), LNode::glue(fil())],
+                w,
+            );
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+            self.ensure_par();
+            self.push_node(row.into_hlist());
+            self.par_end();
+        } else {
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+            self.push_state();
+            self.st_mut().align = ParDecl::Justified;
+            self.nodes(&nodes);
+            self.par_end();
+            self.pop_state();
+        }
+        if c.sub {
+            self.pop_state();
+        }
+        if !c.sub {
+            self.vskip(below);
+        }
+    }
+
+    // ------------------------------------------------------------ verbatim
+
+    fn verbatim_block(&mut self, text: &str, listing: bool) {
+        // \@verbatim: \trivlist \item\relax, \parskip\z@, \ttfamily, obeylines/obeyspaces
+        let size = self.doc.class.size;
+        let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
+        let lp = class::list_params(size, depth);
+        let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
+        let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
+        self.addpenalty(-51);
+        self.addvspace(add(tsadd, outer_parskip));
+        self.push_state();
+        self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.font_decl(FontDecl::Family(crate::tree::Family::Mono));
+        if listing {
+            self.font_decl(FontDecl::Size(Size::Small));
+        }
+        let text = text.strip_prefix('\n').unwrap_or(text);
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        for (i, line) in text.split('\n').enumerate() {
+            if listing {
+                let _ = i;
+            }
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+            self.ensure_par();
+            if line.is_empty() {
+                self.push_node(LNode::empty_hbox(Scaled::ZERO));
+            }
+            let expanded = line.replace('\t', "        ");
+            self.verb(&expanded);
+            self.push_node(LNode::Penalty(10_000));
+            self.push_node(LNode::glue(fil()));
+            self.par_override = Some(ParOverride {
+                inter_line: 0,
+                raggedright: false,
+                hang: None,
+            });
+            self.pending_parfill = Some(Glue::ZERO);
+            self.par_end();
+            self.pending_parfill = None;
+        }
+        self.pop_state();
+        self.trivlist_end(tsadd);
+    }
+
+    // ------------------------------------------------------------ display math
+
+    fn display_math(&mut self, m: &MathEnv) {
+        let in_par = self.cur_par().is_some();
+        if !in_par {
+            // display math in vertical mode starts an (empty) paragraph, as TeX does
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = false;
+            }
+            self.ensure_par();
+        }
+        // \predisplaysize: the natural width of the last line + 2em (TeX §1146)
+        let em = self.em();
+        let empty = self.cur_par().is_some_and(|p| {
+            p.items.iter().all(|i| {
+                matches!(i, HItem::Node(LNode::HList(b)) if b.list.is_empty())
+                    || matches!(i, HItem::Node(LNode::Whatsit(_)))
+            })
+        });
+        self.par_end_keep_empty();
+        let pre = if empty {
+            -Scaled::MAX_DIMEN
+        } else {
+            self.last_line_width()
+                .map_or(-Scaled::MAX_DIMEN, |w| w + em.mul_int(2))
+        };
+        if !self.display_math_fm(m, pre) {
+            self.placeholder_display(m);
+        }
+        if let Some(c) = self.ctx.last_mut() {
+            c.no_indent_next = true;
+        }
+        // the paragraph continues after the display without indentation
+        self.resume_after_display = true;
+    }
+
+    fn last_line_width(&self) -> Option<Scaled> {
+        let c = self.ctx.last()?;
+        for it in c.v.items.iter().rev() {
+            if let VItem::N(LNode::HList(b)) = it {
+                // natural width up to the last box/char (TeX ignores the final glue)
+                let mut list = b.list.clone();
+                while matches!(list.last(), Some(LNode::Glue(_) | LNode::Penalty(_))) {
+                    list.pop();
+                }
+                let shift = b.shift;
+                let w = hbox_nat(list).width;
+                return Some(w + shift);
+            }
+        }
+        None
+    }
+
+    fn placeholder_display(&mut self, m: &MathEnv) {
+        let size = self.doc.class.size;
+        let (above, below) = match size {
+            11 => (
+                Glue::new(class::pt("11"), Scaled::pt(3), Scaled::pt(6)),
+                Glue::new(class::pt("11"), Scaled::pt(3), Scaled::pt(6)),
+            ),
+            12 => (
+                Glue::new(class::pt("12"), Scaled::pt(3), Scaled::pt(7)),
+                Glue::new(class::pt("12"), Scaled::pt(3), Scaled::pt(7)),
+            ),
+            _ => (
+                Glue::new(Scaled::pt(10), Scaled::pt(2), Scaled::pt(5)),
+                Glue::new(Scaled::pt(10), Scaled::pt(2), Scaled::pt(5)),
+            ),
+        };
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(above);
+        let rows = self.placeholder_display_rows(m);
+        let width = self.line_width();
+        let left = self.left_margin();
+        let jot = Scaled::pt(3);
+        for (i, (row, num)) in rows.into_iter().enumerate() {
+            if i > 0 {
+                self.vpush(LNode::Penalty(10_000));
+                self.vskip(Glue::fixed(jot));
+            }
+            let mut line = vec![
+                LNode::kern(left),
+                LNode::glue(fil()),
+                row.into_hlist(),
+                LNode::glue(fil()),
+            ];
+            if let Some(n) = num {
+                let nb = self.hbox_of(&[Node::Text(format!("({n})"))]);
+                line.push(nb.into_hlist());
+            }
+            let b = hbox_to(line, width + left);
+            self.ctx_last().v.prev_depth = None;
+            self.vpush(b.into_hlist());
+        }
+        self.vpush(LNode::Penalty(0));
+        self.vskip(below);
+        self.ctx_last().v.prev_depth = None;
+    }
+
+    /// Ends the paragraph before a display (TeX's `\displaywidowpenalty` aside).
+    fn par_end_keep_empty(&mut self) {
+        let Some(c) = self.ctx.last_mut() else { return };
+        let empty = c.par.as_ref().is_some_and(|p| {
+            p.items.iter().all(|i| {
+                matches!(i, HItem::Node(LNode::HList(b)) if b.list.is_empty())
+                    || matches!(i, HItem::Node(LNode::Whatsit(_)))
+            })
+        });
+        if empty {
+            // an empty paragraph before a display contributes only its \parskip
+            c.par = None;
+            return;
+        }
+        self.par_end();
+    }
+
+    // ------------------------------------------------------------ index
+
+    /// `\printindex`: the entries as makeindex's default style writes them, in
+    /// `theindex` (a two-column page; typeset in the first column).
+    fn print_index(&mut self) {
+        #[derive(Default)]
+        struct Ent {
+            disp: Vec<Node>,
+            pages: Vec<(String, Option<String>)>,
+            see: Vec<(String, String)>,
+            subs: std::collections::BTreeMap<(String, String), Ent>,
+        }
+        let doc = self.doc;
+        if doc.index.is_empty() {
+            return;
+        }
+        let mut root: std::collections::BTreeMap<(String, String), Ent> = Default::default();
+        for e in &doc.index {
+            let page = self.page_of(&e.anchor).unwrap_or_default();
+            let mut map = &mut root;
+            let n = e.levels.len();
+            for (i, (sort, disp)) in e.levels.iter().enumerate() {
+                let key = (sort.to_lowercase(), sort.clone());
+                let ent = map.entry(key).or_default();
+                if ent.disp.is_empty() {
+                    ent.disp.clone_from(disp);
+                }
+                if i + 1 == n {
+                    match (&e.encap, &e.see) {
+                        (Some(k), Some(t)) => {
+                            if !ent.see.iter().any(|(_, x)| x == t) {
+                                ent.see.push((k.clone(), t.clone()));
+                            }
+                        }
+                        _ => {
+                            let p = (page.clone(), e.encap.clone());
+                            if !ent.pages.iter().any(|(q, _)| *q == p.0) {
+                                ent.pages.push(p);
+                            }
+                        }
+                    }
+                }
+                map = &mut ent.subs;
+            }
+        }
+        let title = vec![Node::Text("Index".into())];
+        self.clear_single = true;
+        self.chapter_head(0, None, &title, "INDEX", "@index", false, true);
+        self.push_state();
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.st_mut()
+            .lengths
+            .insert("parskip".into(), Glue::new(Scaled::ZERO, class::pt("0.3"), Scaled::ZERO));
+        let colsep = self.register("columnsep").map_or(Scaled::pt(10), |g| g.width);
+        let old_w = self.ctx_last().width;
+        self.ctx_last().width = (old_w - colsep).div_int(2);
+        let hang = Scaled::pt(40);
+        let mut last_initial: Option<char> = None;
+        fn emit(e: &mut Engine<'_>, ent: &Ent, indent: Scaled, hang: Scaled) {
+            if let Some(c) = e.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+            e.ensure_par();
+            if indent > Scaled::ZERO {
+                e.push_node(LNode::glue(Glue::fixed(indent)));
+            }
+            e.nodes(&ent.disp);
+            for (p, encap) in &ent.pages {
+                e.text(",");
+                e.space();
+                match encap.as_deref() {
+                    Some("textbf") => {
+                        e.push_state();
+                        e.font_decl(FontDecl::Series(Series::Bold));
+                        e.text(p);
+                        e.pop_state();
+                    }
+                    Some("textit" | "emph") => {
+                        e.push_state();
+                        e.font_decl(FontDecl::Shape(Shape::Italic));
+                        e.text(p);
+                        e.pop_state();
+                    }
+                    _ => e.text(p),
+                }
+            }
+            for (kind, target) in &ent.see {
+                e.text(",");
+                e.space();
+                e.push_state();
+                e.font_decl(FontDecl::Shape(Shape::Italic));
+                e.text(if kind == "seealso" { "see also" } else { "see" });
+                e.pop_state();
+                e.space();
+                e.text_with_spaces(target);
+            }
+            e.par_override = Some(ParOverride {
+                inter_line: 0,
+                raggedright: false,
+                hang: Some(hang),
+            });
+            e.par_end();
+            for sub in ent.subs.values() {
+                emit(e, sub, indent + Scaled::pt(20), hang);
+            }
+        }
+        for ((low, _), ent) in &root {
+            let initial = low.chars().next();
+            if last_initial.is_some() && initial != last_initial {
+                // \indexspace
+                self.par_end();
+                self.vskip(Glue::new(Scaled::pt(10), Scaled::pt(5), Scaled::pt(3)));
+            }
+            last_initial = initial;
+            emit(self, ent, Scaled::ZERO, hang);
+        }
+        self.ctx_last().width = old_w;
+        self.pop_state();
+    }
+
+    // ------------------------------------------------------------ bibliography
+
+    fn bibliography(&mut self, _items: &[crate::tree::BibItem]) {
+        self.warn_once(
+            "bib",
+            "bibliographies are not supported yet (SPEC §7, phase P5)".into(),
+        );
+    }
+
+    fn cite(
+        &mut self,
+        cmd: &str,
+        keys: &[String],
+        _notes: &(Option<Vec<Node>>, Option<Vec<Node>>),
+    ) {
+        let _ = cmd;
+        for k in keys {
+            let key = format!("cite:{k}");
+            if self.warned.insert(key) {
+                self.diags.push(folio_diag::Diagnostic::new(
+                    folio_diag::codes::DOC_UNDEFINED_CITE,
+                    format!("citation `{k}` is undefined"),
+                ));
+            }
+        }
+        self.text("[?]");
+    }
+}
+
+fn add(a: Glue, b: Glue) -> Glue {
+    Glue {
+        width: a.width + b.width,
+        stretch: a.stretch + b.stretch,
+        shrink: a.shrink + b.shrink,
+        ..a
+    }
+}
+
+fn neg(a: Glue) -> Glue {
+    Glue {
+        width: -a.width,
+        stretch: -a.stretch,
+        shrink: -a.shrink,
+        ..a
+    }
+}
+
+trait GlueExt {
+    fn with_stretch(self, s: Scaled) -> Glue;
+    fn fil_ss(self) -> Glue;
+}
+
+impl GlueExt for Glue {
+    fn with_stretch(mut self, s: Scaled) -> Glue {
+        self.stretch = s;
+        self
+    }
+    fn fil_ss(self) -> Glue {
+        Glue {
+            width: Scaled::ZERO,
+            stretch: Scaled::pt(1),
+            stretch_order: Order::Fil,
+            shrink: Scaled::pt(1),
+            shrink_order: Order::Fil,
+        }
+    }
+}
+
+trait NullBox {
+    fn hbox_as_null(self) -> LNode;
+}
+
+impl NullBox for LNode {
+    fn hbox_as_null(self) -> LNode {
+        self
+    }
+}
+
+/// Replaces the leaders marker in a packed line with dot boxes aligned to multiples of
+/// `w` from the line's left edge (TeX's aligned leaders, §626).
+fn fill_leaders(
+    line: &mut folio_layout::BoxNode,
+    f: folio_layout::FontId,
+    w: Scaled,
+    fonts: &folio_layout::FontStore,
+) {
+    let Some(pos) = line.list.iter().position(|n| {
+        matches!(n, LNode::Whatsit(x) if matches!(&**x, Whatsit::Dest { name } if name == "\u{3}leaders"))
+    }) else {
+        return;
+    };
+    if w <= Scaled::ZERO || pos + 1 >= line.list.len() {
+        return;
+    }
+    // position of the glue: sum of widths before it (with the line's glue setting)
+    let gs = line.glue_set;
+    let mut x = Scaled::ZERO;
+    for n in &line.list[..pos] {
+        x += match n {
+            LNode::Glue(g) => gs.set_width(&g.spec),
+            other => other.width(),
+        };
+    }
+    let LNode::Glue(g) = &line.list[pos + 1] else {
+        return;
+    };
+    let gw = gs.set_width(&g.spec);
+    // aligned leaders: first box starts at the next multiple of w
+    let start = Scaled(((x.0 + w.0 - 1).div_euclid(w.0)) * w.0);
+    let end = x + gw;
+    let n = if end > start {
+        (end - start).0 / w.0
+    } else {
+        0
+    };
+    let dot = fonts.get(f).char(46).map(|m| folio_layout::Glyph {
+        font: f,
+        ch: 46,
+        width: m.width,
+        height: m.height,
+        depth: m.depth,
+    });
+    let Some(dot) = dot else { return };
+    let pad = (w - dot.width).div_int(2);
+    let mut repl: NodeList = Vec::new();
+    repl.push(LNode::kern(start - x));
+    for _ in 0..n {
+        let b = hbox_to(
+            vec![
+                LNode::kern(pad),
+                LNode::Glyph(dot),
+                LNode::glue(Glue::fil()),
+            ],
+            w,
+        );
+        repl.push(b.into_hlist());
+    }
+    let used = (start - x) + Scaled(w.0 * n);
+    repl.push(LNode::kern(gw - used));
+    line.list.splice(pos..=pos + 1, repl);
+    let _ = GlueKind::Normal;
+}

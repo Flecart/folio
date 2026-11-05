@@ -1,0 +1,1035 @@
+//! The typed document tree (SPEC §5).
+//!
+//! The builder ([`crate::build`]) turns the expanded AST into a [`Document`]: a
+//! sequence of [`Node`]s that are either *block* nodes (§5.1: headings, lists, floats,
+//! tables, display math, ...) or *inline* nodes (§5.2: text, spaces, font changes, math,
+//! refs, footnotes, ...). Font and paragraph declarations (`\bfseries`, `\centering`)
+//! are explicit [`Node::Font`]/[`Node::Par`] nodes that last until the end of the
+//! enclosing [`Node::Group`] or block, exactly as in LaTeX (§5.3).
+//!
+//! Counters are already resolved here (§5.4): every numbered object carries its
+//! formatted number. Labels (§5.5) are collected in [`Document::labels`]; refs keep the
+//! key and are looked up at layout time, so forward references work in one pass. Page
+//! numbers are the only values that depend on layout; they are resolved by the
+//! fixpoint of §7 ([`crate::resolve`]).
+
+use folio_syntax::NodeId;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+/// NFSS font family axis (§5.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Family {
+    /// `\rmfamily`
+    Roman,
+    /// `\sffamily`
+    Sans,
+    /// `\ttfamily`
+    Mono,
+}
+
+/// NFSS series axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Series {
+    /// `\mdseries`
+    Medium,
+    /// `\bfseries`
+    Bold,
+}
+
+/// NFSS shape axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Shape {
+    /// `\upshape`
+    Upright,
+    /// `\itshape`
+    Italic,
+    /// `\slshape`
+    Slanted,
+    /// `\scshape`
+    SmallCaps,
+}
+
+/// The size commands `\tiny` .. `\Huge` (index into the class size table).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Size {
+    /// `\tiny`
+    Tiny,
+    /// `\scriptsize`
+    Script,
+    /// `\footnotesize`
+    Footnote,
+    /// `\small`
+    Small,
+    /// `\normalsize`
+    Normal,
+    /// `\large`
+    Large1,
+    /// `\Large`
+    Large2,
+    /// `\LARGE`
+    Large3,
+    /// `\huge`
+    Huge1,
+    /// `\Huge`
+    Huge2,
+}
+
+impl Size {
+    /// All sizes, smallest first.
+    pub const ALL: [Size; 10] = [
+        Size::Tiny,
+        Size::Script,
+        Size::Footnote,
+        Size::Small,
+        Size::Normal,
+        Size::Large1,
+        Size::Large2,
+        Size::Large3,
+        Size::Huge1,
+        Size::Huge2,
+    ];
+
+    /// The size for a command name (`small`, `Large`, ...).
+    pub fn from_command(name: &str) -> Option<Size> {
+        Some(match name {
+            "tiny" => Size::Tiny,
+            "scriptsize" => Size::Script,
+            "footnotesize" => Size::Footnote,
+            "small" => Size::Small,
+            "normalsize" => Size::Normal,
+            "large" => Size::Large1,
+            "Large" => Size::Large2,
+            "LARGE" => Size::Large3,
+            "huge" => Size::Huge1,
+            "Huge" => Size::Huge2,
+            _ => return None,
+        })
+    }
+
+    /// Index in [`Size::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A font declaration (§5.3). It lasts until the end of the enclosing group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FontDecl {
+    /// Change the family.
+    Family(Family),
+    /// Change the series.
+    Series(Series),
+    /// Change the shape.
+    Shape(Shape),
+    /// Change the size (and `\baselineskip`).
+    Size(Size),
+    /// `\normalfont`: roman, medium, upright (size unchanged).
+    Normal,
+    /// `\em`: toggles italic/upright.
+    Emph,
+}
+
+/// A paragraph-level declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ParDecl {
+    /// `\centering`
+    Centering,
+    /// `\raggedright`
+    RaggedRight,
+    /// `\raggedleft`
+    RaggedLeft,
+    /// `\justifying` / the default.
+    Justified,
+}
+
+/// Kinds of references (§5.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RefKind {
+    /// `\ref`
+    Ref,
+    /// `\pageref`
+    PageRef,
+    /// `\eqref`: `(n)`
+    EqRef,
+    /// `\autoref`: name + number
+    AutoRef,
+    /// `\cref`
+    Cref,
+    /// `\Cref`
+    CrefCap,
+    /// `\cpageref`
+    CPageRef,
+    /// `\crefrange`
+    CrefRange,
+    /// `\namecref`
+    NameCref,
+    /// `\labelcref`
+    LabelCref,
+    /// `\nameref`: the title
+    NameRef,
+}
+
+/// Horizontal glue or vertical space given as a length expression, evaluated at
+/// layout time (it may use `em`, `\textwidth`, ...).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LengthExpr(pub String);
+
+/// The kind of a list (§5.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ListKind {
+    /// `itemize`
+    Itemize,
+    /// `enumerate`
+    Enumerate,
+    /// `description`
+    Description,
+}
+
+/// Options of a list (from enumitem keys or defaults).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListOpts {
+    /// `noitemsep`/`nosep`: zero `\itemsep` and `\parsep`.
+    pub no_item_sep: bool,
+    /// `nosep`: also zero `\topsep`/`\partopsep`.
+    pub no_sep: bool,
+    /// `leftmargin=*` (`Some("*")`) or an explicit length.
+    pub left_margin: Option<String>,
+    /// `style=nextline` for description lists.
+    pub next_line: bool,
+    /// `font=..` for description labels.
+    pub label_font: Vec<FontDecl>,
+    /// Inline list (`enumerate*`).
+    pub inline: bool,
+    /// Explicit `labelsep`, `itemsep`, `topsep` (length expressions).
+    pub label_sep: Option<String>,
+    /// `itemsep=..`
+    pub item_sep: Option<String>,
+    /// `topsep=..`
+    pub top_sep: Option<String>,
+}
+
+/// One `\item`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    /// The label as typeset (explicit `[..]` or generated).
+    pub label: Vec<Node>,
+    /// The label was given explicitly (`\item[..]`).
+    pub explicit: bool,
+    /// The item's content.
+    pub body: Vec<Node>,
+}
+
+/// A float kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FloatKind {
+    /// `figure`
+    Figure,
+    /// `table`
+    Table,
+    /// `lstlisting` with a caption (not a float, but captioned).
+    Listing,
+}
+
+/// Horizontal alignment of a tabular column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ColAlign {
+    /// `l`
+    Left,
+    /// `c`
+    Center,
+    /// `r`
+    Right,
+    /// `p{w}`/`m{w}`/`b{w}`: a paragraph of the given width.
+    Para,
+    /// tabularx `X`
+    X,
+}
+
+/// A column of a tabular preamble.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    /// Alignment.
+    pub align: ColAlign,
+    /// Width for `p{}` columns.
+    pub width: Option<LengthExpr>,
+    /// Material before the cell (`>{..}`), e.g. `\bfseries`, `\centering`.
+    pub before: Vec<Node>,
+    /// Material after the cell (`<{..}`).
+    pub after: Vec<Node>,
+    /// Number of `|` rules before this column.
+    pub rules_before: u8,
+    /// `@{..}` before this column replaces the inter-column space.
+    pub sep_before: Option<Vec<Node>>,
+    /// siunitx `S` column.
+    pub numeric: bool,
+}
+
+/// A tabular cell.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    /// Content.
+    pub content: Vec<Node>,
+    /// `\multicolumn{n}{spec}{..}`: number of spanned columns and its own column spec.
+    pub span: usize,
+    /// The column spec of a `\multicolumn`.
+    pub spec: Option<(Vec<Column>, u8)>,
+}
+
+/// A horizontal rule between tabular rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HRule {
+    /// `\hline`
+    Hline,
+    /// `\toprule`
+    Top,
+    /// `\midrule`
+    Mid,
+    /// `\bottomrule`
+    Bottom,
+    /// `\cline{a-b}` / `\cmidrule{a-b}` (1-based inclusive columns), with trim flags.
+    Partial {
+        /// first column
+        from: usize,
+        /// last column
+        to: usize,
+        /// booktabs rule (thinner, with trimming)
+        booktabs: bool,
+    },
+}
+
+/// A tabular row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabRow {
+    /// Rules above the row.
+    pub rules_above: Vec<HRule>,
+    /// Cells.
+    pub cells: Vec<Cell>,
+    /// Extra space after the row (`\\[2pt]`).
+    pub extra: Option<LengthExpr>,
+}
+
+/// The kind of a tabular-like environment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabularKind {
+    /// `tabular`
+    Tabular,
+    /// `tabular*`/`tabularx` with a target width
+    Wide,
+    /// `longtable`
+    Long,
+}
+
+/// A tabular (§5.1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tabular {
+    /// Kind.
+    pub kind: TabularKind,
+    /// Target width (`tabularx`, `tabular*`).
+    pub width: Option<LengthExpr>,
+    /// Vertical position `[t]`/`[b]`/`[c]`.
+    pub pos: char,
+    /// Columns.
+    pub columns: Vec<Column>,
+    /// `|` after the last column.
+    pub trailing_rules: u8,
+    /// `@{..}` after the last column.
+    pub trailing_sep: Option<Vec<Node>>,
+    /// Rows; rules after the last row are in a final row without cells.
+    pub rows: Vec<TabRow>,
+    /// longtable caption (`\caption` inside the table), with its number.
+    pub caption: Option<Caption>,
+    /// Index of the row that ends `\endfirsthead` etc. (longtable): rows before
+    /// `head_end` are the first head.
+    pub head_rows: usize,
+}
+
+/// A caption.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Caption {
+    /// The label (`Figure 1`), or empty for `\caption*`.
+    pub label: String,
+    /// The text.
+    pub text: Vec<Node>,
+    /// Sub-caption (`(a)`) style.
+    pub sub: bool,
+}
+
+/// What a display-math environment is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MathEnv {
+    /// Environment name (`equation`, `align*`, `\[`, ...).
+    pub name: String,
+    /// The AST nodes of the body (math list, or a `Rows` node for alignments).
+    pub body: Vec<NodeId>,
+    /// Equation numbers per row (`None`: unnumbered row).
+    pub numbers: Vec<Option<String>>,
+    /// Columns given to `alignat`.
+    pub align: bool,
+}
+
+/// Kinds of simple block environments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EnvKind {
+    /// `quote`
+    Quote,
+    /// `quotation`
+    Quotation,
+    /// `verse`
+    Verse,
+    /// `center`
+    Center,
+    /// `flushleft`
+    FlushLeft,
+    /// `flushright`
+    FlushRight,
+}
+
+/// A theorem-like environment instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Theorem {
+    /// Heading text (`Theorem 2.1`).
+    pub head: String,
+    /// Optional note (`[Pythagoras]`).
+    pub note: Option<Vec<Node>>,
+    /// amsthm style: `plain`, `definition`, `remark`, or `proof`.
+    pub style: String,
+    /// Body.
+    pub body: Vec<Node>,
+}
+
+/// Box kinds (§5.2).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BoxKind {
+    /// `\mbox`/`\makebox[w][pos]`/`\hbox`
+    Make {
+        /// width
+        width: Option<LengthExpr>,
+        /// `l`, `c`, `r`, `s`
+        pos: char,
+    },
+    /// `\fbox`/`\framebox`
+    Frame,
+    /// `\colorbox`/`\fcolorbox` (padding like `\fbox`, frame only for `fcolorbox`)
+    Color {
+        /// draw the frame
+        frame: bool,
+    },
+    /// `\raisebox{d}`
+    Raise(LengthExpr),
+    /// `\parbox[pos]{w}` / `minipage`
+    Par {
+        /// width
+        width: LengthExpr,
+        /// `t`, `c`, `b`
+        pos: char,
+        /// `minipage` (has its own footnotes, `\parindent` 0)
+        minipage: bool,
+    },
+    /// `\scalebox`/`\resizebox` (horizontal and vertical factors ×1000).
+    Scale(i32, i32),
+    /// `\rotatebox` (degrees, typeset unrotated with a warning)
+    Rotate,
+}
+
+/// Kind of a list of floats/sections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ListOf {
+    /// `\tableofcontents`
+    Contents,
+    /// `\listoffigures`
+    Figures,
+    /// `\listoftables`
+    Tables,
+}
+
+/// A TOC/LOF/LOT line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TocEntry {
+    /// Which list.
+    pub list: ListOf,
+    /// Level: -1 part, 0 chapter, 1 section, ... ; 1 for figures/tables.
+    pub level: i32,
+    /// Number (`2.1`), empty if unnumbered.
+    pub number: String,
+    /// Title.
+    pub title: Vec<Node>,
+    /// Plain-text title (bookmarks).
+    pub plain: String,
+    /// Key of the anchor whose page is shown.
+    pub anchor: String,
+}
+
+/// The data a `\label` binds to (§5.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LabelInfo {
+    /// The formatted counter value (`2.1`).
+    pub value: String,
+    /// The counter that was refstepped (`section`, `equation`, ...).
+    pub counter: String,
+    /// The title (for `\nameref`).
+    pub name: String,
+    /// Anchor key for the page lookup.
+    pub anchor: String,
+}
+
+/// Title data.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TitleData {
+    /// `\title`
+    pub title: Option<Vec<Node>>,
+    /// `\author` (split at `\and`)
+    pub authors: Vec<Vec<Node>>,
+    /// `\date` (`None`: `\today`)
+    pub date: Option<Vec<Node>>,
+    /// `\thanks` footnotes
+    pub thanks: Vec<Vec<Node>>,
+}
+
+/// One node of the document tree.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Node {
+    // ---- inline (§5.2)
+    /// Text (Unicode; ligatures and encoding are applied at layout).
+    Text(String),
+    /// Interword space.
+    Space,
+    /// `~`
+    Tie,
+    /// `\ ` (control space)
+    ControlSpace,
+    /// `\@`-like space-factor setting (`\@`: 3000 after a capital; `\frenchspacing`).
+    SpaceFactor(i32),
+    /// `\/`
+    ItalicCorr,
+    /// A group `{..}`: declarations inside end with it.
+    Group(Vec<Node>),
+    /// A font declaration.
+    Font(FontDecl),
+    /// A paragraph declaration.
+    Par(ParDecl),
+    /// A character from a symbol font (`\textbullet` = cmsy 15).
+    Symbol {
+        /// Font family: `cmsy`, `cmmi`, `cmex`, `ts1`, `cmr`, `msam`, `msbm`.
+        font: &'static str,
+        /// Character code.
+        code: u16,
+    },
+    /// An accent placed over a base (TeX `\accent`), e.g. `\v{x}` with no precomposed glyph.
+    Accent {
+        /// Unicode combining character of the accent (U+0301, ...).
+        accent: char,
+        /// The base.
+        base: Vec<Node>,
+    },
+    /// Inline math (§5.6): the AST nodes of the formula.
+    Math {
+        /// Formula nodes.
+        body: Vec<NodeId>,
+        /// Display style (`\[..\]` inside a paragraph context).
+        display: bool,
+    },
+    /// A reference (§5.5).
+    Ref {
+        /// Kind.
+        kind: RefKind,
+        /// Label keys (comma-separated in `\cref`).
+        keys: Vec<String>,
+        /// Link text for `\hyperref[key]{text}`.
+        text: Option<Vec<Node>>,
+    },
+    /// A citation (§7).
+    Cite {
+        /// Command (`cite`, `citep`, `citet`, ...).
+        cmd: String,
+        /// Keys.
+        keys: Vec<String>,
+        /// Pre- and post-notes.
+        notes: (Option<Vec<Node>>, Option<Vec<Node>>),
+    },
+    /// A footnote with its formatted mark.
+    Footnote {
+        /// The mark (`1`, `*`).
+        mark: String,
+        /// The text.
+        body: Vec<Node>,
+        /// Inside a minipage: the note goes below the minipage.
+        minipage: bool,
+    },
+    /// `\footnotemark` alone.
+    FootnoteMark(String),
+    /// A link (`\href`, `\url`, `\hyperlink`).
+    Link {
+        /// Target URI or `#name`.
+        target: String,
+        /// Link text.
+        body: Vec<Node>,
+    },
+    /// `\url{..}`/`\path`: typewriter text with break points after `/` and `.`.
+    Url(String),
+    /// `\hypertarget` / anchors: a named destination.
+    Anchor(String),
+    /// An image (`\includegraphics`).
+    Image {
+        /// Path as written.
+        path: String,
+        /// Key-value options.
+        opts: Vec<(String, String)>,
+    },
+    /// `\hspace{..}` (`star`: not discarded at line breaks).
+    HSpace {
+        /// Amount.
+        len: LengthExpr,
+        /// `\hspace*`
+        star: bool,
+    },
+    /// Fill glue: `\hfill` (order 2 = fill), `\hfil` (order 1), `\hss`.
+    HFill(u8),
+    /// Inline kern (`\,` = thinspace, `\quad`, ...), as a length expression.
+    Kern(LengthExpr),
+    /// `\\`, `\newline`, `\linebreak` (with optional extra space).
+    LineBreak {
+        /// Extra vertical space.
+        space: Option<LengthExpr>,
+        /// `\\*`: no page break after.
+        star: bool,
+    },
+    /// A penalty (`\nolinebreak`, `\allowbreak`, `\linebreak[n]`).
+    Penalty(i32),
+    /// A box (§5.2).
+    Box {
+        /// Kind.
+        kind: BoxKind,
+        /// Content.
+        body: Vec<Node>,
+    },
+    /// `\rule[raise]{w}{h}`.
+    Rule {
+        /// Raise.
+        raise: Option<LengthExpr>,
+        /// Width.
+        width: LengthExpr,
+        /// Height.
+        height: LengthExpr,
+    },
+    /// `\label{key}`: records the page of this position (§7).
+    Label(String),
+    /// `\noindent`
+    NoIndent,
+    /// `\indent`
+    Indent,
+    /// A paragraph break (blank line, `\par`).
+    ParBreak,
+    /// Length assignment, evaluated at layout (scoped to the group, §4.5).
+    SetLength {
+        /// Register name without backslash.
+        name: String,
+        /// Expression.
+        value: LengthExpr,
+        /// `\addtolength`
+        add: bool,
+    },
+    /// Hyphenation language change (babel).
+    Language(String),
+    /// `\markboth{l}{r}` / `\markright{r}`: running-head marks.
+    Mark {
+        /// Left mark (`None` for `\markright`).
+        left: Option<String>,
+        /// Right mark.
+        right: String,
+    },
+    /// Inline list (`enumerate*`) or an inline label sequence.
+    Inline(Vec<Node>),
+
+    // ---- block (§5.1)
+    /// A heading (`\section` etc.).
+    Heading {
+        /// Level: -1 part, 0 chapter, 1 section, 2 subsection, 3 subsubsection,
+        /// 4 paragraph, 5 subparagraph.
+        level: i32,
+        /// Formatted number, `None` if unnumbered.
+        number: Option<String>,
+        /// Title.
+        title: Vec<Node>,
+        /// Mark text for running heads.
+        mark: String,
+        /// Anchor for the TOC page.
+        anchor: String,
+        /// `\chapter` in an appendix: "Appendix" instead of "Chapter".
+        appendix: bool,
+    },
+    /// `\vspace{..}` (star: kept at page tops) and `\smallskip` etc.
+    VSpace {
+        /// Amount.
+        len: LengthExpr,
+        /// `\vspace*`
+        star: bool,
+    },
+    /// `\vfill`/`\vfil`.
+    VFill,
+    /// A list.
+    List {
+        /// Kind.
+        kind: ListKind,
+        /// Nesting depth of this list kind (1-based) and overall list depth.
+        depth: (u8, u8),
+        /// Items.
+        items: Vec<Item>,
+        /// Options.
+        opts: ListOpts,
+    },
+    /// A float.
+    Float {
+        /// Kind.
+        kind: FloatKind,
+        /// Placement specifier as written (`htbp`, `H`, `!t`).
+        placement: String,
+        /// Content (captions inside are [`Node::Caption`]).
+        body: Vec<Node>,
+        /// `figure*`
+        wide: bool,
+    },
+    /// A caption, inside a float or minipage.
+    Caption(Caption),
+    /// A tabular.
+    Tabular(Box<Tabular>),
+    /// Display math (§5.6).
+    DisplayMath(MathEnv),
+    /// Verbatim text (`verbatim`, `lstlisting`).
+    Verbatim {
+        /// Lines.
+        text: String,
+        /// Listing options: numbers on the left, frame.
+        listing: bool,
+        /// Inline (`\verb`, `\lstinline`).
+        inline: bool,
+    },
+    /// A block environment.
+    Env {
+        /// Kind.
+        kind: EnvKind,
+        /// Body.
+        body: Vec<Node>,
+    },
+    /// A theorem-like environment.
+    Theorem(Box<Theorem>),
+    /// `\maketitle`.
+    TitleBlock(Box<TitleData>),
+    /// `abstract`.
+    Abstract(Vec<Node>),
+    /// `\tableofcontents`, `\listoffigures`, `\listoftables`.
+    ListOf(ListOf),
+    /// The bibliography.
+    Bibliography(Vec<BibItem>),
+    /// `\printindex` (the entries are in [`Document::index`]).
+    Index,
+    /// `\newpage`, `\pagebreak`.
+    NewPage,
+    /// `\clearpage` (flushes floats); `double` for `\cleardoublepage`.
+    ClearPage {
+        /// `\cleardoublepage`
+        double: bool,
+    },
+    /// `\pagestyle` / `\thispagestyle`.
+    PageStyle {
+        /// Style name.
+        style: String,
+        /// `\thispagestyle`.
+        this_page: bool,
+    },
+    /// `\pagenumbering{style}` (resets the page counter).
+    PageNumbering(String),
+    /// `\setcounter{page}{n}`.
+    SetPage(i32),
+    /// `\newgeometry{..}` / `\restoregeometry` (`None`).
+    Geometry(Option<String>),
+    /// `\twocolumn` / `\onecolumn`.
+    Columns(u8),
+    /// A multi-column region (`multicols`), typeset in one column.
+    MultiCols {
+        /// Number of columns.
+        n: u8,
+        /// Text before (`[\section{..}]`).
+        pre: Vec<Node>,
+        /// Body.
+        body: Vec<Node>,
+    },
+}
+
+/// A bibliography entry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BibItem {
+    /// Label (`1`, `Knu84`).
+    pub label: String,
+    /// Key.
+    pub key: String,
+    /// Formatted text.
+    pub text: Vec<Node>,
+}
+
+/// Running-head and footer definitions (fancyhdr, §9.1).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FancyHdr {
+    /// Header fields: (selector like `LE`, `RO`, `C`, content).
+    pub head: Vec<(String, Vec<Node>)>,
+    /// Footer fields.
+    pub foot: Vec<(String, Vec<Node>)>,
+    /// `\headrulewidth`.
+    pub head_rule: Option<String>,
+    /// `\footrulewidth`.
+    pub foot_rule: Option<String>,
+}
+
+/// Document class data (§5.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassInfo {
+    /// Class name (`article`, `report`, `book`, `amsart`).
+    pub name: String,
+    /// Base font size in pt (10, 11, 12).
+    pub size: u8,
+    /// Class options as written.
+    pub options: Vec<String>,
+    /// `twoside`.
+    pub twoside: bool,
+    /// `twocolumn`.
+    pub twocolumn: bool,
+    /// Paper (`a4paper`, `letterpaper`, `a5paper`, ...).
+    pub paper: String,
+    /// `titlepage` (default for report/book).
+    pub titlepage: bool,
+    /// `openright` (book).
+    pub openright: bool,
+}
+
+/// Packages and preamble settings that influence layout.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Settings {
+    /// Loaded packages with their options.
+    pub packages: BTreeMap<String, Vec<String>>,
+    /// Font encoding (`OT1` or `T1`).
+    pub encoding: String,
+    /// `lmodern` loaded.
+    pub lmodern: bool,
+    /// geometry options (accumulated).
+    pub geometry: Vec<(String, String)>,
+    /// Main babel language.
+    pub language: String,
+    /// The current `\pagestyle` (while building: the last one seen).
+    pub page_style: String,
+    /// The `\pagestyle` in effect at `\begin{document}`.
+    pub start_page_style: String,
+    /// fancyhdr data.
+    pub fancy: FancyHdr,
+    /// `\graphicspath` entries.
+    pub graphics_path: Vec<String>,
+    /// Lengths set in the preamble (`\setlength`), in order.
+    pub lengths: Vec<(String, LengthExpr, bool)>,
+    /// Macros that hold names/values (`\contentsname`, `\headrulewidth`, ...).
+    pub names: BTreeMap<String, String>,
+    /// hyperref `pdftitle` etc.
+    pub pdf_info: BTreeMap<String, String>,
+    /// hyperref is loaded.
+    pub hyperref: bool,
+    /// `\frenchspacing`.
+    pub french_spacing: bool,
+    /// `parskip` package.
+    pub parskip: bool,
+}
+
+/// A document (the result of [`crate::build::build`]).
+#[derive(Clone, Debug)]
+pub struct Document {
+    /// Class.
+    pub class: ClassInfo,
+    /// Settings from the preamble.
+    pub settings: Settings,
+    /// Body content.
+    pub body: Vec<Node>,
+    /// Labels.
+    pub labels: BTreeMap<String, LabelInfo>,
+    /// TOC/LOF/LOT entries in document order.
+    pub toc: Vec<TocEntry>,
+    /// Citation labels (key → label text).
+    pub citations: BTreeMap<String, String>,
+    /// `\index` entries in document order.
+    pub index: Vec<IndexEntry>,
+}
+
+/// One `\index{..}` (makeindex syntax: `sort@display!sub|encap`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct IndexEntry {
+    /// Levels: (sort key, display nodes).
+    pub levels: Vec<(String, Vec<Node>)>,
+    /// `|textbf` → `Some("textbf")`; `|see{x}` → `Some("see")`.
+    pub encap: Option<String>,
+    /// The argument of `see`/`seealso`.
+    pub see: Option<String>,
+    /// Anchor whose page is the entry's page.
+    pub anchor: String,
+}
+
+impl Node {
+    /// `true` for block-level nodes (§5.1).
+    pub fn is_block(&self) -> bool {
+        matches!(
+            self,
+            Node::Heading { .. }
+                | Node::VSpace { .. }
+                | Node::VFill
+                | Node::List { .. }
+                | Node::Float { .. }
+                | Node::Tabular(_)
+                | Node::DisplayMath(_)
+                | Node::Env { .. }
+                | Node::Theorem(_)
+                | Node::TitleBlock(_)
+                | Node::Abstract(_)
+                | Node::ListOf(_)
+                | Node::Bibliography(_)
+                | Node::Index
+                | Node::NewPage
+                | Node::ClearPage { .. }
+                | Node::Geometry(_)
+                | Node::Columns(_)
+                | Node::MultiCols { .. }
+        ) || matches!(self, Node::Verbatim { inline: false, .. })
+    }
+}
+
+/// Plain text of a node list (for bookmarks, `\nameref`, marks).
+pub fn plain_text(nodes: &[Node]) -> String {
+    let mut s = String::new();
+    plain_into(nodes, &mut s);
+    s.trim().to_string()
+}
+
+fn plain_into(nodes: &[Node], s: &mut String) {
+    for n in nodes {
+        match n {
+            Node::Text(t) => s.push_str(t),
+            Node::Space | Node::Tie | Node::ControlSpace => {
+                if !s.ends_with(' ') {
+                    s.push(' ');
+                }
+            }
+            Node::Group(c) | Node::Inline(c) => plain_into(c, s),
+            Node::Box { body, .. } | Node::Link { body, .. } => plain_into(body, s),
+            Node::Url(u) => s.push_str(u),
+            Node::Accent { base, .. } => plain_into(base, s),
+            _ => {}
+        }
+    }
+}
+
+impl Document {
+    /// A readable dump of the tree for snapshot tests.
+    pub fn dump(&self) -> String {
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "class {} {}pt {:?}",
+            self.class.name, self.class.size, self.class.options
+        );
+        if !self.settings.packages.is_empty() {
+            let p: Vec<&str> = self.settings.packages.keys().map(String::as_str).collect();
+            let _ = writeln!(out, "packages {}", p.join(","));
+        }
+        for n in &self.body {
+            dump_node(n, 0, &mut out);
+        }
+        for (k, v) in &self.labels {
+            let _ = writeln!(out, "label {k} = {} ({})", v.value, v.counter);
+        }
+        for e in &self.toc {
+            let _ = writeln!(
+                out,
+                "toc {:?} {} {:?} {:?}",
+                e.list, e.level, e.number, e.plain
+            );
+        }
+        out
+    }
+}
+
+fn dump_list(label: &str, nodes: &[Node], depth: usize, out: &mut String) {
+    let pad = "  ".repeat(depth);
+    let _ = writeln!(out, "{pad}{label}:");
+    for n in nodes {
+        dump_node(n, depth + 1, out);
+    }
+}
+
+fn dump_node(n: &Node, depth: usize, out: &mut String) {
+    let pad = "  ".repeat(depth);
+    match n {
+        Node::Group(c) => dump_list("Group", c, depth, out),
+        Node::Inline(c) => dump_list("Inline", c, depth, out),
+        Node::Heading {
+            level,
+            number,
+            title,
+            ..
+        } => {
+            let _ = writeln!(
+                out,
+                "{pad}Heading {level} {:?} {:?}",
+                number,
+                plain_text(title)
+            );
+        }
+        Node::List {
+            kind, items, opts, ..
+        } => {
+            let _ = writeln!(out, "{pad}List {kind:?} inline={}", opts.inline);
+            for it in items {
+                let _ = writeln!(out, "{pad}  Item {:?}", plain_text(&it.label));
+                for b in &it.body {
+                    dump_node(b, depth + 2, out);
+                }
+            }
+        }
+        Node::Float {
+            kind,
+            placement,
+            body,
+            ..
+        } => dump_list(&format!("Float {kind:?} [{placement}]"), body, depth, out),
+        Node::Caption(c) => {
+            let _ = writeln!(out, "{pad}Caption {:?} {:?}", c.label, plain_text(&c.text));
+        }
+        Node::Env { kind, body } => dump_list(&format!("Env {kind:?}"), body, depth, out),
+        Node::Theorem(t) => dump_list(&format!("Theorem {:?}", t.head), &t.body, depth, out),
+        Node::Box { kind, body } => dump_list(&format!("Box {kind:?}"), body, depth, out),
+        Node::Footnote { mark, body, .. } => {
+            dump_list(&format!("Footnote {mark}"), body, depth, out)
+        }
+        Node::Link { target, body } => dump_list(&format!("Link {target}"), body, depth, out),
+        Node::Abstract(b) => dump_list("Abstract", b, depth, out),
+        Node::MultiCols { body, .. } => dump_list("MultiCols", body, depth, out),
+        Node::Tabular(t) => {
+            let _ = writeln!(
+                out,
+                "{pad}Tabular {:?} cols={} rows={}",
+                t.kind,
+                t.columns.len(),
+                t.rows.len()
+            );
+            for r in &t.rows {
+                let cells: Vec<String> = r.cells.iter().map(|c| plain_text(&c.content)).collect();
+                let _ = writeln!(out, "{pad}  Row {:?} rules={}", cells, r.rules_above.len());
+            }
+        }
+        Node::DisplayMath(m) => {
+            let _ = writeln!(out, "{pad}DisplayMath {} {:?}", m.name, m.numbers);
+        }
+        Node::Math { body, display } => {
+            let _ = writeln!(out, "{pad}Math display={display} nodes={}", body.len());
+        }
+        Node::Text(t) => {
+            let _ = writeln!(out, "{pad}Text {t:?}");
+        }
+        other => {
+            let _ = writeln!(out, "{pad}{other:?}");
+        }
+    }
+}

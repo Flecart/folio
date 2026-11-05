@@ -1,2 +1,385 @@
-//! folio command-line interface.
-fn main() {}
+//! The `folio` command (ROADMAP "CLI contract", SPEC §9.3, §10).
+//!
+//! ```text
+//! folio [options] <doc>.tex
+//!   -o <file>               write the PDF to <file> (default: <doc>.pdf next to the input)
+//!   --quiet                 print errors only
+//!   --timings               print per-stage durations
+//!   --fallback=auto|never   with `auto` (the default), documents that use a SPEC §9.3
+//!                           construct are compiled with slimtex instead
+//!   --color=auto|always|never
+//! ```
+//!
+//! Exit status: 0 (ok), 1 (errors), 2 (fatal).
+
+use folio_diag::{codes, ColorChoice, DiagSink, Diagnostic, Renderer, Severity, SourceMap};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fallback {
+    Auto,
+    Never,
+}
+
+#[derive(Debug)]
+struct Args {
+    input: PathBuf,
+    output: Option<PathBuf>,
+    quiet: bool,
+    timings: bool,
+    fallback: Fallback,
+    color: ColorChoice,
+}
+
+const USAGE: &str = "usage: folio [-o FILE] [--quiet] [--timings] [--fallback=auto|never] \
+                     [--color=auto|always|never] <doc>.tex";
+
+fn parse_args() -> Result<Args, String> {
+    let mut it = std::env::args().skip(1);
+    let mut input = None;
+    let mut output = None;
+    let mut quiet = false;
+    let mut timings = false;
+    let mut fallback = match std::env::var("FOLIO_FALLBACK").as_deref() {
+        Ok("never") => Fallback::Never,
+        _ => Fallback::Auto,
+    };
+    let mut color = ColorChoice::Auto;
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" | "--output" => {
+                output = Some(PathBuf::from(it.next().ok_or("`-o` needs a file name")?));
+            }
+            "-q" | "--quiet" => quiet = true,
+            "--timings" => timings = true,
+            "-h" | "--help" => return Err(String::new()),
+            "--version" | "-V" => {
+                println!("folio {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            s if s.starts_with("--fallback") => {
+                let v = s
+                    .strip_prefix("--fallback=")
+                    .map(str::to_string)
+                    .or_else(|| it.next())
+                    .unwrap_or_default();
+                fallback = match v.as_str() {
+                    "auto" => Fallback::Auto,
+                    "never" => Fallback::Never,
+                    other => return Err(format!("invalid --fallback value `{other}`")),
+                };
+            }
+            s if s.starts_with("--color") => {
+                let v = s.strip_prefix("--color=").unwrap_or("auto");
+                color = match v {
+                    "always" => ColorChoice::Always,
+                    "never" => ColorChoice::Never,
+                    _ => ColorChoice::Auto,
+                };
+            }
+            s if s.starts_with('-') && s.len() > 1 => return Err(format!("unknown option `{s}`")),
+            _ => {
+                if input.is_some() {
+                    return Err("only one input file can be given".into());
+                }
+                input = Some(PathBuf::from(a));
+            }
+        }
+    }
+    let input = input.ok_or("no input file")?;
+    Ok(Args {
+        input,
+        output,
+        quiet,
+        timings,
+        fallback,
+        color,
+    })
+}
+
+/// `\today`: `SOURCE_DATE_EPOCH` when `FORCE_SOURCE_DATE=1` (as pdfTeX), else now.
+fn today() -> (i32, u32, u32) {
+    let forced = std::env::var("FORCE_SOURCE_DATE").as_deref() == Ok("1");
+    let epoch = if forced {
+        std::env::var("SOURCE_DATE_EPOCH")
+            .ok()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+    } else {
+        None
+    };
+    let secs = epoch.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    });
+    civil(secs.div_euclid(86_400))
+}
+
+#[allow(clippy::many_single_char_names, clippy::similar_names)] // published algorithm
+fn civil(days: i64) -> (i32, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y as i32, m as u32, d as u32)
+}
+
+fn slimtex_path() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("FOLIO_SLIMTEX") {
+        return Some(PathBuf::from(p));
+    }
+    // the sibling checkout: <repo>/target/<profile>/folio → <repo>/../slimtex
+    if let Ok(exe) = std::env::current_exe() {
+        let mut d = exe.parent().map(Path::to_path_buf);
+        for _ in 0..4 {
+            let Some(dir) = d else { break };
+            let cand = dir.join("slimtex/target/release/slimtex");
+            if cand.is_file() {
+                return Some(cand);
+            }
+            d = dir.parent().map(Path::to_path_buf);
+        }
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if let Some(h) = home {
+        let cand = h.join("slimtex/target/release/slimtex");
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+/// Compiles with slimtex (SPEC §9.3 fallback): reruns while LaTeX asks for it.
+fn run_fallback(input: &Path, output: &Path, plain: bool) -> Result<(), String> {
+    let exe = slimtex_path().ok_or("slimtex was not found (set FOLIO_SLIMTEX)")?;
+    let dir = input
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let file = input.file_name().ok_or("bad input path")?;
+    let stem = input
+        .file_stem()
+        .ok_or("bad input path")?
+        .to_string_lossy()
+        .into_owned();
+    let fmt = if plain { "pdftex" } else { "pdflatex" };
+    for run in 0..4 {
+        let st = std::process::Command::new(&exe)
+            .current_dir(dir)
+            .arg(format!("-fmt={fmt}"))
+            .arg(format!("-progname={fmt}"))
+            .arg("-interaction=nonstopmode")
+            .arg(file)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .map_err(|e| format!("cannot run slimtex: {e}"))?;
+        let log = std::fs::read_to_string(dir.join(format!("{stem}.log"))).unwrap_or_default();
+        let rerun = log.contains("Rerun to get") || log.contains("Label(s) may have changed");
+        if !st.success() && !dir.join(format!("{stem}.pdf")).exists() {
+            return Err(format!("slimtex failed ({st})"));
+        }
+        if !rerun || run == 3 {
+            break;
+        }
+    }
+    let produced = dir.join(format!("{stem}.pdf"));
+    let same = match (produced.canonicalize(), output.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if !same {
+        std::fs::copy(&produced, output)
+            .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            if e.is_empty() {
+                println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            eprintln!("fatal: {e}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let code = run(&args);
+    ExitCode::from(code)
+}
+
+struct Timer {
+    stages: Vec<(&'static str, Duration)>,
+    t: Instant,
+}
+
+impl Timer {
+    fn lap(&mut self, name: &'static str) {
+        let now = Instant::now();
+        self.stages.push((name, now - self.t));
+        self.t = now;
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn run(args: &Args) -> u8 {
+    let start = Instant::now();
+    let mut tm = Timer {
+        stages: Vec::new(),
+        t: start,
+    };
+    let renderer = Renderer::for_stderr(args.color);
+    let mut sm = SourceMap::new();
+    let mut sink = DiagSink::new();
+    let output = args
+        .output
+        .clone()
+        .unwrap_or_else(|| args.input.with_extension("pdf"));
+    let bytes = match std::fs::read(&args.input) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("fatal: cannot read `{}`: {e}", args.input.display());
+            return 2;
+        }
+    };
+    let name = args.input.to_string_lossy().into_owned();
+    let (file, d) = folio_syntax::load_source(&mut sm, &name, &bytes);
+    sink.extend(d);
+    let Some(file) = file else {
+        eprint!("{}", renderer.render_all(sink.diagnostics(), &sm));
+        return 2;
+    };
+    tm.lap("load");
+    let (ast, d) = folio_syntax::parse(&sm, file);
+    sink.extend(d);
+    tm.lap("parse");
+    let ex = folio_syntax::expand(&ast, &mut sink);
+    tm.lap("expand");
+    let plain = !sm.file(file).text().contains("\\documentclass");
+    if args.fallback == Fallback::Auto && (ex.needs_fallback || plain) {
+        let why = if plain {
+            "it has no \\documentclass (plain TeX, SPEC §0)".to_string()
+        } else {
+            let names: Vec<String> = ex
+                .unsupported
+                .iter()
+                .take(3)
+                .map(|u| format!("`\\{}`", ex.ast.str(u.name)))
+                .collect();
+            format!(
+                "it uses constructs outside folio's language (SPEC §9.3: {})",
+                names.join(", ")
+            )
+        };
+        if !args.quiet {
+            eprintln!("note: compiling `{name}` with slimtex (--fallback=auto) because {why}");
+        }
+        let r = run_fallback(&args.input, &output, plain);
+        tm.lap("fallback");
+        if args.timings {
+            print_timings(&tm, start);
+        }
+        return match r {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("fatal: {e}");
+                2
+            }
+        };
+    }
+    let doc = folio_doc::build(
+        &ex.ast,
+        folio_doc::BuildOptions { today: today() },
+        &mut sink,
+    );
+    tm.lap("build");
+    let kpse = folio_layout::KpseResolver::new("pdflatex");
+    let base_dir = args
+        .input
+        .parent()
+        .map(Path::to_path_buf)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let opts = folio_doc::LayoutOptions { base_dir };
+    let r = folio_doc::fixpoint(&doc, &ex.ast, &kpse, &opts);
+    sink.extend(r.laid.diags.iter().cloned());
+    tm.lap("layout");
+    let pdf = folio_doc::write_pdf(&doc, &r, &kpse);
+    tm.lap("pdf");
+    match pdf {
+        Ok(bytes) => {
+            if let Err(e) = std::fs::write(&output, bytes) {
+                sink.emit(
+                    Diagnostic::new(
+                        codes::FILE_TOO_LARGE,
+                        format!("cannot write `{}`: {e}", output.display()),
+                    )
+                    .with_severity(Severity::Fatal),
+                );
+            }
+        }
+        Err(e) => sink.emit(
+            Diagnostic::new(codes::DOC_FONT, format!("PDF output failed: {e}"))
+                .with_severity(Severity::Fatal),
+        ),
+    }
+    let shown: Vec<Diagnostic> = sink
+        .diagnostics()
+        .iter()
+        .filter(|d| !args.quiet || d.is_error())
+        .cloned()
+        .collect();
+    eprint!("{}", renderer.render_all(&shown, &sm));
+    if args.timings {
+        eprintln!(
+            "layout: {} iteration(s){}, {} page(s)",
+            r.iterations,
+            if r.converged { "" } else { " (not converged)" },
+            r.laid.pages.len()
+        );
+        print_timings(&tm, start);
+    }
+    let status = sink.exit_status();
+    if !args.quiet {
+        let (e, w) = (
+            sink.count(Severity::Error) + sink.count(Severity::Fatal),
+            sink.count(Severity::Warning),
+        );
+        if e > 0 || w > 0 {
+            eprintln!("{name}: {e} error(s), {w} warning(s)");
+        }
+    }
+    status as u8
+}
+
+fn print_timings(tm: &Timer, start: Instant) {
+    for (n, d) in &tm.stages {
+        eprintln!("timing: {n:<9} {:>9.3} ms", d.as_secs_f64() * 1000.0);
+    }
+    eprintln!(
+        "timing: {:<9} {:>9.3} ms",
+        "total",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn civil_dates() {
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(civil(20_000), (2024, 10, 4));
+    }
+}

@@ -118,15 +118,14 @@ impl<'a> PageWriter<'a> {
     fn glyph(&mut self, font: FontId, ch: u16, h: i64, v: i64) {
         let f = self.fonts.get(font);
         let size = i64::from(f.size.0);
-        let objnum = self.used.mark(self.objs, font, ch);
-        let _ = objnum;
+        let base = self.used.mark(self.objs, self.fonts, font, ch);
         if !self.in_text {
             self.out.push_str("BT\n");
             self.in_text = true;
         }
         if self.font != Some(font) {
             self.flush_tj();
-            let _ = writeln!(self.out, "/F{} {} Tf", font.0 + 1, bp(size));
+            let _ = writeln!(self.out, "/F{} {} Tf", base.0 + 1, bp(size));
             self.font = Some(font);
             self.line_v = i64::MIN; // restart the line so the pen is exact
         }
@@ -181,8 +180,10 @@ impl<'a> PageWriter<'a> {
                 let _ = write!(self.tj, "\\{b:03o}");
             }
         }
-        let w = f.char(ch).map_or(0, |m| m.width.0);
-        self.pen += width_units(w, f.size.0);
+        // the /Widths written are those of the base font (same TFM, its own size)
+        let bf = self.fonts.get(base);
+        let w = bf.char(ch).map_or(0, |m| m.width.0);
+        self.pen += width_units(w, bf.size.0);
     }
 
     fn rule(&mut self, h: i64, v: i64, w: i64, ht: i64) {

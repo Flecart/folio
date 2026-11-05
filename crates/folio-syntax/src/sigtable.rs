@@ -721,6 +721,11 @@ pub const SIG_FILES: &[SigFile] = &[
         text: include_str!("../signatures/listings.sig"),
     },
     SigFile {
+        name: "microtype",
+        requires: &[],
+        text: include_str!("../signatures/microtype.sig"),
+    },
+    SigFile {
         name: "verbatim",
         requires: &[],
         text: "",

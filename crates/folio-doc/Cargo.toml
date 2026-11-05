@@ -4,8 +4,18 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Folio document model (SPEC §5), resolver (§7) and layout driver"
 
 [lints]
 workspace = true
 
 [dependencies]
+folio-diag.workspace = true
+folio-syntax.workspace = true
+folio-layout.workspace = true
+folio-pdf.workspace = true
+folio-math.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true

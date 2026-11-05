@@ -17,3 +17,4 @@ folio-diag.workspace = true
 folio-syntax.workspace = true
 folio-layout.workspace = true
 folio-pdf.workspace = true
+folio-doc.workspace = true

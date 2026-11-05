@@ -65,25 +65,38 @@ impl Host for HostAdapter<'_> {
 pub(crate) struct UsedFonts {
     /// font id -> (object number, used characters)
     pub fonts: BTreeMap<FontId, (i32, Vec<bool>)>,
+    /// TFM name -> the font that carries the PDF font object. As in pdfTeX, the same
+    /// TFM at several sizes is one PDF font, selected with different `Tf` sizes.
+    base: BTreeMap<String, FontId>,
 }
 
 impl UsedFonts {
     pub fn new() -> UsedFonts {
         UsedFonts {
             fonts: BTreeMap::new(),
+            base: BTreeMap::new(),
         }
     }
 
-    /// Marks a character as used and returns the font's object number.
-    pub fn mark(&mut self, objs: &mut Objects, f: FontId, c: u16) -> i32 {
+    /// Marks a character as used and returns the font that owns the PDF font object
+    /// (the first font loaded from the same TFM).
+    pub fn mark(
+        &mut self,
+        objs: &mut Objects,
+        store: &folio_layout::FontStore,
+        f: FontId,
+        c: u16,
+    ) -> FontId {
+        let name = &store.get(f).name;
+        let base = *self.base.entry(name.clone()).or_insert(f);
         let e = self
             .fonts
-            .entry(f)
+            .entry(base)
             .or_insert_with(|| (objs.alloc(), vec![false; 256]));
         if let Some(u) = e.1.get_mut(usize::from(c)) {
             *u = true;
         }
-        e.0
+        base
     }
 }
 

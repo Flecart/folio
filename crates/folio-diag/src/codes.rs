@@ -226,6 +226,45 @@ codes! {
         "This TeX primitive manipulates tokens or the expansion process and is not part of \
          folio (SPEC §0, §9.3).");
 
+    // ---- E03xx / W03xx: document model, resolution and layout (SPEC §5–§7)
+    /// §5: an image file could not be found or read.
+    DOC_IMAGE = ("E0301", Error, "image not found",
+        "`\\includegraphics` names a file that does not exist (after `\\graphicspath` and \
+         the extensions .pdf, .png, .jpg) or that cannot be read.");
+    /// §6.4: a font could not be loaded.
+    DOC_FONT = ("E0302", Error, "font not found",
+        "The TFM file of a font selected by NFSS (SPEC §5.3, §6.4) was not found by kpathsea.");
+    /// §5: a construct the document stage does not support yet.
+    DOC_UNSUPPORTED = ("W0301", Warning, "not supported by the document stage",
+        "The construct is recognised but has no native implementation yet; it is left out \
+         of the output (SPEC §5).");
+    /// §5.7: unknown document class.
+    DOC_UNKNOWN_CLASS = ("W0302", Warning, "unknown document class",
+        "Only the native class modules of SPEC §5.7 exist; others fall back to `article`.");
+    /// §5.5, D-004: `\label` before `\caption` in a float.
+    DOC_LABEL_BEFORE_CAPTION = ("W0303", Warning, "label before caption",
+        "In a float, a `\\label` before the `\\caption` binds to the float in folio, not to \
+         the enclosing section as in LaTeX (D-004).");
+    /// §5.5: a reference to an undefined label.
+    DOC_UNDEFINED_REF = ("W0304", Warning, "undefined reference",
+        "No `\\label` with this key exists; `??` is printed (SPEC §5.5).");
+    /// §7: a citation without a bibliography entry.
+    DOC_UNDEFINED_CITE = ("W0305", Warning, "undefined citation",
+        "No bibliography entry with this key exists; `?` is printed (SPEC §7).");
+    /// §7: no fixpoint after the iteration limit.
+    DOC_NO_FIXPOINT = ("W0306", Warning, "references did not converge",
+        "Page-dependent values were still changing after 5 layout iterations; the last \
+         iteration is kept (SPEC §7).");
+    /// §6.1: a character the font does not have.
+    DOC_MISSING_CHAR = ("W0307", Warning, "missing character",
+        "The selected font has no glyph for this character in its encoding (SPEC §5.3).");
+    /// floats.md §F.4: an `h` float specifier was changed to `ht`.
+    DOC_FLOAT_SPEC = ("W0308", Warning, "float specifier changed",
+        "An `h`-only float that does not fit here gets `t` added, as in LaTeX (floats.md §F.4).");
+    /// §6.1: an overfull box.
+    DOC_OVERFULL = ("W0309", Warning, "overfull box",
+        "A line or box is wider than its target width (SPEC §6.1).");
+
 }
 
 /// Looks a code up by its identifier (e.g. `"E0101"`).

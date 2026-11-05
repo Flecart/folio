@@ -1,0 +1,546 @@
+//! Native class modules (SPEC §5.7): size tables, page geometry, and the
+//! `\@startsection` parameters of `article`, `report`, `book` and `amsart`
+//! (as article-like). Values are those of `size10.clo`/`size11.clo`/`size12.clo` and
+//! the class files, so documents break like pdflatex's.
+
+use crate::tree::{ClassInfo, Size};
+use folio_layout::{Glue, Scaled};
+
+/// Parses a decimal pt value (`10.95`) with TeX rounding.
+pub fn pt(s: &str) -> Scaled {
+    let (i, f) = s.split_once('.').unwrap_or((s, ""));
+    Scaled::from_decimal(i.parse().unwrap_or(0), f)
+}
+
+/// The size table: (font size, `\baselineskip`) for `\tiny`..`\Huge`.
+pub fn size_table(base: u8) -> [(Scaled, Scaled); 10] {
+    let t: [(&str, &str); 10] = match base {
+        11 => [
+            ("6", "7"),
+            ("8", "9.5"),
+            ("9", "11"),
+            ("10", "12"),
+            ("10.95", "13.6"),
+            ("12", "14"),
+            ("14.4", "18"),
+            ("17.28", "22"),
+            ("20.74", "25"),
+            ("24.88", "30"),
+        ],
+        12 => [
+            ("6", "7"),
+            ("8", "9.5"),
+            ("10", "12"),
+            ("10.95", "13.6"),
+            ("12", "14.5"),
+            ("14.4", "18"),
+            ("17.28", "22"),
+            ("20.74", "25"),
+            ("24.88", "30"),
+            ("24.88", "30"),
+        ],
+        _ => [
+            ("5", "6"),
+            ("7", "8"),
+            ("8", "9.5"),
+            ("9", "11"),
+            ("10", "12"),
+            ("12", "14"),
+            ("14.4", "18"),
+            ("17.28", "22"),
+            ("20.74", "25"),
+            ("24.88", "30"),
+        ],
+    };
+    t.map(|(a, b)| (pt(a), pt(b)))
+}
+
+/// The font size of a size command in the class.
+pub fn font_size(base: u8, s: Size) -> Scaled {
+    size_table(base)[s.index()].0
+}
+
+/// Page geometry (LaTeX's lengths).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Geometry {
+    /// `\paperwidth`
+    pub paper_width: Scaled,
+    /// `\paperheight`
+    pub paper_height: Scaled,
+    /// `\textwidth`
+    pub text_width: Scaled,
+    /// `\textheight`
+    pub text_height: Scaled,
+    /// 1in + `\oddsidemargin`
+    pub odd_left: Scaled,
+    /// 1in + `\evensidemargin`
+    pub even_left: Scaled,
+    /// 1in + `\topmargin` (top of the head box)
+    pub top: Scaled,
+    /// `\headheight`
+    pub head_height: Scaled,
+    /// `\headsep`
+    pub head_sep: Scaled,
+    /// `\footskip`
+    pub foot_skip: Scaled,
+}
+
+/// Paper sizes (width, height).
+pub fn paper(name: &str) -> (Scaled, Scaled) {
+    let (w, h) = match name {
+        "a4paper" | "a4" => ("210mm", "297mm"),
+        "a5paper" | "a5" => ("148mm", "210mm"),
+        "a3paper" | "a3" => ("297mm", "420mm"),
+        "b5paper" | "b5" => ("176mm", "250mm"),
+        "legalpaper" | "legal" => ("8.5in", "14in"),
+        "executivepaper" | "executive" => ("7.25in", "10.5in"),
+        _ => ("8.5in", "11in"),
+    };
+    (
+        Scaled::parse(w).unwrap_or_default(),
+        Scaled::parse(h).unwrap_or_default(),
+    )
+}
+
+fn settopoint(s: Scaled) -> Scaled {
+    // \@settopoint: truncate to a whole number of points
+    Scaled(s.0 / 65536 * 65536)
+}
+
+fn inch() -> Scaled {
+    Scaled::parse("1in").unwrap_or_default()
+}
+
+/// The class's default geometry (size1x.clo computations).
+pub fn class_geometry(c: &ClassInfo) -> Geometry {
+    let (pw, ph) = paper(&c.paper);
+    let (_, bskip) = size_table(c.size)[Size::Normal.index()];
+    let top_skip = font_size(c.size, Size::Normal);
+    let top_skip = Scaled(top_skip.0 / 65536 * 65536).max(Scaled::pt(i32::from(c.size)));
+    let max_tw = if c.twocolumn {
+        Scaled::pt(match c.size {
+            11 => 433,
+            12 => 467,
+            _ => 410,
+        })
+    } else {
+        Scaled::pt(match c.size {
+            11 => 360,
+            12 => 390,
+            _ => 345,
+        })
+    };
+    let mut tw = pw - inch().mul_int(2);
+    if tw > max_tw {
+        tw = max_tw;
+    }
+    let tw = settopoint(tw);
+    // \textheight: whole baselines in paperheight - 3.5in, plus \topskip
+    let avail = ph - inch().mul_int(2) - Scaled::parse("1.5in").unwrap_or_default();
+    let lines = avail.0 / bskip.0.max(1);
+    let th = Scaled(bskip.0 * lines) + top_skip;
+    let head_height = Scaled::pt(12);
+    let head_sep = Scaled::pt(25);
+    let foot_skip = Scaled::pt(30);
+    let rest = pw - tw;
+    let (odd, even) = if c.twoside {
+        let odd = settopoint(rest.xn_over_d(4, 10) - inch());
+        let even = settopoint(pw - inch().mul_int(2) - tw - odd);
+        (odd, even)
+    } else {
+        let odd = settopoint(rest.div_int(2) - inch());
+        (odd, odd)
+    };
+    let mut tm = ph - inch().mul_int(2) - head_height - head_sep - th - foot_skip;
+    tm = tm - tm.div_int(2);
+    let tm = settopoint(tm);
+    Geometry {
+        paper_width: pw,
+        paper_height: ph,
+        text_width: tw,
+        text_height: th,
+        odd_left: inch() + odd,
+        even_left: inch() + even,
+        top: inch() + tm,
+        head_height,
+        head_sep,
+        foot_skip,
+    }
+}
+
+/// Applies `geometry` package options to the class geometry.
+pub fn apply_geometry(
+    g: &Geometry,
+    opts: &[(String, String)],
+    twoside: bool,
+    eval: &dyn Fn(&str) -> Option<Scaled>,
+) -> Geometry {
+    if opts.is_empty() {
+        return g.clone();
+    }
+    let mut paper_name: Option<String> = None;
+    let (mut left, mut right, mut top, mut bottom) = (None, None, None, None);
+    let (mut tw, mut th) = (None, None);
+    let mut binding = Scaled::ZERO;
+    let mut out = g.clone();
+    let mut has_layout = false;
+    for (k, v) in opts {
+        let val = || eval(v);
+        match k.as_str() {
+            p if p.ends_with("paper") && v.is_empty() => paper_name = Some(p.to_string()),
+            "paper" | "papername" => paper_name = Some(v.clone()),
+            "margin" => {
+                let m = val();
+                left = m;
+                right = m;
+                top = m;
+                bottom = m;
+                has_layout = true;
+            }
+            "hmargin" => {
+                left = val();
+                right = left;
+                has_layout = true;
+            }
+            "vmargin" => {
+                top = val();
+                bottom = top;
+                has_layout = true;
+            }
+            "left" | "lmargin" | "inner" => {
+                left = val();
+                has_layout = true;
+            }
+            "right" | "rmargin" | "outer" => {
+                right = val();
+                has_layout = true;
+            }
+            "top" | "tmargin" => {
+                top = val();
+                has_layout = true;
+            }
+            "bottom" | "bmargin" => {
+                bottom = val();
+                has_layout = true;
+            }
+            "textwidth" | "width" => {
+                tw = val();
+                has_layout = true;
+            }
+            "textheight" | "height" => {
+                th = val();
+                has_layout = true;
+            }
+            "headheight" => {
+                if let Some(x) = val() {
+                    out.head_height = x;
+                }
+            }
+            "headsep" => {
+                if let Some(x) = val() {
+                    out.head_sep = x;
+                }
+            }
+            "footskip" => {
+                if let Some(x) = val() {
+                    out.foot_skip = x;
+                }
+            }
+            "bindingoffset" => binding = val().unwrap_or_default(),
+            "landscape" => {}
+            _ => {}
+        }
+    }
+    if let Some(p) = &paper_name {
+        let (w, h) = paper(p);
+        out.paper_width = w;
+        out.paper_height = h;
+    }
+    let pw = out.paper_width - binding;
+    let ph = out.paper_height;
+    if !has_layout {
+        // geometry's default layout: scale 0.7, centred (marginratio 1:1 / 2:3 twoside)
+        let w = pw.xn_over_d(7, 10);
+        let h = ph.xn_over_d(7, 10);
+        let lm = if twoside {
+            (pw - w).xn_over_d(2, 5)
+        } else {
+            (pw - w).div_int(2)
+        };
+        let tm = (ph - h).xn_over_d(2, 5);
+        left = Some(lm);
+        right = Some(pw - w - lm);
+        top = Some(tm);
+        bottom = Some(ph - h - tm);
+    }
+    // horizontal: two of (left, width, right)
+    let (l, w) = match (left, tw, right) {
+        (Some(l), Some(w), _) => (l, w),
+        (Some(l), None, Some(r)) => (l, pw - l - r),
+        (None, Some(w), Some(r)) => (pw - w - r, w),
+        (None, Some(w), None) => ((pw - w).div_int(2), w),
+        (Some(l), None, None) => (l, pw - l.mul_int(2)),
+        (None, None, Some(r)) => (r, pw - r.mul_int(2)),
+        (None, None, None) => (out.odd_left, out.text_width),
+    };
+    let (t, h) = match (top, th, bottom) {
+        (Some(t), Some(h), _) => (t, h),
+        (Some(t), None, Some(b)) => (t, ph - t - b),
+        (None, Some(h), Some(b)) => (ph - h - b, h),
+        (None, Some(h), None) => ((ph - h).div_int(2), h),
+        (Some(t), None, None) => (t, ph - t.mul_int(2)),
+        (None, None, Some(b)) => (b, ph - b.mul_int(2)),
+        (None, None, None) => (out.top + out.head_height + out.head_sep, out.text_height),
+    };
+    out.text_width = w;
+    out.text_height = h;
+    out.odd_left = l + binding;
+    out.even_left = if twoside {
+        // mirrored: the outer margin is on the left of even pages
+        out.paper_width - binding - w - l
+    } else {
+        l + binding
+    };
+    out.top = t - out.head_height - out.head_sep;
+    out
+}
+
+/// `\@startsection` parameters of a heading level.
+#[derive(Clone, Debug)]
+pub struct SectionStyle {
+    /// Indent of the heading.
+    pub indent: Scaled,
+    /// beforeskip (negative: no indent after; value is its absolute), in ex of the
+    /// heading's own normal font, as (natural, stretch, shrink) in thousandths of ex.
+    pub before: (i32, i32, i32),
+    /// afterskip; negative = run-in heading, in ex×1000 (or em×1000 when `run_in`).
+    pub after: (i32, i32, i32),
+    /// The size of the heading font.
+    pub size: Size,
+    /// Bold.
+    pub bold: bool,
+    /// Run-in (afterskip < 0): `-1em` horizontal space.
+    pub run_in: bool,
+}
+
+/// The heading styles of the standard classes (levels 1..5).
+pub fn section_style(level: i32) -> SectionStyle {
+    match level {
+        1 => SectionStyle {
+            indent: Scaled::ZERO,
+            before: (3500, 1000, 200),
+            after: (2300, 200, 0),
+            size: Size::Large2,
+            bold: true,
+            run_in: false,
+        },
+        2 => SectionStyle {
+            indent: Scaled::ZERO,
+            before: (3250, 1000, 200),
+            after: (1500, 200, 0),
+            size: Size::Large1,
+            bold: true,
+            run_in: false,
+        },
+        3 => SectionStyle {
+            indent: Scaled::ZERO,
+            before: (3250, 1000, 200),
+            after: (1500, 200, 0),
+            size: Size::Normal,
+            bold: true,
+            run_in: false,
+        },
+        _ => SectionStyle {
+            indent: Scaled::ZERO,
+            before: (3250, 1000, 200),
+            after: (1000, 0, 0),
+            size: Size::Normal,
+            bold: true,
+            run_in: true,
+        },
+    }
+}
+
+/// List parameters per nesting level (`\@listi`.. of size1x.clo).
+#[derive(Clone, Copy, Debug)]
+pub struct ListParams {
+    /// `\leftmargin` in em×1000 of the normal font (`\leftmargini` = 2.5em, ...).
+    pub left_margin_em: i32,
+    /// `\topsep`
+    pub top_sep: Glue,
+    /// `\parsep`
+    pub par_sep: Glue,
+    /// `\itemsep`
+    pub item_sep: Glue,
+    /// `\partopsep`
+    pub par_top_sep: Glue,
+}
+
+fn g(a: &str, b: &str, c: &str) -> Glue {
+    Glue::new(pt(a), pt(b), pt(c))
+}
+
+/// The list parameters for `depth` (1-based) in a class of `size` pt.
+pub fn list_params(size: u8, depth: u8) -> ListParams {
+    let left = match depth {
+        1 => 2500,
+        2 => 2200,
+        3 => 1870,
+        4 => 1700,
+        5 => 1000,
+        _ => 1000,
+    };
+    let (top, par, item, ptop) = match (size, depth) {
+        (10, 1) => (
+            g("8", "2", "4"),
+            g("4", "2", "1"),
+            g("4", "2", "1"),
+            g("2", "1", "1"),
+        ),
+        (11, 1) => (
+            g("9", "3", "5"),
+            g("4.5", "2", "1"),
+            g("4.5", "2", "1"),
+            g("3", "1", "1"),
+        ),
+        (12, 1) => (
+            g("10", "4", "6"),
+            g("5", "2.5", "1"),
+            g("5", "2.5", "1"),
+            g("3", "2", "2"),
+        ),
+        (10, 2) => (
+            g("4", "2", "1"),
+            g("2", "1", "1"),
+            g("2", "1", "1"),
+            g("2", "1", "1"),
+        ),
+        (11, 2) => (
+            g("4.5", "2", "1"),
+            g("2", "1", "1"),
+            g("2", "1", "1"),
+            g("3", "1", "1"),
+        ),
+        (12, 2) => (
+            g("5", "2.5", "1"),
+            g("2.5", "1", "1"),
+            g("2.5", "1", "1"),
+            g("3", "2", "2"),
+        ),
+        (10, _) => (
+            g("2", "1", "1"),
+            Glue::ZERO,
+            g("2", "1", "1"),
+            g("2", "1", "1"),
+        ),
+        (11, _) => (
+            g("2", "1", "1"),
+            Glue::ZERO,
+            g("2", "1", "1"),
+            g("3", "1", "1"),
+        ),
+        _ => (
+            g("2.5", "1", "1"),
+            Glue::ZERO,
+            g("2.5", "1", "1"),
+            g("3", "2", "2"),
+        ),
+    };
+    let (top, par, item) = if depth >= 4 {
+        (top, Glue::ZERO, top)
+    } else {
+        (top, par, item)
+    };
+    ListParams {
+        left_margin_em: left,
+        top_sep: top,
+        par_sep: par,
+        item_sep: item,
+        par_top_sep: ptop,
+    }
+}
+
+/// `\footnotesep` of the class size.
+pub fn footnote_sep(size: u8) -> Scaled {
+    match size {
+        11 => pt("7.7"),
+        12 => pt("8.4"),
+        _ => pt("6.65"),
+    }
+}
+
+/// `\skip\footins`.
+pub fn footins_skip(size: u8) -> Glue {
+    match size {
+        11 => g("10", "4", "2"),
+        12 => g("10.8", "4", "2"),
+        _ => g("9", "4", "2"),
+    }
+}
+
+/// `\parindent`.
+pub fn par_indent(size: u8, twocolumn: bool) -> Scaled {
+    if twocolumn {
+        return Scaled::parse("1em").unwrap_or(Scaled::pt(10));
+    }
+    match size {
+        11 => pt("17"),
+        12 => Scaled::pt(18),
+        _ => Scaled::pt(15),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s5_7_article_letter_geometry() {
+        let c = ClassInfo {
+            name: "article".into(),
+            size: 10,
+            options: Vec::new(),
+            twoside: false,
+            twocolumn: false,
+            paper: "letterpaper".into(),
+            titlepage: false,
+            openright: false,
+        };
+        let g = class_geometry(&c);
+        assert_eq!(g.text_width, Scaled::pt(345));
+        assert_eq!(g.text_height, Scaled::pt(550));
+        assert_eq!(g.odd_left, inch() + Scaled::pt(62));
+        assert_eq!(g.top, inch() + Scaled::pt(16));
+        let c12 = ClassInfo {
+            size: 12,
+            paper: "a4paper".into(),
+            ..c
+        };
+        let g = class_geometry(&c12);
+        assert_eq!(g.text_width, Scaled::pt(390));
+        assert_eq!(g.text_height, Scaled::pt(592));
+    }
+}
+
+/// `\sf@size`: the script size for a text size (`\DeclareMathSizes` of `fontmath.ltx`).
+pub fn script_size(text: Scaled) -> Scaled {
+    let t = text.0;
+    let p = |s: &str| pt(s);
+    if t <= p("7").0 {
+        p("5")
+    } else if t <= p("9").0 {
+        p("6")
+    } else if t <= p("10").0 {
+        p("7")
+    } else if t <= p("12").0 {
+        p("8")
+    } else if t <= p("14.4").0 {
+        p("10")
+    } else if t <= p("17.28").0 {
+        p("12")
+    } else if t <= p("20.74").0 {
+        p("14.4")
+    } else {
+        p("20.74")
+    }
+}

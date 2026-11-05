@@ -1,0 +1,1199 @@
+//! Horizontal material: paragraphs under construction, text encoding, boxes,
+//! footnotes, references and links.
+
+use super::{hbox_nat, hbox_to, vbox_nat, Engine, VItem};
+use crate::class;
+use crate::encoding::{encode, Encoding, Glyphs};
+use crate::tree::{BoxKind, Node, ParDecl, RefKind, Size};
+use folio_layout::{
+    break_paragraph, make_insert, BoxNode, FontId, FontStore, Glue, Glyph, HListBuilder, ImageNode,
+    Kern, KernKind, Node as LNode, NodeList, Order, ParParams, Rule, Scaled, TextParams, Whatsit,
+    FOOTINS,
+};
+
+/// One horizontal item, recorded with its font so that the hlist can be built once
+/// all fonts are loaded.
+#[derive(Clone, Debug)]
+pub enum HItem {
+    /// A character of a font.
+    Char(FontId, u16),
+    /// Interword space in a font.
+    Space(FontId),
+    /// `\ `
+    CtrlSpace(FontId),
+    /// `~`
+    Tie(FontId),
+    /// Set the space factor.
+    Sf(i32),
+    /// A finished node.
+    Node(LNode),
+}
+
+/// A paragraph (or LR box) under construction.
+#[derive(Clone, Debug, Default)]
+pub struct Par {
+    /// Items.
+    pub items: Vec<HItem>,
+    /// Hyphenation language at the start.
+    pub lang: u8,
+    /// Hyphen minima.
+    pub mins: (u8, u8),
+    /// The paragraph starts after a heading (club penalty 10000).
+    pub club: bool,
+    /// Paragraph (true) or LR box (false).
+    pub is_par: bool,
+}
+
+impl Par {
+    /// An empty paragraph.
+    pub fn new(is_par: bool) -> Par {
+        Par {
+            is_par,
+            ..Par::default()
+        }
+    }
+
+    fn last_char(&self) -> Option<(FontId, u16)> {
+        match self.items.last() {
+            Some(HItem::Char(f, c)) => Some((*f, *c)),
+            _ => None,
+        }
+    }
+}
+
+/// Builds an hlist from recorded items.
+pub fn build_hlist(fonts: &FontStore, items: Vec<HItem>, in_par: bool) -> NodeList {
+    let first = items
+        .iter()
+        .find_map(|i| match i {
+            HItem::Char(f, _) | HItem::Space(f) | HItem::CtrlSpace(f) | HItem::Tie(f) => Some(*f),
+            _ => None,
+        })
+        .unwrap_or(FontId(0));
+    if fonts.is_empty() {
+        return items
+            .into_iter()
+            .filter_map(|i| match i {
+                HItem::Node(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+    }
+    let params = TextParams {
+        hyphen_discs: in_par,
+        ..TextParams::default()
+    };
+    let mut b = HListBuilder::new(fonts, first, params);
+    for it in items {
+        match it {
+            HItem::Char(f, c) => {
+                b.set_font(f);
+                b.char(c);
+            }
+            HItem::Space(f) => {
+                b.set_font(f);
+                b.space();
+            }
+            HItem::CtrlSpace(f) => {
+                b.set_font(f);
+                b.control_space();
+            }
+            HItem::Tie(f) => {
+                b.set_font(f);
+                b.tie();
+            }
+            HItem::Sf(s) => b.set_space_factor(s),
+            HItem::Node(n) => b.push(n),
+        }
+    }
+    b.finish()
+}
+
+fn glyph(fonts: &FontStore, f: FontId, c: u16) -> Option<Glyph> {
+    let m = fonts.get(f).char(c)?;
+    Some(Glyph {
+        font: f,
+        ch: c,
+        width: m.width,
+        height: m.height,
+        depth: m.depth,
+    })
+}
+
+impl Engine<'_> {
+    /// Starts a paragraph if none is open (TeX's `new_graf`).
+    pub(crate) fn ensure_par(&mut self) {
+        if self.ctx.last().is_none_or(|c| c.par.is_some()) {
+            return;
+        }
+        let (lang, mins) = (self.st().lang, self.hyphen_mins());
+        let parskip = self.register("parskip").unwrap_or(Glue::ZERO);
+        let indent_w = self.register("parindent").map_or(Scaled::ZERO, |g| g.width);
+        let resume = std::mem::take(&mut self.resume_after_display);
+        let c = self.ctx.last_mut().expect("checked above");
+        let main = matches!(c.kind, super::CtxKind::Main);
+        if resume {
+            c.no_indent_next = true;
+        } else if main || !c.v.items.is_empty() {
+            c.v.items.push(VItem::N(LNode::glue_kind(
+                parskip,
+                folio_layout::GlueKind::ParSkip,
+            )));
+        }
+        let mut par = Par::new(true);
+        par.lang = lang;
+        par.mins = mins;
+        par.club = std::mem::take(&mut c.club_next);
+        c.nobreak = false;
+        let no_indent = std::mem::take(&mut c.no_indent_next) || std::mem::take(&mut c.endpe);
+        if let Some(label) = c.label.take() {
+            par.items.push(HItem::Node(label));
+            par.items.push(HItem::Node(LNode::Penalty(0)));
+        } else if !no_indent {
+            par.items.push(HItem::Node(LNode::empty_hbox(indent_w)));
+        }
+        if let Some(r) = c.runin.take() {
+            par.items.extend(r);
+        }
+        if lang != 0 {
+            par.items
+                .push(HItem::Node(LNode::Whatsit(Box::new(Whatsit::Language {
+                    lang,
+                    left_min: mins.0,
+                    right_min: mins.1,
+                }))));
+        }
+        c.par = Some(par);
+    }
+
+    /// Starts a paragraph without indentation (`\noindent`).
+    pub(crate) fn noindent(&mut self) {
+        if self.cur_par().is_none() {
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+            self.ensure_par();
+        }
+    }
+
+    pub(crate) fn push_item(&mut self, it: HItem) {
+        self.ensure_par();
+        if let Some(p) = self.cur_par() {
+            p.items.push(it);
+        }
+    }
+
+    pub(crate) fn push_node(&mut self, n: LNode) {
+        self.push_item(HItem::Node(n));
+    }
+
+    /// The paragraph parameters for the current state.
+    pub(crate) fn par_params(&mut self) -> ParParams {
+        let mut p = ParParams::latex_article_10pt();
+        p.hsize = self.line_width();
+        let left = self.left_margin();
+        if left != Scaled::ZERO {
+            p.par_shape = vec![(left, p.hsize)];
+        }
+        let fil = Glue {
+            stretch: Scaled::pt(1),
+            stretch_order: Order::Fil,
+            ..Glue::ZERO
+        };
+        match self.st().align {
+            ParDecl::Centering => {
+                p.left_skip = fil;
+                p.right_skip = fil;
+                p.par_fill_skip = Glue::ZERO;
+                p.final_hyphen_demerits = 0;
+            }
+            ParDecl::RaggedRight => {
+                p.right_skip = fil;
+            }
+            ParDecl::RaggedLeft => {
+                p.left_skip = fil;
+                p.par_fill_skip = Glue::ZERO;
+            }
+            ParDecl::Justified => {}
+        }
+        if let Some(g) = self.st().lengths.get("leftskip") {
+            p.left_skip = *g;
+        }
+        if let Some(g) = self.st().lengths.get("rightskip") {
+            p.right_skip = *g;
+        }
+        p.baseline_skip = self.baselineskip();
+        let (l, r) = self.hyphen_mins();
+        p.left_hyphen_min = l;
+        p.right_hyphen_min = r;
+        p.language = self.st().lang;
+        if let Some(es) = self.st().sloppy {
+            p.tolerance = 9999;
+            p.emergency_stretch = es;
+        }
+        p
+    }
+
+    /// Ends the current paragraph (`\par`): line breaking and vertical list.
+    pub(crate) fn par_end(&mut self) {
+        let Some(c) = self.ctx.last_mut() else { return };
+        if matches!(c.kind, super::CtxKind::HBox) {
+            return;
+        }
+        let Some(par) = c.par.take() else { return };
+        let mut params = self.par_params();
+        params.language = par.lang;
+        params.left_hyphen_min = par.mins.0;
+        params.right_hyphen_min = par.mins.1;
+        if par.club {
+            params.club_penalty = 10_000;
+        }
+        if let Some(g) = self.pending_parfill {
+            params.par_fill_skip = g;
+        }
+        if let Some(v) = self.par_override.take() {
+            params.inter_line_penalty = v.inter_line;
+            if v.raggedright {
+                params.right_skip = Glue {
+                    stretch: Scaled::pt(1),
+                    stretch_order: Order::Fil,
+                    ..Glue::ZERO
+                };
+            }
+            if let Some(h) = v.hang {
+                params.hang_indent = h;
+            }
+        }
+        let mut items = par.items;
+        // TeX §1096: a paragraph ending in glue loses it
+        while matches!(items.last(), Some(HItem::Space(_) | HItem::CtrlSpace(_))) {
+            items.pop();
+        }
+        let pending_floats = std::mem::take(&mut self.pending_floats);
+        let pending_vspace = std::mem::take(&mut self.pending_vspace);
+        if items.is_empty() {
+            for f in pending_floats {
+                self.vitem(VItem::Float(f));
+            }
+            return;
+        }
+        let list = build_hlist(&self.fonts, items, true);
+        let para = break_paragraph(list, &params, &self.fonts, Some(&self.hyph));
+        let bskip = params.baseline_skip;
+        for line in para.lines {
+            self.append_box(line.hbox, bskip);
+            for m in line.migrated {
+                if let LNode::Insert(_) = &m {
+                    self.vpush(m);
+                } else {
+                    self.vpush(m);
+                }
+            }
+            if line.penalty_after != 0 {
+                self.vpush(LNode::Penalty(line.penalty_after));
+            }
+        }
+        for g in pending_vspace {
+            self.vpush(LNode::glue(g));
+        }
+        for f in pending_floats {
+            self.vitem(VItem::Float(f));
+        }
+    }
+
+    /// Text in the current font (encoding, ligatures, accents).
+    pub(crate) fn text(&mut self, s: &str) {
+        if let Some(rest) = s.strip_prefix('\u{1}') {
+            if rest.starts_with("LaTeX") {
+                self.logo(true);
+                return;
+            }
+            if rest.starts_with("TeX") {
+                self.logo(false);
+                return;
+            }
+        }
+        let font = self.font();
+        let enc = self.enc;
+        for ch in s.chars() {
+            if ch.is_whitespace() && ch != '\u{a0}' {
+                self.space();
+                continue;
+            }
+            if ch == '\u{ad}' {
+                let f = self.fonts.get(font);
+                let hc = f.hyphen_char;
+                let pre = u16::try_from(hc)
+                    .ok()
+                    .and_then(|h| glyph(&self.fonts, font, h))
+                    .map(LNode::Glyph)
+                    .into_iter()
+                    .collect();
+                self.push_node(LNode::Disc(Box::new(folio_layout::Disc {
+                    pre,
+                    post: Vec::new(),
+                    replace: Vec::new(),
+                })));
+                continue;
+            }
+            self.encoded_char(ch, font, enc);
+        }
+    }
+
+    fn encoded_char(&mut self, ch: char, font: FontId, enc: Encoding) {
+        match encode(ch, enc) {
+            Glyphs::Code(g) => {
+                // drop a pending italic correction before `.` and `,`
+                if matches!(g, 46 | 44) {
+                    self.drop_icr();
+                }
+                if enc == Encoding::OT1 && ch == '\u{F05F}' {
+                    // \_ in OT1: \kern.06em \vbox{\hrule width.3em}
+                    let em = self.fonts.get(font).quad();
+                    self.push_node(LNode::kern(em.xn_over_d(6, 100)));
+                    self.push_node(LNode::Rule(Rule {
+                        width: Some(em.xn_over_d(3, 10)),
+                        height: Some(Scaled::ZERO),
+                        depth: Some(class::pt("0.4")),
+                    }));
+                    return;
+                }
+                if self.fonts.get(font).has_char(g) {
+                    self.push_item(HItem::Char(font, g));
+                } else {
+                    self.missing(ch, font);
+                }
+            }
+            Glyphs::Ts1(g) => match self.ts1_font() {
+                Some(f) if self.fonts.get(f).has_char(g) => self.push_item(HItem::Char(f, g)),
+                _ => self.missing(ch, font),
+            },
+            Glyphs::Symbol(name, g) => match self.symbol_font(name) {
+                Some(f) => self.push_item(HItem::Char(f, g)),
+                None => self.missing(ch, font),
+            },
+            Glyphs::Accent { accent, base } | Glyphs::Below { accent, base } => {
+                let bcode = match encode(base, enc) {
+                    Glyphs::Code(b) => b,
+                    _ => base as u16,
+                };
+                self.make_accent(font, accent, font, bcode);
+            }
+            Glyphs::Ellipsis => {
+                let f = self.fonts.get(font);
+                let k = f.space_stretch();
+                for _ in 0..3 {
+                    self.push_item(HItem::Char(font, 46));
+                    self.push_node(LNode::Kern(Kern {
+                        width: k,
+                        kind: KernKind::Explicit,
+                    }));
+                }
+            }
+            Glyphs::Missing => self.missing(ch, font),
+        }
+    }
+
+    fn missing(&mut self, ch: char, font: FontId) {
+        let name = self.fonts.get(font).name.clone();
+        let key = format!("missing:{ch}:{name}");
+        if self.warned.insert(key) {
+            self.diags.push(folio_diag::Diagnostic::new(
+                folio_diag::codes::DOC_MISSING_CHAR,
+                format!(
+                    "missing character `{ch}` (U+{:04X}) in font `{name}`",
+                    ch as u32
+                ),
+            ));
+        }
+    }
+
+    /// TeX's `\accent` (§1123–§1125).
+    pub(crate) fn make_accent(&mut self, af: FontId, acode: u16, bf: FontId, bcode: u16) {
+        let (Some(a), Some(b)) = (glyph(&self.fonts, af, acode), glyph(&self.fonts, bf, bcode))
+        else {
+            if let Some(b) = glyph(&self.fonts, bf, bcode) {
+                self.push_node(LNode::Glyph(b));
+            }
+            return;
+        };
+        let fa = self.fonts.get(af);
+        let x = fa.x_height();
+        let s = f64::from(fa.slant().0) / 65536.0;
+        let t = f64::from(self.fonts.get(bf).slant().0) / 65536.0;
+        let h = b.height;
+        let w = b.width;
+        let aw = a.width;
+        let acc_node = if h == x {
+            LNode::Glyph(a)
+        } else {
+            let mut bx = hbox_nat(vec![LNode::Glyph(a)]);
+            bx.shift = x - h;
+            LNode::HList(Box::new(bx))
+        };
+        let delta = ((f64::from((w - aw).0) / 2.0) + f64::from(h.0) * t - f64::from(x.0) * s)
+            .round() as i32;
+        let delta = Scaled(delta);
+        self.push_node(LNode::Kern(Kern {
+            width: delta,
+            kind: KernKind::Accent,
+        }));
+        self.push_node(acc_node);
+        self.push_node(LNode::Kern(Kern {
+            width: -aw - delta,
+            kind: KernKind::Accent,
+        }));
+        self.push_node(LNode::Glyph(b));
+    }
+
+    fn logo(&mut self, latex: bool) {
+        let font = self.font();
+        let push = |e: &mut Self, c: u8| {
+            if e.fonts.get(font).has_char(u16::from(c)) {
+                e.push_item(HItem::Char(font, u16::from(c)));
+            }
+        };
+        let em = self.fonts.get(font).quad();
+        let ex = self.fonts.get(font).x_height();
+        if latex {
+            push(self, b'L');
+            // \kern-.36em {\sbox\z@ T\vbox to\ht\z@{\hbox{\check@mathfonts\fontsize\sf@size..A}\vss}}
+            self.push_node(LNode::kern(-em.xn_over_d(36, 100)));
+            self.push_state();
+            let sz = self.size_sp();
+            self.st_mut().size_sp = Some(Scaled(sz).xn_over_d(7, 10).0);
+            let af = self.font();
+            self.pop_state();
+            if let (Some(a), Some(tg)) = (glyph(&self.fonts, af, 65), glyph(&self.fonts, font, 84))
+            {
+                let mut b = hbox_nat(vec![LNode::Glyph(a)]);
+                b.shift = -(tg.height - a.height);
+                self.push_node(LNode::HList(Box::new(b)));
+            }
+            self.push_node(LNode::kern(-em.xn_over_d(15, 100)));
+        }
+        push(self, b'T');
+        self.push_node(LNode::kern(-em.xn_over_d(1667, 10_000)));
+        if let Some(e) = glyph(&self.fonts, font, 69) {
+            let mut b = hbox_nat(vec![LNode::Glyph(e)]);
+            b.shift = ex.div_int(2);
+            self.push_node(LNode::HList(Box::new(b)));
+        }
+        self.push_node(LNode::kern(-em.xn_over_d(125, 1000)));
+        push(self, b'X');
+    }
+
+    fn drop_icr(&mut self) {
+        let pending = self.icr_pending;
+        if let Some(p) = self.cur_par() {
+            if let Some(HItem::Node(LNode::Kern(k))) = p.items.last() {
+                if k.kind == KernKind::Explicit && pending {
+                    p.items.pop();
+                }
+            }
+        }
+        self.icr_pending = false;
+    }
+
+    /// `\/`: italic correction of the last character.
+    pub(crate) fn italic_corr(&mut self) {
+        let last = self.cur_par().and_then(|p| p.last_char());
+        if let Some((f, c)) = last {
+            let ic = self.fonts.get(f).char(c).map_or(Scaled::ZERO, |m| m.italic);
+            if ic != Scaled::ZERO {
+                self.push_node(LNode::Kern(Kern {
+                    width: ic,
+                    kind: KernKind::Explicit,
+                }));
+                self.icr_pending = true;
+            }
+        }
+    }
+
+    pub(crate) fn space(&mut self) {
+        let Some(p) = self.cur_par() else { return };
+        if matches!(p.items.last(), Some(HItem::Space(_)) | None) {
+            return;
+        }
+        let f = self.font();
+        self.push_item(HItem::Space(f));
+    }
+
+    /// Typesets a reference (§5.5).
+    pub(crate) fn reference(&mut self, kind: RefKind, keys: &[String], text: Option<&[Node]>) {
+        let doc = self.doc;
+        if let Some(t) = text {
+            self.group(t);
+            return;
+        }
+        let mut out = String::new();
+        let lookup = |k: &str| doc.labels.get(k);
+        let name_of = |counter: &str, cap: bool, plural: bool| -> String {
+            let base = match counter {
+                "section" | "subsection" | "subsubsection" => {
+                    if cap
+                        || doc.settings.packages.get("cleveref").is_some_and(|o| {
+                            o.iter().any(|x| x == "capitalise" || x == "capitalize")
+                        })
+                    {
+                        "Section"
+                    } else {
+                        "section"
+                    }
+                }
+                "chapter" => "chapter",
+                "equation" => "eq.",
+                "figure" => "fig.",
+                "table" => "table",
+                "enumi" | "enumii" | "enumiii" => "item",
+                "page" => "page",
+                c => c,
+            };
+            let mut s = base.to_string();
+            if plural {
+                s = match base {
+                    "eq." => "eqs.".into(),
+                    "fig." => "figs.".into(),
+                    "section" | "Section" => format!("{base}s"),
+                    "table" => "tables".into(),
+                    b => format!("{b}s"),
+                };
+            }
+            s
+        };
+        let cleveref_cap = doc
+            .settings
+            .packages
+            .get("cleveref")
+            .is_some_and(|o| o.iter().any(|x| x == "capitalise" || x == "capitalize"));
+        let cap = |s: &str| -> String {
+            let mut c = s.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().chain(c).collect(),
+                None => String::new(),
+            }
+        };
+        let missing = |e: &mut Self, k: &str| {
+            let key = format!("ref:{k}");
+            if e.warned.insert(key) {
+                e.diags.push(folio_diag::Diagnostic::new(
+                    folio_diag::codes::DOC_UNDEFINED_REF,
+                    format!("reference `{k}` is undefined"),
+                ));
+            }
+        };
+        let fmt_value = |counter: &str, v: &str| -> String {
+            if counter == "equation" {
+                format!("({v})")
+            } else {
+                v.to_string()
+            }
+        };
+        match kind {
+            RefKind::Ref | RefKind::LabelCref => {
+                for (i, k) in keys.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    let k2 = k.trim_end_matches("\u{1}sub");
+                    match lookup(k2) {
+                        Some(l) => {
+                            if k.ends_with("\u{1}sub") {
+                                out.push_str(l.value.trim_start_matches(char::is_numeric));
+                            } else if kind == RefKind::LabelCref {
+                                out.push_str(&fmt_value(&l.counter, &l.value));
+                            } else {
+                                out.push_str(&l.value);
+                            }
+                        }
+                        None => {
+                            missing(self, k);
+                            out.push_str("??");
+                        }
+                    }
+                }
+            }
+            RefKind::EqRef => {
+                let k = keys.first().map_or("", String::as_str);
+                match lookup(k) {
+                    Some(l) => out.push_str(&format!("({})", l.value)),
+                    None => {
+                        missing(self, k);
+                        out.push_str("(??)");
+                    }
+                }
+            }
+            RefKind::PageRef | RefKind::CPageRef => {
+                let k = keys.first().map_or("", String::as_str);
+                let p = self.page_of(&format!("L:{k}"));
+                if kind == RefKind::CPageRef {
+                    out.push_str(if cleveref_cap { "Page " } else { "page " });
+                }
+                match p {
+                    Some(p) => out.push_str(&p),
+                    None => {
+                        if k == "LastPage" {
+                            out.push_str(&self.page_of("@lastpage").unwrap_or_else(|| "??".into()));
+                        } else {
+                            if lookup(k).is_none() {
+                                missing(self, k);
+                            }
+                            out.push_str("??");
+                        }
+                    }
+                }
+            }
+            RefKind::NameRef => {
+                let k = keys.first().map_or("", String::as_str);
+                match lookup(k) {
+                    Some(l) => out.push_str(&l.name),
+                    None => {
+                        missing(self, k);
+                        out.push_str("??");
+                    }
+                }
+            }
+            RefKind::AutoRef => {
+                let k = keys.first().map_or("", String::as_str);
+                match lookup(k) {
+                    Some(l) => {
+                        let n = match l.counter.as_str() {
+                            "section" => "section",
+                            "subsection" => "subsection",
+                            "subsubsection" => "subsubsection",
+                            "chapter" => "chapter",
+                            "equation" => "Equation",
+                            "figure" => "Figure",
+                            "table" => "Table",
+                            "enumi" => "item",
+                            "footnote" => "footnote",
+                            "theorem" => "Theorem",
+                            c => c,
+                        };
+                        out.push_str(n);
+                        out.push('\u{a0}');
+                        out.push_str(&fmt_value(&l.counter, &l.value));
+                    }
+                    None => {
+                        missing(self, k);
+                        out.push_str("??");
+                    }
+                }
+            }
+            RefKind::Cref | RefKind::CrefCap | RefKind::CrefRange | RefKind::NameCref => {
+                let capital = kind == RefKind::CrefCap || cleveref_cap;
+                let infos: Vec<_> = keys.iter().map(|k| (k, lookup(k))).collect();
+                if infos.iter().any(|(_, l)| l.is_none()) {
+                    for (k, l) in &infos {
+                        if l.is_none() {
+                            missing(self, k);
+                        }
+                    }
+                    out.push_str("??");
+                } else if kind == RefKind::NameCref {
+                    let l = infos[0].1.expect("checked");
+                    let n = name_of(&l.counter, capital, false);
+                    out.push_str(&if capital { cap(&n) } else { n });
+                } else {
+                    // group consecutive labels by counter type
+                    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+                    for (_, l) in &infos {
+                        let l = l.expect("checked");
+                        let ty = match l.counter.as_str() {
+                            "subsection" | "subsubsection" => "section".to_string(),
+                            c => c.to_string(),
+                        };
+                        match groups.last_mut() {
+                            Some((t, v)) if *t == ty => v.push(fmt_value(&l.counter, &l.value)),
+                            _ => groups.push((ty, vec![fmt_value(&l.counter, &l.value)])),
+                        }
+                    }
+                    let ng = groups.len();
+                    for (gi, (ty, vals)) in groups.iter().enumerate() {
+                        if gi > 0 {
+                            out.push_str(if gi + 1 == ng { " and " } else { ", " });
+                        }
+                        let plural = vals.len() > 1;
+                        let n = name_of(ty, capital, plural);
+                        let n = if capital || gi == 0 && kind == RefKind::CrefCap {
+                            cap(&n)
+                        } else {
+                            n
+                        };
+                        out.push_str(&n);
+                        out.push('\u{a0}');
+                        if kind == RefKind::CrefRange && vals.len() == 2 {
+                            out.push_str(&format!("{} to {}", vals[0], vals[1]));
+                        } else {
+                            for (i, v) in vals.iter().enumerate() {
+                                if i > 0 {
+                                    out.push_str(if i + 1 == vals.len() { " and " } else { ", " });
+                                }
+                                out.push_str(v);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut first = true;
+        for part in out.split('\u{a0}') {
+            if !first {
+                let f = self.font();
+                self.push_item(HItem::Tie(f));
+            }
+            first = false;
+            self.text_with_spaces(part);
+        }
+    }
+
+    pub(crate) fn text_with_spaces(&mut self, s: &str) {
+        let mut first = true;
+        for w in s.split(' ') {
+            if !first {
+                self.space();
+            }
+            first = false;
+            if !w.is_empty() {
+                self.text(w);
+            }
+        }
+    }
+
+    /// `\footnote`: the mark in the text and the insertion (SPEC §6.3 item 3).
+    pub(crate) fn footnote(&mut self, mark: &str, body: &[Node], minipage: bool) {
+        self.fn_mark(mark);
+        let size = self.doc.class.size;
+        let width = if minipage {
+            self.line_width()
+        } else {
+            self.geom.text_width
+        };
+        let fsep = class::footnote_sep(size);
+        self.push_state();
+        self.st_mut().size = Size::Footnote;
+        self.st_mut().size_sp = None;
+        self.st_mut().align = ParDecl::Justified;
+        self.st_mut().family = crate::tree::Family::Roman;
+        self.st_mut().series = crate::tree::Series::Medium;
+        self.st_mut().shape = crate::tree::Shape::Upright;
+        self.parbox_restore();
+        let em = self.em();
+        self.st_mut()
+            .lengths
+            .insert("parindent".into(), Glue::fixed(em));
+        let bskip = self.baselineskip().width;
+        let strut_dp = bskip.xn_over_d(3, 10);
+        // \@makefntext: \noindent\hb@xt@1.8em{\hss\@makefnmark}#1
+        let mut inner = vec![
+            Node::NoIndent,
+            Node::Rule {
+                raise: None,
+                width: crate::tree::LengthExpr("0pt".into()),
+                height: crate::tree::LengthExpr(format!("{}sp", fsep.0)),
+            },
+        ];
+        inner.extend(body.iter().cloned());
+        let mark_box = self.fn_mark_box(mark);
+        let mut c = super::Ctx::new(super::CtxKind::VBox, width, Scaled::ZERO);
+        c.no_indent_next = true;
+        self.ctx.push(c);
+        self.ensure_par();
+        let mb = hbox_to(
+            vec![
+                LNode::glue(Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_both()),
+                mark_box.into_hlist(),
+            ],
+            em.xn_over_d(18, 10),
+        );
+        self.push_node(LNode::Rule(Rule {
+            width: Some(Scaled::ZERO),
+            height: Some(fsep),
+            depth: Some(Scaled::ZERO),
+        }));
+        self.push_node(mb.into_hlist());
+        self.nodes(&inner[2..]);
+        self.push_node(LNode::Rule(Rule {
+            width: Some(Scaled::ZERO),
+            height: Some(Scaled::ZERO),
+            depth: Some(strut_dp),
+        }));
+        self.par_end();
+        let c = self.ctx.pop();
+        self.pop_state();
+        let list: NodeList = c
+            .map(|c| c.v.items)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| match i {
+                VItem::N(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        if minipage {
+            if let Some(c) = self
+                .ctx
+                .iter_mut()
+                .rev()
+                .find(|c| matches!(c.kind, super::CtxKind::VBox))
+            {
+                c.mp_footnotes.push(list);
+                return;
+            }
+        }
+        let ins = make_insert(FOOTINS, list, Glue::fixed(fsep), strut_dp, 20_000);
+        self.push_node(ins);
+    }
+
+    fn fn_mark_box(&mut self, mark: &str) -> BoxNode {
+        // \textsuperscript{\normalfont mark}: script size, raised like a superscript
+        self.push_state();
+        let size = self.size_sp();
+        let script = crate::class::script_size(Scaled(size));
+        self.st_mut().size_sp = Some(script.0);
+        self.st_mut().family = crate::tree::Family::Roman;
+        self.st_mut().series = crate::tree::Series::Medium;
+        self.st_mut().shape = crate::tree::Shape::Upright;
+        let b = self.hbox_of(&[Node::Text(mark.to_string())]);
+        self.pop_state();
+        // $^{..}$: the superscript is followed by \scriptspace (0.5pt)
+        let mut outer = hbox_nat(vec![
+            b.into_hlist(),
+            LNode::kern(Scaled::from_decimal(0, "5")),
+        ]);
+        let raise = self.sup_shift(size);
+        if let Some(LNode::HList(inner)) = outer.list.first_mut() {
+            inner.shift = -raise;
+        }
+        outer.height += raise;
+        outer
+    }
+
+    /// The superscript shift of `$^{\mbox{..}}$` in text style (TeX §756–§758): `sup2`
+    /// of the symbol font at the text size, at least 4/5 of its x-height.
+    pub(crate) fn sup_shift(&mut self, size: i32) -> Scaled {
+        let pts = (size + 32_768) / 65_536;
+        let name = match pts {
+            ..=5 => "cmsy5",
+            6 => "cmsy6",
+            7 => "cmsy7",
+            8 => "cmsy8",
+            9 => "cmsy9",
+            _ => "cmsy10",
+        };
+        match self.raw_font(name, size) {
+            Some(f) => {
+                let font = self.fonts.get(f);
+                // text style (uncramped) uses sup2 (TeX §758)
+                let sup2 = font.param(14);
+                let clr = font.x_height().xn_over_d(4, 5);
+                sup2.max(clr)
+            }
+            None => Scaled(size).xn_over_d(412_892, 1_000_000),
+        }
+    }
+
+    fn fn_mark(&mut self, mark: &str) {
+        let b = self.fn_mark_box(mark);
+        self.push_node(b.into_hlist());
+        self.push_item(HItem::Sf(1000));
+    }
+
+    pub(crate) fn fn_mark_only(&mut self, mark: &str) {
+        self.fn_mark(mark);
+    }
+
+    /// `\includegraphics` (SPEC §8): size from `width`, `height`, `scale`.
+    pub(crate) fn image_node(&mut self, path: &str, opts: &[(String, String)]) {
+        let Some((idx, nw, nh)) = self.image(path) else {
+            return;
+        };
+        let get = |k: &str| opts.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
+        let mut w = nw;
+        let mut h = nh;
+        if let Some(s) = get("scale") {
+            if let Ok(f) = s.trim().parse::<f64>() {
+                w = Scaled((f64::from(w.0) * f).round() as i32);
+                h = Scaled((f64::from(h.0) * f).round() as i32);
+            }
+        }
+        let tw = get("width").map(|v| self.dimen_of(&v));
+        let th = get("height").map(|v| self.dimen_of(&v));
+        let keep = get("keepaspectratio").is_some();
+        match (tw, th) {
+            (Some(tw), Some(th)) => {
+                if keep {
+                    let rw = f64::from(tw.0) / f64::from(nw.0.max(1));
+                    let rh = f64::from(th.0) / f64::from(nh.0.max(1));
+                    let r = rw.min(rh);
+                    w = Scaled((f64::from(nw.0) * r).round() as i32);
+                    h = Scaled((f64::from(nh.0) * r).round() as i32);
+                } else {
+                    w = tw;
+                    h = th;
+                }
+            }
+            (Some(tw), None) => {
+                h = Scaled((i64::from(nh.0) * i64::from(tw.0) / i64::from(nw.0.max(1))) as i32);
+                w = tw;
+            }
+            (None, Some(th)) => {
+                w = Scaled((i64::from(nw.0) * i64::from(th.0) / i64::from(nh.0.max(1))) as i32);
+                h = th;
+            }
+            (None, None) => {}
+        }
+        if get("angle").is_some() {
+            self.warn_once(
+                "angle",
+                "`angle` in `\\includegraphics` is not supported yet; the image is not rotated"
+                    .into(),
+            );
+        }
+        self.push_node(LNode::Image(Box::new(ImageNode {
+            image: idx,
+            width: w,
+            height: h,
+            depth: Scaled::ZERO,
+        })));
+        self.push_item(HItem::Sf(1000));
+    }
+
+    /// Boxes (§5.2).
+    pub(crate) fn box_node(&mut self, kind: &BoxKind, body: &[Node]) {
+        match kind {
+            BoxKind::Make { width, pos } => {
+                let list = self.hlist_of(body);
+                let b = match width {
+                    Some(w) => {
+                        let w = self.dimen_of(&w.0);
+                        let fil = Glue::fil();
+                        let l = match pos {
+                            'l' => {
+                                let mut l = list;
+                                l.push(LNode::glue(fil));
+                                l
+                            }
+                            'r' => {
+                                let mut l = vec![LNode::glue(fil)];
+                                l.extend(list);
+                                l
+                            }
+                            's' => list,
+                            _ => {
+                                let mut l = vec![LNode::glue(fil)];
+                                l.extend(list);
+                                l.push(LNode::glue(fil));
+                                l
+                            }
+                        };
+                        hbox_to(l, w)
+                    }
+                    None => hbox_nat(list),
+                };
+                self.push_node(b.into_hlist());
+                self.push_item(HItem::Sf(1000));
+            }
+            BoxKind::Frame | BoxKind::Color { .. } => {
+                let frame = !matches!(kind, BoxKind::Color { frame: false });
+                let inner = self.hbox_of(body);
+                let sep = self.register("fboxsep").map_or(Scaled::pt(3), |g| g.width);
+                let rule = if frame {
+                    self.register("fboxrule")
+                        .map_or(class::pt("0.4"), |g| g.width)
+                } else {
+                    Scaled::ZERO
+                };
+                let b = framed(inner, sep, rule);
+                self.push_node(b.into_hlist());
+                self.push_item(HItem::Sf(1000));
+            }
+            BoxKind::Raise(d) => {
+                let d = self.dimen_of(&d.0);
+                let mut b = self.hbox_of(body);
+                b.shift = -d;
+                let mut outer = hbox_nat(vec![b.into_hlist()]);
+                outer.height = (outer.height + d).max(Scaled::ZERO);
+                self.push_node(outer.into_hlist());
+            }
+            BoxKind::Par {
+                width,
+                pos,
+                minipage,
+            } => {
+                let w = self.dimen_of(&width.0);
+                let list = self.vlist_of(body, w, *minipage);
+                let mut b = vbox_nat(list);
+                b.width = w;
+                let b = align_vbox(b, *pos);
+                self.push_node(b);
+                self.push_item(HItem::Sf(1000));
+            }
+            BoxKind::Scale(x, _) => {
+                self.push_state();
+                let s = self.size_sp();
+                self.st_mut().size_sp = Some(Scaled(s).xn_over_d(*x, 1000).0);
+                let b = self.hbox_of(body);
+                self.pop_state();
+                self.push_node(b.into_hlist());
+            }
+            BoxKind::Rotate => {
+                let b = self.hbox_of(body);
+                self.push_node(b.into_hlist());
+            }
+        }
+    }
+
+    /// `\url`: typewriter text with break points after `/` and `.`.
+    pub(crate) fn url(&mut self, u: &str) {
+        self.push_state();
+        self.st_mut().family = crate::tree::Family::Mono;
+        self.st_mut().series = crate::tree::Series::Medium;
+        self.st_mut().shape = crate::tree::Shape::Upright;
+        let f = self.font();
+        let chars: Vec<char> = u.chars().collect();
+        for (i, &c) in chars.iter().enumerate() {
+            if c.is_ascii() && !c.is_ascii_whitespace() {
+                if self.fonts.get(f).has_char(c as u16) {
+                    self.push_item(HItem::Char(f, c as u16));
+                }
+            } else {
+                self.text(&c.to_string());
+            }
+            if matches!(c, '/' | '.' | '-') && i + 1 < chars.len() {
+                self.push_node(LNode::Penalty(100));
+            }
+        }
+        self.pop_state();
+    }
+
+    /// Inline verbatim (`\verb`).
+    pub(crate) fn verb(&mut self, t: &str) {
+        self.push_state();
+        self.st_mut().family = crate::tree::Family::Mono;
+        self.st_mut().series = crate::tree::Series::Medium;
+        self.st_mut().shape = crate::tree::Shape::Upright;
+        let f = self.font();
+        for c in t.chars() {
+            if c == ' ' {
+                self.push_item(HItem::CtrlSpace(f));
+            } else if c.is_ascii() {
+                if self.fonts.get(f).has_char(c as u16) {
+                    // no ligatures in verbatim: each char separately
+                    if let Some(g) = glyph(&self.fonts, f, c as u16) {
+                        self.push_node(LNode::Glyph(g));
+                    }
+                }
+            } else {
+                self.text(&c.to_string());
+            }
+        }
+        self.pop_state();
+    }
+
+    /// `\rule[raise]{w}{h}`.
+    pub(crate) fn rule(&mut self, raise: Option<&str>, w: &str, h: &str) {
+        let r = raise.map_or(Scaled::ZERO, |r| self.dimen_of(r));
+        let w = self.dimen_of(w);
+        let h = self.dimen_of(h);
+        self.push_node(LNode::Rule(Rule {
+            width: Some(w),
+            height: Some(h + r),
+            depth: Some(-r),
+        }));
+        self.push_item(HItem::Sf(1000));
+    }
+}
+
+/// An `\fbox`-style frame around `inner`.
+pub fn framed(inner: BoxNode, sep: Scaled, rule: Scaled) -> BoxNode {
+    let w = inner.width + sep.mul_int(2);
+    let h = inner.height + sep;
+    let d = inner.depth + sep;
+    let mid = hbox_to(
+        vec![
+            LNode::kern(sep),
+            inner.into_hlist(),
+            LNode::glue(Glue::fil()),
+        ],
+        w,
+    );
+    let mut col = vec![
+        LNode::Rule(Rule {
+            width: None,
+            height: Some(rule),
+            depth: Some(Scaled::ZERO),
+        }),
+        LNode::kern(sep),
+    ];
+    let mut midv = mid;
+    let inner_h = midv.height;
+    let _ = inner_h;
+    midv.shift = Scaled::ZERO;
+    col.push(midv.into_hlist());
+    col.push(LNode::kern(sep));
+    col.push(LNode::Rule(Rule {
+        width: None,
+        height: Some(rule),
+        depth: Some(Scaled::ZERO),
+    }));
+    let mut v = vbox_nat(col);
+    // put the baseline of the content on the baseline: depth = d + rule
+    let total = v.height + v.depth;
+    v.depth = d + rule;
+    v.height = total - v.depth;
+    let _ = h;
+    let side = |hh: Scaled, dd: Scaled| {
+        LNode::Rule(Rule {
+            width: Some(rule),
+            height: Some(hh),
+            depth: Some(dd),
+        })
+    };
+    let (vh, vd) = (v.height, v.depth);
+    hbox_nat(vec![side(vh, vd), v.into_vlist(), side(vh, vd)])
+}
+
+/// Aligns a vbox for `\parbox[pos]`: `t` = first baseline, `b` = last, `c` = centred
+/// on the math axis (approximated by the box centre).
+pub fn align_vbox(mut b: BoxNode, pos: char) -> LNode {
+    let total = b.height + b.depth;
+    match pos {
+        't' => {
+            // baseline of the first line: height of the first box
+            let first = b
+                .list
+                .iter()
+                .find_map(|n| match n {
+                    LNode::HList(x) | LNode::VList(x) => Some(x.height),
+                    _ => None,
+                })
+                .unwrap_or(Scaled::ZERO);
+            b.height = first;
+            b.depth = total - first;
+        }
+        'b' => {}
+        _ => {
+            let axis = Scaled::from_decimal(2, "5");
+            b.height = total.div_int(2) + axis;
+            b.depth = total - b.height;
+        }
+    }
+    b.into_vlist()
+}
+
+trait FilBoth {
+    fn fil_both(self) -> Glue;
+}
+
+impl FilBoth for Glue {
+    fn fil_both(self) -> Glue {
+        Glue {
+            width: Scaled::ZERO,
+            stretch: Scaled::pt(1),
+            stretch_order: Order::Fil,
+            shrink: Scaled::pt(1),
+            shrink_order: Order::Fil,
+        }
+    }
+}

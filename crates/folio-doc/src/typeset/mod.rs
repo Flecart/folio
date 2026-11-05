@@ -1,0 +1,1104 @@
+//! Layout of the document tree (SPEC §6): fonts, paragraphs, vertical material,
+//! lists, tables, floats and pages.
+//!
+//! The [`Engine`] walks the [`Document`] once per §7 iteration. It keeps a stack of
+//! group-scoped [`State`]s (font axes, paragraph alignment, lengths, language) and a
+//! stack of contexts: the main vertical list, inner vertical boxes (minipage, float
+//! bodies, footnote texts) and horizontal boxes (`\mbox`). Paragraphs collect
+//! horizontal items and are broken with Knuth–Plass when they end; the main vertical
+//! list then goes through the page builder with the float placement of
+//! `spec/floats.md` ([`pages`]).
+
+mod blocks;
+mod inline;
+pub mod pages;
+mod table;
+
+use crate::class::{self, Geometry};
+use crate::dims::{self, LengthEnv};
+use crate::encoding::Encoding;
+use crate::nfss::Nfss;
+use crate::tree::{Document, Family, FontDecl, Node, ParDecl, Series, Shape, Size};
+use folio_diag::{codes, Diagnostic};
+use folio_layout::{
+    hpack, vpack, BoxNode, FileResolver, FontId, FontSize, FontStore, Glue, GlueKind, Hyphenator,
+    LcCodes, Node as LNode, NodeList, PackParams, PackSpec, Patterns, Scaled, Whatsit,
+};
+use folio_syntax::Ast;
+use std::collections::BTreeMap;
+
+pub use inline::HItem;
+
+/// Page-dependent values from the previous iteration (§7): anchor/label → page string.
+pub type PageRefs = BTreeMap<String, String>;
+
+/// Options of a layout run.
+#[derive(Clone, Debug, Default)]
+pub struct LayoutOptions {
+    /// Directory of the main file (images are looked up relative to it).
+    pub base_dir: std::path::PathBuf,
+}
+
+/// The group-scoped typesetting state.
+#[derive(Clone, Debug)]
+pub struct State {
+    pub(crate) family: Family,
+    pub(crate) series: Series,
+    pub(crate) shape: Shape,
+    pub(crate) size: Size,
+    /// Explicit size in sp (from `\fontsize` or scaling), overrides `size`.
+    pub(crate) size_sp: Option<i32>,
+    pub(crate) align: ParDecl,
+    pub(crate) lengths: BTreeMap<String, Glue>,
+    pub(crate) lang: u8,
+    pub(crate) lang_name: String,
+    /// Inside math-like text (`\textsuperscript`): no hyphenation discretionaries.
+    pub(crate) hbox_mode: bool,
+    /// `\sloppy` (as `\@arrayparboxrestore` sets in every parbox, minipage, float and
+    /// footnote): `\tolerance` 9999 and `\emergencystretch` 3em.
+    pub(crate) sloppy: Option<Scaled>,
+}
+
+/// A vertical list under construction (with `\prevdepth`).
+#[derive(Debug, Default)]
+pub struct VList {
+    pub(crate) items: Vec<VItem>,
+    pub(crate) prev_depth: Option<Scaled>,
+}
+
+/// An item of a vertical list: a layout node, or (main list only) a float or a page
+/// control marker.
+#[derive(Debug)]
+pub enum VItem {
+    /// A layout node.
+    N(LNode),
+    /// A float (index into the engine's float table).
+    Float(usize),
+    /// `\clearpage` (0), `\cleardoublepage` (1: a blank page in the current page
+    /// style if the next page would be even), or 2: `\clearpage` plus an unconditional
+    /// blank page in the `empty` style (`\@endpart` in two-sided books).
+    Clear(u8),
+    /// `\newgeometry` / `\restoregeometry`: the new geometry.
+    Geometry(Box<Geometry>),
+}
+
+/// A typeset float waiting for placement.
+#[derive(Debug, Clone)]
+pub struct FloatBox {
+    /// Kind (floats of one kind keep their order).
+    pub kind: u8,
+    /// The box (width `\textwidth`).
+    pub vbox: BoxNode,
+    /// Placement flags.
+    pub h: bool,
+    /// `t`
+    pub t: bool,
+    /// `b`
+    pub b: bool,
+    /// `p`
+    pub p: bool,
+    /// `!`
+    pub bang: bool,
+}
+
+#[derive(Debug)]
+enum CtxKind {
+    Main,
+    VBox,
+    HBox,
+}
+
+#[derive(Debug)]
+struct Ctx {
+    kind: CtxKind,
+    v: VList,
+    par: Option<inline::Par>,
+    /// `\linewidth`
+    width: Scaled,
+    /// `\@totalleftmargin`
+    left: Scaled,
+    /// footnotes collected in a minipage
+    mp_footnotes: Vec<NodeList>,
+    /// `\@nobreak` after a heading
+    nobreak: bool,
+    /// `@endpe`: the paragraph after an environment is not indented unless a blank
+    /// line intervenes
+    endpe: bool,
+    /// a run-in heading waiting for its paragraph
+    runin: Option<Vec<HItem>>,
+    /// list nesting: pending item label for the next paragraph
+    label: Option<LNode>,
+    /// list depth (for parameters)
+    list_depth: u8,
+    /// the first paragraph after a heading or label gets no indentation
+    no_indent_next: bool,
+    /// clubpenalty 10000 for the next paragraph (after a heading)
+    club_next: bool,
+}
+
+impl Ctx {
+    fn new(kind: CtxKind, width: Scaled, left: Scaled) -> Ctx {
+        Ctx {
+            kind,
+            v: VList::default(),
+            par: None,
+            width,
+            left,
+            mp_footnotes: Vec::new(),
+            nobreak: false,
+            endpe: false,
+            runin: None,
+            label: None,
+            list_depth: 0,
+            no_indent_next: false,
+            club_next: false,
+        }
+    }
+}
+
+/// The result of one layout iteration.
+#[derive(Debug)]
+pub struct Laid {
+    /// Pages ready for the PDF writer.
+    pub pages: Vec<folio_layout::PageBox>,
+    /// Page of every anchor and label seen.
+    pub refs: PageRefs,
+    /// Fonts used.
+    pub fonts: FontStore,
+    /// Images used.
+    pub images: folio_pdf::ImageStore,
+    /// Bookmarks.
+    pub outlines: Vec<folio_pdf::Outline>,
+    /// Diagnostics of the layout stage.
+    pub diags: Vec<Diagnostic>,
+}
+
+/// The layout engine.
+pub struct Engine<'a> {
+    pub(crate) doc: &'a Document,
+    pub(crate) ast: &'a Ast,
+    pub(crate) resolver: &'a dyn FileResolver,
+    pub(crate) opts: LayoutOptions,
+    pub(crate) refs: &'a PageRefs,
+    pub(crate) fonts: FontStore,
+    nfss: Nfss,
+    font_cache: BTreeMap<(String, String, String, String, i32), Option<FontId>>,
+    raw_cache: BTreeMap<(String, i32), Option<FontId>>,
+    pub(crate) hyph: Hyphenator,
+    langs: BTreeMap<String, u8>,
+    pub(crate) images: folio_pdf::ImageStore,
+    image_cache: BTreeMap<String, Option<(usize, Scaled, Scaled)>>,
+    pub(crate) diags: Vec<Diagnostic>,
+    warned: std::collections::BTreeSet<String>,
+    stack: Vec<State>,
+    ctx: Vec<Ctx>,
+    pub(crate) floats: Vec<FloatBox>,
+    pub(crate) geom: Geometry,
+    pub(crate) base_geom: Geometry,
+    pub(crate) enc: Encoding,
+    pub(crate) math: crate::math::MathCtx,
+    pub(crate) par_override: Option<blocks::ParOverride>,
+    pub(crate) icr_pending: bool,
+    pub(crate) cur_left_mark: String,
+    pub(crate) pending_vspace: Vec<Glue>,
+    pub(crate) leader_box: Option<(FontId, Scaled, Scaled)>,
+    pub(crate) pending_parfill: Option<Glue>,
+    pub(crate) pending_floats: Vec<usize>,
+    pub(crate) resume_after_display: bool,
+    pub(crate) clear_single: bool,
+}
+
+impl std::fmt::Debug for Engine<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine").finish_non_exhaustive()
+    }
+}
+
+struct Env<'e, 'a> {
+    e: &'e Engine<'a>,
+    em: Scaled,
+    ex: Scaled,
+}
+
+impl LengthEnv for Env<'_, '_> {
+    fn register(&self, name: &str) -> Option<Glue> {
+        self.e.register(name)
+    }
+    fn em(&self) -> Scaled {
+        self.em
+    }
+    fn ex(&self) -> Scaled {
+        self.ex
+    }
+}
+
+pub(crate) fn quiet() -> PackParams {
+    PackParams {
+        badness: 10_000,
+        fuzz: Scaled::MAX_DIMEN,
+        overfull_rule: Scaled::ZERO,
+    }
+}
+
+pub(crate) fn hbox_nat(list: NodeList) -> BoxNode {
+    hpack(list, PackSpec::Natural, &quiet()).node
+}
+
+pub(crate) fn hbox_to(list: NodeList, w: Scaled) -> BoxNode {
+    hpack(list, PackSpec::Exactly(w), &quiet()).node
+}
+
+pub(crate) fn vbox_nat(list: NodeList) -> BoxNode {
+    vpack(list, PackSpec::Natural, Scaled::MAX_DIMEN, &quiet()).node
+}
+
+impl<'a> Engine<'a> {
+    /// A new engine for one layout iteration.
+    pub fn new(
+        doc: &'a Document,
+        ast: &'a Ast,
+        resolver: &'a dyn FileResolver,
+        opts: LayoutOptions,
+        refs: &'a PageRefs,
+    ) -> Engine<'a> {
+        let enc = if doc.settings.encoding == "T1" {
+            Encoding::T1
+        } else {
+            Encoding::OT1
+        };
+        let base = class::class_geometry(&doc.class);
+        let mut e = Engine {
+            doc,
+            ast,
+            resolver,
+            opts,
+            refs,
+            fonts: FontStore::new(),
+            nfss: Nfss::new(),
+            font_cache: BTreeMap::new(),
+            raw_cache: BTreeMap::new(),
+            hyph: Hyphenator::new(LcCodes::ascii()),
+            langs: BTreeMap::new(),
+            images: folio_pdf::ImageStore::new(),
+            image_cache: BTreeMap::new(),
+            diags: Vec::new(),
+            warned: std::collections::BTreeSet::new(),
+            stack: vec![State {
+                family: Family::Roman,
+                series: Series::Medium,
+                shape: Shape::Upright,
+                size: Size::Normal,
+                size_sp: None,
+                align: ParDecl::Justified,
+                lengths: BTreeMap::new(),
+                lang: 0,
+                lang_name: "english".into(),
+                hbox_mode: false,
+                sloppy: None,
+            }],
+            ctx: Vec::new(),
+            floats: Vec::new(),
+            geom: base.clone(),
+            base_geom: base,
+            enc,
+            math: crate::math::MathCtx::default(),
+            par_override: None,
+            icr_pending: false,
+            cur_left_mark: String::new(),
+            pending_vspace: Vec::new(),
+            leader_box: None,
+            pending_parfill: None,
+            pending_floats: Vec::new(),
+            resume_after_display: false,
+            clear_single: false,
+        };
+        let mut lc = LcCodes::ascii();
+        for (c, ch, up) in crate::encoding::lc_entries(enc) {
+            lc.set(c, ch, up);
+        }
+        e.hyph.lc_codes = lc;
+        // geometry package
+        let gopts = doc.settings.geometry.clone();
+        if !gopts.is_empty() || doc.settings.packages.contains_key("geometry") {
+            let g = e.apply_geometry(&gopts);
+            e.geom = g.clone();
+            e.base_geom = g;
+        }
+        e.init_lengths();
+        let lang = doc.settings.language.clone();
+        e.set_language(&lang);
+        e
+    }
+
+    fn apply_geometry(&mut self, opts: &[(String, String)]) -> Geometry {
+        let base = class::class_geometry(&self.doc.class);
+        let mut parsed = Vec::new();
+        for (k, v) in opts {
+            parsed.push((k.clone(), v.clone()));
+        }
+        let ev = |s: &str| -> Option<Scaled> {
+            let s = s.trim();
+            Scaled::parse(s).or_else(|| s.parse::<f64>().ok().map(|_| Scaled::ZERO))
+        };
+        class::apply_geometry(&base, &parsed, self.doc.class.twoside, &ev)
+    }
+
+    fn init_lengths(&mut self) {
+        let size = self.doc.class.size;
+        let mut l = BTreeMap::new();
+        let em = |n: i32| Scaled::pt(10).xn_over_d(n, 1000);
+        let _ = em;
+        l.insert(
+            "parindent".into(),
+            Glue::fixed(class::par_indent(size, self.doc.class.twocolumn)),
+        );
+        l.insert(
+            "parskip".into(),
+            Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::ZERO),
+        );
+        if self.doc.settings.parskip {
+            l.insert("parindent".into(), Glue::fixed(Scaled::ZERO));
+            // parskip.sty: .5\baselineskip plus 2pt
+            let (_, b) = class::size_table(size)[Size::Normal.index()];
+            l.insert(
+                "parskip".into(),
+                Glue::new(b.div_int(2), Scaled::pt(2), Scaled::ZERO),
+            );
+        }
+        l.insert("tabcolsep".into(), Glue::fixed(Scaled::pt(6)));
+        l.insert("arraycolsep".into(), Glue::fixed(Scaled::pt(5)));
+        l.insert("arrayrulewidth".into(), Glue::fixed(class::pt("0.4")));
+        l.insert("doublerulesep".into(), Glue::fixed(Scaled::pt(2)));
+        l.insert("fboxsep".into(), Glue::fixed(Scaled::pt(3)));
+        l.insert("fboxrule".into(), Glue::fixed(class::pt("0.4")));
+        l.insert("columnsep".into(), Glue::fixed(Scaled::pt(10)));
+        l.insert("labelsep".into(), Glue::fixed(Scaled::pt(5)));
+        l.insert("unitlength".into(), Glue::fixed(Scaled::pt(1)));
+        l.insert("fill".into(), Glue::fill());
+        l.insert("stretch".into(), Glue::fill());
+        l.insert("z@".into(), Glue::fixed(Scaled::ZERO));
+        l.insert("p@".into(), Glue::fixed(Scaled::pt(1)));
+        l.insert("abovecaptionskip".into(), Glue::fixed(Scaled::pt(10)));
+        l.insert("belowcaptionskip".into(), Glue::fixed(Scaled::ZERO));
+        l.insert(
+            "smallskipamount".into(),
+            Glue::new(Scaled::pt(3), Scaled::pt(1), Scaled::pt(1)),
+        );
+        l.insert(
+            "medskipamount".into(),
+            Glue::new(Scaled::pt(6), Scaled::pt(2), Scaled::pt(2)),
+        );
+        l.insert(
+            "bigskipamount".into(),
+            Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)),
+        );
+        l.insert("extrarowheight".into(), Glue::fixed(Scaled::ZERO));
+        self.stack[0].lengths = l;
+        // preamble \setlength values
+        let doc = self.doc;
+        for (name, value, add) in &doc.settings.lengths {
+            self.set_length(name, &value.0, *add);
+        }
+    }
+
+    pub(crate) fn st(&self) -> &State {
+        // the stack always has the document-level state at the bottom
+        self.stack.last().unwrap_or(&self.stack[0])
+    }
+
+    pub(crate) fn st_mut(&mut self) -> &mut State {
+        let n = self.stack.len() - 1;
+        &mut self.stack[n]
+    }
+
+    pub(crate) fn push_state(&mut self) {
+        let s = self.st().clone();
+        self.stack.push(s);
+    }
+
+    pub(crate) fn pop_state(&mut self) {
+        if self.stack.len() > 1 {
+            let old_lang = self.st().lang;
+            self.stack.pop();
+            if self.st().lang != old_lang {
+                let l = self.st().lang;
+                self.push_language_whatsit(l);
+            }
+        }
+    }
+
+    pub(crate) fn warn_once(&mut self, key: &str, msg: String) {
+        if self.warned.insert(key.to_string()) {
+            self.diags
+                .push(Diagnostic::new(codes::DOC_UNSUPPORTED, msg));
+        }
+    }
+
+    // ------------------------------------------------------------ fonts
+
+    /// The current text size in sp.
+    pub(crate) fn size_sp(&self) -> i32 {
+        self.st()
+            .size_sp
+            .unwrap_or_else(|| class::font_size(self.doc.class.size, self.st().size).0)
+    }
+
+    /// The `\baselineskip` of the current size.
+    pub(crate) fn baselineskip(&self) -> Glue {
+        if let Some(g) = self.st().lengths.get("baselineskip") {
+            return *g;
+        }
+        let (_, b) = class::size_table(self.doc.class.size)[self.st().size.index()];
+        let stretch = self
+            .doc
+            .settings
+            .names
+            .get("baselinestretch")
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .unwrap_or(1.0);
+        let b = if (stretch - 1.0).abs() > 1e-9 {
+            Scaled((f64::from(b.0) * stretch).round() as i32)
+        } else {
+            b
+        };
+        Glue::fixed(b)
+    }
+
+    fn family_name(&self, fam: Family) -> &'static str {
+        let lm = self.doc.settings.lmodern;
+        match (self.enc, fam, lm) {
+            (Encoding::T1, Family::Roman, true) => "lmr",
+            (Encoding::T1, Family::Sans, true) => "lmss",
+            (Encoding::T1, Family::Mono, true) => "lmtt",
+            (_, Family::Roman, _) => "cmr",
+            (_, Family::Sans, _) => "cmss",
+            (_, Family::Mono, _) => "cmtt",
+        }
+    }
+
+    fn series_name(s: Series) -> &'static str {
+        match s {
+            Series::Medium => "m",
+            Series::Bold => "bx",
+        }
+    }
+
+    fn shape_name(s: Shape) -> &'static str {
+        match s {
+            Shape::Upright => "n",
+            Shape::Italic => "it",
+            Shape::Slanted => "sl",
+            Shape::SmallCaps => "sc",
+        }
+    }
+
+    /// Selects a font through NFSS.
+    pub(crate) fn nfss_font(
+        &mut self,
+        enc: &str,
+        fam: &str,
+        series: &str,
+        shape: &str,
+        size: i32,
+    ) -> Option<FontId> {
+        let key = (
+            enc.to_string(),
+            fam.to_string(),
+            series.to_string(),
+            shape.to_string(),
+            size,
+        );
+        if let Some(r) = self.font_cache.get(&key) {
+            return *r;
+        }
+        let res = self
+            .nfss
+            .resolve(self.resolver, enc, fam, series, shape, size);
+        let id = res.and_then(|r| {
+            let id = self.raw_font(&r.tfm, r.size)?;
+            self.fonts.get_mut(id).hyphen_char = r.hyphen_char;
+            Some(id)
+        });
+        if id.is_none() {
+            let k = format!("font:{enc}/{fam}/{series}/{shape}");
+            if self.warned.insert(k) {
+                self.diags.push(Diagnostic::new(
+                    codes::DOC_FONT,
+                    format!(
+                        "no font for {enc}/{fam}/{series}/{shape} at {}",
+                        Scaled(size)
+                    ),
+                ));
+            }
+        }
+        self.font_cache.insert(key, id);
+        id
+    }
+
+    /// Loads a TFM by name at `size` sp.
+    pub(crate) fn raw_font(&mut self, tfm: &str, size: i32) -> Option<FontId> {
+        let key = (tfm.to_string(), size);
+        if let Some(r) = self.raw_cache.get(&key) {
+            return *r;
+        }
+        let id = self
+            .fonts
+            .load(self.resolver, tfm, FontSize::At(Scaled(size)))
+            .ok();
+        self.raw_cache.insert(key, id);
+        id
+    }
+
+    /// The current text font.
+    pub(crate) fn font(&mut self) -> FontId {
+        let st = self.st().clone();
+        let size = self.size_sp();
+        let enc = if self.enc == Encoding::T1 {
+            "T1"
+        } else {
+            "OT1"
+        };
+        let fam = self.family_name(st.family);
+        if let Some(id) = self.nfss_font(
+            enc,
+            fam,
+            Self::series_name(st.series),
+            Self::shape_name(st.shape),
+            size,
+        ) {
+            return id;
+        }
+        // last resort: cmr10
+        self.raw_font("cmr10", size)
+            .or_else(|| self.raw_font("cmr10", Scaled::pt(10).0))
+            .unwrap_or(FontId(0))
+    }
+
+    /// The TS1 (textcomp) font matching the current font.
+    pub(crate) fn ts1_font(&mut self) -> Option<FontId> {
+        let st = self.st().clone();
+        let size = self.size_sp();
+        let fam = if self.doc.settings.lmodern {
+            match st.family {
+                Family::Roman => "lmr",
+                Family::Sans => "lmss",
+                Family::Mono => "lmtt",
+            }
+        } else {
+            match st.family {
+                Family::Roman => "cmr",
+                Family::Sans => "cmss",
+                Family::Mono => "cmtt",
+            }
+        };
+        self.nfss_font(
+            "TS1",
+            fam,
+            Self::series_name(st.series),
+            Self::shape_name(st.shape),
+            size,
+        )
+    }
+
+    /// A math symbol font (`cmsy`, `cmmi`, ...) at the current size.
+    pub(crate) fn symbol_font(&mut self, name: &str) -> Option<FontId> {
+        let size = self.size_sp();
+        let bold = self.st().series == Series::Bold;
+        let (tfm, sz) = match name {
+            "cmsy" => (if bold { "cmbsy10" } else { "cmsy10" }, size),
+            "cmmi" => (if bold { "cmmib10" } else { "cmmi10" }, size),
+            "cmex" => ("cmex10", size),
+            "msam" => ("msam10", size),
+            "msbm" => ("msbm10", size),
+            _ => ("cmr10", size),
+        };
+        // the design sizes below 10pt exist for cmsy/cmmi
+        let tfm = match (tfm, sz) {
+            ("cmsy10", s) if s <= Scaled::pt(5).0 => "cmsy5".to_string(),
+            ("cmsy10", s) if s <= Scaled::pt(7).0 => "cmsy7".to_string(),
+            ("cmmi10", s) if s <= Scaled::pt(5).0 => "cmmi5".to_string(),
+            ("cmmi10", s) if s <= Scaled::pt(7).0 => "cmmi7".to_string(),
+            (t, _) => t.to_string(),
+        };
+        self.raw_font(&tfm, sz)
+    }
+
+    pub(crate) fn em_cached(&self) -> Scaled {
+        Scaled(self.size_sp())
+    }
+
+    pub(crate) fn em(&mut self) -> Scaled {
+        let f = self.font();
+        self.fonts.get(f).quad()
+    }
+
+    pub(crate) fn ex(&mut self) -> Scaled {
+        let f = self.font();
+        self.fonts.get(f).x_height()
+    }
+
+    // ------------------------------------------------------------ lengths
+
+    pub(crate) fn register(&self, name: &str) -> Option<Glue> {
+        if let Some(g) = self.st().lengths.get(name) {
+            return Some(*g);
+        }
+        let ctx = self.ctx.last();
+        let g = &self.geom;
+        let v = match name {
+            "textwidth" => g.text_width,
+            "linewidth" | "hsize" | "columnwidth" => ctx.map_or(g.text_width, |c| c.width),
+            "textheight" | "vsize" => g.text_height,
+            "paperwidth" => g.paper_width,
+            "paperheight" => g.paper_height,
+            "headheight" => g.head_height,
+            "headsep" => g.head_sep,
+            "footskip" => g.foot_skip,
+            "baselineskip" => self.baselineskip().width,
+            "normalbaselineskip" => self.baselineskip().width,
+            "leftmargin" | "leftmargini" => self.em_cached().xn_over_d(25, 10),
+            "parindent" => class::par_indent(self.doc.class.size, false),
+            "topmargin" => g.top - Scaled::parse("1in").unwrap_or_default(),
+            "oddsidemargin" => g.odd_left - Scaled::parse("1in").unwrap_or_default(),
+            "evensidemargin" => g.even_left - Scaled::parse("1in").unwrap_or_default(),
+            "marginparwidth" => Scaled::pt(57),
+            "marginparsep" => Scaled::pt(11),
+            "footnotesep" => class::footnote_sep(self.doc.class.size),
+            "jot" => Scaled::pt(3),
+            "maxdimen" => Scaled::MAX_DIMEN,
+            "@pnumwidth" => class::pt("1.55").xn_over_d(self.em_cached().0, 65536),
+            _ => return None,
+        };
+        Some(Glue::fixed(v))
+    }
+
+    /// Evaluates a length expression in the current state.
+    pub(crate) fn glue_of(&mut self, s: &str) -> Glue {
+        let f = self.font();
+        let (em, ex) = (self.fonts.get(f).quad(), self.fonts.get(f).x_height());
+        let env = Env { e: self, em, ex };
+        match dims::eval_glue(s, &env) {
+            Some(g) => g,
+            None => {
+                if !s.trim().is_empty() {
+                    let k = format!("len:{s}");
+                    let msg = format!("cannot evaluate the length `{s}`; using 0pt");
+                    self.warn_once(&k, msg);
+                }
+                Glue::ZERO
+            }
+        }
+    }
+
+    pub(crate) fn dimen_of(&mut self, s: &str) -> Scaled {
+        self.glue_of(s).width
+    }
+
+    /// The `\sloppy` part of `\@arrayparboxrestore`.
+    pub(crate) fn parbox_restore(&mut self) {
+        let em = self.em();
+        self.st_mut().sloppy = Some(em.mul_int(3));
+        self.st_mut().lengths.remove("leftskip");
+        self.st_mut().lengths.remove("rightskip");
+    }
+
+    pub(crate) fn set_length(&mut self, name: &str, value: &str, add: bool) {
+        if name == "@sloppy" {
+            if value.trim() == "1" {
+                let em = self.em();
+                self.st_mut().sloppy = Some(em.mul_int(3));
+            } else {
+                self.st_mut().sloppy = None;
+            }
+            return;
+        }
+        let mut g = self.glue_of(value);
+        let name = name.trim_start_matches('\\').to_string();
+        match name.as_str() {
+            "textwidth" | "textheight" | "oddsidemargin" | "evensidemargin" | "topmargin"
+            | "headheight" | "headsep" | "footskip" => {
+                let cur = self.register(&name).map_or(Scaled::ZERO, |x| x.width);
+                let v = if add { cur + g.width } else { g.width };
+                let inch = Scaled::parse("1in").unwrap_or_default();
+                match name.as_str() {
+                    "textwidth" => self.geom.text_width = v,
+                    "textheight" => self.geom.text_height = v,
+                    "oddsidemargin" => self.geom.odd_left = inch + v,
+                    "evensidemargin" => self.geom.even_left = inch + v,
+                    "topmargin" => self.geom.top = inch + v,
+                    "headheight" => self.geom.head_height = v,
+                    "headsep" => self.geom.head_sep = v,
+                    _ => self.geom.foot_skip = v,
+                }
+                if self.ctx.is_empty() {
+                    self.base_geom = self.geom.clone();
+                }
+                return;
+            }
+            _ => {}
+        }
+        if add {
+            if let Some(cur) = self.register(&name) {
+                g.width += cur.width;
+                g.stretch += cur.stretch;
+                g.shrink += cur.shrink;
+            }
+        }
+        self.st_mut().lengths.insert(name, g);
+    }
+
+    // ------------------------------------------------------------ language
+
+    pub(crate) fn set_language(&mut self, name: &str) {
+        let lang = self.language_number(name);
+        let st = self.st_mut();
+        st.lang = lang;
+        st.lang_name = name.to_string();
+    }
+
+    fn language_number(&mut self, name: &str) -> u8 {
+        let canonical = match name {
+            "english" | "american" | "USenglish" | "british" | "UKenglish" | "" => "english",
+            "ngerman" | "german" | "naustrian" | "austrian" => "ngerman",
+            "french" | "francais" => "french",
+            "italian" => "italian",
+            "spanish" => "spanish",
+            other => other,
+        };
+        if let Some(&n) = self.langs.get(canonical) {
+            return n;
+        }
+        let n = self.langs.len() as u8;
+        let file = match canonical {
+            "english" => "hyphen.tex",
+            "ngerman" => "hyph-de-1996.tex",
+            "french" => "hyph-fr.tex",
+            "italian" => "hyph-it.tex",
+            "spanish" => "hyph-es.tex",
+            _ => "hyphen.tex",
+        };
+        match Patterns::load(self.resolver, file) {
+            Ok(p) => self.hyph.add_language(n, p),
+            Err(_) => {
+                self.warn_once(
+                    &format!("hyph:{file}"),
+                    format!("hyphenation patterns `{file}` not found"),
+                );
+            }
+        }
+        self.langs.insert(canonical.to_string(), n);
+        n
+    }
+
+    pub(crate) fn hyphen_mins(&self) -> (u8, u8) {
+        match self.st().lang_name.as_str() {
+            "ngerman" | "german" => (2, 2),
+            "french" => (2, 3),
+            _ => (2, 3),
+        }
+    }
+
+    fn push_language_whatsit(&mut self, lang: u8) {
+        let (l, r) = self.hyphen_mins();
+        if let Some(p) = self.cur_par() {
+            p.items
+                .push(HItem::Node(LNode::Whatsit(Box::new(Whatsit::Language {
+                    lang,
+                    left_min: l,
+                    right_min: r,
+                }))));
+        }
+    }
+
+    // ------------------------------------------------------------ contexts
+
+    fn ctx(&mut self) -> &mut Ctx {
+        let n = self.ctx.len() - 1;
+        &mut self.ctx[n]
+    }
+
+    pub(crate) fn cur_par(&mut self) -> Option<&mut inline::Par> {
+        self.ctx.last_mut().and_then(|c| c.par.as_mut())
+    }
+
+    pub(crate) fn in_hbox(&self) -> bool {
+        matches!(self.ctx.last().map(|c| &c.kind), Some(CtxKind::HBox))
+    }
+
+    pub(crate) fn line_width(&self) -> Scaled {
+        self.ctx.last().map_or(self.geom.text_width, |c| c.width)
+    }
+
+    pub(crate) fn left_margin(&self) -> Scaled {
+        self.ctx.last().map_or(Scaled::ZERO, |c| c.left)
+    }
+
+    /// Appends a vertical node to the current vertical list.
+    pub(crate) fn vpush(&mut self, n: LNode) {
+        let c = self.ctx();
+        if matches!(n, LNode::Rule(_)) {
+            c.v.prev_depth = None;
+        }
+        c.v.items.push(VItem::N(n));
+    }
+
+    pub(crate) fn vitem(&mut self, it: VItem) {
+        self.ctx().v.items.push(it);
+    }
+
+    /// Appends a box with interline glue (TeX §679).
+    pub(crate) fn append_box(&mut self, b: BoxNode, bskip: Glue) {
+        let line_skip = Glue::fixed(Scaled::pt(1));
+        let c = self.ctx();
+        if let Some(pd) = c.v.prev_depth {
+            let d = bskip.width - pd - b.height;
+            if d < Scaled::ZERO {
+                c.v.items
+                    .push(VItem::N(LNode::glue_kind(line_skip, GlueKind::LineSkip)));
+            } else {
+                let mut g = bskip;
+                g.width = d;
+                c.v.items
+                    .push(VItem::N(LNode::glue_kind(g, GlueKind::BaselineSkip)));
+            }
+        }
+        c.v.prev_depth = Some(b.depth);
+        c.v.items.push(VItem::N(b.into_hlist()));
+    }
+
+    /// LaTeX's `\addvspace`: the larger of the last glue and `g`.
+    pub(crate) fn addvspace(&mut self, g: Glue) {
+        let c = self.ctx();
+        if let Some(VItem::N(LNode::Glue(last))) = c.v.items.last_mut() {
+            if last.kind == GlueKind::Normal {
+                let l = last.spec;
+                if l.width < g.width {
+                    last.spec = g;
+                } else if g.width < Scaled::ZERO && l.width >= Scaled::ZERO {
+                    last.spec.width = l.width + g.width;
+                    last.spec.stretch = l.stretch + g.stretch;
+                    last.spec.shrink = l.shrink + g.shrink;
+                }
+                return;
+            }
+        }
+        if c.v.items.is_empty() && matches!(c.kind, CtxKind::VBox) {
+            // \addvspace at the top of a box does nothing useful (\@noskipsec aside)
+            c.v.items.push(VItem::N(LNode::glue(g)));
+            return;
+        }
+        c.v.items.push(VItem::N(LNode::glue(g)));
+    }
+
+    /// LaTeX's `\addpenalty`: a penalty before trailing glue.
+    pub(crate) fn addpenalty(&mut self, p: i32) {
+        let c = self.ctx();
+        if let Some(VItem::N(LNode::Glue(_))) = c.v.items.last() {
+            let g = c.v.items.pop();
+            c.v.items.push(VItem::N(LNode::Penalty(p)));
+            if let Some(g) = g {
+                c.v.items.push(g);
+            }
+        } else {
+            c.v.items.push(VItem::N(LNode::Penalty(p)));
+        }
+    }
+
+    pub(crate) fn vskip(&mut self, g: Glue) {
+        self.vpush(LNode::glue(g));
+    }
+
+    // ------------------------------------------------------------ driver
+
+    /// Runs one layout iteration.
+    pub fn run(mut self) -> Laid {
+        let doc = self.doc;
+        self.ctx
+            .push(Ctx::new(CtxKind::Main, self.geom.text_width, Scaled::ZERO));
+        let f = self.font();
+        let _ = f;
+        self.nodes(&doc.body);
+        self.par_end();
+        let main = self.ctx.pop().map(|c| c.v.items).unwrap_or_default();
+        let (pages, refs) = pages::paginate(&mut self, main);
+        let outlines = crate::resolve::outlines(doc, &refs);
+        Laid {
+            pages,
+            refs,
+            fonts: self.fonts,
+            images: self.images,
+            outlines,
+            diags: self.diags,
+        }
+    }
+
+    /// Processes a node list in the current mode.
+    pub(crate) fn nodes(&mut self, nodes: &[Node]) {
+        for n in nodes {
+            self.node(n);
+        }
+    }
+
+    /// Processes nodes in a group (declarations end with it).
+    pub(crate) fn group(&mut self, nodes: &[Node]) {
+        self.push_state();
+        self.nodes(nodes);
+        self.pop_state();
+    }
+
+    pub(crate) fn font_decl(&mut self, d: FontDecl) {
+        let st = self.st_mut();
+        match d {
+            FontDecl::Family(f) => st.family = f,
+            FontDecl::Series(s) => st.series = s,
+            FontDecl::Shape(s) => st.shape = s,
+            FontDecl::Size(s) => {
+                st.size = s;
+                st.size_sp = None;
+                st.lengths.remove("baselineskip");
+            }
+            FontDecl::Normal => {
+                st.family = Family::Roman;
+                st.series = Series::Medium;
+                st.shape = Shape::Upright;
+            }
+            FontDecl::Emph => {
+                st.shape = if matches!(st.shape, Shape::Italic | Shape::Slanted) {
+                    Shape::Upright
+                } else {
+                    Shape::Italic
+                };
+            }
+        }
+    }
+
+    /// Typesets `nodes` as a horizontal box (LR mode).
+    pub(crate) fn hbox_of(&mut self, nodes: &[Node]) -> BoxNode {
+        let list = self.hlist_of(nodes);
+        hbox_nat(list)
+    }
+
+    /// Typesets `nodes` as a horizontal list (LR mode).
+    pub(crate) fn hlist_of(&mut self, nodes: &[Node]) -> NodeList {
+        let w = self.line_width();
+        let l = self.left_margin();
+        self.ctx.push(Ctx::new(CtxKind::HBox, w, l));
+        self.ctx().par = Some(inline::Par::new(false));
+        self.group(nodes);
+        let c = self.ctx.pop();
+        let items = c.and_then(|c| c.par).map(|p| p.items).unwrap_or_default();
+        inline::build_hlist(&self.fonts, items, false)
+    }
+
+    /// Typesets `nodes` as a vertical box of width `width` (a `\parbox`/`minipage`).
+    /// Returns the list (not packed) and the minipage footnotes.
+    pub(crate) fn vlist_of(&mut self, nodes: &[Node], width: Scaled, minipage: bool) -> NodeList {
+        let mut c = Ctx::new(CtxKind::VBox, width, Scaled::ZERO);
+        c.list_depth = 0;
+        self.ctx.push(c);
+        self.push_state();
+        // \@parboxrestore
+        self.st_mut()
+            .lengths
+            .insert("parindent".into(), Glue::fixed(Scaled::ZERO));
+        self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
+        self.st_mut().align = ParDecl::Justified;
+        self.parbox_restore();
+        let _ = minipage;
+        self.nodes(nodes);
+        self.par_end();
+        self.pop_state();
+        let c = self.ctx.pop();
+        let Some(c) = c else { return Vec::new() };
+        let mut list: NodeList =
+            c.v.items
+                .into_iter()
+                .filter_map(|i| match i {
+                    VItem::N(n) => Some(n),
+                    _ => None,
+                })
+                .collect();
+        if !c.mp_footnotes.is_empty() {
+            // minipage footnotes go at the bottom of the box (\@mpfootins)
+            list.push(LNode::glue(Glue::new(
+                class::pt("10"),
+                Scaled::pt(4),
+                Scaled::pt(2),
+            )));
+            for f in c.mp_footnotes {
+                list.extend(f);
+            }
+        }
+        list
+    }
+
+    pub(crate) fn ctx_prev_depth(&self) -> Option<Scaled> {
+        self.ctx.last().and_then(|c| c.v.prev_depth)
+    }
+
+    pub(crate) fn set_ctx_prev_depth(&mut self, d: Option<Scaled>) {
+        if let Some(c) = self.ctx.last_mut() {
+            c.v.prev_depth = d;
+        }
+    }
+
+    /// Records the page of an anchor (§7).
+    pub(crate) fn anchor(&mut self, name: &str) {
+        let w = LNode::Whatsit(Box::new(Whatsit::Dest {
+            name: format!("\u{1}{name}"),
+        }));
+        if let Some(p) = self.cur_par() {
+            p.items.push(HItem::Node(w));
+        } else {
+            self.vpush(w);
+        }
+    }
+
+    /// The page of an anchor from the previous iteration.
+    pub(crate) fn page_of(&self, anchor: &str) -> Option<String> {
+        self.refs.get(anchor).cloned()
+    }
+}
+
+/// Image lookup (relative to the document, `\graphicspath`, default extensions).
+impl Engine<'_> {
+    pub(crate) fn image(&mut self, path: &str) -> Option<(usize, Scaled, Scaled)> {
+        if let Some(r) = self.image_cache.get(path) {
+            return *r;
+        }
+        let mut dirs: Vec<std::path::PathBuf> = vec![self.opts.base_dir.clone()];
+        for g in &self.doc.settings.graphics_path {
+            dirs.push(self.opts.base_dir.join(g));
+        }
+        let exts = ["", ".pdf", ".png", ".jpg", ".jpeg", ".PDF", ".PNG", ".JPG"];
+        let mut found = None;
+        'outer: for d in &dirs {
+            for e in exts {
+                let p = d.join(format!("{path}{e}"));
+                if p.is_file() {
+                    found = Some(p);
+                    break 'outer;
+                }
+            }
+        }
+        let r = found.and_then(|p| match self.images.add(p) {
+            Ok((i, info)) => {
+                let (w, h) = info.natural_size();
+                Some((i, w, h))
+            }
+            Err(e) => {
+                self.diags
+                    .push(Diagnostic::new(codes::DOC_IMAGE, format!("`{path}`: {e}")));
+                None
+            }
+        });
+        if r.is_none() && !self.image_cache.contains_key(path) {
+            self.diags.push(Diagnostic::new(
+                codes::DOC_IMAGE,
+                format!("image file `{path}` not found"),
+            ));
+        }
+        self.image_cache.insert(path.to_string(), r);
+        r
+    }
+}
