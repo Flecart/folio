@@ -4,8 +4,14 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Folio diagnostics: source map, spans, diagnostic codes, rustc-style rendering (SPEC §10)"
 
 [lints]
 workspace = true
 
+# No dependencies on purpose: ANSI colouring is a handful of escape codes and tty
+# detection is `std::io::IsTerminal`.
 [dependencies]
+
+[dev-dependencies]
+insta.workspace = true

@@ -1,0 +1,37 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "dump(\"\\\\begin{tabular}{l|r}\\\\hline a & b\\\\\\\\\\\\hline c & \\\\multicolumn{1}{c}{d}\\\\end{tabular}\")"
+---
+Root
+  Env tabular
+    arg []: absent
+    arg {}:
+      Text "l|r"
+    body:
+      Rows
+        Row
+          Cell
+            Command \hline
+            Text "a"
+            Space
+          Cell
+            Space
+            Text "b"
+          end:
+            Command \\
+              arg *: false
+              arg []: absent
+        Row
+          Cell
+            Command \hline
+            Text "c"
+            Space
+          Cell
+            Space
+            Command \multicolumn
+              arg {}:
+                Text "1"
+              arg {}:
+                Text "c"
+              arg {}:
+                Text "d"

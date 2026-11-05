@@ -1,0 +1,264 @@
+//! The diagnostic-code registry (SPEC §10). **Every** diagnostic code used anywhere in
+//! folio is declared in this one file, so codes are unique and documented.
+//!
+//! Numbering:
+//! - `E00xx`: input and encoding (§2.1), lexical errors (§2)
+//! - `E01xx`: syntax errors (§3)
+//! - `E02xx`: macro / expansion errors (§4)
+//! - `W00xx`: syntax warnings (§2, §3, §5.8)
+//! - `W01xx`: unsupported constructs (§9.3); each triggers `needs_fallback`
+//! - `W02xx`: macro / expansion warnings (§4)
+//!
+//! Codes are never reused once published; retired codes stay in the table with a
+//! `(retired)` title.
+
+use crate::Severity;
+
+/// A registered diagnostic code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Code {
+    /// The stable identifier, e.g. `"E0101"`.
+    pub id: &'static str,
+    /// The default severity of diagnostics with this code.
+    pub severity: Severity,
+    /// A short title, used in listings.
+    pub title: &'static str,
+    /// A longer explanation (shown by `folio explain <code>`).
+    pub explanation: &'static str,
+}
+
+macro_rules! codes {
+    ($( $(#[$m:meta])* $name:ident = ($id:literal, $sev:ident, $title:literal, $expl:literal); )*) => {
+        $( $(#[$m])* pub const $name: Code = Code {
+            id: $id, severity: Severity::$sev, title: $title, explanation: $expl,
+        }; )*
+        /// Every registered code, in declaration order.
+        pub const ALL: &[Code] = &[$($name),*];
+    };
+}
+
+codes! {
+    // ---- E00xx: input and lexical errors -------------------------------------------
+    /// SPEC §2.1: the source is not valid UTF-8.
+    INVALID_UTF8 = ("E0001", Error, "invalid UTF-8",
+        "Folio sources must be UTF-8 (SPEC §2.1). Each invalid byte is replaced by `?` \
+         so that the rest of the file can still be checked.");
+    /// The file is too large to address with 32-bit offsets.
+    FILE_TOO_LARGE = ("E0002", Fatal, "file too large",
+        "Source files are limited to 4 GiB.");
+    /// SPEC §2.3: a `\` at the very end of the input.
+    TRAILING_BACKSLASH = ("E0003", Error, "`\\` at end of input",
+        "A backslash must be followed by a command name or a single character (SPEC §2.3).");
+    /// SPEC §2.5: `\verb` without its closing delimiter on the same line.
+    UNTERMINATED_VERB = ("E0004", Error, "unterminated verbatim argument",
+        "An inline verbatim argument (`\\verb|...|`, a `v` argument) must be closed by the \
+         same delimiter on the same line (SPEC §2.5).");
+    /// SPEC §2.5: verbatim environment without `\end{name}`.
+    UNTERMINATED_VERBATIM_ENV = ("E0005", Error, "unterminated verbatim environment",
+        "A verbatim environment is read raw up to `\\end{name}` (SPEC §2.5); that \
+         terminator was not found.");
+    /// SPEC §2.5: bad delimiter for an inline verbatim argument.
+    BAD_VERB_DELIMITER = ("E0006", Error, "invalid verbatim delimiter",
+        "The delimiter of `\\verb` must be a non-letter, non-space character (SPEC §2.5).");
+
+    // ---- E01xx: syntax errors --------------------------------------------------------
+    /// SPEC §2.2: `}` without a matching `{`.
+    UNMATCHED_CLOSE_BRACE = ("E0101", Error, "unmatched `}`",
+        "Braces must balance within a file (SPEC §2.2). This `}` closes nothing; it is ignored.");
+    /// SPEC §2.2: `{` never closed.
+    UNCLOSED_GROUP = ("E0102", Error, "unclosed `{`",
+        "Braces must balance within a file (SPEC §2.2).");
+    /// SPEC §3.1: `\end{a}` closes `\begin{b}`.
+    MISMATCHED_END = ("E0103", Error, "mismatched environment end",
+        "`\\begin` and `\\end` names must match (SPEC §3.1).");
+    /// SPEC §3.1: `\end{a}` with no open environment.
+    UNMATCHED_END = ("E0104", Error, "`\\end` without `\\begin`",
+        "This `\\end` does not close any open environment (SPEC §3.1).");
+    /// SPEC §3.1: environment never closed.
+    UNCLOSED_ENVIRONMENT = ("E0105", Error, "unclosed environment",
+        "Every `\\begin{name}` needs a matching `\\end{name}` (SPEC §3.1).");
+    /// SPEC §3.1: `\begin`/`\end` without a usable name.
+    MISSING_ENV_NAME = ("E0106", Error, "missing environment name",
+        "`\\begin` and `\\end` take the environment name as a braced argument (SPEC §3.1).");
+    /// SPEC §3.4: a mandatory argument is missing.
+    MISSING_ARGUMENT = ("E0107", Error, "missing argument",
+        "The command's signature requires an argument here (SPEC §3.2, §3.4).");
+    /// SPEC §3.4: `[` never closed.
+    UNCLOSED_OPTIONAL = ("E0108", Error, "unclosed optional argument",
+        "An optional argument `[..]` must be closed by `]` (SPEC §3.4); a `]` inside it is \
+         only allowed inside braces.");
+    /// SPEC §3.1: math never closed.
+    UNCLOSED_MATH = ("E0109", Error, "unclosed math",
+        "Math started with `$`, `\\(` or `\\[` must be closed by the matching delimiter \
+         before the end of the paragraph (inline) or input (SPEC §3.1).");
+    /// SPEC §2.2: `^`/`_` in text.
+    SCRIPT_OUTSIDE_MATH = ("E0110", Error, "superscript or subscript outside math",
+        "`^` and `_` are only valid in math (SPEC §2.2). Did you forget a `$`?");
+    /// SPEC §2.2: `&` outside an alignment.
+    ALIGN_OUTSIDE_ALIGNMENT = ("E0111", Error, "`&` outside an alignment",
+        "`&` separates columns and is only valid inside alignment environments (SPEC §2.2). \
+         Write `\\&` for a literal ampersand.");
+    /// SPEC §2.2: `#` outside a macro body.
+    PARAM_OUTSIDE_MACRO = ("E0112", Error, "`#` outside a macro body",
+        "`#` is only valid inside macro bodies (SPEC §2.2). Write `\\#` for a literal hash.");
+    /// SPEC §3.1 (math): two superscripts or two subscripts on one base.
+    DOUBLE_SCRIPT = ("E0113", Error, "double superscript or subscript",
+        "A base can carry at most one superscript and one subscript; use braces, e.g. \
+         `{x^a}^b`.");
+    /// SPEC §3.1 (math): `\left` without `\right`, or vice versa.
+    UNBALANCED_LEFT_RIGHT = ("E0114", Error, "unbalanced `\\left`/`\\right`",
+        "Every `\\left` needs a matching `\\right` in the same math list.");
+    /// SPEC §3.1 (math): `\middle` outside `\left..\right`.
+    MIDDLE_OUTSIDE_LEFT_RIGHT = ("E0115", Error, "`\\middle` outside `\\left..\\right`",
+        "`\\middle` is only valid between `\\left` and `\\right`.");
+    /// SPEC §3.1 (math): missing delimiter after `\left`/`\right`/`\middle`.
+    MISSING_DELIMITER = ("E0116", Error, "missing delimiter",
+        "`\\left`, `\\middle` and `\\right` must be followed by a delimiter such as `(`, `.` \
+         or `\\langle`.");
+    /// Nesting deeper than the parser limit.
+    NESTING_TOO_DEEP = ("E0117", Error, "nesting too deep",
+        "Groups, environments and math are nested deeper than folio's limit; the rest of \
+         this construct is kept flat.");
+    /// SPEC §3.2: invalid xparse signature.
+    INVALID_SIGNATURE = ("E0118", Error, "invalid argument signature",
+        "Signatures use xparse notation: m o O{..} s t<c> r<..> R<..>{..} d<..> D<..>{..} \
+         e{..} E{..}{..} v b, optionally prefixed by + ! (SPEC §3.2).");
+    /// SPEC §4.4: `\else`/`\fi`/`\or` without an open conditional.
+    STRAY_CONDITIONAL = ("E0119", Error, "`\\else`, `\\or` or `\\fi` without `\\if`",
+        "This conditional keyword does not belong to any open conditional (SPEC §4.4).");
+    /// SPEC §4.4: conditional never closed by `\fi`.
+    UNCLOSED_CONDITIONAL = ("E0120", Error, "unclosed conditional",
+        "Every `\\if..` needs a matching `\\fi` (SPEC §4.4).");
+    /// SPEC §3.1: math closer with nothing to close.
+    UNEXPECTED_MATH_CLOSE = ("E0121", Error, "unexpected math delimiter",
+        "This closes math that was never opened, or closes it with the wrong delimiter.");
+    /// SPEC §4.1: a definition command with malformed arguments.
+    INVALID_DEFINITION = ("E0122", Error, "invalid definition",
+        "The definition does not have the form described in SPEC §4.1.");
+    /// SPEC §4.2: `#n` larger than the number of parameters.
+    PARAM_OUT_OF_RANGE = ("E0123", Error, "parameter number out of range",
+        "A macro with n parameters can only use `#1`..`#n` (SPEC §4.2).");
+    /// SPEC §3.1: blank line inside display math.
+    PAR_IN_MATH = ("E0124", Error, "paragraph break in display math",
+        "Display math and math environments may not contain blank lines.");
+
+    // ---- E02xx: macro / expansion errors ---------------------------------------------
+    /// SPEC §4.1: `\newcommand` of an existing command.
+    ALREADY_DEFINED = ("E0201", Error, "command already defined",
+        "`\\newcommand` and `\\newenvironment` fail if the name is already defined \
+         (SPEC §4.1). Use `\\renewcommand` to redefine it.");
+    /// SPEC §4.1: `\renewcommand` of an undefined command.
+    NOT_DEFINED = ("E0202", Error, "command not defined",
+        "`\\renewcommand` and `\\renewenvironment` fail if the name is not defined \
+         (SPEC §4.1). Use `\\newcommand` to define it.");
+    /// SPEC §4.2: recursion limit.
+    RECURSION_LIMIT = ("E0203", Error, "macro recursion limit exceeded",
+        "Macro expansion is limited to a depth of 1000 (SPEC §4.2).");
+    /// Expansion produced more output than the budget allows.
+    EXPANSION_BUDGET = ("E0204", Error, "expansion budget exceeded",
+        "Macro expansion produced more nodes than folio's limit; remaining macros are \
+         left unexpanded.");
+    /// D-002: user environment end code does not close what the begin code opened.
+    ENV_TEMPLATE_MISMATCH = ("E0205", Error, "environment definition is unbalanced",
+        "The end code of an environment definition must close, innermost first, the \
+         environments its begin code leaves open (SPEC §4.1, D-002).");
+
+    // ---- W00xx: syntax warnings ------------------------------------------------------
+    /// SPEC §3.3: unknown command.
+    UNKNOWN_COMMAND = ("W0001", Warning, "unknown command",
+        "The command has no known signature. Following `[..]` and `{..}` groups are taken \
+         as its arguments and it is rendered as its last mandatory argument (SPEC §3.3).");
+    /// SPEC §3.3 analogue for environments.
+    UNKNOWN_ENVIRONMENT = ("W0002", Warning, "unknown environment",
+        "The environment has no known signature. Following `[..]` and `{..}` groups are \
+         taken as its arguments and its body is rendered as is.");
+    /// SPEC §5.8: unknown package.
+    UNKNOWN_PACKAGE = ("W0003", Warning, "unknown package",
+        "There is no native module for this package; it is ignored (SPEC §5.8).");
+    /// D-006: `$$` display math.
+    DOUBLE_DOLLAR = ("W0004", Warning, "`$$` display math is deprecated",
+        "`$$..$$` is treated as `\\[..\\]` (SPEC §5.6, D-006).");
+    /// SPEC §4.3: a later definition of a command used earlier.
+    DEFINED_AFTER_USE = ("W0006", Warning, "command defined after use",
+        "A definition is visible from its source position onward (SPEC §4.3); earlier \
+         uses do not see it.");
+
+    // ---- W01xx: unsupported constructs (SPEC §9.3) ------------------------------------
+    /// §9.3: catcode changes.
+    UNSUPPORTED_CATCODE = ("W0101", Warning, "unsupported: catcode change",
+        "Character classes are fixed (SPEC §2.2, D-001); only `\\makeatletter` and verbatim \
+         are supported (§9.3).");
+    /// §9.3: `\expandafter`.
+    UNSUPPORTED_EXPANDAFTER = ("W0102", Warning, "unsupported: `\\expandafter`",
+        "Token-level expansion control is not part of folio (SPEC §9.3).");
+    /// §9.3: `\csname`.
+    UNSUPPORTED_CSNAME = ("W0103", Warning, "unsupported: `\\csname`",
+        "Constructed command names are not part of folio (SPEC §9.3).");
+    /// §9.3: `\edef`/`\xdef`.
+    UNSUPPORTED_EDEF = ("W0104", Warning, "unsupported: `\\edef`",
+        "Expanded definitions are not part of folio (SPEC §9.3); the body is treated as \
+         an ordinary `\\def`.");
+    /// §9.3: `\noexpand`.
+    UNSUPPORTED_NOEXPAND = ("W0105", Warning, "unsupported: `\\noexpand`",
+        "Token-level expansion control is not part of folio (SPEC §9.3).");
+    /// §9.3: delimited `\def`.
+    UNSUPPORTED_DELIMITED_DEF = ("W0106", Warning, "unsupported: delimited `\\def`",
+        "Only undelimited parameters `#1#2..` are supported (SPEC §4.1, §9.3).");
+    /// §9.3: primitive conditionals.
+    UNSUPPORTED_PRIMITIVE_IF = ("W0107", Warning, "unsupported: primitive conditional",
+        "Only the conditionals of SPEC §4.4 are supported (§9.3).");
+    /// §9.3: `\output`.
+    UNSUPPORTED_OUTPUT = ("W0108", Warning, "unsupported: `\\output`",
+        "The output routine is not part of folio (SPEC §9.3).");
+    /// §9.3: `\vsplit`, `\lastbox`.
+    UNSUPPORTED_BOX_PRIMITIVE = ("W0109", Warning, "unsupported: low-level box primitive",
+        "`\\vsplit` and `\\lastbox` are not part of folio (SPEC §9.3).");
+    /// §9.3: `\loop..\repeat`.
+    UNSUPPORTED_LOOP = ("W0110", Warning, "unsupported: `\\loop`",
+        "`\\loop...\\repeat` is not part of folio (SPEC §9.3).");
+    /// §4.1: a command body that opens or closes an environment without balancing it.
+    UNSUPPORTED_UNBALANCED_BODY = ("W0111", Warning, "unsupported: unbalanced macro body",
+        "A command whose body opens an environment without closing it (or closes one it \
+         did not open) is token-level behaviour (SPEC §4.1, §9.3). Only environment \
+         definitions may do this (D-002).");
+    /// §9.3: other token-level primitives (`\afterassignment`, `\futurelet`, ...).
+    UNSUPPORTED_PRIMITIVE = ("W0112", Warning, "unsupported: token-level primitive",
+        "This TeX primitive manipulates tokens or the expansion process and is not part of \
+         folio (SPEC §0, §9.3).");
+
+}
+
+/// Looks a code up by its identifier (e.g. `"E0101"`).
+pub fn lookup(id: &str) -> Option<Code> {
+    ALL.iter().copied().find(|c| c.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn s10_codes_are_unique_and_well_formed() {
+        // SPEC §10: every message has a code `E0001`...
+        let mut seen = HashSet::new();
+        for c in ALL {
+            assert!(seen.insert(c.id), "duplicate code {}", c.id);
+            assert_eq!(c.id.len(), 5, "{}", c.id);
+            let prefix = c.id.as_bytes()[0];
+            assert!(c.id[1..].bytes().all(|b| b.is_ascii_digit()), "{}", c.id);
+            match prefix {
+                b'E' => assert!(
+                    matches!(c.severity, Severity::Error | Severity::Fatal),
+                    "{}",
+                    c.id
+                ),
+                b'W' => assert_eq!(c.severity, Severity::Warning, "{}", c.id),
+                _ => panic!("bad prefix in {}", c.id),
+            }
+            assert!(!c.title.is_empty() && !c.explanation.is_empty());
+        }
+        assert_eq!(lookup("E0101"), Some(UNMATCHED_CLOSE_BRACE));
+        assert_eq!(lookup("X9999"), None);
+    }
+}

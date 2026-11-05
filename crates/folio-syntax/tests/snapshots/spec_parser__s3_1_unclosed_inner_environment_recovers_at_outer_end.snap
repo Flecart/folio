@@ -1,0 +1,13 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "render(&p.sm, &p.diags)"
+---
+error[E0105]: environment `itemize` is not closed
+ --> input.tex:1:15
+  |
+1 | \begin{center}\begin{itemize}\item x\end{center} after
+  |               ^^^^^^^^^^^^^^^       ------------ an enclosing environment ends here
+  |               |
+  |               opened here
+  |
+  = help: close it first: insert `\end{itemize}`

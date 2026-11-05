@@ -1,0 +1,17 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: d
+---
+Root
+  Command \section
+    arg *: true
+    arg []:
+      Text "short"
+    arg {}:
+      Text "Long"
+  Space
+  Command \includegraphics (unknown)
+    arg []:
+      Text "width=2cm"
+    arg {}:
+      Text "a.png"

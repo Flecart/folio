@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 41a5934aa7bc18855fd5da47ef00a7620a9477c9fc38f70a220278bc2a2e1f6f # shrinks to src = "\\[\\end{itemize}"
+cc 303052a792f0337e6bf39ad5af5d95ed5884b6795eed71076442a8ace416d58d # shrinks to src = "\\[\\end{itemize}\\"
+cc d439478bdeb97640be90056e9b59e2ad4889c578ecc994a444ba049d152ead73 # shrinks to src = "[\\ExplSyntaxOn[\n\nitemize"
+cc 3b11ac568a88c3be294f3467e4a1022f84a9c76d7a291b87740bcd089f58d417 # shrinks to src = "$ $\\\\left(%\\"
+cc 7371b49112e2ab7ff8a4f84c0c0a427d65a68036bd1ae31392bd03f88b3302f9 # shrinks to src = "\\frac\\let\\let\\\\\\let\\make"

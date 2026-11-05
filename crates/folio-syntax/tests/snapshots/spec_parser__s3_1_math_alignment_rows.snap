@@ -1,0 +1,35 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "p.ast.dump_node(p.ast.root_children()[1], false)"
+---
+Env align math
+  body:
+    Rows
+      Row
+        Cell
+          Char 'a' ord
+        Cell
+          Char '=' rel
+          Char 'b' ord
+          Command \label
+            arg {}:
+              Text "x"
+        end:
+          Command \\
+            arg *: false
+            arg []: absent
+      Row
+        Cell
+          Char 'c' ord
+        Cell
+          Char '=' rel
+          Char 'd' ord
+          Command \notag
+        end:
+          Command \\
+            arg *: false
+            arg []:
+              Text "2pt"
+      Row
+        Cell
+          Char 'e' ord

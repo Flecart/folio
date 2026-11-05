@@ -1,0 +1,19 @@
+---
+source: crates/folio-syntax/tests/spec_expand.rs
+expression: "render(&p.sm, &p.diags)"
+---
+warning[W0102]: `\expandafter` is not supported (\expandafter)
+ --> input.tex:1:1
+  |
+1 | \expandafter\x
+  | ^^^^^^^^^^^^
+  |
+  = note: SPEC §9.3: with --fallback=auto the document is compiled with slimtex
+
+warning[W0001]: unknown command `\x`
+ --> input.tex:1:13
+  |
+1 | \expandafter\x
+  |             ^^ no signature is known for this command
+  |
+  = note: following `[..]` and `{..}` groups are taken as its arguments (SPEC §3.3)

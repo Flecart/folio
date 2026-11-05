@@ -1,0 +1,16 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: d
+---
+Root
+  Math Dollar
+    Char 'a' ord
+  Space
+  Math Paren
+    Char 'b' ord
+  Space
+  Math Bracket
+    Char 'c' ord
+  Space
+  Math DoubleDollar
+    Char 'd' ord

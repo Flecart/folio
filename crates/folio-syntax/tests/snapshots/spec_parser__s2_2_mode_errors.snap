@@ -1,0 +1,35 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "render(&p.sm, &p.diags)"
+---
+error[E0110]: superscript `^` outside math
+ --> input.tex:1:2
+  |
+1 | x^2 a_b & #
+  |  ^ only valid in math
+  |
+  = note: did you forget a `$`?
+
+error[E0110]: subscript `_` outside math
+ --> input.tex:1:6
+  |
+1 | x^2 a_b & #
+  |      ^ only valid in math
+  |
+  = note: did you forget a `$`?
+
+error[E0111]: `&` outside an alignment
+ --> input.tex:1:9
+  |
+1 | x^2 a_b & #
+  |         ^ not inside tabular, align, array, ...
+  |
+  = help: write a literal ampersand: replace `&` with `\&`
+
+error[E0112]: `#` outside a macro body
+ --> input.tex:1:11
+  |
+1 | x^2 a_b & #
+  |           ^
+  |
+  = help: write a literal hash: replace `#` with `\#`

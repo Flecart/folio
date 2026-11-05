@@ -1,0 +1,13 @@
+---
+source: crates/folio-syntax/tests/spec_expand.rs
+expression: "render(&p.sm, &p.diags)"
+---
+error[E0201]: `\x` is already defined
+ --> input.tex:1:28
+  |
+1 | \newcommand\x{a}\newcommand\x{b}\x
+  |            --              ^^ this definition is ignored
+  |            |
+  |            previously defined here
+  |
+  = note: use \renewcommand (or \renewenvironment) to redefine it

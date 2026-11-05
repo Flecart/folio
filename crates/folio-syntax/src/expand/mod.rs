@@ -1,0 +1,1633 @@
+//! The macro expander (SPEC §4): parsed [`Ast`] → expanded [`Ast`].
+//!
+//! Macros are AST templates (§4.2): a call is replaced by its body, with each `#n`
+//! replaced by the n-th argument's nodes. Arguments are substituted unexpanded and the
+//! result is expanded again (like TeX's rescanning, but on trees). Each argument keeps
+//! the environment of its call site, so nested definitions and `##n` work as closures.
+//!
+//! Scoping (§4.3) mirrors the parser: groups, environments, math, alignment cells and the
+//! arguments of non-transparent commands open a scope; `\global`/`\gdef` define
+//! document-wide.
+//!
+//! The expander also
+//! - evaluates the §4.4 conditionals it can decide (`\newif` booleans, `\iftrue`,
+//!   `\iffalse`, `\ifthenelse` on literal text/booleans, `\IfBooleanTF`, `\IfValueTF`);
+//!   others stay in the tree for the document stage;
+//! - turns `\newlength`, `\setlength`, `\setcounter`, ... into [`NodeKind::Assignment`]s
+//!   (§4.5; evaluated in P3);
+//! - expands user environments, splicing the body into what the begin code leaves open
+//!   (D-002).
+//!
+//! The output keeps [`NodeKind::Definition`] and [`NodeKind::Let`] nodes (inert) so that
+//! the document stage can see redefinitions of built-ins such as `\thesection`.
+
+mod glue;
+
+use crate::ast::{
+    Arg, ArgShape, ArgValue, AssignOp, AssignValue, Assignment, Ast, Command, Conditional,
+    Definition, Environment, LeftRight, LetTarget, Math, NodeId, NodeKind, Row, Scripts, Sym,
+    UnknownUse, UnsupportedHit,
+};
+use crate::signature::{ArgKind, Signature};
+use crate::sigtable::{CondKind, DefForm, FxHashMap};
+use folio_diag::{codes, DiagSink, Diagnostic, Span};
+use std::rc::Rc;
+
+/// Options for [`expand_with`].
+#[derive(Clone, Copy, Debug)]
+pub struct ExpandOptions {
+    /// Maximum macro expansion depth (§4.2: 1000).
+    pub recursion_limit: u32,
+    /// Maximum number of output nodes before expansion stops.
+    pub node_budget: usize,
+}
+
+impl Default for ExpandOptions {
+    fn default() -> Self {
+        ExpandOptions {
+            recursion_limit: 1000,
+            node_budget: 4_000_000,
+        }
+    }
+}
+
+/// The result of expansion.
+#[derive(Clone, Debug)]
+pub struct Expansion {
+    /// The expanded AST, ready for the document-model builder (P3).
+    pub ast: Ast,
+    /// `true` if any §9.3 unsupported construct was found: with `--fallback=auto` the
+    /// document should be compiled with slimtex instead.
+    pub needs_fallback: bool,
+    /// All unsupported constructs (from parsing and expansion), in order found.
+    pub unsupported: Vec<UnsupportedHit>,
+    /// Unknown commands, including those only seen inside expanded macro bodies.
+    pub unknown_commands: Vec<UnknownUse>,
+}
+
+/// Expands with the default options.
+pub fn expand(ast: &Ast, sink: &mut DiagSink) -> Expansion {
+    expand_with(ast, ExpandOptions::default(), sink)
+}
+
+/// Expands `ast`, reporting into `sink`.
+pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expansion {
+    let mut out = Ast::new(ast.file);
+    out.interner = ast.interner.clone();
+    out.stats = ast.stats.clone();
+    let mut ex = Expander {
+        src: ast,
+        out,
+        opts: options,
+        frames: vec![Frame::default()],
+        budget_used: 0,
+        budget_reported: false,
+        recursion_reported: false,
+        nesting: 0,
+        nesting_reported: false,
+        pending_global: false,
+        unknown_seen: ast.stats.unknown_commands.iter().map(|u| u.name).collect(),
+        diags: Vec::new(),
+    };
+    let mut root = Vec::new();
+    let children = ast.root_children().to_vec();
+    ex.expand_list(&children, &None, false, &mut root, &Ctxt::top());
+    let root_id = ex.out.root;
+    ex.out.node_mut(root_id).kind = NodeKind::Root(root);
+    ex.out.node_mut(root_id).span = ast.span(ast.root);
+    sink.extend(ex.diags);
+    let unsupported = ex.out.stats.unsupported.clone();
+    Expansion {
+        needs_fallback: !unsupported.is_empty(),
+        unsupported,
+        unknown_commands: ex.out.stats.unknown_commands.clone(),
+        ast: ex.out,
+    }
+}
+
+type EnvRef = Option<Rc<Bind>>;
+
+/// Argument bindings of one macro activation, chained to the definition's closure.
+#[derive(Debug)]
+struct Bind {
+    args: Vec<Bound>,
+    parent: EnvRef,
+    level: u8,
+}
+
+#[derive(Clone, Debug)]
+enum Bound {
+    Nodes(Vec<NodeId>, EnvRef),
+    Bool(bool),
+    Absent,
+    Verb(Sym),
+}
+
+#[derive(Debug)]
+struct MacroDef {
+    sig: Signature,
+    defaults: Vec<Option<Vec<NodeId>>>,
+    body: Vec<NodeId>,
+    math_body: Option<Vec<NodeId>>,
+    closure: EnvRef,
+    level: u8,
+}
+
+#[derive(Debug)]
+struct EnvDef {
+    sig: Signature,
+    defaults: Vec<Option<Vec<NodeId>>>,
+    begin: Vec<NodeId>,
+    end: Vec<NodeId>,
+    closure: EnvRef,
+    level: u8,
+}
+
+#[derive(Clone, Debug)]
+enum Meaning {
+    Macro(Rc<MacroDef>),
+    Alias(Sym),
+    Char(char),
+    MathOp { body: Vec<NodeId>, star: bool },
+}
+
+#[derive(Debug, Default)]
+struct Frame {
+    cmds: FxHashMap<Sym, Meaning>,
+    envs: FxHashMap<Sym, Option<Rc<EnvDef>>>,
+    bools: FxHashMap<Sym, bool>,
+}
+
+/// Per-item context: macro depth, outermost call site, call chain (for errors).
+#[derive(Clone, Debug)]
+struct Ctxt {
+    depth: u32,
+    origin: Option<Span>,
+    chain: Option<Rc<Call>>,
+}
+
+#[derive(Debug)]
+struct Call {
+    name: Sym,
+    parent: Option<Rc<Call>>,
+}
+
+impl Ctxt {
+    fn top() -> Ctxt {
+        Ctxt {
+            depth: 0,
+            origin: None,
+            chain: None,
+        }
+    }
+}
+
+enum Item {
+    Node(NodeId, EnvRef, Ctxt),
+    /// A greedy argument that a macro's signature did not consume: re-emitted as content.
+    Leftover(Arg, EnvRef, Ctxt),
+}
+
+const MAX_NESTING: u32 = 300;
+
+#[allow(clippy::struct_excessive_bools)] // independent "reported once" flags
+struct Expander<'a> {
+    src: &'a Ast,
+    out: Ast,
+    opts: ExpandOptions,
+    frames: Vec<Frame>,
+    budget_used: usize,
+    budget_reported: bool,
+    recursion_reported: bool,
+    nesting: u32,
+    nesting_reported: bool,
+    pending_global: bool,
+    unknown_seen: std::collections::HashSet<Sym>,
+    diags: Vec<Diagnostic>,
+}
+
+fn shape_matches(kind: &ArgKind, shape: ArgShape) -> bool {
+    matches!(
+        (kind, shape),
+        (
+            ArgKind::Mandatory | ArgKind::OptionalGroup { .. },
+            ArgShape::Brace
+        ) | (ArgKind::Optional { .. }, ArgShape::Bracket)
+            | (ArgKind::Star, ArgShape::Star)
+            | (ArgKind::Token(_), ArgShape::Token(_))
+            | (ArgKind::Delimited { .. }, ArgShape::Delimited(..))
+            | (ArgKind::Embellishment { .. }, ArgShape::Embellishment(_))
+            | (ArgKind::Verbatim, ArgShape::Verbatim(_))
+    )
+}
+
+impl Expander<'_> {
+    // ---- scopes -----------------------------------------------------------------------
+
+    fn push_scope(&mut self) {
+        self.frames.push(Frame::default());
+    }
+
+    fn pop_scope(&mut self) {
+        if self.frames.len() > 1 {
+            self.frames.pop();
+        }
+    }
+
+    fn lookup(&self, name: Sym) -> Option<&Meaning> {
+        self.frames.iter().rev().find_map(|f| f.cmds.get(&name))
+    }
+
+    fn lookup_env(&self, name: Sym) -> Option<Rc<EnvDef>> {
+        for f in self.frames.iter().rev() {
+            if let Some(e) = f.envs.get(&name) {
+                return e.clone();
+            }
+        }
+        None
+    }
+
+    fn lookup_bool(&self, name: Sym) -> Option<bool> {
+        self.frames
+            .iter()
+            .rev()
+            .find_map(|f| f.bools.get(&name).copied())
+    }
+
+    fn define(&mut self, name: Sym, m: Meaning, global: bool) {
+        if global {
+            for f in &mut self.frames[1..] {
+                f.cmds.remove(&name);
+            }
+            self.frames[0].cmds.insert(name, m);
+        } else if let Some(f) = self.frames.last_mut() {
+            f.cmds.insert(name, m);
+        }
+    }
+
+    fn define_env(&mut self, name: Sym, d: Option<Rc<EnvDef>>, global: bool) {
+        if global {
+            for f in &mut self.frames[1..] {
+                f.envs.remove(&name);
+            }
+            self.frames[0].envs.insert(name, d);
+        } else if let Some(f) = self.frames.last_mut() {
+            f.envs.insert(name, d);
+        }
+    }
+
+    fn set_bool(&mut self, name: Sym, v: bool, global: bool) {
+        if global {
+            for f in &mut self.frames[1..] {
+                f.bools.remove(&name);
+            }
+            self.frames[0].bools.insert(name, v);
+        } else if let Some(f) = self.frames.last_mut() {
+            f.bools.insert(name, v);
+        }
+    }
+
+    // ---- output -----------------------------------------------------------------------
+
+    fn emit_node(&mut self, kind: NodeKind, span: Span, origin: Option<Span>) -> NodeId {
+        self.budget_used += 1;
+        self.out.push_with_origin(kind, span, origin)
+    }
+
+    fn over_budget(&mut self, span: Span) -> bool {
+        if self.budget_used <= self.opts.node_budget {
+            return false;
+        }
+        if !self.budget_reported {
+            self.budget_reported = true;
+            self.diags.push(
+                Diagnostic::new(codes::EXPANSION_BUDGET, "expansion budget exceeded").with_primary(
+                    span,
+                    format!("more than {} nodes produced", self.opts.node_budget),
+                ),
+            );
+        }
+        true
+    }
+
+    fn enter(&mut self, span: Span) -> bool {
+        if self.nesting >= MAX_NESTING {
+            if !self.nesting_reported {
+                self.nesting_reported = true;
+                self.diags.push(
+                    Diagnostic::new(codes::NESTING_TOO_DEEP, "expansion nests too deeply")
+                        .with_primary(
+                            span,
+                            format!("more than {MAX_NESTING} nested groups after expansion"),
+                        ),
+                );
+            }
+            return false;
+        }
+        self.nesting += 1;
+        true
+    }
+
+    fn leave(&mut self) {
+        self.nesting = self.nesting.saturating_sub(1);
+    }
+
+    fn sym(&mut self, s: &str) -> Sym {
+        self.out.intern(s)
+    }
+
+    // ---- copying (no expansion) -------------------------------------------------------
+
+    fn copy_list(&mut self, ids: &[NodeId], origin: Option<Span>) -> Vec<NodeId> {
+        ids.iter().map(|&i| self.copy_node(i, origin)).collect()
+    }
+
+    fn copy_opt(&mut self, ids: Option<&Vec<NodeId>>, origin: Option<Span>) -> Option<Vec<NodeId>> {
+        ids.map(|v| self.copy_list(v, origin))
+    }
+
+    fn copy_args(&mut self, args: &[Arg], origin: Option<Span>) -> Vec<Arg> {
+        args.iter()
+            .map(|a| {
+                let value = match &a.value {
+                    ArgValue::Nodes(n) => ArgValue::Nodes(self.copy_list(n, origin)),
+                    v => v.clone(),
+                };
+                Arg { value, ..a.clone() }
+            })
+            .collect()
+    }
+
+    /// Deep copy of an input subtree into the output arena.
+    fn copy_node(&mut self, id: NodeId, origin: Option<Span>) -> NodeId {
+        let node = self.src.node(id);
+        let span = node.span;
+        let origin = origin.or(node.origin);
+        let kind = match &node.kind {
+            NodeKind::Root(c) => NodeKind::Root(self.copy_list(c, origin)),
+            NodeKind::Group(c) => NodeKind::Group(self.copy_list(c, origin)),
+            NodeKind::Rows(c) => NodeKind::Rows(self.copy_list(c, origin)),
+            NodeKind::Cell(c) => NodeKind::Cell(self.copy_list(c, origin)),
+            NodeKind::Command(c) => NodeKind::Command(Box::new(Command {
+                args: self.copy_args(&c.args, origin),
+                ..(**c).clone()
+            })),
+            NodeKind::Environment(e) => {
+                let args = self.copy_args(&e.args, origin);
+                let body = self.copy_list(&e.body, origin);
+                NodeKind::Environment(Box::new(Environment {
+                    args,
+                    body,
+                    ..(**e).clone()
+                }))
+            }
+            NodeKind::Math(m) => NodeKind::Math(Box::new(Math {
+                body: self.copy_list(&m.body, origin),
+                ..(**m).clone()
+            })),
+            NodeKind::Row(r) => {
+                let cells = self.copy_list(&r.cells, origin);
+                let end = r.end.map(|e| self.copy_node(e, origin));
+                NodeKind::Row(Box::new(Row { cells, end }))
+            }
+            NodeKind::Scripts(s) => {
+                let base = s.base.map(|b| self.copy_node(b, origin));
+                let sup = self.copy_opt(s.sup.as_ref(), origin);
+                let sub = self.copy_opt(s.sub.as_ref(), origin);
+                NodeKind::Scripts(Box::new(Scripts {
+                    base,
+                    sup,
+                    sub,
+                    ..(**s).clone()
+                }))
+            }
+            NodeKind::LeftRight(l) => {
+                let segments = l
+                    .segments
+                    .iter()
+                    .map(|s| self.copy_list(s, origin))
+                    .collect();
+                NodeKind::LeftRight(Box::new(LeftRight {
+                    segments,
+                    ..(**l).clone()
+                }))
+            }
+            NodeKind::Conditional(c) => {
+                let branches = c
+                    .branches
+                    .iter()
+                    .map(|b| self.copy_list(b, origin))
+                    .collect();
+                let else_branch = self.copy_opt(c.else_branch.as_ref(), origin);
+                NodeKind::Conditional(Box::new(Conditional {
+                    branches,
+                    else_branch,
+                    ..(**c).clone()
+                }))
+            }
+            NodeKind::Definition(d) => {
+                let defaults = d
+                    .defaults
+                    .iter()
+                    .map(|x| self.copy_opt(x.as_ref(), origin))
+                    .collect();
+                let body = self.copy_list(&d.body, origin);
+                let math_body = self.copy_opt(d.math_body.as_ref(), origin);
+                let end_body = self.copy_list(&d.end_body, origin);
+                NodeKind::Definition(Box::new(Definition {
+                    defaults,
+                    body,
+                    math_body,
+                    end_body,
+                    ..(**d).clone()
+                }))
+            }
+            NodeKind::Assignment(a) => {
+                let value = self.copy_list(&a.value, origin);
+                NodeKind::Assignment(Box::new(Assignment {
+                    value,
+                    ..(**a).clone()
+                }))
+            }
+            k => k.clone(),
+        };
+        self.emit_node(kind, span, origin)
+    }
+
+    // ---- the main loop ----------------------------------------------------------------
+
+    /// Expands `ids` (input nodes) in environment `env` into `out` (output nodes).
+    fn expand_list(
+        &mut self,
+        ids: &[NodeId],
+        env: &EnvRef,
+        math: bool,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+    ) {
+        let mut stack: Vec<Item> = ids
+            .iter()
+            .rev()
+            .map(|&i| Item::Node(i, env.clone(), cx.clone()))
+            .collect();
+        while let Some(item) = stack.pop() {
+            match item {
+                Item::Leftover(arg, env, cx) => self.leftover(&arg, &env, math, out, &cx),
+                Item::Node(id, env, cx) => self.item(id, &env, math, out, &cx, &mut stack),
+            }
+        }
+    }
+
+    fn leftover(&mut self, arg: &Arg, env: &EnvRef, math: bool, out: &mut Vec<NodeId>, cx: &Ctxt) {
+        let Some(nodes) = arg.nodes() else { return };
+        let span = arg.span.unwrap_or(Span::empty(self.src.file, 0));
+        let mut inner = Vec::new();
+        self.push_scope();
+        self.expand_list(nodes, env, math, &mut inner, cx);
+        self.pop_scope();
+        if arg.shape == ArgShape::Bracket {
+            let l = self.sym("[");
+            let r = self.sym("]");
+            out.push(self.emit_node(NodeKind::Text(l), span, cx.origin));
+            out.extend(inner);
+            out.push(self.emit_node(NodeKind::Text(r), span, cx.origin));
+        } else {
+            out.push(self.emit_node(NodeKind::Group(inner), span, cx.origin));
+        }
+    }
+
+    fn push_nodes(stack: &mut Vec<Item>, ids: &[NodeId], env: &EnvRef, cx: &Ctxt) {
+        for &i in ids.iter().rev() {
+            stack.push(Item::Node(i, env.clone(), cx.clone()));
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn item(
+        &mut self,
+        id: NodeId,
+        env: &EnvRef,
+        math: bool,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+        stack: &mut Vec<Item>,
+    ) {
+        let src = self.src;
+        let node = src.node(id);
+        let span = node.span;
+        let origin = cx.origin;
+        match &node.kind {
+            NodeKind::Param { number, depth } => {
+                self.param(*number, *depth, span, env, out, cx, stack);
+            }
+            NodeKind::Command(c) => self.command(id, c, env, math, out, cx, stack),
+            NodeKind::MathSymbol { name, .. } => {
+                if let Some(Meaning::Macro(m)) = self.lookup(*name).cloned() {
+                    Self::call(*name, span, &m, &[], env, math, cx, stack);
+                } else {
+                    out.push(self.copy_node(id, origin));
+                }
+            }
+            NodeKind::Environment(e) => self.environment(id, e, env, math, out, cx),
+            NodeKind::Conditional(c) => self.conditional(id, c, env, math, out, cx, stack),
+            NodeKind::Definition(d) => {
+                self.definition(d, env);
+                out.push(self.copy_node(id, origin));
+            }
+            NodeKind::Let(l) => {
+                let m = match l.target {
+                    LetTarget::Command(t) => match self.lookup(t).cloned() {
+                        Some(m) => m,
+                        None => Meaning::Alias(t),
+                    },
+                    LetTarget::Char(c) => Meaning::Char(c),
+                };
+                let global = l.global || std::mem::take(&mut self.pending_global);
+                self.define(l.name, m, global);
+                out.push(self.copy_node(id, origin));
+            }
+            NodeKind::Group(c) => {
+                if !self.enter(span) {
+                    out.push(self.copy_node(id, origin));
+                    return;
+                }
+                self.push_scope();
+                let mut inner = Vec::new();
+                self.expand_list(c, env, math, &mut inner, cx);
+                self.pop_scope();
+                self.leave();
+                out.push(self.emit_node(NodeKind::Group(inner), span, origin));
+            }
+            NodeKind::Math(m) => {
+                if !self.enter(span) {
+                    out.push(self.copy_node(id, origin));
+                    return;
+                }
+                self.push_scope();
+                let mut inner = Vec::new();
+                self.expand_list(&m.body, env, true, &mut inner, cx);
+                self.pop_scope();
+                self.leave();
+                out.push(self.emit_node(
+                    NodeKind::Math(Box::new(Math {
+                        body: inner,
+                        ..(**m).clone()
+                    })),
+                    span,
+                    origin,
+                ));
+            }
+            NodeKind::Rows(rows) => {
+                let mut v = Vec::new();
+                for &r in rows {
+                    self.item(r, env, math, &mut v, cx, &mut Vec::new());
+                }
+                out.push(self.emit_node(NodeKind::Rows(v), span, origin));
+            }
+            NodeKind::Row(r) => {
+                let mut cells = Vec::new();
+                for &c in &r.cells {
+                    let cspan = src.span(c);
+                    let NodeKind::Cell(items) = src.kind(c) else {
+                        continue;
+                    };
+                    self.push_scope();
+                    let mut inner = Vec::new();
+                    self.expand_list(items, env, math, &mut inner, cx);
+                    self.pop_scope();
+                    cells.push(self.emit_node(NodeKind::Cell(inner), cspan, origin));
+                }
+                let end = r.end.and_then(|e| {
+                    let mut v = Vec::new();
+                    self.expand_list(&[e], env, math, &mut v, cx);
+                    v.first().copied()
+                });
+                out.push(self.emit_node(NodeKind::Row(Box::new(Row { cells, end })), span, origin));
+            }
+            NodeKind::Scripts(s) => {
+                if !self.enter(span) {
+                    out.push(self.copy_node(id, origin));
+                    return;
+                }
+                let base = s.base.and_then(|b| {
+                    let mut v = Vec::new();
+                    self.expand_list(&[b], env, true, &mut v, cx);
+                    match v.len() {
+                        0 => None,
+                        1 => Some(v[0]),
+                        _ => {
+                            let bspan = src.span(b);
+                            Some(self.emit_node(NodeKind::Group(v), bspan, origin))
+                        }
+                    }
+                });
+                let sup = s.sup.as_ref().map(|v| self.scoped_list(v, env, true, cx));
+                let sub = s.sub.as_ref().map(|v| self.scoped_list(v, env, true, cx));
+                self.leave();
+                let new = Scripts {
+                    base,
+                    sup,
+                    sub,
+                    ..(**s).clone()
+                };
+                // A script from a macro body (`\newcommand\inv{^{-1}}`) attaches to the
+                // preceding atom (§4.2).
+                if new.base.is_none() && cx.depth > 0 {
+                    if let Some(&last) = out.last() {
+                        if !matches!(
+                            self.out.kind(last),
+                            NodeKind::Scripts(_) | NodeKind::Space | NodeKind::Comment(_)
+                        ) {
+                            out.pop();
+                            let lspan = self.out.span(last);
+                            let new = Scripts {
+                                base: Some(last),
+                                ..new
+                            };
+                            out.push(self.emit_node(
+                                NodeKind::Scripts(Box::new(new)),
+                                lspan.to(span),
+                                origin,
+                            ));
+                            return;
+                        }
+                    }
+                }
+                out.push(self.emit_node(NodeKind::Scripts(Box::new(new)), span, origin));
+            }
+            NodeKind::LeftRight(l) => {
+                if !self.enter(span) {
+                    out.push(self.copy_node(id, origin));
+                    return;
+                }
+                self.push_scope();
+                let segments = l
+                    .segments
+                    .iter()
+                    .map(|s| self.scoped_list(s, env, true, cx))
+                    .collect();
+                self.pop_scope();
+                self.leave();
+                out.push(self.emit_node(
+                    NodeKind::LeftRight(Box::new(LeftRight {
+                        segments,
+                        ..(**l).clone()
+                    })),
+                    span,
+                    origin,
+                ));
+            }
+            _ => out.push(self.copy_node(id, origin)),
+        }
+    }
+
+    fn scoped_list(&mut self, ids: &[NodeId], env: &EnvRef, math: bool, cx: &Ctxt) -> Vec<NodeId> {
+        self.push_scope();
+        let mut v = Vec::new();
+        self.expand_list(ids, env, math, &mut v, cx);
+        self.pop_scope();
+        v
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn param(
+        &mut self,
+        number: u8,
+        depth: u8,
+        span: Span,
+        env: &EnvRef,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+        stack: &mut Vec<Item>,
+    ) {
+        let mut cur = env.clone();
+        while let Some(b) = cur.clone() {
+            if b.level == depth {
+                match b.args.get(number as usize - 1).cloned() {
+                    Some(Bound::Nodes(nodes, aenv)) => Self::push_nodes(stack, &nodes, &aenv, cx),
+                    Some(Bound::Bool(v)) => {
+                        out.push(self.emit_node(NodeKind::BoolValue(v), span, cx.origin));
+                    }
+                    Some(Bound::Absent) => {
+                        out.push(self.emit_node(NodeKind::NoValue, span, cx.origin));
+                    }
+                    Some(Bound::Verb(s)) => {
+                        out.push(self.emit_node(NodeKind::VerbatimText(s), span, cx.origin));
+                    }
+                    None => {}
+                }
+                return;
+            }
+            if b.level < depth {
+                break;
+            }
+            cur.clone_from(&b.parent);
+        }
+        // Not bound: a `##n` that becomes `#n` after one level of expansion.
+        let levels = env.as_ref().map_or(0, |b| b.level + 1);
+        let d = depth.saturating_sub(levels);
+        out.push(self.emit_node(NodeKind::Param { number, depth: d }, span, cx.origin));
+    }
+
+    // ---- definitions ------------------------------------------------------------------
+
+    fn definition(&mut self, d: &Definition, env: &EnvRef) {
+        let global = d.global || std::mem::take(&mut self.pending_global);
+        if !d.effective {
+            return;
+        }
+        match d.form {
+            DefForm::NewIf => {
+                self.set_bool(d.name, false, true);
+            }
+            DefForm::MathOperator => {
+                self.define(
+                    d.name,
+                    Meaning::MathOp {
+                        body: d.body.clone(),
+                        star: d.star,
+                    },
+                    global,
+                );
+            }
+            f if f.is_environment() => {
+                let def = EnvDef {
+                    sig: d.signature.clone(),
+                    defaults: d.defaults.clone(),
+                    begin: d.body.clone(),
+                    end: d.end_body.clone(),
+                    closure: env.clone(),
+                    level: d.level,
+                };
+                self.define_env(d.name, Some(Rc::new(def)), global);
+            }
+            DefForm::Let => {}
+            _ => {
+                let def = MacroDef {
+                    sig: d.signature.clone(),
+                    defaults: d.defaults.clone(),
+                    body: d.body.clone(),
+                    math_body: d.math_body.clone(),
+                    closure: env.clone(),
+                    level: d.level,
+                };
+                self.define(d.name, Meaning::Macro(Rc::new(def)), global);
+            }
+        }
+    }
+
+    /// Binds a use's arguments to a signature. Returns the bindings and the greedy
+    /// arguments the signature did not consume.
+    fn bind(
+        sig: &Signature,
+        defaults: &[Option<Vec<NodeId>>],
+        args: &[Arg],
+        env: &EnvRef,
+        closure: &EnvRef,
+        body: Option<&[NodeId]>,
+    ) -> (Vec<Bound>, Vec<Arg>) {
+        let aligned = args.len() == sig.args.iter().filter(|a| a.kind != ArgKind::Body).count()
+            && sig
+                .args
+                .iter()
+                .filter(|a| a.kind != ArgKind::Body)
+                .zip(args)
+                .all(|(s, a)| shape_matches(&s.kind, a.shape));
+        let mut out = Vec::with_capacity(sig.len());
+        let mut it = args.iter().peekable();
+        for (i, spec) in sig.args.iter().enumerate() {
+            if spec.kind == ArgKind::Body {
+                out.push(Bound::Nodes(body.unwrap_or(&[]).to_vec(), env.clone()));
+                continue;
+            }
+            let arg = if aligned {
+                it.next()
+            } else {
+                // remap greedy arguments (§3.3) onto the real signature
+                let want = match spec.kind {
+                    ArgKind::Mandatory | ArgKind::OptionalGroup { .. } => Some(ArgShape::Brace),
+                    ArgKind::Optional { .. } => Some(ArgShape::Bracket),
+                    _ => None,
+                };
+                match (want, it.peek()) {
+                    (Some(w), Some(a)) if a.shape == w => it.next(),
+                    _ => None,
+                }
+            };
+            let default = defaults.get(i).and_then(Option::as_ref);
+            let b = match arg.map(|a| &a.value) {
+                Some(ArgValue::Nodes(n)) => Bound::Nodes(n.clone(), env.clone()),
+                Some(ArgValue::Bool(v)) => Bound::Bool(*v),
+                Some(ArgValue::Verbatim(s)) => Bound::Verb(*s),
+                Some(ArgValue::Absent) | None => match (&spec.kind, default) {
+                    (ArgKind::Star | ArgKind::Token(_), _) => Bound::Bool(false),
+                    (ArgKind::Mandatory, _) => Bound::Nodes(Vec::new(), env.clone()),
+                    (_, Some(d)) => Bound::Nodes(d.clone(), closure.clone()),
+                    _ => Bound::Absent,
+                },
+            };
+            out.push(b);
+        }
+        let rest: Vec<Arg> = it.cloned().collect();
+        (out, rest)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        name: Sym,
+        span: Span,
+        m: &Rc<MacroDef>,
+        args: &[Arg],
+        env: &EnvRef,
+        math: bool,
+        cx: &Ctxt,
+        stack: &mut Vec<Item>,
+    ) {
+        let (bound, rest) = Self::bind(&m.sig, &m.defaults, args, env, &m.closure, None);
+        let new_env = Some(Rc::new(Bind {
+            args: bound,
+            parent: m.closure.clone(),
+            level: m.level,
+        }));
+        let ncx = Ctxt {
+            depth: cx.depth + 1,
+            origin: cx.origin.or(Some(span)),
+            chain: Some(Rc::new(Call {
+                name,
+                parent: cx.chain.clone(),
+            })),
+        };
+        for a in rest.into_iter().rev() {
+            stack.push(Item::Leftover(a, env.clone(), cx.clone()));
+        }
+        let body = if math {
+            m.math_body.as_ref().unwrap_or(&m.body)
+        } else {
+            &m.body
+        };
+        Self::push_nodes(stack, body, &new_env, &ncx);
+    }
+
+    fn recursion_error(&mut self, name: Sym, span: Span, cx: &Ctxt) {
+        if self.recursion_reported {
+            return;
+        }
+        self.recursion_reported = true;
+        let mut names = Vec::new();
+        let mut c = cx.chain.as_ref();
+        while let Some(call) = c {
+            names.push(format!("\\{}", self.out.str(call.name)));
+            c = call.parent.as_ref();
+        }
+        names.reverse();
+        let shown: Vec<String> = if names.len() > 12 {
+            let mut v = names[..6].to_vec();
+            v.push(format!("... ({} more)", names.len() - 12));
+            v.extend_from_slice(&names[names.len() - 6..]);
+            v
+        } else {
+            names
+        };
+        let nm = self.out.str(name).to_owned();
+        let mut d = Diagnostic::new(
+            codes::RECURSION_LIMIT,
+            format!("macro recursion limit exceeded expanding `\\{nm}`"),
+        )
+        .with_primary(
+            span,
+            format!("expansion depth exceeds {}", self.opts.recursion_limit),
+        )
+        .with_note(format!("call chain: {}", shown.join(" → ")));
+        if let Some(o) = cx.origin {
+            d = d.with_secondary(o, "outermost use");
+        }
+        self.diags.push(d);
+    }
+
+    // ---- commands ---------------------------------------------------------------------
+
+    fn arg_nodes(c: &Command, i: usize) -> Option<&[NodeId]> {
+        c.args.get(i).and_then(Arg::nodes)
+    }
+
+    fn expand_args(&mut self, args: &[Arg], env: &EnvRef, scoped: bool, cx: &Ctxt) -> Vec<Arg> {
+        args.iter()
+            .map(|a| {
+                let value = match &a.value {
+                    ArgValue::Nodes(n) => {
+                        if scoped {
+                            self.push_scope();
+                        }
+                        let mut v = Vec::new();
+                        self.expand_list(n, env, a.math, &mut v, cx);
+                        if scoped {
+                            self.pop_scope();
+                        }
+                        ArgValue::Nodes(v)
+                    }
+                    v => v.clone(),
+                };
+                Arg { value, ..a.clone() }
+            })
+            .collect()
+    }
+
+    fn expanded_text(
+        &mut self,
+        ids: &[NodeId],
+        env: &EnvRef,
+        cx: &Ctxt,
+    ) -> (Vec<NodeId>, Option<String>) {
+        let mut v = Vec::new();
+        self.expand_list(ids, env, false, &mut v, cx);
+        let t = self.out.plain_text(&v);
+        (v, t)
+    }
+
+    fn name_of(&mut self, ids: &[NodeId], env: &EnvRef, cx: &Ctxt) -> Option<Sym> {
+        if let [one] = ids {
+            if let NodeKind::Command(c) = self.src.kind(*one) {
+                return Some(c.name);
+            }
+        }
+        let (_, t) = self.expanded_text(ids, env, cx);
+        let t = t?;
+        let t = t.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(self.sym(t))
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    fn command(
+        &mut self,
+        id: NodeId,
+        c: &Command,
+        env: &EnvRef,
+        math: bool,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+        stack: &mut Vec<Item>,
+    ) {
+        let span = self.src.span(id);
+        let origin = cx.origin;
+        let name = c.name;
+        if let Some(m) = self.lookup(name).cloned() {
+            match m {
+                Meaning::Macro(def) => {
+                    if cx.depth >= self.opts.recursion_limit {
+                        self.recursion_error(name, span, cx);
+                        out.push(self.copy_node(id, origin));
+                        return;
+                    }
+                    if self.over_budget(span) {
+                        out.push(self.copy_node(id, origin));
+                        return;
+                    }
+                    Self::call(name, span, &def, &c.args, env, math, cx, stack);
+                    return;
+                }
+                Meaning::Alias(target) => {
+                    let args = self.expand_args(&c.args, env, !c.transparent, cx);
+                    let cmd = Command {
+                        name: target,
+                        args,
+                        known: true,
+                        transparent: c.transparent,
+                    };
+                    out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
+                    return;
+                }
+                Meaning::Char(ch) => {
+                    let s = self.sym(&ch.to_string());
+                    out.push(self.emit_node(NodeKind::Text(s), span, origin));
+                    return;
+                }
+                Meaning::MathOp { body, star } => {
+                    let mut v = Vec::new();
+                    self.expand_list(&body, env, false, &mut v, cx);
+                    let op = self.sym("operatorname");
+                    let args = vec![
+                        Arg {
+                            shape: ArgShape::Star,
+                            value: ArgValue::Bool(star),
+                            math: false,
+                            span: None,
+                        },
+                        Arg {
+                            shape: ArgShape::Brace,
+                            value: ArgValue::Nodes(v),
+                            math: true,
+                            span: None,
+                        },
+                    ];
+                    let cmd = Command {
+                        name: op,
+                        args,
+                        known: true,
+                        transparent: false,
+                    };
+                    out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
+                    return;
+                }
+            }
+        }
+        let nm = self.src.str(name).to_owned();
+        // booleans from \newif (§4.4)
+        if let Some(stem) = nm.strip_suffix("true").or_else(|| nm.strip_suffix("false")) {
+            if let Some(key) = self.out.interner.find(&format!("if{stem}")) {
+                if self.lookup_bool(key).is_some() {
+                    let global = std::mem::take(&mut self.pending_global);
+                    self.set_bool(key, nm.ends_with("true"), global);
+                    return;
+                }
+            }
+        }
+        match nm.as_str() {
+            "global" if c.args.is_empty() => {
+                self.pending_global = true;
+                return;
+            }
+            "newboolean" | "provideboolean" | "setboolean" => {
+                let Some(n) = Self::arg_nodes(c, 0) else {
+                    return;
+                };
+                let (_, t) = self.expanded_text(n, env, cx);
+                let Some(t) = t else { return };
+                let key = self.sym(&format!("@bool:{}", t.trim()));
+                if nm == "setboolean" {
+                    let v = Self::arg_nodes(c, 1).map(|n| self.expanded_text(n, env, cx).1);
+                    if let Some(Some(v)) = v {
+                        let b = v.trim().eq_ignore_ascii_case("true");
+                        let global = std::mem::take(&mut self.pending_global);
+                        self.set_bool(key, b, global);
+                    }
+                } else if nm == "newboolean" || self.lookup_bool(key).is_none() {
+                    self.set_bool(key, false, true);
+                }
+                return;
+            }
+            "ifthenelse" => {
+                if let (Some(test), Some(a), Some(b)) = (
+                    Self::arg_nodes(c, 0),
+                    Self::arg_nodes(c, 1),
+                    Self::arg_nodes(c, 2),
+                ) {
+                    let mut v = Vec::new();
+                    self.expand_list(test, env, false, &mut v, cx);
+                    if let Some(r) = self.eval_test(&v) {
+                        Self::push_nodes(stack, if r { a } else { b }, env, cx);
+                        return;
+                    }
+                }
+            }
+            "IfBooleanTF" | "IfBooleanT" | "IfBooleanF" | "IfValueTF" | "IfValueT" | "IfValueF"
+            | "IfNoValueTF" | "IfNoValueT" | "IfNoValueF" => {
+                if let Some(test) = Self::arg_nodes(c, 0) {
+                    let mut v = Vec::new();
+                    self.expand_list(test, env, math, &mut v, cx);
+                    let decided = if nm.starts_with("IfBoolean") {
+                        self.bool_value(&v)
+                    } else {
+                        Some(self.has_value(&v))
+                    };
+                    if let Some(mut r) = decided {
+                        if nm.starts_with("IfNoValue") {
+                            r = !r;
+                        }
+                        let (t, f) = if nm.ends_with("TF") {
+                            (Self::arg_nodes(c, 1), Self::arg_nodes(c, 2))
+                        } else if nm.ends_with('T') {
+                            (Self::arg_nodes(c, 1), None)
+                        } else {
+                            (None, Self::arg_nodes(c, 1))
+                        };
+                        if let Some(branch) = if r { t } else { f } {
+                            Self::push_nodes(stack, branch, env, cx);
+                        }
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(op) = assign_op(&nm) {
+            if let Some(node) = self.assignment(op, c, env, math, span, cx) {
+                out.push(node);
+                return;
+            }
+        }
+        if !c.known && cx.depth > 0 && self.unknown_seen.insert(name) {
+            self.out.stats.unknown_commands.push(UnknownUse {
+                name,
+                first: span,
+                count: 1,
+            });
+            let mut d =
+                Diagnostic::new(codes::UNKNOWN_COMMAND, format!("unknown command `\\{nm}`"))
+                    .with_primary(span, "used in a macro body; no signature is known");
+            if let Some(o) = origin {
+                d = d.with_secondary(o, "expanded from here");
+            }
+            self.diags.push(d);
+        }
+        let args = self.expand_args(&c.args, env, !c.transparent, cx);
+        let cmd = Command { args, ..c.clone() };
+        out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));
+    }
+
+    fn bool_value(&self, v: &[NodeId]) -> Option<bool> {
+        let mut r = None;
+        for &n in v {
+            match self.out.kind(n) {
+                NodeKind::BoolValue(b) => r = Some(*b),
+                NodeKind::Command(c) if self.out.str(c.name) == "BooleanTrue" => r = Some(true),
+                NodeKind::Command(c) if self.out.str(c.name) == "BooleanFalse" => r = Some(false),
+                NodeKind::Space => {}
+                _ => return None,
+            }
+        }
+        r
+    }
+
+    fn has_value(&self, v: &[NodeId]) -> bool {
+        !v.iter().any(|&n| match self.out.kind(n) {
+            NodeKind::NoValue => true,
+            NodeKind::Command(c) => self.out.str(c.name) == "NoValue",
+            _ => false,
+        })
+    }
+
+    /// Evaluates an `\ifthenelse` test (expanded output nodes), if it is decidable.
+    fn eval_test(&self, v: &[NodeId]) -> Option<bool> {
+        #[derive(Clone, Copy, PartialEq)]
+        enum T {
+            Val(bool),
+            Not,
+            And,
+            Or,
+        }
+        let mut toks = Vec::new();
+        let mut text = String::new();
+        let flush = |text: &mut String, toks: &mut Vec<T>| -> Option<()> {
+            let t = text.trim().to_owned();
+            text.clear();
+            if t.is_empty() {
+                return Some(());
+            }
+            let (a, op, b) = ['<', '>', '='].iter().find_map(|&o| {
+                t.split_once(o)
+                    .map(|(a, b)| (a.trim().to_owned(), o, b.trim().to_owned()))
+            })?;
+            let a: i64 = a.parse().ok()?;
+            let b: i64 = b.parse().ok()?;
+            toks.push(T::Val(match op {
+                '<' => a < b,
+                '>' => a > b,
+                _ => a == b,
+            }));
+            Some(())
+        };
+        for &n in v {
+            match self.out.kind(n) {
+                NodeKind::Text(t) => text.push_str(self.out.str(*t)),
+                NodeKind::Space => text.push(' '),
+                NodeKind::Command(c) => {
+                    flush(&mut text, &mut toks)?;
+                    let name = self.out.str(c.name);
+                    let arg = |i: usize| {
+                        c.args
+                            .get(i)
+                            .and_then(Arg::nodes)
+                            .and_then(|n| self.out.plain_text(n))
+                    };
+                    match name {
+                        "equal" => toks.push(T::Val(arg(0)? == arg(1)?)),
+                        "isodd" => toks.push(T::Val(arg(0)?.trim().parse::<i64>().ok()? % 2 != 0)),
+                        "boolean" => {
+                            let key = self
+                                .out
+                                .interner
+                                .find(&format!("@bool:{}", arg(0)?.trim()))?;
+                            toks.push(T::Val(self.lookup_bool(key)?));
+                        }
+                        "not" | "NOT" => toks.push(T::Not),
+                        "and" | "AND" => toks.push(T::And),
+                        "or" | "OR" => toks.push(T::Or),
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            }
+        }
+        flush(&mut text, &mut toks)?;
+        // or-of-ands, with prefix \not
+        let mut result = false;
+        let mut acc: Option<bool> = None;
+        let mut neg = false;
+        let mut expect_val = true;
+        for t in toks {
+            match t {
+                T::Not if expect_val => neg = !neg,
+                T::Val(b) if expect_val => {
+                    let b = b != neg;
+                    neg = false;
+                    acc = Some(acc.map_or(b, |a| a && b));
+                    expect_val = false;
+                }
+                T::And if !expect_val => expect_val = true,
+                T::Or if !expect_val => {
+                    result = result || acc.unwrap_or(false);
+                    acc = None;
+                    expect_val = true;
+                }
+                _ => return None,
+            }
+        }
+        if expect_val {
+            return None;
+        }
+        Some(result || acc.unwrap_or(false))
+    }
+
+    fn assignment(
+        &mut self,
+        op: AssignOp,
+        c: &Command,
+        env: &EnvRef,
+        math: bool,
+        span: Span,
+        cx: &Ctxt,
+    ) -> Option<NodeId> {
+        let target_nodes = Self::arg_nodes(c, 0)?;
+        let target = self.name_of(target_nodes, env, cx)?;
+        let value_idx = match op {
+            AssignOp::NewLength | AssignOp::StepCounter | AssignOp::RefStepCounter => None,
+            AssignOp::NewCounter => Some(1),
+            _ => Some(c.args.len().saturating_sub(1).max(1)),
+        };
+        let value = match value_idx.and_then(|i| c.args.get(i)) {
+            Some(a) => match &a.value {
+                ArgValue::Nodes(n) => {
+                    let mut v = Vec::new();
+                    self.expand_list(n, env, math && a.math, &mut v, cx);
+                    v
+                }
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        let parsed = match op {
+            AssignOp::SetLength | AssignOp::AddToLength => {
+                glue::parse_glue(&self.out, &value).map(AssignValue::Glue)
+            }
+            AssignOp::SetCounter | AssignOp::AddToCounter => self
+                .out
+                .plain_text(&value)
+                .and_then(|t| t.trim().parse::<i64>().ok())
+                .map(AssignValue::Int),
+            _ => None,
+        };
+        let global = std::mem::take(&mut self.pending_global);
+        let a = Assignment {
+            op,
+            target,
+            value,
+            parsed,
+            global,
+        };
+        Some(self.emit_node(NodeKind::Assignment(Box::new(a)), span, cx.origin))
+    }
+
+    // ---- conditionals -----------------------------------------------------------------
+
+    #[allow(clippy::too_many_arguments)]
+    fn conditional(
+        &mut self,
+        id: NodeId,
+        c: &Conditional,
+        env: &EnvRef,
+        math: bool,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+        stack: &mut Vec<Item>,
+    ) {
+        let decided = match c.kind {
+            CondKind::True => Some(true),
+            CondKind::False => Some(false),
+            CondKind::Declared => self.lookup_bool(c.name),
+            CondKind::Primitive | CondKind::Unknown => None,
+        };
+        let empty = Vec::new();
+        match decided {
+            Some(true) => Self::push_nodes(stack, c.branches.first().unwrap_or(&empty), env, cx),
+            Some(false) => {
+                Self::push_nodes(stack, c.else_branch.as_ref().unwrap_or(&empty), env, cx);
+            }
+            None => {
+                let span = self.src.span(id);
+                let branches = c
+                    .branches
+                    .iter()
+                    .map(|b| self.scoped_list(b, env, math, cx))
+                    .collect();
+                let else_branch = c
+                    .else_branch
+                    .as_ref()
+                    .map(|b| self.scoped_list(b, env, math, cx));
+                let node = Conditional {
+                    branches,
+                    else_branch,
+                    ..c.clone()
+                };
+                out.push(self.emit_node(NodeKind::Conditional(Box::new(node)), span, cx.origin));
+            }
+        }
+    }
+
+    // ---- environments -----------------------------------------------------------------
+
+    fn environment(
+        &mut self,
+        id: NodeId,
+        e: &Environment,
+        env: &EnvRef,
+        math: bool,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+    ) {
+        let span = self.src.span(id);
+        let origin = cx.origin;
+        if !self.enter(span) {
+            out.push(self.copy_node(id, origin));
+            return;
+        }
+        let user = if e.dangling {
+            None
+        } else {
+            self.lookup_env(e.name)
+        };
+        if let Some(def) = user {
+            if cx.depth >= self.opts.recursion_limit {
+                self.recursion_error(e.name, span, cx);
+                out.push(self.copy_node(id, origin));
+                self.leave();
+                return;
+            }
+            self.push_scope();
+            let body_arg = def.sig.args.iter().any(|a| a.kind == ArgKind::Body);
+            let (bound, _) = Self::bind(
+                &def.sig,
+                &def.defaults,
+                &e.args,
+                env,
+                &def.closure,
+                Some(&e.body),
+            );
+            let new_env = Some(Rc::new(Bind {
+                args: bound,
+                parent: def.closure.clone(),
+                level: def.level,
+            }));
+            let ncx = Ctxt {
+                depth: cx.depth + 1,
+                origin: origin.or(Some(e.begin_span)),
+                chain: Some(Rc::new(Call {
+                    name: e.name,
+                    parent: cx.chain.clone(),
+                })),
+            };
+            let mut prefix = Vec::new();
+            self.expand_list(&def.begin, &new_env, math, &mut prefix, &ncx);
+            let mut inner = Vec::new();
+            if !body_arg {
+                self.expand_list(&e.body, env, e.math, &mut inner, cx);
+            }
+            let mut suffix = Vec::new();
+            self.expand_list(&def.end, &new_env, math, &mut suffix, &ncx);
+            self.pop_scope();
+            let merged = self.merge(prefix, inner, suffix);
+            out.push(self.emit_node(NodeKind::Group(merged), span, origin));
+            self.leave();
+            return;
+        }
+        self.push_scope();
+        let args = self.expand_args(&e.args, env, true, cx);
+        let mut body = Vec::new();
+        self.expand_list(&e.body, env, e.math, &mut body, cx);
+        self.pop_scope();
+        self.leave();
+        let node = Environment {
+            args,
+            body,
+            ..e.clone()
+        };
+        out.push(self.emit_node(NodeKind::Environment(Box::new(node)), span, origin));
+    }
+
+    /// The chain of dangling containers at the end of `list` (outermost first).
+    fn dangling_chain(&self, list: &[NodeId]) -> Vec<NodeId> {
+        let mut chain = Vec::new();
+        let mut cur: Vec<NodeId> = list.to_vec();
+        loop {
+            let Some(&last) = cur.iter().rev().find(|&&n| {
+                !matches!(
+                    self.out.kind(n),
+                    NodeKind::Space | NodeKind::Comment(_) | NodeKind::ParBreak
+                )
+            }) else {
+                break;
+            };
+            match self.out.kind(last) {
+                NodeKind::Environment(e) if e.dangling => {
+                    chain.push(last);
+                    cur = self.insertion_list(&e.body);
+                }
+                NodeKind::Math(m) if m.dangling => {
+                    chain.push(last);
+                    cur.clone_from(&m.body);
+                }
+                _ => break,
+            }
+        }
+        chain
+    }
+
+    fn insertion_list(&self, body: &[NodeId]) -> Vec<NodeId> {
+        if let [rows] = body {
+            if let NodeKind::Rows(r) = self.out.kind(*rows) {
+                if let Some(&row) = r.last() {
+                    if let NodeKind::Row(row) = self.out.kind(row) {
+                        if let Some(&cell) = row.cells.last() {
+                            if let NodeKind::Cell(c) = self.out.kind(cell) {
+                                return c.clone();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        body.to_vec()
+    }
+
+    fn append_into(&mut self, container: NodeId, nodes: Vec<NodeId>) {
+        if nodes.is_empty() {
+            return;
+        }
+        let rows_id = match self.out.kind(container) {
+            NodeKind::Environment(e) => match e.body.as_slice() {
+                [r] if matches!(self.out.kind(*r), NodeKind::Rows(_)) => Some(*r),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(r) = rows_id {
+            self.append_rows(r, nodes);
+            return;
+        }
+        match &mut self.out.node_mut(container).kind {
+            NodeKind::Environment(e) => e.body.extend(nodes),
+            NodeKind::Math(m) => m.body.extend(nodes),
+            _ => {}
+        }
+    }
+
+    /// Appends content to an alignment: rows are merged (the first new row continues
+    /// the last unterminated one), other nodes go into the last cell.
+    fn append_rows(&mut self, rows_id: NodeId, nodes: Vec<NodeId>) {
+        let NodeKind::Rows(target) = self.out.kind(rows_id).clone() else {
+            return;
+        };
+        let mut new_rows = Vec::new();
+        let mut loose = Vec::new();
+        for n in nodes {
+            match self.out.kind(n) {
+                NodeKind::Rows(r) => new_rows.extend(r.iter().copied()),
+                _ => loose.push(n),
+            }
+        }
+        let mut target = target;
+        if !loose.is_empty() {
+            if let Some(&last) = target.last() {
+                self.extend_last_cell(last, loose);
+            }
+        }
+        let mut src_rows = new_rows.into_iter();
+        if let (Some(&last), Some(first)) = (target.last(), src_rows.next()) {
+            let NodeKind::Row(lrow) = self.out.kind(last).clone() else {
+                return;
+            };
+            let NodeKind::Row(frow) = self.out.kind(first).clone() else {
+                return;
+            };
+            if lrow.end.is_none() {
+                let mut cells = lrow.cells.clone();
+                let mut fcells = frow.cells.iter().copied();
+                if let (Some(&lc), Some(fc)) = (cells.last(), fcells.next()) {
+                    if let NodeKind::Cell(items) = self.out.kind(fc).clone() {
+                        if let NodeKind::Cell(c) = &mut self.out.node_mut(lc).kind {
+                            c.extend(items);
+                        }
+                    }
+                }
+                cells.extend(fcells);
+                self.out.node_mut(last).kind = NodeKind::Row(Box::new(Row {
+                    cells,
+                    end: frow.end,
+                }));
+            } else {
+                target.push(first);
+            }
+        }
+        target.extend(src_rows);
+        self.out.node_mut(rows_id).kind = NodeKind::Rows(target);
+    }
+
+    fn extend_last_cell(&mut self, row: NodeId, nodes: Vec<NodeId>) {
+        let NodeKind::Row(r) = self.out.kind(row) else {
+            return;
+        };
+        let Some(&cell) = r.cells.last() else { return };
+        if let NodeKind::Cell(c) = &mut self.out.node_mut(cell).kind {
+            c.extend(nodes);
+        }
+    }
+
+    fn close_container(&mut self, id: NodeId) {
+        match &mut self.out.node_mut(id).kind {
+            NodeKind::Environment(e) => {
+                e.dangling = false;
+                // closed by the end code of the user environment
+                e.end_span.get_or_insert(e.begin_span);
+            }
+            NodeKind::Math(m) => m.dangling = false,
+            _ => {}
+        }
+    }
+
+    /// Splices a user environment's body into what its begin code left open (D-002).
+    fn merge(
+        &mut self,
+        mut prefix: Vec<NodeId>,
+        inner: Vec<NodeId>,
+        suffix: Vec<NodeId>,
+    ) -> Vec<NodeId> {
+        let chain = self.dangling_chain(&prefix);
+        // split the end code at its closers
+        let mut segs: Vec<Vec<NodeId>> = vec![Vec::new()];
+        for n in suffix {
+            if matches!(self.out.kind(n), NodeKind::Closer(_)) {
+                segs.push(Vec::new());
+            } else if let Some(s) = segs.last_mut() {
+                s.push(n);
+            }
+        }
+        if chain.is_empty() {
+            prefix.extend(inner);
+            for s in segs {
+                prefix.extend(s);
+            }
+            return prefix;
+        }
+        let mut open = chain.len();
+        self.append_into(chain[open - 1], inner);
+        let mut segs = segs.into_iter();
+        if let Some(s0) = segs.next() {
+            self.append_into(chain[open - 1], s0);
+        }
+        for seg in segs {
+            if open > 0 {
+                self.close_container(chain[open - 1]);
+                open -= 1;
+            }
+            if open == 0 {
+                prefix.extend(seg);
+            } else {
+                self.append_into(chain[open - 1], seg);
+            }
+        }
+        for &c in &chain[..open] {
+            self.close_container(c);
+        }
+        prefix
+    }
+}
+
+fn assign_op(name: &str) -> Option<AssignOp> {
+    Some(match name {
+        "newlength" => AssignOp::NewLength,
+        "setlength" => AssignOp::SetLength,
+        "addtolength" => AssignOp::AddToLength,
+        "settowidth" => AssignOp::SetToWidth,
+        "settoheight" => AssignOp::SetToHeight,
+        "settodepth" => AssignOp::SetToDepth,
+        "newcounter" => AssignOp::NewCounter,
+        "setcounter" => AssignOp::SetCounter,
+        "addtocounter" => AssignOp::AddToCounter,
+        "stepcounter" => AssignOp::StepCounter,
+        "refstepcounter" => AssignOp::RefStepCounter,
+        _ => return None,
+    })
+}

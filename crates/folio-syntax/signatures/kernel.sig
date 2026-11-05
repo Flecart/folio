@@ -1,0 +1,278 @@
+# LaTeX2e kernel and base classes (article). Format: see sigtable.rs module docs.
+
+# ---- structure -----------------------------------------------------------------
+\begin                         - @kind=begin
+\end                           - @kind=end
+\documentclass                 o m o @kind=documentclass @targ=all @lenient
+\usepackage \RequirePackage    o m o @kind=usepackage @targ=all @lenient
+\LoadClass                     o m o @kind=documentclass @targ=all @lenient
+\ProvidesPackage \ProvidesClass \ProvidesFile  m o @targ=all
+\NeedsTeXFormat                m o @targ=all
+\DeclareOption                 s m m @transparent
+\ExecuteOptions                m
+\ProcessOptions                s
+\PassOptionsToPackage \PassOptionsToClass  m m @lenient
+\AtBeginDocument \AtEndDocument \AtEndOfPackage \AtEndOfClass \AtEndPreamble  m @transparent
+\input \include                m @targ=all
+\includeonly                   m @targ=all
+\InputIfFileExists             m m m @transparent
+\IfFileExists                  m m m @transparent
+\@ifpackageloaded \@ifclassloaded  m m m @transparent
+\@ifundefined                  m m m @transparent
+\@ifnextchar                   m m m @transparent
+\@ifstar                       m m @transparent
+\@firstofone                   m @transparent
+\@firstoftwo \@secondoftwo     m m @transparent
+\@gobble                       m
+\@gobbletwo                    m m
+\@empty \@nil \relax \empty \null \@ehc \@eha
+\makeatletter \makeatother
+\@namedef \@nameuse            m @unsupported=csname
+\protect \leavevmode \ignorespaces \unskip \noindent \indent \par \endgraf
+\nobreak \allowbreak \break
+\linebreak \nolinebreak \pagebreak \nopagebreak  o @targ=all
+\newpage \clearpage \cleardoublepage \jobname \makeindex \makeglossary
+\index \glossary \hyphenation  m @targ=all
+\typeout \message  m @targ=all
+\centerline \leftline \rightline  m
+\enlargethispage               s m @targ=all
+\samepage \flushbottom \raggedbottom \onecolumn
+\twocolumn                     o
+\maketitle \tableofcontents \listoffigures \listoftables
+\title \author                 o m
+\date \thanks                  m
+\and
+\today \LaTeX \TeX \LaTeXe \TeXe \fussy \sloppy \@
+\appendix \frontmatter \mainmatter \backmatter
+\pagestyle \thispagestyle \pagenumbering  m @targ=all
+\markboth                      m m
+\markright                     m
+\leftmark \rightmark
+\stop \bye \end@dump \endinput \batchmode \nonstopmode \scrollmode \errorstopmode
+
+# ---- sectioning ----------------------------------------------------------------
+\part \section \subsection \subsubsection \paragraph \subparagraph  s o m
+\addcontentsline               m m m @targ=1,2
+\addtocontents                 m m @targ=1
+\contentsline                  m m m
+\numberline                    m
+\setcounter \addtocounter      m m @targ=all
+\stepcounter \refstepcounter   m @targ=all
+\newcounter                    m o @targ=all @defcmd=1:the:
+\value \arabic \roman \Roman \alph \Alph \fnsymbol  m @targ=all
+\counterwithin \counterwithout s m m @targ=all
+\the                           m
+\thepage \thesection \thesubsection \thesubsubsection \theparagraph \thesubparagraph \thepart
+\theequation \thefigure \thetable \thefootnote \thempfootnote \theenumi \theenumii \theenumiii \theenumiv
+\newlength                     m @targ=all @defcmd=1::
+\setlength \addtolength        m m @targ=all
+\settowidth \settoheight \settodepth \settototalheight  m m @targ=1
+\newsavebox                    m @defcmd=1::
+\sbox \savebox                 m o o m @targ=1,2,3
+\usebox                        m
+\cline                         m @targ=all
+\multicolumn                   m m m @targ=1,2
+\stretch                       m @targ=all
+\fill \hfill \vfill \hline \vline \eject \nullfont \hidewidth \hss \vss \hfil \vfil \hfilneg \vfilneg \dotfill \hrulefill \hrule \vrule
+
+# common lengths and registers
+\textwidth \textheight \linewidth \columnwidth \paperwidth \paperheight \hsize \vsize
+\parindent \parskip \baselineskip \baselinestretch \topmargin \oddsidemargin \evensidemargin
+\marginparwidth \marginparsep \headheight \headsep \footskip \columnsep \columnseprule
+\tabcolsep \arraycolsep \arrayrulewidth \doublerulesep \arraystretch \fboxsep \fboxrule
+\unitlength \itemsep \topsep \partopsep \leftmargin \rightmargin \labelwidth \labelsep
+\itemindent \listparindent \abovedisplayskip \belowdisplayskip \jot \mathindent
+\floatsep \textfloatsep \intextsep \dblfloatsep \dbltextfloatsep \topfraction \bottomfraction
+\textfraction \floatpagefraction \dbltopfraction \dblfloatpagefraction \footnotesep
+\z@ \p@ \m@ne \@ne \tw@ \thr@@ \@tempdima \@tempdimb \@tempcnta \@tempcntb
+\maxdimen \medskipamount \smallskipamount \bigskipamount \parfillskip \lineskip \lineskiplimit
+\tolerance \pretolerance \emergencystretch \hbadness \vbadness \hfuzz \vfuzz \clubpenalty
+\widowpenalty \displaywidowpenalty \brokenpenalty \exhyphenpenalty \hyphenpenalty
+\interlinepenalty \linepenalty \predisplaypenalty \postdisplaypenalty \looseness
+\fontdimen \skip \dimen \count \box \wd \ht \dp
+\advance \multiply \divide \numexpr \dimexpr \glueexpr \muexpr \number \romannumeral
+\newcount \newdimen \newskip \newtoks \newbox \newwrite \newread \newmuskip \newinsert  m @defcmd=1::
+\setbox                        -
+\penalty \kern \hskip \vskip \mskip \mkern \raise \lower \moveleft \moveright
+\hbox \vbox \vtop              m @targ=all
+\vcenter                       m
+
+# ---- spacing -------------------------------------------------------------------
+\hspace \vspace                s m @targ=all
+\addvspace \addpenalty         m @targ=all
+\smallskip \medskip \bigskip \smallbreak \medbreak \bigbreak \goodbreak
+\quad \qquad \enspace \enskip \thinspace \negthinspace \space \nobreakspace
+\, \; \: \! \> \  \/ \- \@
+\strut \mbox \fbox             m @targ=all
+\makebox \framebox             o o m @targ=all
+\parbox                        o o o m m @targ=all
+\raisebox                      m o o m @targ=all
+\rule                          o m m @targ=all
+\phantom \hphantom \vphantom   m
+\smash                         o m
+
+# ---- text symbols, accents and fonts -----------------------------------------------
+\\                            s o @kind=rowend @targ=all
+\newline
+\tabularnewline                o @kind=rowend @targ=all
+\cr \crcr                      - @kind=rowend
+\# \$ \% \& \_ \{ \}
+\textbackslash \textasciitilde \textasciicircum \textbar \textless \textgreater
+\textbullet \textendash \textemdash \textquoteleft \textquoteright \textquotedblleft
+\textquotedblright \textellipsis \textregistered \texttrademark \textcopyright
+\textsection \textparagraph \textdagger \textdaggerdbl \textperiodcentered \textvisiblespace
+\textunderscore \textbraceleft \textbraceright \textdollar \textsterling \textexclamdown
+\textquestiondown \textordfeminine \textordmasculine \guillemotleft \guillemotright
+\quotedblbase \quotesinglbase \guilsinglleft \guilsinglright
+\ldots \dots \cdots \S \P \dag \ddag \copyright \pounds \aa \AA \ae \AE \oe \OE \o \O \l \L \ss \SS \i \j
+\' \` \^ \" \~ \= \. \u \v \H \c \d \b \t \r \k  m
+\textbf \textit \textsl \textsc \texttt \textsf \textrm \textup \textmd \textnormal \emph \underline \textsuperscript \textsubscript  m @targ=all
+\bfseries \itshape \slshape \scshape \ttfamily \sffamily \rmfamily \upshape \mdseries \normalfont \em
+\bf \it \sl \sc \tt \sf \rm
+\tiny \scriptsize \footnotesize \small \normalsize \large \Large \LARGE \huge \Huge
+\fontsize                      m m @targ=all
+\fontfamily \fontseries \fontshape \fontencoding  m @targ=all
+\selectfont \usefont           -
+\linespread                    m @targ=all
+\centering \raggedright \raggedleft
+\symbol                        m @targ=all
+\char                          -
+\unichar                       m
+\uppercase \lowercase \MakeUppercase \MakeLowercase \MakeTitlecase  m
+
+# ---- references, notes, bibliography --------------------------------------------
+\label \ref \pageref           m @targ=all
+\footnote \footnotetext        o m @targ=1
+\footnotemark                  o @targ=all
+\marginpar                     o m
+\cite                          o m @targ=all
+\nocite                        m @targ=all
+\bibliography \bibliographystyle  m @targ=all
+\bibitem                       o m @targ=2
+\newblock
+\caption                       o m
+\listoffiguresname \listtablename \contentsname \refname \bibname \indexname \figurename \tablename \partname \chaptername \appendixname \abstractname
+
+# ---- lists and environments --------------------------------------------------------
+\item                          o
+{document}                     -
+{itemize} {enumerate}          -
+{description}                  -
+{list}                         m m
+{trivlist}                     -
+{center} {flushleft} {flushright} {quote} {quotation} {verse} {titlepage} {abstract}
+{minipage}                     o o o m @targ=all
+{figure} {figure*} {table} {table*}  o @targ=all
+{tabular}                      o m @align @targ=all
+{tabular*}                     m o m @align @targ=all
+{array}                        o m @mathenv @align @targ=all
+{eqnarray} {eqnarray*}         - @mathenv @align
+{equation} {displaymath}  - @mathenv
+{math}                         - @mathenv
+{thebibliography}              m @targ=all
+{picture}                      r() d() @targ=all
+{verbatim} {verbatim*}         - @verbatim
+{filecontents} {filecontents*} o m @verbatim @targ=all
+{comment}                      - @comment
+{lrbox}                        m
+{sloppypar}                    -
+{theindex}                     -
+\verb                          s v
+\newtheorem                    s m o m o @targ=all @defenv=2:o
+\theoremstyle                  m @targ=all
+\newenvironment                - @def=newenvironment
+\renewenvironment              - @def=renewenvironment
+\NewDocumentEnvironment        - @def=newdocenv
+\RenewDocumentEnvironment      - @def=renewdocenv
+\ProvideDocumentEnvironment    - @def=providedocenv
+\DeclareDocumentEnvironment    - @def=declaredocenv
+
+# ---- definitions (§4.1) ------------------------------------------------------------
+\newcommand                    - @def=newcommand
+\renewcommand                  - @def=renewcommand
+\providecommand                - @def=providecommand
+\DeclareRobustCommand          - @def=robustcommand
+\NewDocumentCommand            - @def=newdoccommand
+\RenewDocumentCommand          - @def=renewdoccommand
+\ProvideDocumentCommand        - @def=providedoccommand
+\DeclareDocumentCommand        - @def=declaredoccommand
+\NewExpandableDocumentCommand  - @def=newdoccommand
+\DeclareExpandableDocumentCommand  - @def=declaredoccommand
+\def                           - @def=def
+\gdef                          - @def=gdef
+\edef                          - @def=edef @unsupported=edef
+\xdef                          - @def=xdef @unsupported=edef
+\let                           - @def=let
+\global                        - @kind=global
+\long \outer \protected
+\newif                         - @def=newif
+\DeclareMathOperator           - @def=mathop
+\IfBooleanTF \IfValueTF \IfNoValueTF  m m m @transparent
+\IfBooleanT \IfBooleanF \IfValueT \IfValueF \IfNoValueT \IfNoValueF  m m @transparent
+\BooleanTrue \BooleanFalse \NoValue
+\SplitList                     m
+\ProcessList                   m m
+\ensuremath                    m @marg=all
+
+# ---- conditionals (§4.4) -----------------------------------------------------------
+\iftrue                        - @kind=iftrue
+\iffalse                       - @kind=iffalse
+\else                          - @kind=else
+\or                            - @kind=or
+\fi                            - @kind=fi
+\ifx \ifnum \ifdim \ifodd \if \ifcat \ifcase \ifvmode \ifhmode \ifmmode \ifinner \ifvoid \ifhbox \ifvbox \ifeof \ifdefined \ifcsname \iffontchar \ifincsname \ifpdf  - @kind=ifprim @unsupported=primitiveif
+
+# ---- §9.3 unsupported -------------------------------------------------------------
+\catcode \lccode \uccode \sfcode \mathcode \delcode \obeyspaces \obeylines \active \ExplSyntaxOn \ExplSyntaxOff \dospecials \endlinechar \escapechar \newlinechar  - @unsupported=catcode
+\expandafter                   - @unsupported=expandafter
+\csname \endcsname             - @unsupported=csname
+\noexpand \unexpanded          - @unsupported=noexpand
+\output                        - @unsupported=output
+\vsplit \lastbox               - @unsupported=box
+\loop                          - @unsupported=loop
+\repeat                        - @kind=fi @unsupported=loop
+\afterassignment \aftergroup \futurelet \string \meaning \detokenize \scantokens \everyeof \everypar \everymath \everydisplay \everyhbox \everyvbox \everycr \toks \immediate \write \openout \closeout \read \openin \closein \special \mark \marks \insert \vadjust \halign \valign \noalign \omit \span \errmessage  - @unsupported=primitive
+
+# ---- math (kernel) -------------------------------------------------------------------
+\( \) \[ \]
+\left                          - @kind=left
+\right                         - @kind=right
+\middle                        - @kind=middle
+\limits                        - @kind=limits
+\nolimits                      - @kind=nolimits
+\displaylimits
+\frac                          m m @math
+\sqrt                          o m @math
+\over \atop \choose \above     - @math
+\displaystyle \textstyle \scriptstyle \scriptscriptstyle  - @math
+\mathrm \mathit \mathbf \mathsf \mathtt \mathcal \mathnormal  m @math
+\boldmath \unboldmath
+\overline \underline \overbrace \underbrace \widehat \widetilde \overrightarrow \overleftarrow  m @math
+\hat \check \tilde \acute \grave \dot \ddot \breve \bar \vec \mathring  m @math
+\stackrel                      m m @math
+\mathop \mathbin \mathrel \mathopen \mathclose \mathpunct \mathord \mathinner  m @math
+\big \Big \bigg \Bigg \bigl \Bigl \biggl \Biggl \bigr \Bigr \biggr \Biggr \bigm \Bigm \biggm \Biggm  m @math
+\mathstrut \nonumber \notag    -
+\pmod                          m @math
+\bmod
+\mathchoice                    m m m m @math
+\operatorname                  s m @math
+# Greek
+\alpha \beta \gamma \delta \epsilon \varepsilon \zeta \eta \theta \vartheta \iota \kappa \lambda \mu \nu \xi \pi \varpi \rho \varrho \sigma \varsigma \tau \upsilon \phi \varphi \chi \psi \omega  - @ord
+\Gamma \Delta \Theta \Lambda \Xi \Pi \Sigma \Upsilon \Phi \Psi \Omega  - @ord
+# ordinary symbols
+\aleph \hbar \imath \jmath \ell \wp \Re \Im \partial \infty \prime \emptyset \nabla \top \bot \angle \triangle \forall \exists \neg \lnot \flat \natural \sharp \clubsuit \diamondsuit \heartsuit \spadesuit \surd \backslash \| \mho \Box \Diamond \cdotp \ldotp \colon \vdots \ddots  - @ord
+# large operators
+\sum \prod \coprod \int \oint \bigcap \bigcup \bigsqcup \bigvee \bigwedge \bigodot \bigotimes \bigoplus \biguplus \smallint  - @op
+\arccos \arcsin \arctan \arg \cos \cosh \cot \coth \csc \deg \det \dim \exp \gcd \hom \inf \ker \lg \lim \liminf \limsup \ln \log \max \min \Pr \sec \sin \sinh \sup \tan \tanh  - @op
+# binary operators
+\pm \mp \times \div \cdot \ast \star \circ \bullet \cap \cup \uplus \sqcap \sqcup \vee \wedge \land \lor \setminus \wr \diamond \bigtriangleup \bigtriangledown \triangleleft \triangleright \lhd \rhd \unlhd \unrhd \oplus \ominus \otimes \oslash \odot \bigcirc \dagger \ddagger \amalg  - @bin
+# relations
+\leq \le \geq \ge \equiv \models \prec \succ \sim \perp \preceq \succeq \simeq \mid \ll \gg \asymp \parallel \subset \supset \approx \bowtie \subseteq \supseteq \cong \Join \sqsubset \sqsupset \neq \ne \smile \sqsubseteq \sqsupseteq \doteq \frown \in \ni \notin \propto \vdash \dashv \owns \not  - @rel
+\leftarrow \gets \Leftarrow \rightarrow \to \Rightarrow \leftrightarrow \Leftrightarrow \mapsto \hookleftarrow \leftharpoonup \leftharpoondown \rightleftharpoons \longleftarrow \Longleftarrow \longrightarrow \Longrightarrow \longleftrightarrow \Longleftrightarrow \longmapsto \hookrightarrow \rightharpoonup \rightharpoondown \leadsto \uparrow \Uparrow \downarrow \Downarrow \updownarrow \Updownarrow \nearrow \searrow \swarrow \nwarrow \iff  - @rel
+# delimiters
+\{ \lbrace \langle \lfloor \lceil \lgroup \lmoustache  - @open
+\} \rbrace \rangle \rfloor \rceil \rgroup \rmoustache  - @close
+\vert \Vert \arrowvert \Arrowvert \bracevert  - @ord
+\lbrack                        - @open
+\rbrack                        - @close

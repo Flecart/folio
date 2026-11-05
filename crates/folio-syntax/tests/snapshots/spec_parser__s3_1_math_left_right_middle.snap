@@ -1,0 +1,16 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "dump(r\"$\\left( a \\middle| b \\right.$ $\\left\\{x\\right\\rangle$\")"
+---
+Root
+  Math Dollar
+    LeftRight ( ["|"] .
+      segment 0:
+        Char 'a' ord
+      segment 1:
+        Char 'b' ord
+  Space
+  Math Dollar
+    LeftRight \{ [] \rangle
+      segment 0:
+        Char 'x' ord

@@ -32,18 +32,15 @@ cargo +nightly install cargo-fuzz --locked
 
 ## Wiring status
 
-`folio_syntax` has no public entry points yet, so the calls are behind the `wired`
-feature (off by default; `cargo xtask fuzz` turns it on). Without it the targets build
-on stable as no-ops: `cargo check --manifest-path fuzz/Cargo.toml --bins`.
+Wired (P1): `lex` feeds bytes through `folio_syntax::load_source` (UTF-8 validation,
+SPEC §2.1) and `folio_syntax::lex`, checking token spans (§2.6); `parse` uses
+`folio_syntax::parse_str` and checks spans plus the print → parse round-trip for inputs
+without errors; `pipeline` runs `load_source` → `parse` → `expand`.
 
-To wire up, once folio-syntax exposes `lex`/`parse`:
-1. Adjust the calls in `fuzz_targets/*.rs` to the real signatures. If the lexer takes
-   bytes (SPEC §2.1 requires an error with the byte offset on invalid UTF-8), pass `data`
-   directly instead of `from_utf8`.
-2. Add the span-in-bounds assertions marked `TODO(wire)`.
-3. Remove the `wired` feature and the `cfg`s, and the `--features wired` in
-   `xtask/src/fuzz.rs`.
-4. Add `cargo check --manifest-path fuzz/Cargo.toml --bins` to `cargo xtask ci`, so the
+Remaining clean-up (xtask is owned by the infra work):
+1. The `wired` feature in `Cargo.toml` is now empty and gates nothing. Remove it together
+   with `--features wired` in `xtask/src/fuzz.rs`.
+2. Add `cargo check --manifest-path fuzz/Cargo.toml --bins` to `cargo xtask ci`, so the
    targets keep compiling.
 
 `fuzz/` is its own workspace (cargo-fuzz requirement) and is not a member of the root

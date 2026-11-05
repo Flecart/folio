@@ -1,0 +1,27 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "render(&p.sm, &p.diags)"
+---
+error[E0101]: unmatched `}`
+ --> input.tex:1:3
+  |
+1 | a } b \end{x} {c
+  |   ^ this brace closes nothing
+  |
+  = help: remove it: remove `}`
+
+error[E0104]: `\end{x}` without `\begin{x}`
+ --> input.tex:1:7
+  |
+1 | a } b \end{x} {c
+  |       ^^^^^^^ no environment is open here
+  |
+  = help: remove it: remove `\end{x}`
+
+error[E0102]: unclosed `{`
+ --> input.tex:1:15
+  |
+1 | a } b \end{x} {c
+  |               ^ this group is never closed
+  |
+  = note: braces must balance within a file (SPEC §2.2)

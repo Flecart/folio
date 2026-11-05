@@ -1,0 +1,49 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "dump(r\"$x_1^2 + f'(x) + f''^3 + {}^{14}C + \\sum\\limits_{i=1}^n a_i$\")"
+---
+Root
+  Math Dollar
+    Scripts
+      base:
+        Char 'x' ord
+      sup:
+        Char '2' ord
+      sub:
+        Char '1' ord
+    Char '+' bin
+    Scripts primes=1
+      base:
+        Char 'f' ord
+    Char '(' open
+    Char 'x' ord
+    Char ')' close
+    Char '+' bin
+    Scripts primes=2
+      base:
+        Char 'f' ord
+      sup:
+        Char '3' ord
+    Char '+' bin
+    Scripts
+      base:
+        Group
+      sup:
+        Char '1' ord
+        Char '4' ord
+    Char 'C' ord
+    Char '+' bin
+    Scripts limits=true
+      base:
+        Symbol \sum op
+      sup:
+        Char 'n' ord
+      sub:
+        Char 'i' ord
+        Char '=' rel
+        Char '1' ord
+    Scripts
+      base:
+        Char 'a' ord
+      sub:
+        Char 'i' ord

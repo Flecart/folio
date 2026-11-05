@@ -1,0 +1,13 @@
+---
+source: crates/folio-diag/src/render.rs
+expression: "Renderer::plain().render(&d, &sm)"
+---
+error[E0103]: `\end{enumerate}` closes `\begin{itemize}`
+ --> doc.tex:1:24
+  |
+1 | \begin{itemize}\item ok\end{enumerate}
+  | ---------------        ^^^^^^^^^^^^^^^ expected `\end{itemize}`
+  | |
+  | environment opened here
+  |
+  = help: close the open environment: replace `\end{enumerate}` with `\end{itemize}`

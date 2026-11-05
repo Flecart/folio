@@ -1,0 +1,24 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "dump(r\"\\newif\\iffoo \\iffoo a\\else b\\fi \\iftrue c\\fi \\ifcase 2 x\\or y\\else z\\fi\")"
+---
+Root
+  Def NewIf \newif iffoo [] level 0 global
+    body: []
+  If \iffoo Declared
+    branch 0:
+      Text "a"
+    else:
+      Text "b"
+  If \iftrue True
+    branch 0:
+      Text "c"
+  If \ifcase Primitive
+    branch 0:
+      Text "2"
+      Space
+      Text "x"
+    branch 1:
+      Text "y"
+    else:
+      Text "z"

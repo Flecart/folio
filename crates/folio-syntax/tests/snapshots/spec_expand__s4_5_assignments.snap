@@ -1,0 +1,31 @@
+---
+source: crates/folio-syntax/tests/spec_expand.rs
+expression: e.ast.dump(false)
+---
+Root
+  Assign NewLength gap
+  Assign SetLength gap = 1.5pt plus 1fil minus 2pt
+    value:
+      Text "1.5pt"
+      Space
+      Text "plus"
+      Space
+      Text "1fil"
+      Space
+      Text "minus"
+      Space
+      Text "2pt"
+  Assign AddToLength gap = 0.5\textwidth
+    value:
+      Text "0.5"
+      Command \textwidth
+  Assign NewCounter c
+    value:
+      Text "section"
+  Assign SetCounter c = 3
+    value:
+      Text "3"
+  Assign StepCounter c
+  Assign SetToWidth gap
+    value:
+      Text "abc"

@@ -1,0 +1,11 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "render(&p.sm, &p.diags)"
+---
+warning[W0001]: unknown command `\foo`
+ --> input.tex:1:1
+  |
+1 | \foo[a]{b}{c} d \foo x
+  | ^^^^ no signature is known for this command
+  |
+  = note: following `[..]` and `{..}` groups are taken as its arguments (SPEC §3.3)

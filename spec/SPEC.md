@@ -47,7 +47,9 @@ global mutable "catcode state".
 
 **§2.1 Encoding.** Source is UTF-8. On invalid UTF-8 the lexer MUST raise an error with the
 byte offset. `\usepackage[utf8]{inputenc}` is accepted and ignored. Any other inputenc
-encoding is transcoded once at load time.
+encoding is transcoded once at load time. Recovery: each invalid byte is replaced by `?`,
+so all byte offsets stay those of the file; every invalid sequence is reported (`E0001`),
+the first 20 individually. A leading byte-order mark is skipped.
 
 **§2.2 Fixed character classes.** These never change at runtime:
 
@@ -64,19 +66,43 @@ encoding is transcoded once at load time.
 | space, tab, newline | whitespace | see §2.4 |
 | everything else | letter/other | literal text |
 
+A line end is `\n`, `\r\n` or `\r`; form feed is whitespace. The "only valid in ..." rules
+are reported by the parser (§3), not the lexer.
+
 **§2.3 Commands.** `\` followed by one or more ASCII letters `[A-Za-z]` is a *control word*.
 Letters include `@` only inside `.sty`/`.cls` files or between `\makeatletter`/`\makeatother`.
-That is the one supported catcode switch, and it is handled lexically. `\` followed by any
-other single character is a *control symbol* (`\\`, `\,`, `\%`, `\&`, ...).
+That is the one supported catcode switch, and it is handled lexically: it takes effect at
+the token `\makeatletter` and lasts until `\makeatother` or the end of the file, regardless
+of groups (D-010). `\` followed by any other single character is a *control symbol*
+(`\\`, `\,`, `\%`, `\&`, ...); `\` followed by a space, tab or line end is the control
+space `\ `. A `\` at the end of the input is an error.
 
-**§2.4 Whitespace.** After a control word, whitespace is skipped. One newline counts as
-whitespace; one or more blank lines produce a `ParBreak` token. Runs of whitespace collapse
+`\ExplSyntaxOn`..`\ExplSyntaxOff` is also recognised lexically, only so that the region can
+be reported: inside it `_` and `:` are letters and whitespace produces no tokens. It is a
+catcode change, so it is §9.3 (unsupported, fallback).
+
+**§2.4 Whitespace.** After a control word or the control space, whitespace is skipped. One
+newline counts as whitespace; one or more blank lines produce a `ParBreak` token, also
+directly after a control word. A blank line is a line containing only whitespace; the line
+after a comment counts (the comment ate the previous line end). Runs of whitespace collapse
 to a single `Space` token.
 
 **§2.5 Verbatim.** `\verb<d>...<d>`, the `verbatim`/`lstlisting`/`minted`/`comment`
 environments, and any environment registered as verbatim by a package module are lexed
 raw up to their terminator. This is the only other lexer-mode change, and it is decided
-lexically from the command name.
+lexically from the command name: the parser, which knows the name, asks the lexer for the
+raw text and restarts lexing after it. Precisely:
+- A `v` argument (`\verb`, `\url`, `\lstinline`, xparse `v`) starts after optional blanks
+  (D-011). If it starts with `{` it extends to the matching `}` (braces nest, `\` escapes
+  the next character); otherwise its first character is the delimiter, which must not be
+  a letter or whitespace, and the argument ends at the next occurrence on the same line.
+  A missing terminator is an error (`E0004`); the argument then ends at the line end.
+- A verbatim environment first parses its arguments normally (`\begin{lstlisting}[..]`),
+  then its body is the raw text up to the first exact `\end{name}`. A missing terminator is
+  an error (`E0005`) and the body runs to the end of the file. The body of `comment` is
+  discarded later.
+- The registry of verbatim environments is part of the signature table (§3.2): package
+  modules and signature files add to it.
 
 **§2.6 Positions.** Every token carries `(file, byte_start, byte_end)`. The positions
 are carried into AST and layout nodes and used for diagnostics and (later) SyncTeX-like mapping.
@@ -94,27 +120,75 @@ Command   := '\' name args       -- args parsed by the command's signature (§3.
 Environment := '\begin{' name '}' args body '\end{' name '}'
 Group     := '{' item* '}'
 Math      := '$' mathitem* '$' | '\(' .. '\)' | '\[' .. '\]' | math environments
+mathitem  := atom | Group | Command | atom? ('^' operand | '_' operand | "'")+ | LeftRight
+operand   := Group | one item (a character, or a command with its arguments)
+LeftRight := '\left' delim (mathitem* '\middle' delim)* mathitem* '\right' delim
 ```
 `\begin`/`\end` names MUST match; a mismatch is an error that cites both spans.
+
+Details:
+- In math, each character is an atom with TeX's default class (`+-*` bin, `=<>:` rel,
+  `([` open, `)]!?` close, `,;` punct, everything else ord). A zero-argument command with a
+  math class in its signature (`\alpha`, `\sum`, `\leq`) is a symbol atom. Spaces and
+  comments in math produce no nodes. A base takes at most one superscript and one
+  subscript (`E0113`); primes `'` count as part of the superscript, so `f'^2` is legal.
+  `\limits`/`\nolimits` attach to the preceding atom.
+- In an alignment environment (`tabular`, `array`, `align`, `matrix`, ...: signature flag
+  `@align`) the body is a list of rows; `&` separates cells and the row terminators `\\`,
+  `\tabularnewline` and `\cr` (with their own arguments, e.g. `\\[2pt]`) end a row. Only
+  `&`/terminators at the top level of the body count; nested groups and environments have
+  their own content.
+- Inline math ends at a paragraph break (an error, `E0109`). A blank line inside display
+  math or a math environment is an error (`E0124`) and is ignored.
+- Recovery: braces and `\end` are trusted most. A construct that is not closed when an
+  enclosing `}` or a matching outer `\end{..}` arrives is reported as unclosed and the
+  enclosing construct takes the terminator. A `\end{x}` that matches no open environment
+  closes the innermost one with a mismatch error (typo assumption); one with nothing open is
+  reported and ignored, as is an unmatched `}`.
+- Nesting of groups, environments, math and arguments is limited to 96 levels (`E0117`);
+  deeper material is kept flat, so no input can exhaust the parser's stack.
 
 **§3.2 Signatures.** Every known command has a signature in xparse notation:
 `m` (mandatory `{}`), `o` (optional `[]`), `O{default}`, `s` (star), `t<c>` (token flag),
 `r<>` (required delimited), `d<>` (optional delimited), `e{^_}` (embellishments),
-`v` (verbatim). Signatures are *static*: they are declared by built-ins, by package
-modules (§5.8), or by user definitions (§4). The parser looks a signature up in the
-*definition scope* that is active at that point in the source (§4.3).
+`v` (verbatim). Also `R<>{d}`, `D<>{d}`, `E{..}{..}`, `g`/`G{d}`, `b` (environment body),
+and the prefixes `+` and `!` (accepted; `+` is informational, `!` is the default for
+optional arguments, D-003); `>{..}` processors are ignored. Signatures are *static*: they
+are declared by built-ins, by package modules (§5.8), or by user definitions (§4). The
+parser looks a signature up in the *definition scope* that is active at that point in the
+source (§4.3).
+
+The built-in signatures are data files (`crates/folio-syntax/signatures/*.sig`): the kernel
+is always loaded; `\documentclass{c}` and `\usepackage{p}` / `\RequirePackage{p}` load the
+file of `c`/`p` (and what it requires) into the document-wide layer at that point. Besides
+the argument specs, an entry can say: which arguments are parsed in text or math mode
+(e.g. `\text{..}` is text inside math, `\label{..}` is always text), that its arguments do
+not open scopes (`\AtBeginDocument`, `\ifthenelse`), that its arguments are key-value or
+code strings in which the mode errors of §2.2 are not reported (`\usepackage[sort&compress]`),
+that an argument names a new command or environment (`\newtheorem`, `\newcounter`,
+`\newlength`), and, for environments, that the body is math, an alignment, or verbatim.
 
 **§3.3 Unknown commands.** If a command has no known signature, the parser MUST:
 1. emit a warning (`unknown command \foo`);
 2. parse it greedily: any immediately following `[..]` and `{..}` groups become its arguments;
 3. render it as its last mandatory argument. If it has none, render nothing.
 
-This keeps unknown formatting commands readable rather than fatal.
+This keeps unknown formatting commands readable rather than fatal. The warning is given
+once per name, at the first use (the AST records the number of uses); a similar known name
+is offered as a fix-it. Unknown environments are treated the same way (`W0002`): greedy
+arguments, body in the surrounding mode. Inside the arguments of an unknown command and the
+body of an unknown environment the mode errors of §2.2 (`&`, `#`, `^`, `_` out of place)
+are not reported, since such material often has its own syntax (TikZ, pgfplots). A control
+word that starts with `if` and has no signature is parsed as a conditional (§4.4).
 
-**§3.4 Argument grammar.** An `m` argument is either a braced group or a single token
-(`\frac12` → `\frac{1}{2}`). Whitespace is skipped before `m` arguments and is never
-skipped before `o` arguments (D-003). `]` inside an optional argument is only allowed
-inside braces.
+**§3.4 Argument grammar.** An `m` argument is either a braced group or a single item
+(`\frac12` → `\frac{1}{2}`): one character, or a control sequence *together with its own
+arguments* (`\sqrt\frac12` → `\sqrt{\frac{1}{2}}`, D-012). Whitespace (and comments) is
+skipped before `m`, `r`, `R` and `v` arguments and is never skipped before the optional
+kinds `o`, `O`, `d`, `D`, `s`, `t`, `e`, `g` (D-003); comments are skipped before every
+argument. `]` inside an optional argument is only allowed inside braces. Every argument,
+braced or single, is a definition scope (§4.3) unless the command's signature says
+otherwise.
 
 ---
 
@@ -125,8 +199,8 @@ User macros are **AST-level, hygienic-by-position templates**, not token-list re
 **§4.1 Supported definition forms**
 | Form | Semantics |
 |---|---|
-| `\newcommand{\x}[n][default]{body}` | error if `\x` is defined |
-| `\renewcommand` | error if `\x` is *not* defined |
+| `\newcommand{\x}[n][default]{body}` | error if `\x` is defined; the definition is then ignored |
+| `\renewcommand` | error if `\x` is *not* defined; it is defined anyway |
 | `\providecommand` | define only if undefined |
 | `\DeclareRobustCommand` | same as `\newcommand` without the error (robustness is meaningless here) |
 | `\NewDocumentCommand{\x}{sig}{body}` (+ Renew/Provide/Declare) | full xparse signatures |
@@ -136,27 +210,92 @@ User macros are **AST-level, hygienic-by-position templates**, not token-list re
 | `\DeclareMathOperator{\op}{text}` (+ `*`) | math operator |
 | `\newtheorem`, `\newcounter`, `\setcounter`, `\addtocounter`, `\stepcounter`, `\value`, `\arabic`/`\roman`/`\alph`/... | native (§5.4) |
 
+"Defined" means: a built-in signature or a user definition is visible at that point.
+`\gdef` is `\def` with `\global`; `\edef`/`\xdef` are §9.3 and are treated as `\def`/`\gdef`.
+`\let\a\b` with `\b` a built-in makes `\a` an alias that expands to `\b`; with `\b`
+undefined, `\a` is undefined too. `\newif` requires a name starting with `if`; it defines
+`\if<name>`, `\<name>true` and `\<name>false` document-wide. `\DeclareMathOperator{\op}{t}`
+expands to `\operatorname{t}` (`\operatorname*` for the starred form).
+
+Environment begin code may leave environments (or `\[`) open, and the end code then closes
+them, innermost first: `\newenvironment{mytab}{\begin{tabular}{ll}}{\end{tabular}}`. The
+body of a use is placed inside the innermost open environment and parsed in its mode (an
+alignment, math, ...). An end code that does not close exactly what the begin code left
+open is an error (`E0205`). A *command* body that opens or closes environments without
+balancing them (`\newcommand\be{\begin{equation}}`) is token-level behaviour: §9.3
+(`W0111`).
+
 **§4.2 Expansion.** A macro call is replaced by its body AST. Each `#n` is substituted
 by argument *n*'s AST. The body is parsed **once, at definition time**, using the
 signatures in scope at the definition. Recursion depth is limited to 1000 (an error with
 the call chain shown).
 
+Details:
+- Because a body may be used in text or in math, a command body is parsed at definition
+  time in both modes; a use expands the version that matches the mode of the use site.
+  An argument whose `#n` occurs only in math in both versions (`\newcommand\m[1]{$#1$}`)
+  is parsed in math mode at the use site, and one that occurs only in text
+  (`\newcommand\t[1]{\text{#1}}`) in text mode; otherwise the argument takes the mode of
+  the use site.
+- Arguments are substituted unexpanded; the result is expanded again. Each argument keeps
+  the definitions of its use site (closures), so nested definitions work: in a body nested
+  `d` levels deep, `#n` written with `2^d` hashes (`#1`, `##1`, `####1`) refers to the
+  enclosing definition at that level. Absent optional arguments take their default
+  (expanded where the macro was defined) or, for xparse, the value `-NoValue-`.
+- A use that was parsed with greedy arguments because the command was unknown at that
+  point (typically inside a body written before the definition) is matched against the
+  real signature at expansion: `{..}` groups fill `m` arguments, `[..]` fills `o`, and
+  unconsumed groups stay in the text.
+- Unknown commands that only appear inside bodies are reported (`W0001`) at their first
+  expansion.
+- Expansion has an output budget (default 4 million nodes, `E0204`) and a nesting limit
+  for the expanded tree (300, `E0117`), so no input can exhaust memory or stack.
+
 **§4.3 Scope.** Definitions are scoped to the enclosing group or environment, as in
 LaTeX. `\global` or `\gdef` makes a definition document-wide. A definition is visible
-from its source position onward; a use earlier in the source never sees a later definition.
+from its source position onward; a use earlier in the source never sees a later definition
+(a later definition of a command used earlier gives `W0006`).
+
+Scopes are: groups, environments, math formulas, alignment cells, `\left..\right`, and
+the arguments of commands whose signature does not mark them transparent (D-013). The
+branches of conditionals are not scopes. `\global` applies to the definition (or boolean
+assignment) that follows it; before anything else it is ignored. Parser and expander use
+the same scope rules.
 
 **§4.4 Conditionals (supported subset).** `\ifthenelse` (from ifthen) with
 `\equal`, `\isodd`, `\value` comparisons, `\boolean`, `\newboolean`/`\setboolean`;
 `\IfBooleanTF` and `\IfValueTF`/`\IfNoValueTF` inside NewDocumentCommand bodies;
-`\newif\ifx` + `\xtrue`/`\xfalse` + `\ifx...\else...\fi` where the condition is a *declared
-boolean*. Primitive token comparisons (`\ifx\a\b` on arbitrary tokens, `\if`, `\ifcat`)
+`\newif\iffoo` + `\footrue`/`\foofalse` + `\iffoo...\else...\fi` where the condition is a
+*declared boolean*; and the constant conditionals `\iftrue`/`\iffalse` (common as block
+comments). Primitive token comparisons (`\ifx\a\b` on arbitrary tokens, `\if`, `\ifcat`)
 are §9.3.
+
+Details:
+- Conditionals are parsed structurally: `\if..` opens, `\else`/`\or` separate branches and
+  `\fi` closes; branches must be balanced with respect to braces and environments (D-014).
+  A stray `\else`/`\or`/`\fi` is an error (`E0119`), an unclosed conditional too
+  (`E0120`). A control word starting with `if` that has no signature is parsed the same
+  way and reported as unsupported, so that its `\fi` still matches. `\repeat` closes the
+  `\if..` of a `\loop` (which is §9.3).
+- The expander evaluates what it can decide in source order: declared booleans (local to
+  groups unless `\global`), `\iftrue`/`\iffalse`, `\IfBooleanTF`/`\IfValueTF` on the
+  substituted argument, and `\ifthenelse` tests built from `\equal` on literal text,
+  `\isodd` and integer comparisons of literals, `\boolean`, `\not`, `\and`, `\or`
+  (`\not` binds tightest, then `\and`). Tests that depend on counters or lengths
+  (`\value`, `\lengthtest`) stay in the expanded tree for the document stage (P3).
 
 **§4.5 Lengths and counters** are typed values, not registers. `\newlength`,
 `\setlength`, `\addtolength`, `\settowidth` (measured by layout and fed back through §7),
 and `\the\x` are supported. The dimension units are pt, bp, mm, cm, in, pc, dd, cc, sp, em,
 ex, plus glue `plus/minus` and fil orders. Expressions like `0.5\textwidth` and
 `\dimexpr`/`\numexpr`/`calc` infix syntax are supported.
+
+The expander turns `\newlength`, `\setlength`, `\addtolength`, `\settowidth`/`height`/`depth`,
+`\newcounter`, `\setcounter`, `\addtocounter`, `\stepcounter` and `\refstepcounter` into
+assignment nodes holding the target, the (expanded) value, and the value parsed as a
+literal glue (`1.5pt plus 1fil`, `0.5\textwidth`, factors in 1/65536) or integer when it is
+one. Evaluation, including expressions, happens in the document stage (P3). TeX's direct
+register syntax (`\parindent=0pt`) is not parsed specially.
 
 ---
 
@@ -391,3 +530,19 @@ Every message has: severity, code (`E0001`...), source span with a snippet, expl
 and a fix-it when one is known. Errors don't stop compilation unless they're fatal;
 folio recovers at the next paragraph or environment boundary and reports all errors at
 the end. Exit status is 0 (ok), 1 (errors), or 2 (fatal).
+
+Details:
+- All codes are registered, with their default severity, a title and the explanation, in
+  one file (`crates/folio-diag/src/codes.rs`); codes are never reused. Numbering: `E00xx`
+  input and lexical errors, `E01xx` syntax errors, `E02xx` macro errors, `W00xx` syntax
+  warnings, `W01xx` the §9.3 unsupported constructs (one code per construct; any of them
+  sets the expansion's `needs_fallback`), `W02xx` expansion warnings. Later stages add
+  their own ranges in the same file.
+- A diagnostic has one or more labelled spans: primary (the location; underlined `^`) and
+  secondary (context such as "opened here"; underlined `-`), free-form notes, and fix-it
+  suggestions (replace a span with a text; an empty span inserts, an empty text removes).
+- Library code never prints: diagnostics are collected in a sink in emission order. The
+  renderer produces rustc-style text (header, `-->` location, numbered source lines with
+  underlines, `= note:`/`= help:` lines), with ANSI colour only when asked for or when
+  stderr is a terminal and `NO_COLOR` is unset. Columns count characters; tabs are
+  expanded to four spaces.

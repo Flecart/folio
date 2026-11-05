@@ -1,0 +1,19 @@
+---
+source: crates/folio-syntax/tests/spec_expand.rs
+expression: e.ast.dump(false)
+---
+Root
+  Def NewEnvironment \newenvironment eq [] level 0
+    body:
+      Env equation math dangling
+        body: []
+    end:
+      Closer equation
+  Group
+    Env equation math
+      body:
+        Scripts
+          base:
+            Char 'x' ord
+          sup:
+            Char '2' ord

@@ -1,0 +1,2322 @@
+//! The parser (SPEC §3): tokens → [`Ast`].
+//!
+//! Recursive descent over a token stream with one token of look-ahead. Every list is
+//! parsed by [`Parser::parse_seq`], which stops at the tokens its context declares as
+//! terminators (`}`, `]`, `$`, `\end`, `&`, `\\`, `\right`, `\fi`, ...). Recovery follows
+//! SPEC §10: a construct that is not closed reports an error and lets the enclosing
+//! construct see the terminator (braces and `\end` are trusted more than anything else).
+//!
+//! The parser also maintains the scoped [`SignatureTable`] (§3.2, §4.3): definitions are
+//! registered as they are parsed, so a use is parsed with the signature visible at its
+//! source position.
+
+mod defs;
+
+use crate::ast::{
+    Arg, ArgShape, ArgValue, Ast, AtomClass, Command, Delim, Environment, LeftRight, Math,
+    MathDelim, NodeId, NodeKind, Row, Scripts, UnknownUse, UnsupportedHit,
+};
+use crate::lexer::{LexConfig, LexError, LexState, Lexer, Token, TokenKind};
+use crate::signature::ArgKind;
+use crate::sigtable::{
+    BodyMode, Entry, EntryKind, FxHashMap, Ns, SignatureTable, Unsupported, VerbatimKind,
+};
+use folio_diag::{codes, DiagSink, Diagnostic, FileId, SourceMap, Span};
+use std::sync::Arc;
+
+/// Maximum nesting of groups, environments, math and arguments.
+pub const MAX_NESTING: u32 = 96;
+
+/// Options for [`parse_with`].
+#[derive(Clone, Debug, Default)]
+pub struct ParseOptions {
+    /// The signature table to start from (default: the kernel table).
+    pub table: Option<SignatureTable>,
+    /// Override the initial `@`-letter state (default: on for `.sty`/`.cls`, §2.3).
+    pub at_letter: Option<bool>,
+}
+
+/// Parses one file with the default options (SPEC §3).
+///
+/// Returns the AST and the diagnostics. Never panics on any input.
+pub fn parse(sources: &SourceMap, file: FileId) -> (Ast, Vec<Diagnostic>) {
+    let mut sink = DiagSink::new();
+    let ast = parse_with(sources, file, &ParseOptions::default(), &mut sink);
+    (ast, sink.into_vec())
+}
+
+/// Parses one file, reporting into `sink`.
+pub fn parse_with(
+    sources: &SourceMap,
+    file: FileId,
+    options: &ParseOptions,
+    sink: &mut DiagSink,
+) -> Ast {
+    let Some(sf) = sources.get(file) else {
+        return Ast::new(file);
+    };
+    let at_letter = options
+        .at_letter
+        .unwrap_or_else(|| matches!(sf.extension().as_deref(), Some("sty" | "cls")));
+    let table = options.table.clone().unwrap_or_else(SignatureTable::kernel);
+    let mut p = Parser::new(sf.text(), file, table, LexConfig { at_letter });
+    let mut root = Vec::new();
+    while p.parse_seq(Ctx::text(), &mut root) != Stop::Eof {
+        // Only `\end` can stop the top level early (an `\end` nothing handled).
+        if !p.drop_pending_end() {
+            break;
+        }
+    }
+    let end = sf.text().len() as u32;
+    let root_id = p.ast.root;
+    p.ast.node_mut(root_id).span = Span::new(file, 0, end);
+    p.ast.node_mut(root_id).kind = NodeKind::Root(root);
+    sink.extend(p.diags);
+    p.ast
+}
+
+/// Why a list ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    Eof,
+    Brace,
+    Close,
+    Dollar,
+    BracketMath,
+    ParenMath,
+    Par,
+    Right,
+    Middle,
+    Else,
+    Or,
+    Fi,
+    End,
+    Align,
+    RowEnd,
+}
+
+/// Parse context: mode and terminators.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Ctx {
+    flags: u16,
+    close: Option<char>,
+}
+
+impl Ctx {
+    const MATH: u16 = 1;
+    const ALIGN: u16 = 1 << 1;
+    const BRACE: u16 = 1 << 2;
+    const DOLLAR: u16 = 1 << 3;
+    const BRACKET_MATH: u16 = 1 << 4;
+    const PAREN_MATH: u16 = 1 << 5;
+    const PAR: u16 = 1 << 6;
+    const RIGHT: u16 = 1 << 7;
+    const COND: u16 = 1 << 8;
+    const LENIENT: u16 = 1 << 9;
+
+    fn text() -> Ctx {
+        Ctx {
+            flags: 0,
+            close: None,
+        }
+    }
+    fn mode(math: bool, lenient: bool) -> Ctx {
+        let mut f = 0;
+        if math {
+            f |= Ctx::MATH;
+        }
+        if lenient {
+            f |= Ctx::LENIENT;
+        }
+        Ctx {
+            flags: f,
+            close: None,
+        }
+    }
+    fn has(self, f: u16) -> bool {
+        self.flags & f != 0
+    }
+    fn with(self, f: u16) -> Ctx {
+        Ctx {
+            flags: self.flags | f,
+            close: self.close,
+        }
+    }
+    fn math(self) -> bool {
+        self.has(Ctx::MATH)
+    }
+    fn lenient(self) -> bool {
+        self.has(Ctx::LENIENT)
+    }
+    /// The same mode, without any terminators.
+    fn inner(self) -> Ctx {
+        Ctx {
+            flags: self.flags & (Ctx::MATH | Ctx::LENIENT),
+            close: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct OpenEnv {
+    name: Box<str>,
+}
+
+#[derive(Clone, Debug)]
+struct PendingEnd {
+    name: Box<str>,
+    span: Span,
+}
+
+/// An environment or display math left open by a macro body (D-002).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OpenInfo {
+    pub name: Box<str>,
+    pub math: bool,
+    pub align: bool,
+}
+
+#[derive(Clone, Debug)]
+struct TemplateFrame {
+    env_base: usize,
+    brace_base: u32,
+    nparams: u8,
+    /// Per parameter: bit 0 = used in text mode, bit 1 = used in math mode.
+    param_modes: [u8; 9],
+    dangling: Vec<OpenInfo>,
+    closers: Vec<Box<str>>,
+}
+
+pub(crate) struct Parser<'s> {
+    src: &'s str,
+    file: FileId,
+    lexer: Lexer<'s>,
+    peeked: Option<(Token<'s>, LexState)>,
+    pub(crate) ast: Ast,
+    pub(crate) table: SignatureTable,
+    pub(crate) diags: Vec<Diagnostic>,
+    depth: u32,
+    brace_depth: u32,
+    envs: Vec<OpenEnv>,
+    pending_end: Option<PendingEnd>,
+    template: Vec<TemplateFrame>,
+    pending_global: bool,
+    silent: u32,
+    unknown_index: FxHashMap<Box<str>, usize>,
+    unknown_env_index: FxHashMap<Box<str>, usize>,
+    unknown_pkg_index: FxHashMap<Box<str>, usize>,
+    nesting_reported: bool,
+}
+
+fn is_word_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '@')
+}
+
+/// Edit distance, capped (for "did you mean" suggestions).
+fn edit_distance(a: &str, b: &str, cap: usize) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > cap {
+        return cap + 1;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let sub = prev[j] + usize::from(ca != cb);
+            cur[j + 1] = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+impl<'s> Parser<'s> {
+    pub(crate) fn new(src: &'s str, file: FileId, table: SignatureTable, cfg: LexConfig) -> Self {
+        Parser {
+            src,
+            file,
+            lexer: Lexer::new(src, cfg),
+            peeked: None,
+            ast: Ast::new(file),
+            table,
+            diags: Vec::new(),
+            depth: 0,
+            brace_depth: 0,
+            envs: Vec::new(),
+            pending_end: None,
+            template: Vec::new(),
+            pending_global: false,
+            silent: 0,
+            unknown_index: FxHashMap::default(),
+            unknown_env_index: FxHashMap::default(),
+            unknown_pkg_index: FxHashMap::default(),
+            nesting_reported: false,
+        }
+    }
+
+    // ---- diagnostics -----------------------------------------------------------------
+
+    fn emit(&mut self, d: Diagnostic) {
+        if self.silent == 0 {
+            self.diags.push(d);
+        }
+    }
+
+    fn sp(&self, start: u32, end: u32) -> Span {
+        Span::new(self.file, start, end)
+    }
+
+    fn tok_span(&self, t: &Token<'_>) -> Span {
+        self.sp(t.start, t.end)
+    }
+
+    fn in_template(&self) -> bool {
+        !self.template.is_empty()
+    }
+
+    fn report_unsupported(&mut self, kind: Unsupported, name: &str, span: Span) {
+        let sym = self.ast.intern(name);
+        self.ast.stats.unsupported.push(UnsupportedHit {
+            kind,
+            name: sym,
+            span,
+        });
+        let msg = match kind {
+            Unsupported::Catcode if name == "ExplSyntaxOn" || name == "ExplSyntaxOff" => {
+                "`\\ExplSyntaxOn` changes catcodes (expl3); this region needs the fallback engine"
+                    .to_owned()
+            }
+            _ => format!("`\\{name}` is not supported ({})", kind.describe()),
+        };
+        self.emit(
+            Diagnostic::new(kind.code(), msg)
+                .with_primary(span, "")
+                .with_note("SPEC §9.3: with --fallback=auto the document is compiled with slimtex"),
+        );
+    }
+
+    fn record_unknown(&mut self, ns: Ns, name: &str, span: Span) {
+        if self.in_template() || self.silent > 0 {
+            return;
+        }
+        let (index, is_cmd) = match ns {
+            Ns::Command => (&mut self.unknown_index, true),
+            Ns::Env => (&mut self.unknown_env_index, false),
+        };
+        if let Some(&i) = index.get(name) {
+            let list = if is_cmd {
+                &mut self.ast.stats.unknown_commands
+            } else {
+                &mut self.ast.stats.unknown_environments
+            };
+            list[i].count += 1;
+            return;
+        }
+        let sym = self.ast.interner.intern(name);
+        let list = if is_cmd {
+            &mut self.ast.stats.unknown_commands
+        } else {
+            &mut self.ast.stats.unknown_environments
+        };
+        index.insert(name.into(), list.len());
+        list.push(UnknownUse {
+            name: sym,
+            first: span,
+            count: 1,
+        });
+        let mut d = if is_cmd {
+            Diagnostic::new(
+                codes::UNKNOWN_COMMAND,
+                format!("unknown command `\\{name}`"),
+            )
+            .with_primary(span, "no signature is known for this command")
+            .with_note("following `[..]` and `{..}` groups are taken as its arguments (SPEC §3.3)")
+        } else {
+            Diagnostic::new(
+                codes::UNKNOWN_ENVIRONMENT,
+                format!("unknown environment `{name}`"),
+            )
+            .with_primary(span, "no signature is known for this environment")
+        };
+        if let Some(best) = self.suggest(ns, name) {
+            let repl = if is_cmd {
+                format!("\\{best}")
+            } else {
+                format!("\\begin{{{best}}}")
+            };
+            d = d.with_suggestion(format!("a similar name exists: `{repl}`"), span, repl);
+        }
+        self.emit(d);
+    }
+
+    fn suggest(&self, ns: Ns, name: &str) -> Option<String> {
+        if name.len() < 4 {
+            return None;
+        }
+        let max = if name.len() >= 6 { 2 } else { 1 };
+        let mut best: Option<(usize, &str)> = None;
+        for cand in self.table.base_names(ns) {
+            let d = edit_distance(name, cand, 2);
+            if d <= max && best.is_none_or(|(bd, bc)| d < bd || (d == bd && cand < bc)) {
+                best = Some((d, cand));
+            }
+        }
+        best.map(|(_, c)| c.to_owned())
+    }
+
+    fn record_unknown_package(&mut self, name: &str, span: Span, class: bool) {
+        if self.in_template() || self.silent > 0 {
+            return;
+        }
+        if let Some(&i) = self.unknown_pkg_index.get(name) {
+            self.ast.stats.unknown_packages[i].count += 1;
+            return;
+        }
+        let sym = self.ast.intern(name);
+        self.unknown_pkg_index
+            .insert(name.into(), self.ast.stats.unknown_packages.len());
+        self.ast.stats.unknown_packages.push(UnknownUse {
+            name: sym,
+            first: span,
+            count: 1,
+        });
+        let what = if class { "document class" } else { "package" };
+        self.emit(
+            Diagnostic::new(codes::UNKNOWN_PACKAGE, format!("unknown {what} `{name}`"))
+                .with_primary(span, "no native module; it is ignored (SPEC §5.8)"),
+        );
+    }
+
+    // ---- tokens -----------------------------------------------------------------------
+
+    fn peek(&mut self) -> Token<'s> {
+        if let Some((t, _)) = self.peeked {
+            return t;
+        }
+        let st = self.lexer.state();
+        let t = self.lexer.next_token();
+        self.peeked = Some((t, st));
+        t
+    }
+
+    fn bump(&mut self) -> Token<'s> {
+        let t = self.peek();
+        self.peeked = None;
+        t
+    }
+
+    /// Byte position and lexer state of the first unconsumed character.
+    fn raw_pos(&self) -> (usize, LexState) {
+        match self.peeked {
+            Some((t, st)) => (t.start as usize, st),
+            None => (self.lexer.pos(), self.lexer.state()),
+        }
+    }
+
+    fn reset_to(&mut self, pos: usize, prev: LexState) {
+        self.peeked = None;
+        let st = LexState {
+            skip_ws: false,
+            line_has_content: true,
+            ..prev
+        };
+        self.lexer.reset(pos, st);
+    }
+
+    /// Splits the first `n` bytes off the peeked `Text` token and returns them as a token.
+    fn split_text(&mut self, n: usize) -> Token<'s> {
+        let Some((t, st)) = self.peeked else {
+            return self.bump();
+        };
+        let TokenKind::Text(s) = t.kind else {
+            return self.bump();
+        };
+        if n >= s.len() {
+            self.peeked = None;
+            return t;
+        }
+        let (a, b) = s.split_at(n);
+        let mid = t.start + n as u32;
+        self.peeked = Some((
+            Token {
+                kind: TokenKind::Text(b),
+                start: mid,
+                end: t.end,
+            },
+            st,
+        ));
+        Token {
+            kind: TokenKind::Text(a),
+            start: t.start,
+            end: mid,
+        }
+    }
+
+    /// If the next token is text starting with `c`, consumes `c` and returns its span.
+    fn eat_char(&mut self, c: char) -> Option<Span> {
+        let t = self.peek();
+        if let TokenKind::Text(s) = t.kind {
+            if s.starts_with(c) {
+                let t = self.split_text(c.len_utf8());
+                return Some(self.tok_span(&t));
+            }
+        }
+        None
+    }
+
+    /// Skips spaces and comments (before mandatory arguments, §3.4).
+    fn skip_spaces(&mut self) {
+        while matches!(self.peek().kind, TokenKind::Space | TokenKind::Comment(_)) {
+            self.bump();
+        }
+    }
+
+    /// Skips comments only (before optional arguments: D-003 forbids skipping spaces).
+    fn skip_comments(&mut self) {
+        while matches!(self.peek().kind, TokenKind::Comment(_)) {
+            self.bump();
+        }
+    }
+
+    fn here(&mut self) -> Span {
+        let t = self.peek();
+        self.sp(t.start, t.start)
+    }
+
+    fn push(&mut self, kind: NodeKind, span: Span) -> NodeId {
+        self.ast.push(kind, span)
+    }
+
+    fn list_span(&self, ids: &[NodeId], fallback: Span) -> Span {
+        match (ids.first(), ids.last()) {
+            (Some(&a), Some(&b)) => self.ast.span(a).to(self.ast.span(b)),
+            _ => fallback,
+        }
+    }
+
+    // ---- nesting ----------------------------------------------------------------------
+
+    fn enter(&mut self, span: Span) -> bool {
+        if self.depth >= MAX_NESTING {
+            if !self.nesting_reported {
+                self.nesting_reported = true;
+                self.emit(
+                    Diagnostic::new(codes::NESTING_TOO_DEEP, "nesting too deep")
+                        .with_primary(span, format!("more than {MAX_NESTING} nested constructs")),
+                );
+            }
+            return false;
+        }
+        self.depth += 1;
+        true
+    }
+
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    /// At maximum nesting: skips a balanced `{..}` (the `{` is already consumed).
+    fn skip_balanced(&mut self) -> u32 {
+        let mut depth = 1u32;
+        loop {
+            let t = self.bump();
+            match t.kind {
+                TokenKind::BeginGroup => depth += 1,
+                TokenKind::EndGroup => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return t.end;
+                    }
+                }
+                TokenKind::Eof => return t.end,
+                _ => {}
+            }
+        }
+    }
+
+    fn at_template_top(&self) -> bool {
+        self.template
+            .last()
+            .is_some_and(|t| self.brace_depth == t.brace_base)
+    }
+
+    // ---- lists ------------------------------------------------------------------------
+
+    /// Parses items into `out` until a terminator of `ctx` (or of an enclosing construct).
+    #[allow(clippy::too_many_lines)] // one arm per token kind
+    pub(crate) fn parse_seq(&mut self, ctx: Ctx, out: &mut Vec<NodeId>) -> Stop {
+        loop {
+            if self.pending_end.is_some() {
+                return Stop::End;
+            }
+            let t = self.peek();
+            let span = self.tok_span(&t);
+            match t.kind {
+                TokenKind::Eof => return Stop::Eof,
+                TokenKind::EndGroup => {
+                    if ctx.has(Ctx::BRACE) || self.brace_depth > 0 {
+                        return Stop::Brace;
+                    }
+                    self.bump();
+                    self.emit(
+                        Diagnostic::new(codes::UNMATCHED_CLOSE_BRACE, "unmatched `}`")
+                            .with_primary(span, "this brace closes nothing")
+                            .with_suggestion("remove it", span, ""),
+                    );
+                }
+                TokenKind::BeginGroup => {
+                    let g = self.parse_group(ctx);
+                    out.push(g);
+                }
+                TokenKind::Text(s) => {
+                    if let Some(c) = ctx.close {
+                        if let Some(i) = s.find(c) {
+                            if i == 0 {
+                                return Stop::Close;
+                            }
+                            let pre = self.split_text(i);
+                            self.text_node(pre, ctx, out);
+                            continue;
+                        }
+                    }
+                    self.bump();
+                    self.text_node(t, ctx, out);
+                }
+                TokenKind::Space => {
+                    self.bump();
+                    if !ctx.math() {
+                        out.push(self.push(NodeKind::Space, span));
+                    }
+                }
+                TokenKind::ParBreak => {
+                    if ctx.has(Ctx::PAR) {
+                        return Stop::Par;
+                    }
+                    self.bump();
+                    if ctx.math() {
+                        if !ctx.lenient() && !self.in_template() {
+                            self.emit(
+                                Diagnostic::new(codes::PAR_IN_MATH, "blank line in display math")
+                                    .with_primary(span, "remove this blank line"),
+                            );
+                        }
+                    } else {
+                        out.push(self.push(NodeKind::ParBreak, span));
+                    }
+                }
+                TokenKind::Comment(c) => {
+                    self.bump();
+                    if !ctx.math() {
+                        let sym = self.ast.intern(c);
+                        out.push(self.push(NodeKind::Comment(sym), span));
+                    }
+                }
+                TokenKind::MathShift => {
+                    if ctx.has(Ctx::DOLLAR) {
+                        return Stop::Dollar;
+                    }
+                    if ctx.math() {
+                        self.bump();
+                        if !ctx.lenient() && !self.in_template() {
+                            self.emit(
+                                Diagnostic::new(codes::UNEXPECTED_MATH_CLOSE, "`$` inside math")
+                                    .with_primary(span, "this `$` does not close the current math"),
+                            );
+                        }
+                        continue;
+                    }
+                    self.parse_dollar_math(ctx, out);
+                }
+                TokenKind::AlignTab => {
+                    if ctx.has(Ctx::ALIGN) {
+                        return Stop::Align;
+                    }
+                    self.bump();
+                    if !ctx.lenient() && !self.in_template() {
+                        self.emit(
+                            Diagnostic::new(
+                                codes::ALIGN_OUTSIDE_ALIGNMENT,
+                                "`&` outside an alignment",
+                            )
+                            .with_primary(span, "not inside tabular, align, array, ...")
+                            .with_suggestion(
+                                "write a literal ampersand",
+                                span,
+                                "\\&",
+                            ),
+                        );
+                    }
+                    out.push(self.push(NodeKind::AlignMark, span));
+                }
+                TokenKind::Superscript | TokenKind::Subscript => {
+                    self.bump();
+                    let sup = t.kind == TokenKind::Superscript;
+                    if ctx.math() {
+                        self.parse_script(sup, span, ctx, out);
+                    } else {
+                        if !ctx.lenient() && !self.in_template() {
+                            let what = if sup {
+                                "superscript `^`"
+                            } else {
+                                "subscript `_`"
+                            };
+                            self.emit(
+                                Diagnostic::new(
+                                    codes::SCRIPT_OUTSIDE_MATH,
+                                    format!("{what} outside math"),
+                                )
+                                .with_primary(span, "only valid in math")
+                                .with_note("did you forget a `$`?"),
+                            );
+                        }
+                        let sym = self.ast.intern(if sup { "^" } else { "_" });
+                        out.push(self.push(NodeKind::Text(sym), span));
+                    }
+                }
+                TokenKind::Active => {
+                    self.bump();
+                    out.push(self.push(NodeKind::Tilde, span));
+                }
+                TokenKind::Param { hashes, digit } => {
+                    self.bump();
+                    let n = self.param_node(hashes, digit, span, ctx);
+                    out.push(n);
+                }
+                TokenKind::Error(LexError::TrailingBackslash) => {
+                    self.bump();
+                    self.emit(
+                        Diagnostic::new(codes::TRAILING_BACKSLASH, "`\\` at end of input")
+                            .with_primary(span, "expected a command name"),
+                    );
+                }
+                TokenKind::ControlWord(name) => {
+                    if let Err(stop) = self.control(name, t, ctx, out) {
+                        return stop;
+                    }
+                }
+                TokenKind::ControlSymbol(c) => {
+                    let mut buf = [0u8; 4];
+                    let name: &str = c.encode_utf8(&mut buf);
+                    let name = name.to_owned();
+                    if let Err(stop) = self.control(&name, t, ctx, out) {
+                        return stop;
+                    }
+                }
+            }
+        }
+    }
+
+    fn text_node(&mut self, t: Token<'s>, ctx: Ctx, out: &mut Vec<NodeId>) {
+        let TokenKind::Text(s) = t.kind else { return };
+        if !ctx.math() {
+            let sym = self.ast.intern(s);
+            out.push(self.push(NodeKind::Text(sym), self.tok_span(&t)));
+            return;
+        }
+        for (i, ch) in s.char_indices() {
+            let start = t.start + i as u32;
+            let span = self.sp(start, start + ch.len_utf8() as u32);
+            if ch == '\'' {
+                self.add_prime(span, out);
+            } else {
+                out.push(self.push(
+                    NodeKind::MathChar {
+                        ch,
+                        class: AtomClass::of_char(ch),
+                    },
+                    span,
+                ));
+            }
+        }
+    }
+
+    fn param_node(&mut self, hashes: u8, digit: Option<u8>, span: Span, ctx: Ctx) -> NodeId {
+        let depth = if hashes.is_power_of_two() {
+            Some(hashes.trailing_zeros() as u8)
+        } else {
+            None
+        };
+        if let (true, Some(number), Some(depth)) = (self.in_template(), digit, depth) {
+            let level = self.template.len() - 1;
+            if (depth as usize) <= level {
+                let frame = &mut self.template[depth as usize];
+                if let Some(m) = frame.param_modes.get_mut(number as usize - 1) {
+                    *m |= if ctx.math() { 2 } else { 1 };
+                }
+                let n = frame.nparams;
+                if number > n && self.silent == 0 {
+                    self.emit(
+                        Diagnostic::new(
+                            codes::PARAM_OUT_OF_RANGE,
+                            format!("parameter `#{number}` out of range"),
+                        )
+                        .with_primary(span, format!("the macro has {n} parameter(s)")),
+                    );
+                }
+            }
+            self.push(NodeKind::Param { number, depth }, span)
+        } else {
+            if !ctx.lenient() {
+                let msg = if self.in_template() {
+                    "`#` must be followed by a parameter number 1..9"
+                } else {
+                    "`#` outside a macro body"
+                };
+                self.emit(
+                    Diagnostic::new(codes::PARAM_OUTSIDE_MACRO, msg)
+                        .with_primary(span, "")
+                        .with_suggestion("write a literal hash", span, "\\#"),
+                );
+            }
+            let text = self.src.get(span.range()).unwrap_or("#");
+            let sym = self.ast.intern(text);
+            self.push(NodeKind::Text(sym), span)
+        }
+    }
+
+    /// `{..}` as a group item (a scope, §4.3).
+    fn parse_group(&mut self, ctx: Ctx) -> NodeId {
+        let open = self.bump();
+        let ospan = self.tok_span(&open);
+        if !self.enter(ospan) {
+            let end = self.skip_balanced();
+            return self.push(NodeKind::Group(Vec::new()), self.sp(open.start, end));
+        }
+        self.brace_depth += 1;
+        self.table.push_scope();
+        let mut body = Vec::new();
+        let stop = self.parse_seq(ctx.inner().with(Ctx::BRACE), &mut body);
+        self.table.pop_scope();
+        self.brace_depth -= 1;
+        self.leave();
+        let end = self.close_brace(stop, ospan, &body);
+        self.push(NodeKind::Group(body), self.sp(open.start, end))
+    }
+
+    /// Consumes the `}` that ended a group, or reports the unclosed `{`. Returns the end
+    /// offset of the group.
+    fn close_brace(&mut self, stop: Stop, open: Span, body: &[NodeId]) -> u32 {
+        if stop == Stop::Brace {
+            let c = self.bump();
+            return c.end;
+        }
+        let end = self.list_span(body, open).end;
+        self.emit(
+            Diagnostic::new(codes::UNCLOSED_GROUP, "unclosed `{`")
+                .with_primary(open, "this group is never closed")
+                .with_note("braces must balance within a file (SPEC §2.2)"),
+        );
+        end
+    }
+
+    // ---- control sequences ------------------------------------------------------------
+
+    /// Handles a control word/symbol at the head of the stream. `Err(stop)` means the
+    /// token terminates the current list and was not consumed.
+    #[allow(clippy::too_many_lines)] // one arm per entry kind
+    fn control(
+        &mut self,
+        name: &str,
+        t: Token<'s>,
+        ctx: Ctx,
+        out: &mut Vec<NodeId>,
+    ) -> Result<(), Stop> {
+        let span = self.tok_span(&t);
+        // math delimiters (fixed, §3.1)
+        if let TokenKind::ControlSymbol(c @ ('[' | ']' | '(' | ')')) = t.kind {
+            return self.math_delim(c, span, ctx, out);
+        }
+        let entry = self.table.command(name).cloned();
+        let Some(entry) = entry else {
+            self.bump();
+            if name.len() > 2 && name.starts_with("if") && is_word_name(name) {
+                self.report_unsupported(Unsupported::PrimitiveIf, name, span);
+                self.parse_conditional(name, span, crate::sigtable::CondKind::Unknown, ctx, out);
+                return Ok(());
+            }
+            self.record_unknown(Ns::Command, name, span);
+            let args = self.greedy_args(ctx);
+            let node = self.command_node(name, args, false, false, span);
+            out.push(node);
+            return Ok(());
+        };
+        match &entry.kind {
+            EntryKind::End => {
+                return self.handle_end(span, out);
+            }
+            EntryKind::Else | EntryKind::Or | EntryKind::Fi => {
+                if ctx.has(Ctx::COND) {
+                    return Err(match entry.kind {
+                        EntryKind::Else => Stop::Else,
+                        EntryKind::Or => Stop::Or,
+                        _ => Stop::Fi,
+                    });
+                }
+                self.bump();
+                if !self.in_template() && !ctx.lenient() && entry.unsupported.is_none() {
+                    self.emit(
+                        Diagnostic::new(
+                            codes::STRAY_CONDITIONAL,
+                            format!("`\\{name}` without `\\if`"),
+                        )
+                        .with_primary(span, "no conditional is open here"),
+                    );
+                }
+                if let Some(u) = entry.unsupported {
+                    self.report_unsupported(u, name, span);
+                }
+                out.push(self.command_node(name, Vec::new(), true, false, span));
+                return Ok(());
+            }
+            EntryKind::Right | EntryKind::Middle if ctx.math() => {
+                if ctx.has(Ctx::RIGHT) {
+                    return Err(if entry.kind == EntryKind::Right {
+                        Stop::Right
+                    } else {
+                        Stop::Middle
+                    });
+                }
+                self.bump();
+                let (code, msg) = if entry.kind == EntryKind::Right {
+                    (codes::UNBALANCED_LEFT_RIGHT, "`\\right` without `\\left`")
+                } else {
+                    (
+                        codes::MIDDLE_OUTSIDE_LEFT_RIGHT,
+                        "`\\middle` outside `\\left..\\right`",
+                    )
+                };
+                self.emit(Diagnostic::new(code, msg).with_primary(span, ""));
+                let _ = self.read_delim(span);
+                return Ok(());
+            }
+            EntryKind::RowEnd if ctx.has(Ctx::ALIGN) => return Err(Stop::RowEnd),
+            _ => {}
+        }
+        if let Some(u) = entry.unsupported {
+            self.report_unsupported(u, name, span);
+        }
+        match entry.kind.clone() {
+            EntryKind::Begin => {
+                self.bump();
+                self.parse_environment(t, ctx, out);
+            }
+            EntryKind::Conditional(kind) => {
+                self.bump();
+                self.parse_conditional(name, span, kind, ctx, out);
+            }
+            EntryKind::Definer(form) => {
+                self.bump();
+                self.parse_definition(form, name, span, ctx, out);
+            }
+            EntryKind::Global => {
+                self.bump();
+                self.skip_spaces();
+                let next = self.peek();
+                if let TokenKind::ControlWord(n) = next.kind {
+                    if matches!(
+                        self.table.command(n).map(|e| &e.kind),
+                        Some(EntryKind::Definer(_))
+                    ) {
+                        self.pending_global = true;
+                        let r = self.control(n, next, ctx, out);
+                        self.pending_global = false;
+                        return r;
+                    }
+                }
+                out.push(self.command_node(name, Vec::new(), true, false, span));
+            }
+            EntryKind::Left if ctx.math() => {
+                self.bump();
+                self.parse_left_right(span, ctx, out);
+            }
+            EntryKind::Limits(b) if ctx.math() => {
+                self.bump();
+                self.apply_limits(b, span, name, out);
+            }
+            EntryKind::MathSymbol(class) if ctx.math() => {
+                self.bump();
+                let sym = self.ast.intern(name);
+                out.push(self.push(NodeKind::MathSymbol { name: sym, class }, span));
+            }
+            _ => {
+                self.bump();
+                let node = self.normal_command(name, span, &entry, ctx);
+                out.push(node);
+                self.after_command(&entry, node);
+            }
+        }
+        Ok(())
+    }
+
+    fn command_node(
+        &mut self,
+        name: &str,
+        args: Vec<Arg>,
+        known: bool,
+        transparent: bool,
+        span: Span,
+    ) -> NodeId {
+        let end = args
+            .iter()
+            .filter_map(|a| a.span)
+            .map(|s| s.end)
+            .max()
+            .unwrap_or(span.end);
+        let sym = self.ast.intern(name);
+        let span = self.sp(span.start, end.max(span.end));
+        self.push(
+            NodeKind::Command(Box::new(Command {
+                name: sym,
+                args,
+                known,
+                transparent,
+            })),
+            span,
+        )
+    }
+
+    fn normal_command(&mut self, name: &str, span: Span, entry: &Arc<Entry>, ctx: Ctx) -> NodeId {
+        let args = self.parse_args(entry, ctx, span);
+        self.command_node(name, args, true, entry.transparent, span)
+    }
+
+    fn math_delim(
+        &mut self,
+        c: char,
+        span: Span,
+        ctx: Ctx,
+        out: &mut Vec<NodeId>,
+    ) -> Result<(), Stop> {
+        match c {
+            ']' if ctx.has(Ctx::BRACKET_MATH) => return Err(Stop::BracketMath),
+            ')' if ctx.has(Ctx::PAREN_MATH) => return Err(Stop::ParenMath),
+            '[' | '(' if !ctx.math() => {
+                self.bump();
+                let delim = if c == '[' {
+                    MathDelim::Bracket
+                } else {
+                    MathDelim::Paren
+                };
+                self.parse_math(delim, span, ctx, out);
+                return Ok(());
+            }
+            _ => {}
+        }
+        self.bump();
+        if c == ']' {
+            if let Some(f) = self.template.last() {
+                if self.envs.len() <= f.env_base {
+                    let sym = self.ast.intern("\\[");
+                    if let Some(f) = self.template.last_mut() {
+                        f.closers.push("\\[".into());
+                    }
+                    out.push(self.push(NodeKind::Closer(sym), span));
+                    return Ok(());
+                }
+            }
+        }
+        if !ctx.lenient() && !self.in_template() {
+            self.emit(
+                Diagnostic::new(codes::UNEXPECTED_MATH_CLOSE, format!("unexpected `\\{c}`"))
+                    .with_primary(
+                        span,
+                        if ctx.math() {
+                            "already in math"
+                        } else {
+                            "no math to close"
+                        },
+                    ),
+            );
+        }
+        let name = c.to_string();
+        out.push(self.command_node(&name, Vec::new(), true, false, span));
+        Ok(())
+    }
+
+    /// Reports and discards a pending `\end{..}` that no construct claimed. Returns
+    /// `false` if there was none.
+    pub(crate) fn drop_pending_end(&mut self) -> bool {
+        let Some(pe) = self.pending_end.take() else {
+            return false;
+        };
+        self.emit(
+            Diagnostic::new(
+                codes::UNMATCHED_END,
+                format!("`\\end{{{}}}` does not close anything here", pe.name),
+            )
+            .with_primary(pe.span, "no matching `\\begin`")
+            .with_suggestion("remove it", pe.span, ""),
+        );
+        true
+    }
+
+    fn handle_end(&mut self, span: Span, out: &mut Vec<NodeId>) -> Result<(), Stop> {
+        self.bump();
+        let Some((name, end)) = self.read_env_name() else {
+            self.emit(
+                Diagnostic::new(
+                    codes::MISSING_ENV_NAME,
+                    "`\\end` without an environment name",
+                )
+                .with_primary(span, "expected `{name}`"),
+            );
+            out.push(self.command_node("end", Vec::new(), true, false, span));
+            return Ok(());
+        };
+        let full = self.sp(span.start, end);
+        if let Some(f) = self.template.last() {
+            if self.envs.len() <= f.env_base {
+                // closes an environment opened outside the body (D-002)
+                let sym = self.ast.intern(&name);
+                if let Some(f) = self.template.last_mut() {
+                    f.closers.push(name.into());
+                }
+                out.push(self.push(NodeKind::Closer(sym), full));
+                return Ok(());
+            }
+        }
+        if self.envs.is_empty() {
+            self.emit(
+                Diagnostic::new(
+                    codes::UNMATCHED_END,
+                    format!("`\\end{{{name}}}` without `\\begin{{{name}}}`"),
+                )
+                .with_primary(full, "no environment is open here")
+                .with_suggestion("remove it", full, ""),
+            );
+            return Ok(());
+        }
+        self.pending_end = Some(PendingEnd {
+            name: name.into(),
+            span: full,
+        });
+        Err(Stop::End)
+    }
+
+    /// Reads `{name}` after `\begin`/`\end` (raw, so any characters are allowed).
+    fn read_env_name(&mut self) -> Option<(String, u32)> {
+        self.skip_spaces();
+        if self.peek().kind != TokenKind::BeginGroup {
+            return None;
+        }
+        let (pos, st) = self.raw_pos();
+        let r = self.lexer.read_raw_arg(pos, true);
+        let name = self
+            .src
+            .get(r.body.0..r.body.1)
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        self.reset_to(r.end, st);
+        if r.error.is_some() || name.is_empty() {
+            return None;
+        }
+        Some((name, r.end as u32))
+    }
+
+    // ---- arguments --------------------------------------------------------------------
+
+    pub(crate) fn parse_args(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
+        let mut args = Vec::with_capacity(entry.sig.args.len());
+        let specs = &entry.sig.args;
+        let mut i = 0;
+        let scoped = !entry.transparent;
+        while i < specs.len() {
+            let math = entry.arg_mode(i).unwrap_or(ctx.math());
+            let actx = Ctx::mode(math, ctx.lenient() || entry.lenient);
+            match &specs[i].kind {
+                ArgKind::Mandatory => {
+                    if entry.name_arg == Some(i) {
+                        args.push(self.parse_name_arg(actx));
+                    } else {
+                        args.push(self.parse_mandatory(actx, scoped, cmd_span));
+                    }
+                }
+                ArgKind::Optional { .. } => {
+                    args.push(self.parse_optional('[', ']', ArgShape::Bracket, actx, scoped));
+                }
+                ArgKind::Star => args.push(self.parse_flag('*', ArgShape::Star)),
+                ArgKind::Token(c) => args.push(self.parse_flag(*c, ArgShape::Token(*c))),
+                ArgKind::Delimited {
+                    open,
+                    close,
+                    required,
+                    ..
+                } => {
+                    if *required {
+                        self.skip_spaces();
+                    }
+                    let a = self.parse_optional(
+                        *open,
+                        *close,
+                        ArgShape::Delimited(*open, *close),
+                        actx,
+                        scoped,
+                    );
+                    if *required && a.value == ArgValue::Absent {
+                        self.emit(
+                            Diagnostic::new(
+                                codes::MISSING_ARGUMENT,
+                                format!("missing `{open}..{close}` argument"),
+                            )
+                            .with_primary(cmd_span, "this command requires it"),
+                        );
+                    }
+                    args.push(a);
+                }
+                ArgKind::Embellishment { .. } => {
+                    let mut j = i;
+                    let mut chars = Vec::new();
+                    while let Some(ArgKind::Embellishment { ch, .. }) =
+                        specs.get(j).map(|s| &s.kind)
+                    {
+                        chars.push(*ch);
+                        j += 1;
+                    }
+                    args.extend(self.parse_embellishments(&chars, actx, scoped, cmd_span));
+                    i = j;
+                    continue;
+                }
+                ArgKind::OptionalGroup { .. } => {
+                    self.skip_comments();
+                    if self.peek().kind == TokenKind::BeginGroup {
+                        args.push(self.parse_mandatory(actx, scoped, cmd_span));
+                    } else {
+                        args.push(Arg {
+                            shape: ArgShape::Brace,
+                            value: ArgValue::Absent,
+                            math,
+                            span: None,
+                        });
+                    }
+                }
+                ArgKind::Verbatim => args.push(self.parse_verbatim_arg()),
+                ArgKind::Body => {}
+            }
+            i += 1;
+        }
+        args
+    }
+
+    /// Greedy arguments of an unknown command (§3.3).
+    fn greedy_args(&mut self, ctx: Ctx) -> Vec<Arg> {
+        let actx = Ctx::mode(ctx.math(), true);
+        let mut args = Vec::new();
+        loop {
+            let t = self.peek();
+            match t.kind {
+                TokenKind::BeginGroup => {
+                    let span = self.tok_span(&t);
+                    args.push(self.parse_mandatory(actx, true, span));
+                }
+                TokenKind::Text(s) if s.starts_with('[') => {
+                    args.push(self.parse_optional('[', ']', ArgShape::Bracket, actx, true));
+                }
+                _ => break,
+            }
+        }
+        args
+    }
+
+    fn parse_mandatory(&mut self, ctx: Ctx, scoped: bool, cmd_span: Span) -> Arg {
+        self.skip_spaces();
+        let t = self.peek();
+        let math = ctx.math();
+        if t.kind == TokenKind::BeginGroup {
+            let (nodes, span) = self.brace_content(ctx, scoped);
+            return Arg {
+                shape: ArgShape::Brace,
+                value: ArgValue::Nodes(nodes),
+                math,
+                span: Some(span),
+            };
+        }
+        // a single-item argument is a scope like a braced one (§4.3)
+        if scoped {
+            self.table.push_scope();
+        }
+        let single = self.parse_single(ctx);
+        if scoped {
+            self.table.pop_scope();
+        }
+        if let Some((nodes, span)) = single {
+            return Arg {
+                shape: ArgShape::Brace,
+                value: ArgValue::Nodes(nodes),
+                math,
+                span: Some(span),
+            };
+        }
+        let here = self.here();
+        self.emit(
+            Diagnostic::new(codes::MISSING_ARGUMENT, "missing argument")
+                .with_primary(here, "expected `{..}` or a single token")
+                .with_secondary(cmd_span, "required by this command"),
+        );
+        Arg {
+            shape: ArgShape::Brace,
+            value: ArgValue::Nodes(Vec::new()),
+            math,
+            span: None,
+        }
+    }
+
+    /// Parses `{..}` (the `{` is next) and returns its content and full span.
+    fn brace_content(&mut self, ctx: Ctx, scoped: bool) -> (Vec<NodeId>, Span) {
+        let open = self.bump();
+        let ospan = self.tok_span(&open);
+        if !self.enter(ospan) {
+            let end = self.skip_balanced();
+            return (Vec::new(), self.sp(open.start, end));
+        }
+        self.brace_depth += 1;
+        if scoped {
+            self.table.push_scope();
+        }
+        let mut body = Vec::new();
+        let stop = self.parse_seq(ctx.inner().with(Ctx::BRACE), &mut body);
+        if scoped {
+            self.table.pop_scope();
+        }
+        self.brace_depth -= 1;
+        self.leave();
+        let end = self.close_brace(stop, ospan, &body);
+        (body, self.sp(open.start, end))
+    }
+
+    /// A single item as an argument (§3.4): one character, or a control sequence together
+    /// with its own arguments.
+    fn parse_single(&mut self, ctx: Ctx) -> Option<(Vec<NodeId>, Span)> {
+        let t = self.peek();
+        match t.kind {
+            TokenKind::Text(s) => {
+                let c = s.chars().next()?;
+                let tok = self.split_text(c.len_utf8());
+                let span = self.tok_span(&tok);
+                let node = if ctx.math() {
+                    self.push(
+                        NodeKind::MathChar {
+                            ch: c,
+                            class: AtomClass::of_char(c),
+                        },
+                        span,
+                    )
+                } else {
+                    let sym = self.ast.intern(&s[..c.len_utf8()]);
+                    self.push(NodeKind::Text(sym), span)
+                };
+                Some((vec![node], span))
+            }
+            TokenKind::ControlWord(_) | TokenKind::ControlSymbol(_) => {
+                let mut tmp = Vec::new();
+                let name = match t.kind {
+                    TokenKind::ControlWord(n) => n.to_owned(),
+                    TokenKind::ControlSymbol(c) => c.to_string(),
+                    _ => return None,
+                };
+                match self.control(&name, t, ctx.inner(), &mut tmp) {
+                    Ok(()) => {
+                        let span = self.list_span(&tmp, self.tok_span(&t));
+                        Some((tmp, span))
+                    }
+                    Err(_) => None,
+                }
+            }
+            TokenKind::Active => {
+                self.bump();
+                let span = self.tok_span(&t);
+                Some((vec![self.push(NodeKind::Tilde, span)], span))
+            }
+            TokenKind::Param { hashes, digit } => {
+                self.bump();
+                let span = self.tok_span(&t);
+                let n = self.param_node(hashes, digit, span, ctx);
+                Some((vec![n], span))
+            }
+            _ => None,
+        }
+    }
+
+    /// `[..]` or another delimited optional argument; absent if `open` is not next.
+    fn parse_optional(
+        &mut self,
+        open: char,
+        close: char,
+        shape: ArgShape,
+        ctx: Ctx,
+        scoped: bool,
+    ) -> Arg {
+        self.skip_comments();
+        let math = ctx.math();
+        let Some(ospan) = self.eat_char(open) else {
+            return Arg {
+                shape,
+                value: ArgValue::Absent,
+                math,
+                span: None,
+            };
+        };
+        if !self.enter(ospan) {
+            return Arg {
+                shape,
+                value: ArgValue::Nodes(Vec::new()),
+                math,
+                span: Some(ospan),
+            };
+        }
+        if scoped {
+            self.table.push_scope();
+        }
+        let mut body = Vec::new();
+        let stop = self.parse_seq(
+            Ctx {
+                close: Some(close),
+                ..ctx.inner()
+            },
+            &mut body,
+        );
+        if scoped {
+            self.table.pop_scope();
+        }
+        self.leave();
+        let end = if stop == Stop::Close {
+            let t = self.split_text(close.len_utf8());
+            t.end
+        } else {
+            self.emit(
+                Diagnostic::new(codes::UNCLOSED_OPTIONAL, format!("unclosed `{open}`"))
+                    .with_primary(ospan, format!("expected a matching `{close}`"))
+                    .with_note(
+                        "`]` inside an optional argument is only allowed inside braces (SPEC §3.4)",
+                    ),
+            );
+            self.list_span(&body, ospan).end
+        };
+        Arg {
+            shape,
+            value: ArgValue::Nodes(body),
+            math,
+            span: Some(self.sp(ospan.start, end)),
+        }
+    }
+
+    fn parse_flag(&mut self, c: char, shape: ArgShape) -> Arg {
+        self.skip_comments();
+        match self.eat_char(c) {
+            Some(span) => Arg {
+                shape,
+                value: ArgValue::Bool(true),
+                math: false,
+                span: Some(span),
+            },
+            None => Arg {
+                shape,
+                value: ArgValue::Bool(false),
+                math: false,
+                span: None,
+            },
+        }
+    }
+
+    fn parse_embellishments(
+        &mut self,
+        chars: &[char],
+        ctx: Ctx,
+        scoped: bool,
+        cmd_span: Span,
+    ) -> Vec<Arg> {
+        let mut found: Vec<Option<Arg>> = vec![None; chars.len()];
+        loop {
+            let t = self.peek();
+            let c = match t.kind {
+                TokenKind::Superscript => '^',
+                TokenKind::Subscript => '_',
+                TokenKind::Text(s) => s.chars().next().unwrap_or('\0'),
+                _ => break,
+            };
+            let Some(i) = chars.iter().position(|&x| x == c) else {
+                break;
+            };
+            if found[i].is_some() {
+                break;
+            }
+            let start = if matches!(t.kind, TokenKind::Text(_)) {
+                self.split_text(c.len_utf8()).start
+            } else {
+                self.bump().start
+            };
+            let mut a = self.parse_mandatory(ctx, scoped, cmd_span);
+            a.shape = ArgShape::Embellishment(c);
+            a.span = Some(self.sp(start, a.span.map_or(start + 1, |s| s.end)));
+            found[i] = Some(a);
+        }
+        found
+            .into_iter()
+            .zip(chars)
+            .map(|(a, &c)| {
+                a.unwrap_or(Arg {
+                    shape: ArgShape::Embellishment(c),
+                    value: ArgValue::Absent,
+                    math: ctx.math(),
+                    span: None,
+                })
+            })
+            .collect()
+    }
+
+    fn parse_verbatim_arg(&mut self) -> Arg {
+        let (pos, st) = self.raw_pos();
+        let pos = self.lexer.skip_blanks_raw(pos);
+        let r = self.lexer.read_raw_arg(pos, true);
+        let span = self.sp(pos as u32, r.end as u32);
+        match r.error {
+            Some(crate::lexer::RawError::BadDelimiter) => {
+                self.emit(
+                    Diagnostic::new(codes::BAD_VERB_DELIMITER, "invalid verbatim delimiter")
+                        .with_primary(
+                            self.sp(pos as u32, (pos + 1).min(self.src.len()) as u32),
+                            "expected `{` or a non-letter delimiter",
+                        ),
+                );
+                self.reset_to(pos, st);
+                let sym = self.ast.intern("");
+                return Arg {
+                    shape: ArgShape::Verbatim('|'),
+                    value: ArgValue::Verbatim(sym),
+                    math: false,
+                    span: None,
+                };
+            }
+            Some(crate::lexer::RawError::Unterminated) => {
+                self.emit(
+                    Diagnostic::new(codes::UNTERMINATED_VERB, "unterminated verbatim argument")
+                        .with_primary(
+                            self.sp(pos as u32, (pos + r.open.len_utf8()) as u32),
+                            format!("no closing `{}`", if r.open == '{' { '}' } else { r.open }),
+                        ),
+                );
+            }
+            None => {}
+        }
+        let body = self.src.get(r.body.0..r.body.1).unwrap_or("");
+        let sym = self.ast.intern(body);
+        self.reset_to(r.end, st);
+        Arg {
+            shape: ArgShape::Verbatim(r.open),
+            value: ArgValue::Verbatim(sym),
+            math: false,
+            span: Some(span),
+        }
+    }
+
+    /// An argument that names a command (`\newlength{\x}`): no lookup, no warnings.
+    fn parse_name_arg(&mut self, ctx: Ctx) -> Arg {
+        self.skip_spaces();
+        let t = self.peek();
+        let braced = t.kind == TokenKind::BeginGroup;
+        let start = t.start;
+        if braced {
+            self.bump();
+            self.skip_spaces();
+        }
+        let n = self.peek();
+        let name = match n.kind {
+            TokenKind::ControlWord(w) => Some(w.to_owned()),
+            TokenKind::ControlSymbol(c) => Some(c.to_string()),
+            _ => None,
+        };
+        let mut nodes = Vec::new();
+        if let Some(name) = name {
+            self.bump();
+            let span = self.tok_span(&n);
+            nodes.push(self.command_node(&name, Vec::new(), true, false, span));
+        }
+        let mut end = n.end;
+        if braced {
+            self.brace_depth += 1;
+            let stop = self.parse_seq(ctx.inner().with(Ctx::BRACE), &mut nodes);
+            self.brace_depth -= 1;
+            end = self.close_brace(stop, self.sp(start, start + 1), &nodes);
+        } else if nodes.is_empty() {
+            return self.parse_mandatory(ctx, true, self.sp(start, start));
+        }
+        Arg {
+            shape: ArgShape::Brace,
+            value: ArgValue::Nodes(nodes),
+            math: ctx.math(),
+            span: Some(self.sp(start, end)),
+        }
+    }
+
+    /// Post-processing after a known command: package loading and "defines" hooks.
+    fn after_command(&mut self, entry: &Entry, node: NodeId) {
+        let NodeKind::Command(cmd) = self.ast.kind(node) else {
+            return;
+        };
+        let args = cmd.args.clone();
+        match entry.kind {
+            EntryKind::UsePackage | EntryKind::DocumentClass => {
+                let class = entry.kind == EntryKind::DocumentClass;
+                let Some(arg) = args.iter().find(|a| a.shape == ArgShape::Brace) else {
+                    return;
+                };
+                let Some(nodes) = arg.nodes() else { return };
+                let Some(text) = self.ast.plain_text(nodes) else {
+                    return;
+                };
+                let span = arg.span.unwrap_or_else(|| self.ast.span(node));
+                for name in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                    if !self.table.load_package(name) {
+                        self.record_unknown_package(name, span, class);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(hook) = &entry.defines {
+            let Some(arg) = args.get(hook.arg) else {
+                return;
+            };
+            let Some(nodes) = arg.nodes() else { return };
+            let name = match nodes.first().map(|&n| self.ast.kind(n)) {
+                Some(NodeKind::Command(c)) if nodes.len() == 1 => self.ast.str(c.name).to_owned(),
+                _ => match self.ast.plain_text(nodes) {
+                    Some(t) => t.trim().to_owned(),
+                    None => return,
+                },
+            };
+            if name.is_empty() {
+                return;
+            }
+            let span = arg.span.unwrap_or_else(|| self.ast.span(node));
+            let e = Entry::command(hook.sig.clone(), crate::sigtable::Origin::User(span));
+            if hook.env {
+                self.table.define(Ns::Env, &name, Some(Arc::new(e)), true);
+            } else {
+                let full = format!("{}{name}", hook.prefix);
+                self.table
+                    .define(Ns::Command, &full, Some(Arc::new(e)), true);
+            }
+        }
+    }
+
+    // ---- environments -----------------------------------------------------------------
+
+    fn parse_environment(&mut self, begin: Token<'s>, ctx: Ctx, out: &mut Vec<NodeId>) {
+        let bspan = self.tok_span(&begin);
+        let Some((name, name_end)) = self.read_env_name() else {
+            self.emit(
+                Diagnostic::new(
+                    codes::MISSING_ENV_NAME,
+                    "`\\begin` without an environment name",
+                )
+                .with_primary(bspan, "expected `{name}`"),
+            );
+            out.push(self.command_node("begin", Vec::new(), true, false, bspan));
+            return;
+        };
+        let begin_span = self.sp(begin.start, name_end);
+        let sym = self.ast.intern(&name);
+        let entry = self.table.environment(&name).cloned();
+        if entry.is_none() {
+            self.record_unknown(Ns::Env, &name, begin_span);
+        }
+        let known = entry.is_some();
+        let args = match &entry {
+            Some(e) => self.parse_args(e, ctx, begin_span),
+            None => self.greedy_args(ctx),
+        };
+        let args_end = args
+            .iter()
+            .filter_map(|a| a.span)
+            .map(|s| s.end)
+            .max()
+            .unwrap_or(name_end);
+        if let Some(vk) = entry.as_ref().and_then(|e| e.verbatim) {
+            self.verbatim_env(&name, sym, vk, args, begin_span, known, out);
+            return;
+        }
+        let mode = entry.as_ref().map_or(
+            BodyMode {
+                inherit: true,
+                ..BodyMode::default()
+            },
+            |e| e.body,
+        );
+        let math = if mode.inherit { ctx.math() } else { mode.math };
+        let lenient = ctx.lenient() || !known;
+        if !self.enter(begin_span) {
+            let node = Environment {
+                name: sym,
+                args,
+                body: Vec::new(),
+                math,
+                known,
+                begin_span,
+                end_span: None,
+                dangling: false,
+            };
+            out.push(self.push(
+                NodeKind::Environment(Box::new(node)),
+                self.sp(begin.start, args_end),
+            ));
+            return;
+        }
+        self.envs.push(OpenEnv {
+            name: name.clone().into(),
+        });
+        self.table.push_scope();
+        let bctx = Ctx::mode(math, lenient);
+        let mut body = Vec::new();
+        let stop = if mode.align {
+            let (rows, stop) = self.parse_rows(bctx);
+            body.push(rows);
+            stop
+        } else {
+            self.parse_seq(bctx, &mut body)
+        };
+        self.table.pop_scope();
+        self.envs.pop();
+        self.leave();
+        let (end_span, dangling) = self.finish_container(&name, begin_span, stop, math, mode.align);
+        let end = end_span.map_or_else(
+            || self.list_span(&body, begin_span).end.max(args_end),
+            |s| s.end,
+        );
+        let node = Environment {
+            name: sym,
+            args,
+            body,
+            math,
+            known,
+            begin_span,
+            end_span,
+            dangling,
+        };
+        out.push(self.push(
+            NodeKind::Environment(Box::new(node)),
+            self.sp(begin.start, end),
+        ));
+    }
+
+    /// Decides how an environment (or display math) ended. Returns its end span (if it was
+    /// properly closed) and whether it is left dangling in a macro body.
+    fn finish_container(
+        &mut self,
+        name: &str,
+        begin_span: Span,
+        stop: Stop,
+        math: bool,
+        align: bool,
+    ) -> (Option<Span>, bool) {
+        match stop {
+            Stop::End => {
+                let Some(pe) = self.pending_end.take() else {
+                    return (None, false);
+                };
+                if &*pe.name == name {
+                    return (Some(pe.span), false);
+                }
+                if self.envs.iter().any(|e| e.name == pe.name) {
+                    self.emit(
+                        Diagnostic::new(
+                            codes::UNCLOSED_ENVIRONMENT,
+                            format!("environment `{name}` is not closed"),
+                        )
+                        .with_primary(begin_span, "opened here")
+                        .with_secondary(pe.span, "an enclosing environment ends here")
+                        .with_suggestion(
+                            "close it first",
+                            Span::empty(self.file, pe.span.start),
+                            format!("\\end{{{name}}}"),
+                        ),
+                    );
+                    self.pending_end = Some(pe);
+                    return (None, false);
+                }
+                let ename = pe.name.clone();
+                self.emit(
+                    Diagnostic::new(
+                        codes::MISMATCHED_END,
+                        format!("`\\end{{{ename}}}` does not match `\\begin{{{name}}}`"),
+                    )
+                    .with_primary(pe.span, format!("expected `\\end{{{name}}}`"))
+                    .with_secondary(begin_span, "environment opened here")
+                    .with_suggestion(
+                        "close the open environment",
+                        pe.span,
+                        format!("\\end{{{name}}}"),
+                    ),
+                );
+                (Some(pe.span), false)
+            }
+            Stop::Brace if self.at_template_top() => {
+                if let Some(f) = self.template.last_mut() {
+                    f.dangling.push(OpenInfo {
+                        name: name.into(),
+                        math,
+                        align,
+                    });
+                }
+                (None, true)
+            }
+            _ => {
+                let at = if stop == Stop::Eof {
+                    Span::empty(self.file, self.src.len() as u32)
+                } else {
+                    self.here()
+                };
+                let closer = if name == "\\[" {
+                    "\\]".to_owned()
+                } else {
+                    format!("\\end{{{name}}}")
+                };
+                self.emit(
+                    Diagnostic::new(
+                        codes::UNCLOSED_ENVIRONMENT,
+                        format!(
+                            "`{}` is never closed",
+                            if name == "\\[" {
+                                "\\[".to_owned()
+                            } else {
+                                format!("\\begin{{{name}}}")
+                            }
+                        ),
+                    )
+                    .with_primary(begin_span, "opened here")
+                    .with_suggestion("close it", at, closer),
+                );
+                (None, false)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn verbatim_env(
+        &mut self,
+        name: &str,
+        sym: crate::ast::Sym,
+        _kind: VerbatimKind,
+        args: Vec<Arg>,
+        begin_span: Span,
+        known: bool,
+        out: &mut Vec<NodeId>,
+    ) {
+        let (pos, st) = self.raw_pos();
+        let (body_end, end_span, resume) =
+            if let Some((a, b)) = self.lexer.find_verbatim_end(pos, name) {
+                (a, Some(self.sp(a as u32, b as u32)), b)
+            } else {
+                self.emit(
+                    Diagnostic::new(
+                        codes::UNTERMINATED_VERBATIM_ENV,
+                        format!("verbatim environment `{name}` is never closed"),
+                    )
+                    .with_primary(
+                        begin_span,
+                        format!("expected `\\end{{{name}}}` later in the file"),
+                    ),
+                );
+                (self.src.len(), None, self.src.len())
+            };
+        let text = self.src.get(pos..body_end).unwrap_or("");
+        let tsym = self.ast.intern(text);
+        let tnode = self.push(
+            NodeKind::VerbatimText(tsym),
+            self.sp(pos as u32, body_end as u32),
+        );
+        self.reset_to(resume, st);
+        let node = Environment {
+            name: sym,
+            args,
+            body: vec![tnode],
+            math: false,
+            known,
+            begin_span,
+            end_span,
+            dangling: false,
+        };
+        out.push(self.push(
+            NodeKind::Environment(Box::new(node)),
+            self.sp(begin_span.start, resume as u32),
+        ));
+    }
+
+    /// Parses an alignment body into a [`NodeKind::Rows`] node.
+    fn parse_rows(&mut self, ctx: Ctx) -> (NodeId, Stop) {
+        let start = self.here();
+        let mut rows = Vec::new();
+        loop {
+            let mut cells = Vec::new();
+            let row_start = self.here();
+            loop {
+                let cell_start = self.here();
+                self.table.push_scope();
+                let mut items = Vec::new();
+                let stop = self.parse_seq(ctx.inner().with(Ctx::ALIGN), &mut items);
+                self.table.pop_scope();
+                let cspan = self.list_span(&items, cell_start);
+                cells.push(self.push(NodeKind::Cell(items), cspan));
+                match stop {
+                    Stop::Align => {
+                        self.bump();
+                    }
+                    Stop::RowEnd => {
+                        let t = self.bump();
+                        let span = self.tok_span(&t);
+                        let name = match t.kind {
+                            TokenKind::ControlWord(n) => n.to_owned(),
+                            TokenKind::ControlSymbol(c) => c.to_string(),
+                            _ => "\\".to_owned(),
+                        };
+                        let end = match self.table.command(&name).cloned() {
+                            Some(e) => self.normal_command(&name, span, &e, ctx.inner()),
+                            None => self.command_node(&name, Vec::new(), true, false, span),
+                        };
+                        let rspan = row_start.to(self.ast.span(end));
+                        rows.push(self.push(
+                            NodeKind::Row(Box::new(Row {
+                                cells,
+                                end: Some(end),
+                            })),
+                            rspan,
+                        ));
+                        break;
+                    }
+                    other => {
+                        let rspan = self.list_span(&cells, row_start);
+                        rows.push(
+                            self.push(NodeKind::Row(Box::new(Row { cells, end: None })), rspan),
+                        );
+                        let span = self.list_span(&rows, start);
+                        return (self.push(NodeKind::Rows(rows), span), other);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- math -------------------------------------------------------------------------
+
+    fn parse_dollar_math(&mut self, _ctx: Ctx, out: &mut Vec<NodeId>) {
+        let open = self.bump();
+        let display = self.peek().kind == TokenKind::MathShift;
+        let mut ospan = self.tok_span(&open);
+        if display {
+            let second = self.bump();
+            ospan = self.sp(open.start, second.end);
+            if !self.in_template() {
+                self.emit(
+                    Diagnostic::new(codes::DOUBLE_DOLLAR, "`$$` display math is deprecated")
+                        .with_primary(ospan, "treated as `\\[` (D-006)")
+                        .with_suggestion("use `\\[ .. \\]`", ospan, "\\["),
+                );
+            }
+        }
+        let delim = if display {
+            MathDelim::DoubleDollar
+        } else {
+            MathDelim::Dollar
+        };
+        if !self.enter(ospan) {
+            let sym = self.ast.intern("$");
+            out.push(self.push(NodeKind::Text(sym), ospan));
+            return;
+        }
+        self.table.push_scope();
+        let mut f = Ctx::MATH | Ctx::DOLLAR;
+        if !display {
+            f |= Ctx::PAR;
+        }
+        let mut body = Vec::new();
+        let stop = self.parse_seq(
+            Ctx {
+                flags: f,
+                close: None,
+            },
+            &mut body,
+        );
+        self.table.pop_scope();
+        self.leave();
+        let end = if stop == Stop::Dollar {
+            let c = self.bump();
+            if display {
+                if self.peek().kind == TokenKind::MathShift {
+                    self.bump().end
+                } else {
+                    self.emit(
+                        Diagnostic::new(codes::UNCLOSED_MATH, "`$$` closed by a single `$`")
+                            .with_primary(self.tok_span(&c), "expected `$$`")
+                            .with_secondary(ospan, "display math opened here"),
+                    );
+                    c.end
+                }
+            } else {
+                c.end
+            }
+        } else {
+            let mut d = Diagnostic::new(codes::UNCLOSED_MATH, "unclosed math")
+                .with_primary(ospan, "math opened here is never closed");
+            if stop == Stop::Par {
+                d = d.with_note("inline math ends at the end of the paragraph");
+            }
+            let at = self.list_span(&body, ospan).end;
+            d = d.with_suggestion(
+                "close it",
+                Span::empty(self.file, at),
+                if display { "$$" } else { "$" },
+            );
+            self.emit(d);
+            at
+        };
+        let node = Math {
+            delim,
+            body,
+            dangling: false,
+        };
+        out.push(self.push(NodeKind::Math(Box::new(node)), self.sp(open.start, end)));
+    }
+
+    fn parse_math(&mut self, delim: MathDelim, ospan: Span, _ctx: Ctx, out: &mut Vec<NodeId>) {
+        if !self.enter(ospan) {
+            let sym = self.ast.intern(if delim == MathDelim::Bracket {
+                "\\["
+            } else {
+                "\\("
+            });
+            out.push(self.push(NodeKind::Text(sym), ospan));
+            return;
+        }
+        let (name, f) = match delim {
+            MathDelim::Paren => ("\\(", Ctx::MATH | Ctx::PAREN_MATH | Ctx::PAR),
+            _ => ("\\[", Ctx::MATH | Ctx::BRACKET_MATH),
+        };
+        self.envs.push(OpenEnv { name: name.into() });
+        self.table.push_scope();
+        let mut body = Vec::new();
+        let stop = self.parse_seq(
+            Ctx {
+                flags: f,
+                close: None,
+            },
+            &mut body,
+        );
+        self.table.pop_scope();
+        self.envs.pop();
+        self.leave();
+        let mut dangling = false;
+        if stop == Stop::End {
+            let outer = self
+                .pending_end
+                .as_ref()
+                .is_some_and(|pe| self.envs.iter().any(|e| e.name == pe.name));
+            if !outer {
+                self.drop_pending_end();
+            }
+        }
+        let end = match (delim, stop) {
+            (MathDelim::Paren, Stop::ParenMath) | (MathDelim::Bracket, Stop::BracketMath) => {
+                self.bump().end
+            }
+            (MathDelim::Bracket, Stop::Brace) if self.at_template_top() => {
+                if let Some(f) = self.template.last_mut() {
+                    f.dangling.push(OpenInfo {
+                        name: "\\[".into(),
+                        math: true,
+                        align: false,
+                    });
+                }
+                dangling = true;
+                self.list_span(&body, ospan).end
+            }
+            _ => {
+                let close = if delim == MathDelim::Paren {
+                    "\\)"
+                } else {
+                    "\\]"
+                };
+                let at = self.list_span(&body, ospan).end;
+                self.emit(
+                    Diagnostic::new(codes::UNCLOSED_MATH, "unclosed math")
+                        .with_primary(ospan, "math opened here is never closed")
+                        .with_suggestion("close it", Span::empty(self.file, at), close),
+                );
+                at
+            }
+        };
+        let node = Math {
+            delim,
+            body,
+            dangling,
+        };
+        out.push(self.push(NodeKind::Math(Box::new(node)), self.sp(ospan.start, end)));
+    }
+
+    fn attachable(&self, id: NodeId) -> bool {
+        !matches!(
+            self.ast.kind(id),
+            NodeKind::Space | NodeKind::ParBreak | NodeKind::Comment(_) | NodeKind::Closer(_)
+        )
+    }
+
+    fn parse_script(&mut self, sup: bool, span: Span, ctx: Ctx, out: &mut Vec<NodeId>) {
+        while matches!(self.peek().kind, TokenKind::Space | TokenKind::Comment(_)) {
+            self.bump();
+        }
+        let sctx = Ctx::mode(true, ctx.lenient());
+        let (operand, end) = if self.peek().kind == TokenKind::BeginGroup {
+            let (nodes, s) = self.brace_content(sctx, true);
+            (nodes, s.end)
+        } else if let Some((nodes, s)) = {
+            self.table.push_scope();
+            let single = self.parse_single(sctx);
+            self.table.pop_scope();
+            single
+        } {
+            (nodes, s.end)
+        } else {
+            self.emit(
+                Diagnostic::new(
+                    codes::MISSING_ARGUMENT,
+                    if sup {
+                        "missing superscript"
+                    } else {
+                        "missing subscript"
+                    },
+                )
+                .with_primary(span, "expected `{..}` or a single token"),
+            );
+            (Vec::new(), span.end)
+        };
+        self.attach_script(sup, Some(operand), 0, span, end, out);
+    }
+
+    fn add_prime(&mut self, span: Span, out: &mut Vec<NodeId>) {
+        self.attach_script(true, None, 1, span, span.end, out);
+    }
+
+    /// Attaches a superscript/subscript (or a prime when `operand` is `None`) to the last
+    /// node of `out`.
+    fn attach_script(
+        &mut self,
+        sup: bool,
+        operand: Option<Vec<NodeId>>,
+        primes: u8,
+        span: Span,
+        end: u32,
+        out: &mut Vec<NodeId>,
+    ) {
+        if let Some(&last) = out.last() {
+            if let NodeKind::Scripts(s) = self.ast.kind(last) {
+                let free = match &operand {
+                    None => s.sup.is_none(),
+                    Some(_) if sup => s.sup.is_none(),
+                    Some(_) => s.sub.is_none(),
+                };
+                if free {
+                    let node = self.ast.node_mut(last);
+                    node.span.end = node.span.end.max(end);
+                    if let NodeKind::Scripts(s) = &mut node.kind {
+                        match operand {
+                            None => s.primes = s.primes.saturating_add(primes),
+                            Some(o) if sup => s.sup = Some(o),
+                            Some(o) => s.sub = Some(o),
+                        }
+                    }
+                    return;
+                }
+                self.emit(
+                    Diagnostic::new(
+                        codes::DOUBLE_SCRIPT,
+                        if sup {
+                            "double superscript"
+                        } else {
+                            "double subscript"
+                        },
+                    )
+                    .with_primary(span, "this base already has one")
+                    .with_note("use braces, e.g. `{x^a}^b`"),
+                );
+            } else if self.attachable(last) {
+                out.pop();
+                let base_span = self.ast.span(last);
+                let s = Self::scripts(Some(last), sup, operand, primes);
+                out.push(self.push(
+                    NodeKind::Scripts(Box::new(s)),
+                    self.sp(base_span.start, end),
+                ));
+                return;
+            }
+        }
+        let s = Self::scripts(None, sup, operand, primes);
+        out.push(self.push(NodeKind::Scripts(Box::new(s)), self.sp(span.start, end)));
+    }
+
+    fn scripts(
+        base: Option<NodeId>,
+        sup: bool,
+        operand: Option<Vec<NodeId>>,
+        primes: u8,
+    ) -> Scripts {
+        let mut s = Scripts {
+            base,
+            sup: None,
+            sub: None,
+            primes: 0,
+            limits: None,
+        };
+        match operand {
+            None => s.primes = primes,
+            Some(o) if sup => s.sup = Some(o),
+            Some(o) => s.sub = Some(o),
+        }
+        s
+    }
+
+    fn apply_limits(&mut self, limits: bool, span: Span, name: &str, out: &mut Vec<NodeId>) {
+        if let Some(&last) = out.last() {
+            if let NodeKind::Scripts(_) = self.ast.kind(last) {
+                let node = self.ast.node_mut(last);
+                node.span.end = node.span.end.max(span.end);
+                if let NodeKind::Scripts(s) = &mut node.kind {
+                    s.limits = Some(limits);
+                }
+                return;
+            }
+            if self.attachable(last) {
+                out.pop();
+                let base_span = self.ast.span(last);
+                let s = Scripts {
+                    base: Some(last),
+                    sup: None,
+                    sub: None,
+                    primes: 0,
+                    limits: Some(limits),
+                };
+                out.push(self.push(NodeKind::Scripts(Box::new(s)), base_span.to(span)));
+                return;
+            }
+        }
+        out.push(self.command_node(name, Vec::new(), true, false, span));
+    }
+
+    fn read_delim(&mut self, after: Span) -> Delim {
+        self.skip_spaces();
+        let t = self.peek();
+        match t.kind {
+            TokenKind::Text(s) => {
+                let c = s.chars().next().unwrap_or('.');
+                let tok = self.split_text(c.len_utf8());
+                let sym = self.ast.intern(&s[..c.len_utf8()]);
+                Delim {
+                    text: sym,
+                    span: self.tok_span(&tok),
+                }
+            }
+            TokenKind::ControlWord(_) | TokenKind::ControlSymbol(_) => {
+                self.bump();
+                let text = self
+                    .src
+                    .get(t.start as usize..t.end as usize)
+                    .unwrap_or("\\relax");
+                let text = text.trim_end().to_owned();
+                let sym = self.ast.intern(&text);
+                Delim {
+                    text: sym,
+                    span: self.tok_span(&t),
+                }
+            }
+            _ => {
+                self.emit(
+                    Diagnostic::new(codes::MISSING_DELIMITER, "missing delimiter")
+                        .with_primary(after, "expected a delimiter such as `(`, `.` or `\\langle`"),
+                );
+                let sym = self.ast.intern(".");
+                Delim {
+                    text: sym,
+                    span: Span::empty(self.file, after.end),
+                }
+            }
+        }
+    }
+
+    fn parse_left_right(&mut self, lspan: Span, ctx: Ctx, out: &mut Vec<NodeId>) {
+        let left = self.read_delim(lspan);
+        if !self.enter(lspan) {
+            out.push(self.command_node("left", Vec::new(), true, false, lspan));
+            return;
+        }
+        self.table.push_scope();
+        let mut segments = Vec::new();
+        let mut middles = Vec::new();
+        let mut right = None;
+        // math terminators of the enclosing formula still end the segment (recovery)
+        let keep = Ctx::DOLLAR | Ctx::BRACKET_MATH | Ctx::PAREN_MATH | Ctx::PAR | Ctx::LENIENT;
+        let sctx = Ctx {
+            flags: (ctx.flags & keep) | Ctx::MATH | Ctx::RIGHT,
+            close: None,
+        };
+        loop {
+            let mut seg = Vec::new();
+            let stop = self.parse_seq(sctx, &mut seg);
+            segments.push(seg);
+            match stop {
+                Stop::Middle => {
+                    let t = self.bump();
+                    let s = self.tok_span(&t);
+                    middles.push(self.read_delim(s));
+                }
+                Stop::Right => {
+                    let t = self.bump();
+                    let s = self.tok_span(&t);
+                    right = Some(self.read_delim(s));
+                    break;
+                }
+                _ => {
+                    let here = self.here();
+                    self.emit(
+                        Diagnostic::new(codes::UNBALANCED_LEFT_RIGHT, "`\\left` without `\\right`")
+                            .with_primary(lspan, "this `\\left` is never closed")
+                            .with_suggestion("close it", here, "\\right."),
+                    );
+                    break;
+                }
+            }
+        }
+        self.table.pop_scope();
+        self.leave();
+        let end = right.as_ref().map_or_else(
+            || {
+                segments
+                    .last()
+                    .map_or(left.span.end, |s| self.list_span(s, left.span).end)
+            },
+            |d| d.span.end,
+        );
+        let node = LeftRight {
+            left,
+            middles,
+            right,
+            segments,
+        };
+        out.push(self.push(
+            NodeKind::LeftRight(Box::new(node)),
+            self.sp(lspan.start, end),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edit_distance;
+
+    #[test]
+    fn edit_distance_works() {
+        assert_eq!(edit_distance("section", "sectoin", 2), 2);
+        assert_eq!(edit_distance("sectio", "section", 2), 1);
+        assert_eq!(edit_distance("a", "abcdef", 2), 3);
+    }
+}

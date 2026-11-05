@@ -1,0 +1,21 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: "p.ast.dump_node(p.ast.root_children()[1], false)"
+---
+Command \x
+  arg *: true
+  arg []:
+    Text "o"
+  arg {}:
+    Text "m"
+  arg t+: true
+  arg ():
+    Text "r"
+  arg <>:
+    Text "d"
+  arg e^:
+    Text "up"
+  arg e_:
+    Text "down"
+  arg []:
+    Text "O"

@@ -1,0 +1,14 @@
+---
+source: crates/folio-diag/src/render.rs
+expression: "Renderer::plain().render(&d, &sm)"
+---
+error[E0102]: unclosed `{`
+ --> doc.tex:2:4
+  |
+2 |     b {c
+  |       ^ opened here
+...
+5 | f }
+  |   -
+  |
+  = note: braces must balance within a file

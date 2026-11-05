@@ -1,0 +1,92 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: p.ast.dump(true)
+---
+Root @0..344
+  Command \documentclass @0..29
+    arg []:
+      Text "11pt" @15..19
+    arg {}:
+      Text "article" @21..28
+    arg []: absent
+  Space @29..30
+  Command \usepackage @30..59
+    arg []: absent
+    arg {}:
+      Text "amsmath,graphicx" @42..58
+    arg []: absent
+  Space @59..60
+  Command \title @60..69
+    arg []: absent
+    arg {}:
+      Text "T" @67..68
+  Command \author @69..79
+    arg []: absent
+    arg {}:
+      Text "A" @77..78
+  Space @79..80
+  Env document @80..343
+    body:
+      Space @96..97
+      Command \maketitle @97..107
+      Command \section @108..123
+        arg *: false
+        arg []: absent
+        arg {}:
+          Text "Intro" @117..122
+      Command \label @123..136
+        arg {}:
+          Text "sec:i" @130..135
+      Space @136..137
+      Text "See" @137..140
+      Tilde @140..141
+      Command \ref @141..152
+        arg {}:
+          Text "sec:i" @146..151
+      Space @152..153
+      Text "and" @153..156
+      Space @156..157
+      Command \cite @157..171
+        arg []:
+          Text "p." @163..165
+          Tilde @165..166
+          Text "2" @166..167
+        arg {}:
+          Text "k" @169..170
+      Text "." @171..172
+      Command \footnote @172..188
+        arg []: absent
+        arg {}:
+          Text "Note." @182..187
+      Space @188..189
+      Env figure @189..279
+        arg []:
+          Text "ht" @204..206
+        body:
+          Command \centering @207..217
+          Command \includegraphics @217..256
+            arg *: false
+            arg []:
+              Text "width=.5" @234..242
+              Command \linewidth @242..252
+            arg []: absent
+            arg {}:
+              Text "f" @254..255
+          Command \caption @256..267
+            arg []: absent
+            arg {}:
+              Text "C" @265..266
+      Space @279..280
+      Env equation math @280..316
+        body:
+          Char 'E' ord @296..297
+          Char '=' rel @297..298
+          Char 'm' ord @298..299
+          Scripts @299..302
+            base:
+              Char 'c' ord @299..300
+            sup:
+              Char '2' ord @301..302
+      Space @316..317
+      Comment " a comment" @317..328
+  Space @343..344

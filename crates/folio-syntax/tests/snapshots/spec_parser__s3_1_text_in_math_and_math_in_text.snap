@@ -1,0 +1,19 @@
+---
+source: crates/folio-syntax/tests/spec_parser.rs
+expression: d
+---
+Root
+  Command \usepackage
+    arg []: absent
+    arg {}:
+      Text "amsmath"
+    arg []: absent
+  Math Dollar
+    Char 'a' ord
+    Command \text
+      arg {}:
+        Text "if"
+        Space
+        Math Dollar
+          Char 'b' ord
+    Char 'c' ord
