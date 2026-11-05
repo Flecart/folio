@@ -1,0 +1,17 @@
+Knuth-style terms, as stated in the files themselves:
+
+Computer Modern (cm): Donald E. Knuth's fonts may be freely used, copied and
+redistributed; a changed file must not keep its original name (TeX Live
+catalogue licence "knuth").
+
+hyphen.tex: "Unlimited copying and redistribution of this file are permitted
+as long as this file is not modified. Modifications are permitted, but only if
+the resulting file is not named hyphen.tex."
+
+The standard BibTeX styles (plain, abbrv, alpha, unsrt, acm, apalike, ieeetr,
+siam): "Unlimited copying and redistribution of this file are permitted as long
+as it is unmodified. Modifications (and redistribution of modified versions)
+are also permitted, but only if the resulting file is renamed to something
+besides btxbst.doc, plain.bst, unsrt.bst, alpha.bst, and abbrv.bst."
+
+folio ships these files unmodified.

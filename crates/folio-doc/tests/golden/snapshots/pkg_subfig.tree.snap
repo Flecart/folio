@@ -9,6 +9,7 @@ Float Figure []:
     Text "A"
   Group:
     Text "B"
+  ParBreak
   Anchor("@a1")
   Caption "Figure 1" "Old style"
 Space

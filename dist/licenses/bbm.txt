@@ -1,0 +1,4 @@
+Copyright 1993 Gilles F. Robert.
+You may freely use, modify and/or distribute this file.
+(Statement added 2008/11/14 by Clea F. Rees on the basis of the email exchange
+archived at http://lists.debian.org/debian-tex-maint/2008/05/msg00040.html.)

@@ -207,9 +207,10 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "folio-bib"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "criterion",
+ "folio-data",
  "folio-diag",
  "folio-testkit",
  "proptest",
@@ -218,25 +219,35 @@ dependencies = [
 
 [[package]]
 name = "folio-cli"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
+ "folio-bib",
+ "folio-data",
  "folio-diag",
  "folio-doc",
  "folio-layout",
  "folio-pdf",
  "folio-syntax",
+ "slimtex-kpse",
+]
+
+[[package]]
+name = "folio-data"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "slimtex-kpse",
 ]
 
 [[package]]
 name = "folio-diag"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "insta",
 ]
 
 [[package]]
 name = "folio-doc"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "folio-bib",
  "folio-diag",
@@ -250,9 +261,10 @@ dependencies = [
 
 [[package]]
 name = "folio-layout"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "criterion",
+ "folio-data",
  "folio-pdf",
  "folio-testkit",
  "insta",
@@ -262,7 +274,7 @@ dependencies = [
 
 [[package]]
 name = "folio-math"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "criterion",
  "folio-diag",
@@ -275,9 +287,10 @@ dependencies = [
 
 [[package]]
 name = "folio-pdf"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "criterion",
+ "folio-data",
  "folio-layout",
  "folio-testkit",
  "insta",
@@ -290,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "folio-syntax"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "criterion",
  "folio-diag",
@@ -300,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "folio-testkit"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 
 [[package]]
 name = "getrandom"
@@ -790,7 +803,7 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "serde_json",
 ]

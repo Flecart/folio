@@ -355,3 +355,43 @@ fn s5_6_display_short_skips_follow_predisplaysize() {
         .iter()
         .any(|n| matches!(n, Node::Glue(g) if g.kind == GlueKind::AboveDisplayShortSkip)));
 }
+
+/// Counts rules (width, height) anywhere in a box.
+fn rules(b: &BoxNode, out: &mut Vec<(Option<Scaled>, Option<Scaled>)>) {
+    for n in &b.list {
+        match n {
+            Node::Rule(r) => out.push((r.width, r.height)),
+            Node::HList(x) | Node::VList(x) => rules(x, out),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+#[allow(clippy::many_single_char_names)]
+fn s5_6_array_vline_and_hline_are_rules() {
+    // array.sty: `|` is a \vline of \arrayrulewidth, \hline an \hrule across the array
+    let Some(e) = env() else { return };
+    let plain = t(&e, r"\begin{array}{cc}a&b\\c&d\end{array}");
+    let ruled = t(
+        &e,
+        r"\begin{array}{|c|c|}\hline a&b\\\hline c&d\\\hline\end{array}",
+    );
+    let mut r = Vec::new();
+    rules(&ruled, &mut r);
+    let rw = pt("0.4");
+    let v = r.iter().filter(|x| *x == &(Some(rw), None)).count();
+    let h = r.iter().filter(|x| *x == &(None, Some(rw))).count();
+    assert_eq!((v, h), (6, 3), "{r:?}");
+    // three rules widen the array; three hlines heighten it
+    assert_eq!(ruled.width, plain.width + rw.mul_int(3));
+    assert_eq!(
+        ruled.height + ruled.depth,
+        plain.height + plain.depth + rw.mul_int(3)
+    );
+    // no `\hline` warnings
+    let (ast, body) = common::parse_math(r"\begin{array}{c}\hline a\end{array}");
+    let mut ml = folio_math::MathLayout::new(&ast, &e.fonts, &e.store, &e.params);
+    let f = ml.formula(&body, folio_math::Style::Text, false);
+    assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+}

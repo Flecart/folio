@@ -231,9 +231,9 @@ pub fn run_bytes(bst: &[u8], citations: &Citations, bibs: &[BibFile], options: &
 }
 
 /// Finds styles and databases with kpathsea's rules (`BSTINPUTS`, `BIBINPUTS`), as
-/// `bibtex` does.
+/// `bibtex` does, over the data trees of a [`folio_data::DataConfig`] (SPEC §8.1).
 pub struct Locator {
-    kpse: slimtex_kpse::Kpse,
+    search: folio_data::Search,
 }
 
 impl std::fmt::Debug for Locator {
@@ -249,10 +249,18 @@ impl Default for Locator {
 }
 
 impl Locator {
-    /// A locator for program name `bibtex`.
+    /// A locator for program name `bibtex` over the system TeX installation.
     pub fn new() -> Locator {
+        Locator::with_config(&folio_data::DataConfig::system_only(), None)
+    }
+
+    /// A locator over the trees of `config`, reporting every lookup to `trace`.
+    pub fn with_config(
+        config: &folio_data::DataConfig,
+        trace: Option<folio_data::Trace>,
+    ) -> Locator {
         Locator {
-            kpse: slimtex_kpse::Kpse::new("bibtex"),
+            search: folio_data::Search::new("bibtex", config).with_trace(trace),
         }
     }
 
@@ -266,7 +274,7 @@ impl Locator {
         } else {
             format!("{name}.bst")
         };
-        self.kpse.find_file(n, slimtex_kpse::FileFormat::Bst)
+        self.search.find(n, slimtex_kpse::FileFormat::Bst)
     }
 
     /// The path of database `name` (`refs` or `refs.bib`; relative names are found
@@ -280,6 +288,6 @@ impl Locator {
         } else {
             format!("{name}.bib")
         };
-        self.kpse.find_file(n, slimtex_kpse::FileFormat::Bib)
+        self.search.find(n, slimtex_kpse::FileFormat::Bib)
     }
 }

@@ -73,3 +73,26 @@ and `|` in math `array` (folio-math); the checklist macros (`\answerYes`, P5c).
 
 Corpus after P5e: A 12, ≥B 14 (16_natbib_bibtex C → A; 12_tables text 0.834 → 0.943,
 26_kitchen_sink 0.884 → 0.938, 06_graphicx < 0.80 → 0.805). No regressions.
+
+## P5f: NeurIPS paper fidelity pass (main.tex vs pdflatex)
+
+Paper: `main.tex` (pdflatex 49 pages). sim = word-sequence ratio (`tools/sim.py`).
+
+| step | pages | sim | root cause |
+|---|---|---|---|
+| start | 51 | 0.911 | |
+| body `\setlength`s no longer document defaults | 49 | 0.964 | `\hsize\textwidth\linewidth\hsize` inside neurips's `\@maketitle` vbox was pushed to `settings.lengths` and re-applied at start with the pre-`\newgeometry` 430pt: every `\linewidth` (figures, minipages) was 30pt too wide; also Figures 4/5 stacked |
+| `\vbox`/`\vtop` as boxes; `\vskip` ends the paragraph; `\centerline` a vertical-mode box; `\vspace` adds `\vskip\z@skip` | 49 | 0.964 | title block and abstract heading spacing exact |
+| `\enlargethispage`; bottom floats below footnotes; `\normalcolor` in floats/footnotes; `\thex` redefinitions local to groups | 49 | 0.970 | page 1 notice box and footnote mark (`1`, not `*`) |
+| `\vskip` vs `\vspace` (`Node::VSkip`), `\addvspace` takes the max | 49 | 0.973 | abstract → section gap |
+| `\caption` starts with `\par`; caption.sty's zero rule + struts; `\renewenvironment{table}` prologue (`\setlength` before `\@float`) runs in every table | 49 | 0.980 | figure/table caption gaps exact |
+| graphicx `trim`/`viewport`; `\hline` and `|` in math `array`; `\raisebox` height counted once; `\textsuperscript` as `$^{\mbox{}}$` | 49 | 0.970 | framing figure trimmed; footnote line spacing |
+| **microtype**: pdfTeX protrusion + expansion (`folio-layout/src/microtype.rs`, cfg lists read from the TeX tree) | 49 | 0.972 | identical lines 73% → 92%; isolated paragraphs match pdflatex to < 0.05pt |
+| NBSP is `~` (was the slot-32 glyph); preamble walked as a list (`\clubpenalty=10000`, `\sloppy`); bottom floats set `\maxdepth` 0 | 49 | 0.980 | page breaks: 23 → 33 pages start on the same word |
+| heading anchors inside the heading; `\label` after a heading adds `\nobreak`; `\@listii` parameters; math params from the current `\baselineskip`/display skips | 49 | 0.982 | checklist pages (43–49) aligned; 36 pages aligned |
+| booktabs `\addlinespace`; `\vskip-\parskip` after here-floats | 49 | **0.988** | 46/49 pages start on the same word, 96.4% identical lines |
+
+Remaining (ranked): p-column cells are not hyphenated (Table 12; shifts pages 31–37);
+`\microtypesetup` is ignored; a display's equation number is not protruded (0.7pt);
+`clip` in `\includegraphics` (W0301); `\And` / `\@makefntext` in neurips_2026.sty are
+outside the subset (unused by this paper).

@@ -123,6 +123,7 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         class_options: Vec::new(),
         pkg_budget_used: 0,
         counter_vals: FxHashMap::default(),
+        float_prologue: FxHashMap::default(),
     };
     ex.seed_constants();
     let mut root = Vec::new();
@@ -304,6 +305,10 @@ struct Expander<'a> {
     pkg_budget_used: usize,
     /// Counter values as far as literal assignments decide them (for `\ifcsname`).
     counter_vals: FxHashMap<String, i64>,
+    /// The begin code before `\@float` of a native float environment redefined around it
+    /// (`\renewenvironment{table}{\setlength..\@float{table}}`): run at the start of
+    /// every such float's body (§5.8).
+    float_prologue: FxHashMap<Sym, Vec<NodeId>>,
 }
 
 fn shape_matches(kind: &ArgKind, shape: ArgShape) -> bool {
@@ -883,6 +888,18 @@ impl Expander<'_> {
 
     fn definition(&mut self, d: &Definition, env: &EnvRef) {
         let global = d.global || std::mem::take(&mut self.pending_global);
+        if d.form.is_environment()
+            && crate::ast::native_env_redefinition(self.src, self.src.str(d.name), &d.body)
+        {
+            let pre: Vec<NodeId> = d
+                .body
+                .iter()
+                .copied()
+                .take_while(|&n| !matches!(self.src.command_name(n), Some("@float" | "@dblfloat")))
+                .collect();
+            self.float_prologue.insert(d.name, pre);
+            return;
+        }
         if !d.effective {
             return;
         }
@@ -904,9 +921,6 @@ impl Expander<'_> {
                     },
                     global,
                 );
-            }
-            f if f.is_environment()
-                && crate::ast::native_env_redefinition(self.src, self.src.str(d.name), &d.body) => {
             }
             f if f.is_environment() => {
                 let def = EnvDef {
@@ -1652,6 +1666,9 @@ impl Expander<'_> {
             // \AtBeginDocument code runs first (§5.8)
             self.in_document = true;
             self.run_hooks(false, false, &mut body);
+        }
+        if let Some(pre) = self.float_prologue.get(&e.name).cloned() {
+            self.expand_list(&pre, &None, false, &mut body, cx);
         }
         self.expand_list(&e.body, env, e.math, &mut body, cx);
         if is_document {

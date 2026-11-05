@@ -39,6 +39,7 @@ pub mod hyph;
 pub mod hyphenate;
 mod ligkern;
 pub mod linebreak;
+pub mod microtype;
 pub mod node;
 pub mod output;
 pub mod pack;
@@ -55,11 +56,12 @@ pub use glue::{Glue, GlueSet, GlueSign, Order};
 pub use hyph::Patterns;
 pub use hyphenate::{Hyphenator, LcCodes};
 pub use linebreak::{
-    break_paragraph, BreakKind, Fitness, Line, ParParams, Paragraph, VListBuilder,
+    break_paragraph, break_paragraph_mt, BreakKind, Fitness, Line, MtParams, ParParams, Paragraph,
+    VListBuilder,
 };
 pub use node::{
     BoxNode, Color, ColorOp, Disc, GlueKind, GlueNode, Glyph, ImageId, ImageNode, Insert, Kern,
-    KernKind, Ligature, LinkTarget, Mark, MathNode, Node, NodeList, Rule, Whatsit,
+    KernKind, Ligature, LinkTarget, Mark, MarkerId, MathNode, Node, NodeList, Rule, Whatsit,
 };
 pub use output::{compose_page, PageBox, PageLayout};
 pub use pack::{hpack, vpack, BoxProblem, PackParams, PackSpec, Packed};

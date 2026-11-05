@@ -38,8 +38,8 @@ macro-level design is not worth reproducing exactly.
 | P7 | tikz subset | |
 
 ## Paper target: NeurIPS 2026 paper (user-provided)
-The source is /tmp/test-paper/neurips26/main.tex, with bodies in /tmp/test-paper/GTHarmBench. It is private, so it is **not** copied into the repo.
-Run it from a scratch copy in which GTHarmBench/ sits next to main.tex.
+The source is a private, unpublished paper on the maintainer's machine; the path is in the maintainer's local notes. It is **not** copied into the repo, and neither is anything derived from it.
+Run it from a scratch copy in which the body directory sits next to main.tex.
 
 **pdflatex baseline:** 49 pages, 12.4 s per run, 100 MB peak RSS. A full 3-run+bibtex build takes 42 s.
 **folio on 2026-11-05:** 1 page in 0.05 s and 14 MB. It aborts on `no font for T1/cmtt/m/n`.
@@ -98,7 +98,14 @@ Gaps, by priority:
   pdflatex's own numbers (~0.51 s and ~68 MB for an empty article on this machine; see
   ~/slimtex/bench/BASELINE.md).
 
+- 2026-11-05: **Self-contained distribution** (ADR-0010): `folio` ships its own data tree (`/usr/share/folio/texmf`,
+  36 MiB from TeX Live 2023: CM/AMS, EC, a cm-super subset, LM, URW Times/Helvetica/Courier, bbm PK, 12 pattern
+  languages, standard .bst) and needs no TeX Live; an installed TeX Live is the long-tail fallback (SPEC §8.1).
+  `cargo xtask dist` builds the .deb/.tar.zst, `cargo xtask dist check` (CI) compiles the corpus from the tree alone.
+  A data file folio starts reading must be added to `dist/selection.txt` (+ `cargo xtask dist manifest`).
+
 ## Session log
+- **2026-11-05:** Committed in one batch: P5f fidelity (paper 49/49 pages, word similarity 0.988, microtype), maintainability R1/R2/R6/R7 (113 golden snapshots, package manifest, typed markers), the no-TeX-Live distribution (ADR-0010; 30.5 MiB .deb, hermetic container check) and the release tooling (0.1.0-alpha.1, reproducible container build, GPL source tarball, folio-apt APT repo). Next: release alpha.1, then for alpha.2 remove slimtex (plan approved), add two-column layout and the IEEEtran/acmart/llncs/elsarticle classes, and fix the extensionless `\includegraphics`, the `\today`=1970 bug with a bibliography, and the llncs runaway.
 - **2026-11-05:** P5a–e all committed (ca78744, 02b54cf, d88e6bc, 05ed4ea, 7ad2c10).
   - **Paper:** compiles natively by default, 51 pages (ref 49), word similarity 0.911, a font set identical to pdflatex's, 0 undefined citations. 0.91 s / 92 MB vs 12.4 s / 100 MB per pdflatex run (42 s for the full build).
   - **Corpus:** A 12 / B 2 / C 14, geomean 22.5x.

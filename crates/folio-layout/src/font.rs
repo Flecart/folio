@@ -95,6 +95,14 @@ pub struct Font {
     pub skew_char: i32,
     /// The virtual font (SPEC §6.4), if a `.vf` file exists for this TFM.
     pub vf: Option<Box<crate::vf::VirtualFont>>,
+    /// pdfTeX character protrusion and font expansion settings (SPEC §6.2), as
+    /// microtype sets them; `None`: neither.
+    pub mt: Option<Box<crate::microtype::FontMt>>,
+    /// pdfTeX's `pdf_font_expand_ratio`: this font is `expand_of` expanded by `expand`
+    /// thousandths (auto expansion: every width and kern scaled by `1000 + expand`).
+    pub expand: i32,
+    /// The unexpanded font an expanded one was made from.
+    pub expand_of: Option<FontId>,
 }
 
 impl Font {
@@ -216,50 +224,63 @@ pub trait FileResolver {
     }
 }
 
-/// A [`FileResolver`] backed by `slimtex-kpse` (kpathsea-compatible search).
+/// A [`FileResolver`] backed by `slimtex-kpse` (kpathsea-compatible search) over the
+/// data trees of a [`folio_data::DataConfig`]: the folio data tree, then the system
+/// TeX installation (SPEC §8.1).
 pub struct KpseResolver {
-    kpse: slimtex_kpse::Kpse,
+    search: folio_data::Search,
 }
 
 impl fmt::Debug for KpseResolver {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("KpseResolver").finish_non_exhaustive()
+        f.debug_struct("KpseResolver")
+            .field("search", &self.search)
+            .finish()
     }
 }
 
 impl KpseResolver {
-    /// A resolver for program name `progname` (normally `pdflatex`).
+    /// A resolver for program name `progname` (normally `pdflatex`) over the system
+    /// TeX installation only.
     ///
     /// Hermetic (ADR-0005): it only finds existing files and never runs mktex scripts.
     /// A PK font that is not installed stays missing; see [`Self::with_mktexpk`].
     pub fn new(progname: &str) -> KpseResolver {
-        let kpse = slimtex_kpse::Kpse::new(progname);
-        // as pdfTeX: `kpse_init_prog("PDFTEX", 600, <default mode>, NULL)` so that PK
-        // fonts are found at \pdfpkresolution (SPEC §6.4)
-        kpse.init_prog("PDFTEX", 600, None, None);
-        KpseResolver { kpse }
+        KpseResolver::with_config(progname, &folio_data::DataConfig::system_only(), None)
     }
 
-    /// Opt in to pdfTeX's behaviour of running `mktexpk` for a missing PK font.
+    /// A resolver over the trees of `config`, reporting every lookup to `trace`.
+    pub fn with_config(
+        progname: &str,
+        config: &folio_data::DataConfig,
+        trace: Option<folio_data::Trace>,
+    ) -> KpseResolver {
+        let search = folio_data::Search::new(progname, config).with_trace(trace);
+        // as pdfTeX: `kpse_init_prog("PDFTEX", 600, <default mode>, NULL)` so that PK
+        // fonts are found at \pdfpkresolution (SPEC §6.4)
+        search.init_prog("PDFTEX", 600);
+        KpseResolver { search }
+    }
+
+    /// Opt in to pdfTeX's behaviour of running `mktexpk` for a missing PK font (in
+    /// the system tree; the folio data tree has no METAFONT).
     ///
     /// This spawns a subprocess that writes into the TeX tree (`$TEXMFVAR`), so
     /// libraries and tests never enable it (ADR-0005); the `folio` CLI does.
     #[must_use]
     pub fn with_mktexpk(self) -> KpseResolver {
-        self.kpse.set_maketex(slimtex_kpse::MakeTex::RunScripts);
-        self.kpse.set_program_enabled(
-            slimtex_kpse::FileFormat::Pk,
-            true,
-            slimtex_kpse::EnableSource::Compile,
-        );
-        // the script's progress output would interleave with folio's diagnostics
-        self.kpse.set_maketex_discard_errors(true);
+        self.search.enable_mktexpk();
         self
     }
 
-    /// The underlying kpse instance.
+    /// The kpathsea instance of the first tree searched.
     pub fn kpse(&self) -> &slimtex_kpse::Kpse {
-        &self.kpse
+        self.search.primary()
+    }
+
+    /// The tree chain (every lookup through it is traced).
+    pub fn search(&self) -> &folio_data::Search {
+        &self.search
     }
 }
 
@@ -270,7 +291,7 @@ impl FileResolver for KpseResolver {
             FileKind::Tex => slimtex_kpse::FileFormat::Tex,
             FileKind::Vf => slimtex_kpse::FileFormat::Vf,
         };
-        self.kpse.find_file(name, fmt)
+        self.search.find(name, fmt)
     }
 }
 
@@ -305,6 +326,8 @@ impl std::error::Error for LoadError {}
 pub struct FontStore {
     fonts: Vec<Font>,
     vf_warnings: Vec<String>,
+    /// Expanded fonts made so far: (base, expansion) → font.
+    expanded: std::collections::BTreeMap<(FontId, i32), FontId>,
 }
 
 impl FontStore {
@@ -398,6 +421,43 @@ impl FontStore {
             ids.push(id);
         }
         raw.scale(size, ids).map_err(|e| e.to_string())
+    }
+
+    /// pdfTeX's `auto_expand_font`/`get_expand_font`: `base` expanded by `e`
+    /// thousandths (widths, italic corrections and kerns scaled by `(1000 + e) / 1000`
+    /// and rounded; the parameters are kept). A virtual font's local fonts are
+    /// expanded by the same amount (`vf_expand_local_fonts`). `e == 0` is `base`.
+    pub fn expanded(&mut self, base: FontId, e: i32) -> FontId {
+        let base = self.get(base).expand_of.unwrap_or(base);
+        if e == 0 {
+            return base;
+        }
+        if let Some(&k) = self.expanded.get(&(base, e)) {
+            return k;
+        }
+        let mut f = self.get(base).clone();
+        let sc = |v: Scaled| Scaled(crate::microtype::round_xn_over_d(v.0, 1000 + e, 1000));
+        for m in f.chars.iter_mut().flatten() {
+            m.width = sc(m.width);
+            m.italic = sc(m.italic);
+        }
+        for k in &mut f.kerns {
+            *k = sc(*k);
+        }
+        if let Some(vf) = f.vf.as_mut() {
+            let locals = vf.fonts.clone();
+            vf.fonts = locals.into_iter().map(|l| self.expanded(l, e)).collect();
+        }
+        f.expand = e;
+        f.expand_of = Some(base);
+        let id = FontId(u16::try_from(self.fonts.len()).unwrap_or(u16::MAX));
+        if self.fonts.len() < usize::from(u16::MAX) {
+            self.fonts.push(f);
+            self.expanded.insert((base, e), id);
+            id
+        } else {
+            base
+        }
     }
 
     /// Problems met while reading virtual fonts (the fonts stay non-virtual).

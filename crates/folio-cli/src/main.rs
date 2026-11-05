@@ -9,7 +9,19 @@
 //!                           construct are compiled with slimtex instead
 //!   --color=auto|always|never
 //!   --hermetic              no state outside the build: no font-map cache, no mktexpk
+//!   --data-dir DIR          the folio data tree (default: $FOLIO_DATA,
+//!                           <exe>/../share/folio/texmf, /usr/share/folio/texmf)
+//!   --no-system-texmf       don't fall back to an installed TeX Live for data files
+//!                           (also FOLIO_SYSTEM_TEXMF=never)
+//!   --trace-files[=FILE]    log every data-file lookup (also FOLIO_TRACE_FILES=FILE)
+//! folio doctor [--data-dir DIR] [--no-system-texmf]
+//!                           show the data trees and the fallback engine in use
 //! ```
+//!
+//! **Data files (SPEC §8.1, ADR-0010).** Fonts, `.fd` files, patterns, BibTeX styles
+//! and executed packages are looked up in the folio data tree first, then in an
+//! installed TeX Live (unless `--no-system-texmf`). Without either, the files that
+//! are missing are named in warning `W0801`.
 //!
 //! **External state (ADR-0005).** The libraries are hermetic by default; the CLI opts
 //! in to two things pdflatex users expect, unless `--hermetic` is given:
@@ -33,6 +45,7 @@ enum Fallback {
 }
 
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)] // independent command-line flags
 struct Args {
     input: PathBuf,
     output: Option<PathBuf>,
@@ -42,10 +55,74 @@ struct Args {
     color: ColorChoice,
     /// `--hermetic`: don't opt in to the font-map cache and mktexpk (ADR-0005).
     hermetic: bool,
+    data: DataArgs,
+    /// `--trace-files`.
+    trace: TraceTo,
+    version: bool,
+}
+
+/// Where `--trace-files` writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TraceTo {
+    Off,
+    Stderr,
+    File(PathBuf),
+}
+
+/// The data-tree options (SPEC §8.1).
+#[derive(Debug, Default)]
+struct DataArgs {
+    data_dir: Option<PathBuf>,
+    no_system: bool,
+}
+
+/// The data trees in use (SPEC §8.1).
+struct Data {
+    config: folio_data::DataConfig,
+    /// How the bundle was found.
+    source: Option<folio_data::Source>,
+}
+
+fn data_config(a: &DataArgs) -> Result<Data, String> {
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok());
+    let found = folio_data::discover(
+        a.data_dir.as_deref(),
+        std::env::var_os("FOLIO_DATA"),
+        exe.as_deref(),
+    )
+    .map_err(|e| e.to_string())?;
+    let env_no_system = matches!(
+        std::env::var("FOLIO_SYSTEM_TEXMF").as_deref(),
+        Ok("never" | "0" | "no" | "off")
+    );
+    let (bundle, source) = match found {
+        Some((p, s)) => (Some(p), Some(s)),
+        None => (None, None),
+    };
+    let extra = bundle
+        .as_deref()
+        .map(folio_data::extra_trees)
+        .unwrap_or_default();
+    Ok(Data {
+        config: folio_data::DataConfig {
+            bundle,
+            extra,
+            system: !(a.no_system || env_no_system),
+        },
+        source,
+    })
 }
 
 const USAGE: &str = "usage: folio [-o FILE] [--quiet] [--timings] [--fallback=auto|never] \
-                     [--color=auto|always|never] [--hermetic] <doc>.tex";
+                     [--color=auto|always|never] [--hermetic] [--data-dir DIR] \
+                     [--no-system-texmf] [--trace-files[=FILE]] <doc>.tex
+       folio doctor [--data-dir DIR] [--no-system-texmf]
+
+Data files are looked up in the folio data tree, the first of: --data-dir DIR,
+$FOLIO_DATA, <exe>/../share/folio/texmf, /usr/share/folio/texmf; then in an installed
+TeX Live, unless --no-system-texmf (or FOLIO_SYSTEM_TEXMF=never) is given.";
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
@@ -59,6 +136,11 @@ fn parse_args() -> Result<Args, String> {
     };
     let mut color = ColorChoice::Auto;
     let mut hermetic = false;
+    let mut data = DataArgs::default();
+    let mut trace = std::env::var_os("FOLIO_TRACE_FILES")
+        .filter(|v| !v.is_empty())
+        .map_or(TraceTo::Off, |v| TraceTo::File(PathBuf::from(v)));
+    let mut version = false;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--output" => {
@@ -68,9 +150,19 @@ fn parse_args() -> Result<Args, String> {
             "--timings" => timings = true,
             "--hermetic" => hermetic = true,
             "-h" | "--help" => return Err(String::new()),
-            "--version" | "-V" => {
-                println!("folio {}", env!("CARGO_PKG_VERSION"));
-                std::process::exit(0);
+            "--version" | "-V" => version = true,
+            "--data-dir" => {
+                data.data_dir = Some(PathBuf::from(
+                    it.next().ok_or("`--data-dir` needs a directory")?,
+                ));
+            }
+            s if s.starts_with("--data-dir=") => {
+                data.data_dir = Some(PathBuf::from(&s["--data-dir=".len()..]));
+            }
+            "--no-system-texmf" => data.no_system = true,
+            "--trace-files" => trace = TraceTo::Stderr,
+            s if s.starts_with("--trace-files=") => {
+                trace = TraceTo::File(PathBuf::from(&s["--trace-files=".len()..]));
             }
             s if s.starts_with("--fallback") => {
                 let v = s
@@ -101,7 +193,11 @@ fn parse_args() -> Result<Args, String> {
             }
         }
     }
-    let input = input.ok_or("no input file")?;
+    let input = match input {
+        Some(i) => i,
+        None if version => PathBuf::new(),
+        None => return Err("no input file".into()),
+    };
     Ok(Args {
         input,
         output,
@@ -110,6 +206,9 @@ fn parse_args() -> Result<Args, String> {
         fallback,
         color,
         hermetic,
+        data,
+        trace,
+        version,
     })
 }
 
@@ -172,8 +271,7 @@ fn slimtex_path() -> Option<PathBuf> {
 }
 
 /// Compiles with slimtex (SPEC §9.3 fallback): reruns while LaTeX asks for it.
-fn run_fallback(input: &Path, output: &Path, plain: bool) -> Result<(), String> {
-    let exe = slimtex_path().ok_or("slimtex was not found (set FOLIO_SLIMTEX)")?;
+fn run_fallback(exe: &Path, input: &Path, output: &Path, plain: bool) -> Result<(), String> {
     let dir = input
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -186,7 +284,7 @@ fn run_fallback(input: &Path, output: &Path, plain: bool) -> Result<(), String> 
         .into_owned();
     let fmt = if plain { "pdftex" } else { "pdflatex" };
     for run in 0..4 {
-        let st = std::process::Command::new(&exe)
+        let st = std::process::Command::new(exe)
             .current_dir(dir)
             .arg(format!("-fmt={fmt}"))
             .arg(format!("-progname={fmt}"))
@@ -216,7 +314,24 @@ fn run_fallback(input: &Path, output: &Path, plain: bool) -> Result<(), String> 
     Ok(())
 }
 
+/// `folio 0.1.0-alpha.1 (alpha) commit 1a2b3c4d5e6f`: the version, its pre-release
+/// channel and the commit it was built from (`build.rs`).
+fn version_line() -> String {
+    let v = env!("CARGO_PKG_VERSION");
+    let channel = ["alpha", "beta", "rc"]
+        .into_iter()
+        .find(|c| v.split(['-', '+']).nth(1).is_some_and(|p| p.starts_with(c)))
+        .map_or(String::new(), |c| format!(" ({c})"));
+    format!(
+        "folio {v}{channel} commit {}",
+        option_env!("FOLIO_GIT_COMMIT").unwrap_or("unknown")
+    )
+}
+
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("doctor") {
+        return ExitCode::from(doctor(std::env::args().skip(2)));
+    }
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -228,8 +343,192 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if args.version {
+        println!("{}", version_line());
+        return match data_config(&args.data) {
+            Ok(d) => {
+                print_trees(&d);
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("fatal: {e}");
+                ExitCode::from(2)
+            }
+        };
+    }
     let code = run(&args);
     ExitCode::from(code)
+}
+
+/// The fallback engine (SPEC §9.3) can run: slimtex exists and a TeX Live with
+/// `pdflatex.fmt` is available to it.
+fn fallback_engine(d: &Data) -> Result<PathBuf, String> {
+    let exe = slimtex_path().ok_or("slimtex was not found (set FOLIO_SLIMTEX)")?;
+    if !d.config.system {
+        return Err("the system TeX tree is disabled (--no-system-texmf)".into());
+    }
+    let k = slimtex_kpse::Kpse::with_options(slimtex_kpse::KpseOptions {
+        engine: Some("pdftex".into()),
+        ..slimtex_kpse::KpseOptions::new("pdflatex")
+    });
+    if k.cnf_files().is_empty() {
+        return Err("no TeX Live installation (texmf.cnf) was found".into());
+    }
+    if k.find_file("pdflatex.fmt", slimtex_kpse::FileFormat::Fmt)
+        .is_none()
+    {
+        return Err("TeX Live has no pdflatex.fmt format".into());
+    }
+    Ok(exe)
+}
+
+fn print_trees(d: &Data) {
+    match (&d.config.bundle, d.source) {
+        (Some(p), Some(src)) => {
+            let info = folio_data::tree_info(p);
+            let get = |k: &str| {
+                info.iter()
+                    .find(|(a, _)| a == k)
+                    .map_or("?", |(_, v)| v.as_str())
+                    .to_string()
+            };
+            println!(
+                "data tree: {} (from {src}; folio-data {}, TeX Live {}, {} files)",
+                p.display(),
+                get("version"),
+                get("texlive"),
+                get("files")
+            );
+        }
+        _ => println!("data tree: none"),
+    }
+    for e in &d.config.extra {
+        println!("data tree: {} (add-on)", e.display());
+    }
+    let cnf = folio_data::system_cnf_files();
+    if !d.config.system {
+        println!("fallback tree: disabled (--no-system-texmf / FOLIO_SYSTEM_TEXMF=never)");
+    } else if let Some(c) = cnf.first() {
+        println!("fallback tree: TeX Live ({})", c.display());
+    } else {
+        println!("fallback tree: none (no texmf.cnf found)");
+    }
+    match fallback_engine(d) {
+        Ok(p) => println!("fallback engine: slimtex ({})", p.display()),
+        Err(e) => println!("fallback engine: unavailable ({e})"),
+    }
+}
+
+/// `folio doctor`: the data trees, the fallback engine, and where key files resolve.
+fn doctor(args: impl Iterator<Item = String>) -> u8 {
+    let mut opts = DataArgs::default();
+    let mut it = args;
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--data-dir" => opts.data_dir = it.next().map(PathBuf::from),
+            s if s.starts_with("--data-dir=") => {
+                opts.data_dir = Some(PathBuf::from(&s["--data-dir=".len()..]));
+            }
+            "--no-system-texmf" => opts.no_system = true,
+            other => {
+                eprintln!("fatal: unknown option `{other}`\n{USAGE}");
+                return 2;
+            }
+        }
+    }
+    let data = match data_config(&opts) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("fatal: {e}");
+            return 2;
+        }
+    };
+    println!("{}", version_line());
+    print_trees(&data);
+    let resolver = folio_layout::KpseResolver::with_config("pdflatex", &data.config, None);
+    let search = resolver.search();
+    let probes: [(&str, folio_data::FileFormat); 8] = [
+        ("cmr10.tfm", folio_data::FileFormat::Tfm),
+        ("ec-lmr10.tfm", folio_data::FileFormat::Tfm),
+        ("ptmr8r.tfm", folio_data::FileFormat::Tfm),
+        ("cmr10.pfb", folio_data::FileFormat::Type1),
+        ("pdftex.map", folio_data::FileFormat::FontMap),
+        ("hyphen.tex", folio_data::FileFormat::Tex),
+        ("t1lmr.fd", folio_data::FileFormat::Tex),
+        ("glyphtounicode.tex", folio_data::FileFormat::Tex),
+    ];
+    let mut ok = true;
+    for (n, f) in probes {
+        if let Some(p) = search.find(n, f) {
+            println!("  {n:<20} {}", p.display());
+        } else {
+            ok &= n != "cmr10.tfm" && n != "pdftex.map";
+            println!("  {n:<20} NOT FOUND");
+        }
+    }
+    let loc = folio_bib::Locator::with_config(&data.config, None);
+    if let Some(p) = loc.find_style("plain") {
+        println!("  {:<20} {}", "plain.bst", p.display());
+    } else {
+        println!("  {:<20} NOT FOUND", "plain.bst");
+    }
+    if ok {
+        0
+    } else {
+        println!("folio cannot typeset documents: no data tree and no TeX Live were found");
+        1
+    }
+}
+
+/// Lookups whose misses are reported by `W0801`: fonts, font definition files and
+/// styles (packages and `\IfFileExists` probes miss by design, virtual fonts are
+/// optional).
+const REPORTED_MISSES: &[&str] = &[
+    "tfm", "type1", "enc", "map", "pk", "bst", "truetype", "opentype",
+];
+
+/// The `--trace-files` hook, which also collects the misses for `W0801`.
+fn trace_hook(
+    dest: &TraceTo,
+    misses: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
+) -> Result<folio_data::Trace, String> {
+    use std::io::Write;
+    let out: Option<std::sync::Mutex<Box<dyn Write + Send>>> = match dest {
+        TraceTo::Off => None,
+        TraceTo::Stderr => Some(std::sync::Mutex::new(Box::new(std::io::stderr()))),
+        TraceTo::File(p) => {
+            let f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(p)
+                .map_err(|e| format!("cannot open trace file `{}`: {e}", p.display()))?;
+            Some(std::sync::Mutex::new(Box::new(std::io::LineWriter::new(f))))
+        }
+    };
+    Ok(std::sync::Arc::new(move |l: &folio_data::Lookup<'_>| {
+        let fd = l.format == "tex"
+            && std::path::Path::new(l.name)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("fd"));
+        if l.path.is_none() && (fd || REPORTED_MISSES.contains(&l.format)) {
+            if let Ok(mut m) = misses.lock() {
+                m.insert(format!("{} ({})", l.name, l.format));
+            }
+        }
+        if let Some(o) = &out {
+            if let Ok(mut w) = o.lock() {
+                let _ = writeln!(
+                    w,
+                    "trace\t{}\t{}\t{}\t{}",
+                    l.format,
+                    l.name,
+                    l.tree.map_or_else(|| "-".to_string(), |t| t.to_string()),
+                    l.path
+                        .map_or_else(|| "-".into(), |p| p.display().to_string())
+                );
+            }
+        }
+    }))
 }
 
 struct Timer {
@@ -254,6 +553,21 @@ fn run(args: &Args) -> u8 {
     };
     let renderer = Renderer::for_stderr(args.color);
     let mut sink = DiagSink::new();
+    let data = match data_config(&args.data) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("fatal: {e}");
+            return 2;
+        }
+    };
+    let misses = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeSet::new()));
+    let trace = match trace_hook(&args.trace, misses.clone()) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("fatal: {e}");
+            return 2;
+        }
+    };
     let output = args
         .output
         .clone()
@@ -289,7 +603,11 @@ fn run(args: &Args) -> u8 {
     // packages and classes without a native module run in the class-author subset
     // (§5.8). A package run that exceeds the expansion limits is dropped: first the
     // kpathsea packages, then all of them.
-    let kpse = std::sync::Arc::new(folio_layout::KpseResolver::new("pdflatex"));
+    let kpse = std::sync::Arc::new(folio_layout::KpseResolver::with_config(
+        "pdflatex",
+        &data.config,
+        Some(trace.clone()),
+    ));
     let oracle = {
         let k = kpse.clone();
         let dir = base_dir.clone();
@@ -359,7 +677,32 @@ fn run(args: &Args) -> u8 {
     sink.extend(notes.iter().cloned());
     tm.lap("load+expand");
     let plain = !sm.file(file).text().contains("\\documentclass");
-    if args.fallback == Fallback::Auto && (ex.needs_fallback || plain) {
+    let engine = if args.fallback == Fallback::Auto && (ex.needs_fallback || plain) {
+        match fallback_engine(&data) {
+            Ok(e) => Some(e),
+            Err(why) => {
+                let d = Diagnostic::new(
+                    codes::FALLBACK_UNAVAILABLE,
+                    format!(
+                        "`{name}` needs the slimtex fallback (SPEC §9.3), which is \
+                         unavailable: {why}"
+                    ),
+                );
+                // as --fallback=never: the native compile, with this warning
+                sink.emit(d.with_note(if plain {
+                    "compiling natively as with --fallback=never (plain TeX is outside \
+                     folio's language, SPEC §0)"
+                } else {
+                    "compiling natively as with --fallback=never; the unsupported \
+                     constructs are skipped"
+                }));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    if let Some(engine) = engine {
         let why = if plain {
             "it has no \\documentclass (plain TeX, SPEC §0)".to_string()
         } else {
@@ -378,7 +721,7 @@ fn run(args: &Args) -> u8 {
         if !args.quiet {
             eprintln!("note: compiling `{name}` with slimtex (--fallback=auto) because {why}");
         }
-        let r = run_fallback(&args.input, &output, plain);
+        let r = run_fallback(&engine, &args.input, &output, plain);
         tm.lap("fallback");
         if args.timings {
             print_timings(&tm, start);
@@ -398,7 +741,8 @@ fn run(args: &Args) -> u8 {
     );
     // SPEC §7.1: the bibliography stage runs in process, and the document is built
     // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there)
-    let (sm, doc, ex) = match folio_doc::bib::prepare(&doc, &base_dir) {
+    let locator = folio_bib::Locator::with_config(&data.config, Some(trace.clone()));
+    let (sm, doc, ex) = match folio_doc::bib::prepare_with(&doc, &base_dir, &locator) {
         Some(bbl) => {
             let mut text = sm.file(file).text().to_string();
             let (a, b) = (bbl.span.0 as usize, bbl.span.1 as usize);
@@ -436,10 +780,11 @@ fn run(args: &Args) -> u8 {
         None => (sm, doc, ex),
     };
     tm.lap("build");
+    let kpse = folio_layout::KpseResolver::with_config("pdflatex", &data.config, Some(trace));
     let kpse = if args.hermetic {
-        folio_layout::KpseResolver::new("pdflatex")
+        kpse
     } else {
-        folio_layout::KpseResolver::new("pdflatex").with_mktexpk()
+        kpse.with_mktexpk()
     };
     let base_dir = args
         .input
@@ -473,6 +818,47 @@ fn run(args: &Args) -> u8 {
             Diagnostic::new(codes::DOC_FONT, format!("PDF output failed: {e}"))
                 .with_severity(Severity::Fatal),
         ),
+    }
+    let missing: Vec<String> = misses
+        .lock()
+        .map(|m| m.iter().cloned().collect())
+        .unwrap_or_default();
+    if !missing.is_empty() {
+        let trees = match (&data.config.bundle, kpse.search().has_system()) {
+            (Some(b), true) => format!(
+                "not in the folio data tree ({}) nor in TeX Live",
+                b.display()
+            ),
+            (Some(b), false) if !data.config.system => format!(
+                "not in the folio data tree ({}); the system tree is disabled",
+                b.display()
+            ),
+            (Some(b), false) => format!(
+                "not in the folio data tree ({}); no TeX Live installation was found",
+                b.display()
+            ),
+            (None, _) => "not in TeX Live; no folio data tree was found".to_string(),
+        };
+        sink.emit(
+            Diagnostic::new(
+                codes::DATA_MISSING,
+                format!(
+                    "data file(s) not found: {}",
+                    missing
+                        .iter()
+                        .take(8)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+            .with_note(trees)
+            .with_note(
+                "install the `folio-fonts-extra` package, or TeX Live (e.g. `apt install \
+                 texlive-fonts-recommended texlive-latex-extra`), or name a texmf tree \
+                 that has them with --data-dir; `folio doctor` shows the trees in use",
+            ),
+        );
     }
     let shown: Vec<Diagnostic> = sink
         .diagnostics()

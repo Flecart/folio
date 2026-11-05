@@ -40,18 +40,26 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "folio-bib"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "folio-data",
+ "slimtex-kpse",
+]
+
+[[package]]
+name = "folio-data"
+version = "0.1.0-alpha.1"
 dependencies = [
  "slimtex-kpse",
 ]
 
 [[package]]
 name = "folio-diag"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 
 [[package]]
 name = "folio-doc"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "folio-bib",
  "folio-diag",
@@ -74,14 +82,15 @@ dependencies = [
 
 [[package]]
 name = "folio-layout"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
+ "folio-data",
  "slimtex-kpse",
 ]
 
 [[package]]
 name = "folio-math"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "folio-diag",
  "folio-layout",
@@ -90,8 +99,9 @@ dependencies = [
 
 [[package]]
 name = "folio-pdf"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
+ "folio-data",
  "folio-layout",
  "miniz_oxide",
  "slimtex-fonts",
@@ -101,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "folio-syntax"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "folio-diag",
 ]

@@ -221,6 +221,9 @@ struct Totals {
     width: i64,
     stretch: [i64; 4],
     shrink: i64,
+    /// pdfTeX's font stretch and shrink (`active_width[7..8]`, font expansion).
+    fstretch: i64,
+    fshrink: i64,
 }
 
 impl Totals {
@@ -235,6 +238,8 @@ impl Totals {
             self.stretch[k] += o.stretch[k];
         }
         self.shrink += o.shrink;
+        self.fstretch += o.fstretch;
+        self.fshrink += o.fshrink;
         self
     }
     fn minus(mut self, o: &Totals) -> Totals {
@@ -243,8 +248,19 @@ impl Totals {
             self.stretch[k] -= o.stretch[k];
         }
         self.shrink -= o.shrink;
+        self.fstretch -= o.fstretch;
+        self.fshrink -= o.fshrink;
         self
     }
+}
+
+/// pdfTeX's microtypography switches for one paragraph (SPEC §6.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MtParams {
+    /// `\pdfprotrudechars` (2: protrusion is considered when breaking lines).
+    pub protrude_chars: u8,
+    /// `\pdfadjustspacing` (2: expansion is considered when breaking lines).
+    pub adjust_spacing: u8,
 }
 
 /// Widths contributed by a node in a paragraph being broken (§866–§871).
@@ -280,6 +296,8 @@ struct Active {
     demerits: i64,
     /// Totals of the material up to the start of the line after this break.
     after: Totals,
+    /// Index of the first node of the line after this break.
+    start: Pos,
 }
 
 /// Line lengths from `\parshape` or `\hangindent` (§847–§850).
@@ -348,6 +366,10 @@ impl<'a> Shape<'a> {
 
 struct Breaker<'a> {
     list: &'a [Node],
+    fonts: &'a FontStore,
+    mt: MtParams,
+    /// Expansion step and stretch/shrink limits of the paragraph's fonts.
+    lim: Option<(i32, i32, i32)>,
     p: &'a ParParams,
     shape: &'a Shape<'a>,
     prefix: Vec<Totals>,
@@ -390,6 +412,42 @@ impl Breaker<'_> {
             }
             _ => self.prefix[skip(pos)],
         }
+    }
+
+    /// The first node of the line after a break at `pos` (TeX §879's pruning).
+    fn line_start(&self, pos: Pos) -> Pos {
+        let n = self.list.len();
+        if pos >= n {
+            return n;
+        }
+        let mut s = pos + 1;
+        if let Node::Disc(d) = &self.list[pos] {
+            if !d.post.is_empty() {
+                return pos + 1;
+            }
+        }
+        while s < n {
+            match &self.list[s] {
+                Node::Glue(_) | Node::Penalty(_) | Node::Math(_) => {}
+                Node::Kern(k) if k.kind == KernKind::Explicit => {}
+                _ => break,
+            }
+            s += 1;
+        }
+        s
+    }
+
+    /// pdfTeX's `total_pw`: the protrusion of the line from `start` to a break at `pos`.
+    fn total_pw(&self, start: Pos, pos: Pos) -> i64 {
+        let list = self.list;
+        let n = list.len();
+        let left = crate::microtype::protchar_left(list, start, pos.min(n));
+        let right = match list.get(pos) {
+            Some(Node::Disc(d)) if !d.pre.is_empty() => d.pre.last(),
+            _ => crate::microtype::protchar_right(list, start, pos.min(n)),
+        };
+        i64::from(crate::microtype::char_pw(self.fonts, left, 0))
+            + i64::from(crate::microtype::char_pw(self.fonts, right, 1))
     }
 
     /// TeX's `try_break` (§829).
@@ -450,6 +508,7 @@ impl Breaker<'_> {
                                 hyphenated,
                                 demerits: minimal[fi],
                                 after: break_after,
+                                start: self.line_start(pos),
                             });
                         }
                         minimal[fi] = i64::from(AWFUL_BAD);
@@ -470,7 +529,28 @@ impl Breaker<'_> {
             idx += 1;
             // §851: consider the demerits for a line from r to cur_p
             let cur = cur_width.minus(&r.after);
-            let shortfall = i64::from(line_width.0) - cur.width;
+            let mut shortfall = i64::from(line_width.0) - cur.width;
+            // pdfTeX: protrusion widens the line, expansion absorbs the shortfall
+            if self.mt.protrude_chars > 1 {
+                shortfall += self.total_pw(r.start, pos);
+            }
+            if self.mt.adjust_spacing > 1 && shortfall != 0 {
+                if let Some((step, smax, hmax)) = self.lim {
+                    if shortfall > 0 && cur.fstretch > 0 {
+                        shortfall = if cur.fstretch > shortfall {
+                            cur.fstretch / i64::from((smax / step).max(1)) / 2
+                        } else {
+                            shortfall - cur.fstretch
+                        };
+                    } else if shortfall < 0 && cur.fshrink > 0 {
+                        shortfall = if cur.fshrink > -shortfall {
+                            -(cur.fshrink / i64::from((hmax / step).max(1))) / 2
+                        } else {
+                            shortfall + cur.fshrink
+                        };
+                    }
+                }
+            }
             let (b, fit) = if shortfall > 0 {
                 if cur.stretch[1] != 0 || cur.stretch[2] != 0 || cur.stretch[3] != 0 {
                     (0, Fitness::Decent)
@@ -581,6 +661,7 @@ impl Breaker<'_> {
             hyphenated: false,
             demerits: 0,
             after: Totals::default(),
+            start: 0,
         }];
         let mut auto_breaking = true;
         let mut prev: usize = 0;
@@ -617,6 +698,13 @@ impl Breaker<'_> {
                     let pre: i64 = d.pre.iter().map(|x| i64::from(x.width().0)).sum();
                     let mut b = before;
                     b.width += pre;
+                    if self.mt.adjust_spacing > 1 {
+                        for k in 0..d.pre.len() {
+                            let (s, h) = crate::microtype::node_ex(self.fonts, &d.pre, k);
+                            b.fstretch += s;
+                            b.fshrink += h;
+                        }
+                    }
                     let pi = if d.pre.is_empty() {
                         self.p.ex_hyphen_penalty
                     } else {
@@ -684,6 +772,37 @@ pub fn break_paragraph(
     fonts: &FontStore,
     hyph: Option<&Hyphenator>,
 ) -> Paragraph {
+    break_impl(list, p, MtParams::default(), Fonts::Ro(fonts), hyph)
+}
+
+enum Fonts<'a> {
+    Ro(&'a FontStore),
+    Rw(&'a mut FontStore),
+}
+
+/// [`break_paragraph`] with pdfTeX's character protrusion and font expansion
+/// (SPEC §6.2): `mt` gives `\pdfprotrudechars` and `\pdfadjustspacing`; fonts carry
+/// their codes and limits ([`crate::Font::mt`]). Expanded fonts are added to `fonts`.
+pub fn break_paragraph_mt(
+    list: NodeList,
+    p: &ParParams,
+    mt: MtParams,
+    fonts: &mut FontStore,
+    hyph: Option<&Hyphenator>,
+) -> Paragraph {
+    if mt == MtParams::default() {
+        return break_paragraph(list, p, fonts, hyph);
+    }
+    break_impl(list, p, mt, Fonts::Rw(fonts), hyph)
+}
+
+fn break_impl(
+    list: NodeList,
+    p: &ParParams,
+    mt: MtParams,
+    mut fonts_arg: Fonts<'_>,
+    hyph: Option<&Hyphenator>,
+) -> Paragraph {
     let mut list = list;
     if list.is_empty() {
         return Paragraph::default();
@@ -726,6 +845,10 @@ pub fn break_paragraph(
     let mut hyphenated = false;
     let mut pass = if second_pass { 2 } else { 1 };
     loop {
+        let fonts: &FontStore = match &fonts_arg {
+            Fonts::Ro(f) => f,
+            Fonts::Rw(f) => f,
+        };
         threshold = threshold.min(INF_BAD);
         if second_pass && !hyphenated {
             if let Some(h) = hyph {
@@ -735,13 +858,27 @@ pub fn break_paragraph(
         }
         let mut prefix = Vec::with_capacity(list.len() + 1);
         let mut t = Totals::default();
-        for node in &list {
+        let expand = mt.adjust_spacing > 1;
+        for (i, node) in list.iter().enumerate() {
             prefix.push(t);
             node_totals(node, &mut t);
+            if expand {
+                let (s, h) = crate::microtype::node_ex(fonts, &list, i);
+                t.fstretch += s;
+                t.fshrink += h;
+            }
         }
         prefix.push(t);
+        let lim = if mt.adjust_spacing > 0 {
+            crate::microtype::limits(fonts, &list)
+        } else {
+            None
+        };
         let mut br = Breaker {
             list: &list,
+            fonts,
+            mt,
+            lim,
             p,
             shape: &shape,
             prefix,
@@ -760,7 +897,19 @@ pub fn break_paragraph(
             }
             breaks.reverse();
             let demerits = best.demerits;
-            let mut para = post_line_break(list, &breaks, p, &shape, left_skip, right_skip);
+            let mut para = post_line_break(
+                list,
+                &breaks,
+                p,
+                &shape,
+                left_skip,
+                right_skip,
+                mt,
+                match &mut fonts_arg {
+                    Fonts::Rw(f) => Some(&mut **f),
+                    Fonts::Ro(_) => None,
+                },
+            );
             para.pass = pass;
             para.demerits = demerits;
             para.infinite_shrink = infinite_shrink;
@@ -775,7 +924,19 @@ pub fn break_paragraph(
                 fitness: Fitness::Decent,
                 kind: BreakKind::End,
             };
-            let mut para = post_line_break(list, &[brk], p, &shape, left_skip, right_skip);
+            let mut para = post_line_break(
+                list,
+                &[brk],
+                p,
+                &shape,
+                left_skip,
+                right_skip,
+                mt,
+                match &mut fonts_arg {
+                    Fonts::Rw(f) => Some(&mut **f),
+                    Fonts::Ro(_) => None,
+                },
+            );
             para.pass = 3;
             para.infinite_shrink = infinite_shrink;
             return para;
@@ -793,6 +954,7 @@ pub fn break_paragraph(
 }
 
 /// Splits the list at the chosen breaks and packs the lines (§877–§890).
+#[allow(clippy::too_many_arguments)]
 fn post_line_break(
     list: NodeList,
     breaks: &[Passive],
@@ -800,6 +962,8 @@ fn post_line_break(
     shape: &Shape<'_>,
     left_skip: Glue,
     right_skip: Glue,
+    mt: MtParams,
+    mut fonts: Option<&mut FontStore>,
 ) -> Paragraph {
     let best_line = breaks.len() as i32 + 1;
     let mut lines = Vec::with_capacity(breaks.len());
@@ -876,6 +1040,9 @@ fn post_line_break(
                 true
             }
         });
+        if let Some(fs) = fonts.as_deref_mut() {
+            line = microtype_line(line, width, mt, fs);
+        }
         let packed = hpack(line, PackSpec::Exactly(width), &p.pack);
         let mut hbox = packed.node;
         hbox.shift = indent;
@@ -928,6 +1095,154 @@ fn post_line_break(
         pass: 0,
         demerits: 0,
         infinite_shrink: false,
+    }
+}
+
+/// pdfTeX's margin kerns (§887 with `pdf_protrude_chars > 0`) and `hpack` with
+/// `cal_expand_ratio`/`subst_ex_font` (`pdf_adjust_spacing > 0`) for one line.
+fn microtype_line(
+    mut line: NodeList,
+    width: Scaled,
+    mt: MtParams,
+    fonts: &mut FontStore,
+) -> NodeList {
+    use crate::microtype as m;
+    if mt.protrude_chars > 0 {
+        // the line is [leftskip] .. [rightskip]: protrusion candidates inside
+        let n = line.len();
+        let end = if matches!(line.last(), Some(Node::Glue(g)) if g.kind == GlueKind::RightSkip) {
+            n - 1
+        } else {
+            n
+        };
+        let start = usize::from(
+            matches!(line.first(), Some(Node::Glue(g)) if g.kind == GlueKind::LeftSkip),
+        );
+        let r = (start..end)
+            .rev()
+            .find(|&k| !matches!(&line[k], x if is_prot_skip(x)));
+        if let Some(r) = r {
+            let w = m::char_pw(fonts, line.get(r), 1);
+            if w != 0 {
+                line.insert(
+                    r + 1,
+                    Node::Kern(crate::node::Kern {
+                        width: -Scaled(w),
+                        kind: KernKind::Explicit,
+                    }),
+                );
+            }
+        }
+        let mut l = start;
+        if l < end && matches!(&line[l], Node::HList(b) if b.list.is_empty() && b.width.0 == 0) {
+            l += 1;
+        }
+        while l < end && is_prot_skip(&line[l]) {
+            l += 1;
+        }
+        if l < end {
+            let w = m::char_pw(fonts, line.get(l), 0);
+            if w != 0 {
+                line.insert(
+                    l,
+                    Node::Kern(crate::node::Kern {
+                        width: -Scaled(w),
+                        kind: KernKind::Explicit,
+                    }),
+                );
+            }
+        }
+    }
+    if mt.adjust_spacing == 0 {
+        return line;
+    }
+    // hpack(.., cal_expand_ratio): natural width, glue, font stretch/shrink
+    let mut x: i64 = 0;
+    let mut st = [0i64; 4];
+    let mut sh = [0i64; 4];
+    let (mut fst, mut fsh) = (0i64, 0i64);
+    for (i, nd) in line.iter().enumerate() {
+        if let Node::Glue(g) = nd {
+            x += i64::from(g.spec.width.0);
+            st[g.spec.stretch_order.index()] += i64::from(g.spec.stretch.0);
+            sh[g.spec.shrink_order.index()] += i64::from(g.spec.shrink.0);
+        } else {
+            x += i64::from(nd.width().0);
+        }
+        let (s, h) = m::node_ex(fonts, &line, i);
+        fst += s;
+        fsh += h;
+    }
+    let excess = i64::from(width.0) - x;
+    let clamp = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    let ratio = if excess > 0 && st[1..].iter().all(|&v| v == 0) && fst > 0 {
+        m::divide_scaled(clamp(excess), clamp(fst), 3)
+    } else if excess < 0 && sh[1..].iter().all(|&v| v == 0) && fsh > 0 {
+        m::divide_scaled(clamp(excess), clamp(fsh), 3)
+    } else {
+        0
+    };
+    let ratio = ratio.clamp(-1000, 1000);
+    if ratio == 0 {
+        return line;
+    }
+    // subst_ex_font: every character in its expanded font, font kerns re-read
+    for node in &mut line {
+        match node {
+            Node::Glyph(g) => {
+                let k = m::subst_font(fonts, g.font, ratio);
+                if k != g.font {
+                    if let Some(c) = fonts.get(k).char(g.ch) {
+                        g.width = c.width;
+                    }
+                    g.font = k;
+                }
+            }
+            Node::Ligature(l) => {
+                let k = m::subst_font(fonts, l.glyph.font, ratio);
+                if k != l.glyph.font {
+                    if let Some(c) = fonts.get(k).char(l.glyph.ch) {
+                        l.glyph.width = c.width;
+                    }
+                    l.glyph.font = k;
+                }
+            }
+            _ => {}
+        }
+    }
+    for i in 1..line.len().saturating_sub(1) {
+        if !matches!(&line[i], Node::Kern(k) if k.kind == KernKind::Font) {
+            continue;
+        }
+        let gl = |n: &Node| match n {
+            Node::Glyph(g) => Some((g.font, g.ch)),
+            Node::Ligature(l) => Some((l.glyph.font, l.glyph.ch)),
+            _ => None,
+        };
+        let (Some((lf, lc)), Some((rf, rc))) = (gl(&line[i - 1]), gl(&line[i + 1])) else {
+            continue;
+        };
+        if lf != rf || fonts.get(lf).expand == 0 {
+            continue;
+        }
+        if let Some(w) = fonts.get(lf).kern_between(lc, rc) {
+            if let Node::Kern(k) = &mut line[i] {
+                k.width = w;
+            }
+        }
+    }
+    line
+}
+
+fn is_prot_skip(n: &Node) -> bool {
+    match n {
+        Node::Insert(_) | Node::Mark(_) | Node::Penalty(_) | Node::Whatsit(_) => true,
+        Node::Disc(d) => d.pre.is_empty() && d.post.is_empty() && d.replace.is_empty(),
+        Node::Math(m) => m.width.0 == 0,
+        Node::Kern(k) => k.width.0 == 0 || k.kind == KernKind::Font,
+        Node::Glue(g) => g.spec.is_zero(),
+        Node::HList(b) => b.width.0 == 0 && b.height.0 == 0 && b.depth.0 == 0 && b.list.is_empty(),
+        _ => false,
     }
 }
 

@@ -400,6 +400,7 @@ Float Figure [ht]:
   Par(Centering)
   Box Frame:
     Text "figure"
+  ParBreak
   Anchor("@a6")
   Caption "Figure 1.1" "A figure"
   Label("fig:1")
@@ -478,6 +479,7 @@ Float Table [ht]:
   Par(Centering)
   Tabular Tabular cols=2 rows=1
     Row ["a", "b"] rules=0
+  ParBreak
   Anchor("@a8")
   Caption "Table 2.1" "A table"
   Label("tab:1")

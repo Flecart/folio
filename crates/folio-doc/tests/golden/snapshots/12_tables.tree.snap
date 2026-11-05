@@ -6,6 +6,7 @@ packages array,booktabs,longtable,multirow,tabularx
 Space
 Float Table [ht]:
   Par(Centering)
+  ParBreak
   Anchor("@a1")
   Caption "Table 1" "Booktabs"
   Label("tab:b")

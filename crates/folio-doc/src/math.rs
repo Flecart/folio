@@ -847,6 +847,36 @@ impl Engine<'_> {
     }
 
     /// Inline math in a paragraph (SPEC §6.5 via folio-math).
+    /// The math parameters in the current state: the class's, with the current
+    /// `\baselineskip` (and so `\strutbox`), display skips, `\jot` and `\arraycolsep`
+    /// (SPEC §5.6).
+    fn math_params(&mut self) -> folio_math::MathParams {
+        let mut p = folio_math::MathParams::latex(self.doc.class.size);
+        let bs = self.baselineskip();
+        p.baseline_skip = bs;
+        let seven = folio_layout::scaled::round_decimals("7");
+        let three = folio_layout::scaled::round_decimals("3");
+        p.strut_height = bs.width.xn_over_d(seven, 65536);
+        p.strut_depth = bs.width.xn_over_d(three, 65536);
+        for (name, slot) in [
+            ("abovedisplayskip", &mut p.above_display_skip),
+            ("belowdisplayskip", &mut p.below_display_skip),
+            ("abovedisplayshortskip", &mut p.above_display_short_skip),
+            ("belowdisplayshortskip", &mut p.below_display_short_skip),
+        ] {
+            if let Some(g) = self.st().lengths.get(name) {
+                *slot = *g;
+            }
+        }
+        if let Some(g) = self.st().lengths.get("jot") {
+            p.jot = g.width;
+        }
+        if let Some(g) = self.st().lengths.get("arraycolsep") {
+            p.array_col_sep = g.width;
+        }
+        p
+    }
+
     pub(crate) fn inline_math(&mut self, body: &[NodeId], display: bool) {
         let Some(size) = self.math_fonts_ready() else {
             self.placeholder_inline_math(body, display);
@@ -857,7 +887,7 @@ impl Engine<'_> {
             .map(|m| m.sizes)
             .unwrap_or_default();
         let texts = self.math_texts(body, sizes);
-        let params = folio_math::MathParams::latex(self.doc.class.size);
+        let params = self.math_params();
         let f = {
             let mf = self.math.fonts[&size].as_ref().expect("checked");
             let mut cb =
@@ -902,7 +932,7 @@ impl Engine<'_> {
             .map(|m| m.sizes)
             .unwrap_or_default();
         let texts = self.math_texts(&m.body, sizes);
-        let params = folio_math::MathParams::latex(self.doc.class.size);
+        let params = self.math_params();
         let numbers: Vec<Option<BoxNode>> = m
             .numbers
             .iter()

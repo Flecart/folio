@@ -86,27 +86,6 @@ fn parse_factor(s: &str) -> Option<i64> {
     Some(if neg { -v } else { v })
 }
 
-fn unit(word: &str) -> Option<Unit> {
-    Some(match word.to_ascii_lowercase().as_str() {
-        "pt" => Unit::Pt,
-        "bp" => Unit::Bp,
-        "mm" => Unit::Mm,
-        "cm" => Unit::Cm,
-        "in" => Unit::In,
-        "pc" => Unit::Pc,
-        "dd" => Unit::Dd,
-        "cc" => Unit::Cc,
-        "sp" => Unit::Sp,
-        "em" => Unit::Em,
-        "ex" => Unit::Ex,
-        "mu" => Unit::Mu,
-        "fil" => Unit::Fil(1),
-        "fill" => Unit::Fil(2),
-        "filll" => Unit::Fil(3),
-        _ => return None,
-    })
-}
-
 fn dimen(toks: &[Tok], i: &mut usize) -> Option<Dimen> {
     let factor = match toks.get(*i) {
         Some(Tok::Word(w))
@@ -123,7 +102,7 @@ fn dimen(toks: &[Tok], i: &mut usize) -> Option<Dimen> {
         Tok::Reg(r) => Unit::Register(*r),
         Tok::Word(w) => {
             let w = w.strip_prefix("true").unwrap_or(w);
-            unit(w)?
+            Unit::from_keyword(w)?
         }
     };
     *i += 1;

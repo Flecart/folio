@@ -1,0 +1,17 @@
+% Common-paper test document (tests/dist, ADR-0010): book, T1 with the EC fonts
+% (cm-super), textcomp.
+\documentclass{book}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{amsmath,amssymb}
+\begin{document}
+\chapter{European Computer Modern}
+Accented text: café, naïve, Ærøskøbing, Straße, «guillemets», “quotes”.
+\textbf{Bold}, \textit{italic}, \textsl{slanted}, \textsc{Small Caps}, \texttt{typewriter},
+\textsf{sans}, \textsf{\textit{sans italic}}, \texttt{\textbf{bold typewriter}}.
+Symbols: \texteuro{} \textdegree{} \textcopyright{} \textregistered{} \texttrademark.
+{\large Large} {\small small} {\footnotesize footnotesize} {\Huge Huge}.
+\section{Math}
+$\mathbb{Z} \to \mathbb{Q}$, $\int_0^1 f(x)\,dx \approx \sum_i w_i f(x_i)$.
+\end{document}

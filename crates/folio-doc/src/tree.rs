@@ -320,6 +320,8 @@ pub enum HRule {
     Mid,
     /// `\bottomrule`
     Bottom,
+    /// booktabs' `\addlinespace[len]`: vertical space (default `\defaultaddspace`, .5em).
+    Space(LengthExpr),
     /// `\cline{a-b}` / `\cmidrule{a-b}` (1-based inclusive columns), with trim flags.
     Partial {
         /// first column
@@ -524,6 +526,8 @@ pub enum BoxKind {
         /// `minipage` (has its own footnotes, `\parindent` 0)
         minipage: bool,
     },
+    /// `\textsuperscript{..}`: `$^{\mbox{..}}$` at the script size (SPEC §5.3).
+    Sup,
     /// `\centerline`/`\leftline`/`\rightline` (`c`, `l`, `r`): `\par\hbox to\hsize{..}`,
     /// a box in vertical mode and not a paragraph (SPEC §5.7).
     Line(char),
@@ -813,6 +817,14 @@ pub enum Node {
         /// `\vspace*`
         star: bool,
     },
+    /// The primitive `\vskip` (`add`: LaTeX's `\addvspace`, the larger of the last skip
+    /// and this one); unlike `\vspace` no `\vskip\z@skip` follows (SPEC §4.5).
+    VSkip {
+        /// Amount.
+        len: LengthExpr,
+        /// `\addvspace`
+        add: bool,
+    },
     /// `\vfill`/`\vfil`.
     VFill,
     /// A list.
@@ -893,6 +905,8 @@ pub enum Node {
     PageNumbering(String),
     /// `\setcounter{page}{n}`.
     SetPage(i32),
+    /// `\enlargethispage{l}` (SPEC §6.3).
+    EnlargePage(LengthExpr),
     /// `\newgeometry{..}` / `\restoregeometry` (`None`).
     Geometry(Option<String>),
     /// `\twocolumn` / `\onecolumn`.
@@ -951,6 +965,14 @@ pub struct ClassInfo {
     pub titlepage: bool,
     /// `openright` (book).
     pub openright: bool,
+}
+
+impl ClassInfo {
+    /// `true` for the classes with chapters (report, book): chapter-relative counters,
+    /// `\chapter` headings, title pages, the bibliography as a chapter.
+    pub fn has_chapters(&self) -> bool {
+        matches!(self.name.as_str(), "report" | "book")
+    }
 }
 
 /// A colour declaration (SPEC §5.9). Colours are resolved when the document is built,
@@ -1098,6 +1120,7 @@ impl Node {
             self,
             Node::Heading { .. }
                 | Node::VSpace { .. }
+                | Node::VSkip { .. }
                 | Node::VFill
                 | Node::List { .. }
                 | Node::Float { .. }

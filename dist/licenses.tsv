@@ -1,0 +1,41 @@
+# The licence of every TeX Live package the folio data tree takes files from (ADR-0010).
+# package	Debian licence (dist/licenses/<id>.txt or /usr/share/common-licenses)	copyright	note
+# The licence is checked against the file headers and the package's copyright notice,
+# not only the tlpdb `catalogue-license` (recorded in dist/manifest.tsv for reference).
+amsfonts	OFL-1.1	1997, 2009 American Mathematical Society; 1997 Blue Sky Research and Y&Y, Inc.	The Type 1 Computer Modern and AMS outlines (SIL Open Font License since 2009).
+cm	Knuth	1979-1986 Donald E. Knuth	Computer Modern metrics. Knuth's terms: the files may be copied unmodified; changed versions must be renamed.
+latex	LPPL-1.3c+	1993-2023 The LaTeX Project	Font definition (.fd) files of the LaTeX kernel.
+latex-fonts	LPPL-1.3c+	1993-2023 The LaTeX Project	lasy/line/circle metrics.
+ec	EC-fonts	1990-1992 Norbert Schwarz; 1995-2012 Jörg Knappen	The EC/TC metrics. Their licence (copyrite.txt) permits redistribution of unchanged files only together with every file of 00files.txt, so the complete ec distribution (metrics, METAFONT sources, documentation) is included.
+cm-super	GPL-2+	2001-2002 Vladimir Volovich	Type 1 outlines of the EC fonts (a subset in the folio package, the rest in folio-fonts-extra).
+lm	GFL-1.0	2003-2009 B. Jackowski and J. M. Nowacki (GUST e-foundry)	Latin Modern, under the GUST Font License (the LPPL 1.3c with a non-binding renaming request).
+times	GPL-2+	1999 (URW)++ Design & Development; TeX metrics and virtual fonts 1990-2005 the PSNFSS authors	URW Nimbus Roman (Times), the 1999 GPL release.
+helvetic	GPL-2+	1999 (URW)++ Design & Development; TeX metrics and virtual fonts 1990-2005 the PSNFSS authors	URW Nimbus Sans (Helvetica).
+courier	GPL-2+	1999 (URW)++ Design & Development; TeX metrics and virtual fonts 1990-2005 the PSNFSS authors	URW Nimbus Mono (Courier).
+zapfding	GPL-2+	1999 (URW)++ Design & Development	URW Dingbats (Zapf Dingbats).
+symbol	GPL-2+	1999 (URW)++ Design & Development	URW Standard Symbols.
+avantgar	GPL-2+	1999 (URW)++ Design & Development; TeX metrics and virtual fonts 1990-2005 the PSNFSS authors	URW Gothic (Avant Garde).
+bookman	GPL-2+	1999 (URW)++ Design & Development; TeX metrics and virtual fonts 1990-2005 the PSNFSS authors	URW Bookman.
+ncntrsbk	GPL-2+	1999 (URW)++ Design & Development; TeX metrics and virtual fonts 1990-2005 the PSNFSS authors	URW Century Schoolbook.
+palatino	GPL-2+	1999 (URW)++ Design & Development; TeX metrics and virtual fonts 1990-2005 the PSNFSS authors	URW Palladio (Palatino).
+zapfchan	GPL-2+	1999 (URW)++ Design & Development	URW Chancery (Zapf Chancery).
+psnfss	LPPL-1.3c+	1990-2020 Sebastian Rahtz, Walter Schmidt and the LaTeX Project	PSNFSS font definition files.
+dvips	LPPL-1.3c+	2002 S. Rahtz, P. MacKay, A. Jeffrey, B. Horn, K. Berry, W. Schmidt, P. Lehman	Only 8r.enc, which its header declares part of the PSNFSS bundle (LPPL); TeX Live files it under dvips (catalogue: other-free).
+bbm	bbm	1993 Gilles F. Robert; 1994, 1997 Torsten Hilbrich	Blackboard-bold METAFONT fonts: metrics, and PK fonts generated from the METAFONT sources (mf, mode ljfour).
+hyphen-base	Knuth	1977-1990 Donald E. Knuth	hyphen.tex, the plain TeX (US English) patterns: unlimited copying and redistribution of the unmodified file.
+hyphen-english	Expat	1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal	hyph-en-gb.tex (MIT).
+hyphen-german	Expat	2013-2021 Deutschsprachige Trennmustermannschaft	hyph-de-1996.tex, hyph-de-1901.tex (MIT).
+hyphen-french	Expat	1994-2002 Daniel Flipo, Bernard Gaulle; 2016 Arthur Reutenauer	hyph-fr.tex (MIT).
+hyphen-italian	Expat	2008-2011 Claudio Beccari	hyph-it.tex (LPPL or MIT, used under MIT).
+hyphen-spanish	Expat	1993, 1997, 2001-2019 Javier Bezos, CervanTeX	hyph-es.tex (MIT).
+hyphen-portuguese	BSD-3-clause	1987, 1994, 1996, 2015 Pedro J. de Rezende; 1996, 2015 J. Joao Dias Almeida	hyph-pt.tex (BSD 3-clause).
+hyphen-dutch	LPPL-1.3c+	1996 Piet Tutelaers	hyph-nl.tex (LPPL).
+hyphen-polish	Expat	1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko	hyph-pl.tex (several licences, used under MIT).
+hyphen-swedish	LPPL-1.3c+	1994 Jan Michael Rynning	hyph-sv.tex (LPPL 1.2 or later).
+hyphen-danish	Expat	1994 Frank Jensen	hyph-da.tex (LPPL or MIT, used under MIT).
+hyphen-catalan	LPPL-1.3c+	1991-1995, 2003 Gonçal Badenes	hyph-ca.tex (LPPL 1 or later).
+bibtex	Knuth	1985, 1988, 2010 Oren Patashnik; 1985 Howard Trickey	The standard BibTeX styles: unmodified copies may be redistributed; changed versions must be renamed.
+microtype	LPPL-1.3c+	2004-2023 R Schlicht	microtype's font configuration files (.cfg).
+natbib	LPPL-1.3c+	1993-2010 Patrick W. Daly	natbib's BibTeX styles.
+pdftex	GPL-2+	1996-2023 Hàn Thế Thành and the pdfTeX team; lcdf-typetools by Eddie Kohler; Adobe Glyph List 1997-2015 Adobe	glyphtounicode.tex, generated from the Adobe Glyph List (BSD 3-clause) by lcdf-typetools.
+00texlive.image	GPL-2+ and LPPL-1.3c+ and OFL-1.1 and GFL-1.0	the font packages above	The data tree's pdftex.map: the lines of TeX Live's updmap-generated pdftex.map (pdftexDownloadBase14 true) for the fonts in this tree.

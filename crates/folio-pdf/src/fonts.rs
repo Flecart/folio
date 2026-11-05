@@ -14,27 +14,43 @@ pub trait FontFiles {
     fn find_font_file(&self, name: &[u8], kind: FileKind) -> Option<PathBuf>;
     /// Finds a TeX input file (used for `glyphtounicode.tex`).
     fn find_tex(&self, name: &str) -> Option<PathBuf>;
+    /// Further map files whose entries are added (pdfTeX's `\pdfmapfile{+..}`) when a
+    /// font has no entry in the default map: the `pdftex.map` of the later data trees
+    /// and of the system tree, whose fonts the first tree's map does not list
+    /// (SPEC §8.1).
+    fn fallback_map_files(&self, _map: &str) -> Vec<PathBuf> {
+        Vec::new()
+    }
 }
 
 impl FontFiles for folio_layout::KpseResolver {
     fn find_font_file(&self, name: &[u8], kind: FileKind) -> Option<PathBuf> {
         use slimtex_kpse::FileFormat as F;
-        let k = self.kpse();
+        let k = self.search();
         match kind {
-            FileKind::FontMap => k.find_file(name, F::FontMap),
-            FileKind::Enc => k.find_file(name, F::Enc),
-            FileKind::Type1 => k.find_file(name, F::Type1),
-            FileKind::TrueType => k.find_file(name, F::TrueType),
-            FileKind::OpenType => k.find_file(name, F::OpenType),
-            FileKind::Sfd => k.find_file(name, F::Sfd),
-            FileKind::MiscFonts => k.find_file(name, F::MiscFonts),
+            FileKind::FontMap => k.find(name, F::FontMap),
+            FileKind::Enc => k.find(name, F::Enc),
+            FileKind::Type1 => k.find(name, F::Type1),
+            FileKind::TrueType => k.find(name, F::TrueType),
+            FileKind::OpenType => k.find(name, F::OpenType),
+            FileKind::Sfd => k.find(name, F::Sfd),
+            FileKind::MiscFonts => k.find(name, F::MiscFonts),
             // kpathsea's glyph lookup: tolerance, fallback resolutions, and mktexpk
             // only when opted in (`KpseResolver::with_mktexpk`, ADR-0005)
-            FileKind::Pk { dpi } => k.find_pk(name, dpi).map(|g| g.path),
+            FileKind::Pk { dpi } => k.find_pk(name, dpi),
         }
     }
     fn find_tex(&self, name: &str) -> Option<PathBuf> {
-        self.kpse().find_file(name, slimtex_kpse::FileFormat::Tex)
+        self.search().find(name, slimtex_kpse::FileFormat::Tex)
+    }
+    fn fallback_map_files(&self, map: &str) -> Vec<PathBuf> {
+        // the first is the default map, read anyway
+        self.search()
+            .find_each(map, slimtex_kpse::FileFormat::FontMap)
+            .into_iter()
+            .skip(1)
+            .map(|h| h.1)
+            .collect()
     }
 }
 
@@ -82,6 +98,8 @@ pub(crate) struct UsedFonts<'a> {
     be: FontBackend,
     host: HostAdapter<'a>,
     err: Option<PdfError>,
+    /// Map files not read yet, read when a font has no map entry.
+    fallback_maps: Vec<PathBuf>,
 }
 
 impl<'a> UsedFonts<'a> {
@@ -114,6 +132,7 @@ impl<'a> UsedFonts<'a> {
             be,
             host,
             err,
+            fallback_maps: files.fallback_map_files(&opts.font_map),
         }
     }
 
@@ -126,18 +145,34 @@ impl<'a> UsedFonts<'a> {
         f: FontId,
         c: u16,
     ) -> FontId {
+        // an expanded font (SPEC §6.2) is its base font drawn with a scaled text matrix
+        let f = store.get(f).expand_of.unwrap_or(f);
         let font = store.get(f);
         let name = &font.name;
         let (fm, bitmap) = if let Some(&k) = self.kinds.get(name) {
             k
         } else {
-            let fm = match self.be.fm_lookup(&mut self.host, name.as_bytes()) {
+            let mut fm = match self.be.fm_lookup(&mut self.host, name.as_bytes()) {
                 Ok(fm) => fm,
                 Err(e) => {
                     self.err.get_or_insert(PdfError::Font(e.to_string()));
                     None
                 }
             };
+            if fm.is_none() && !self.fallback_maps.is_empty() {
+                // the font comes from the fallback tree: add its map (SPEC §8.1)
+                for p in std::mem::take(&mut self.fallback_maps) {
+                    let mut item = b"+".to_vec();
+                    item.extend_from_slice(p.as_os_str().as_encoded_bytes());
+                    if let Err(e) = self.be.pdf_map_file(&mut self.host, &item) {
+                        self.err.get_or_insert(PdfError::Font(e.to_string()));
+                    }
+                }
+                fm = self
+                    .be
+                    .fm_lookup(&mut self.host, name.as_bytes())
+                    .unwrap_or(None);
+            }
             let k = (fm, !self.be.is_scalable(fm));
             self.kinds.insert(name.clone(), k);
             k

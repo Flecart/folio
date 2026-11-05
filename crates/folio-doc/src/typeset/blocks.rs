@@ -2,7 +2,7 @@
 //! abstract, TOC/LOF/LOT, floats, verbatim and display math.
 
 use super::inline::HItem;
-use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, VItem};
+use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, PageMarker, VItem};
 use crate::class;
 use crate::tree::{
     Caption, EnvKind, FloatKind, FontDecl, Item, ListKind, ListOf, ListOpts, MathEnv, Node,
@@ -282,6 +282,16 @@ impl Engine<'_> {
                     self.vskip(Glue::ZERO);
                 }
             }
+            Node::VSkip { len, add } => {
+                let g = self.glue_of(&len.0);
+                if self.cur_par().is_some() {
+                    self.pending_vspace.push(g);
+                } else if *add {
+                    self.addvspace(g);
+                } else {
+                    self.vskip(g);
+                }
+            }
             Node::VFill => {
                 self.par_end();
                 self.vskip(Glue::fill());
@@ -324,12 +334,19 @@ impl Engine<'_> {
                     self.vitem(VItem::Clear(u8::from(*double && self.doc.class.twoside)));
                 }
             }
-            Node::PageStyle { style, this_page } => {
-                let tag = if *this_page { "TPS" } else { "PS" };
-                self.page_marker(&format!("{tag}:{style}"));
+            Node::PageStyle { style, this_page } => self.page_marker(PageMarker::PageStyle {
+                style: style.clone(),
+                this_page: *this_page,
+            }),
+            Node::PageNumbering(s) => self.page_marker(PageMarker::PageNumbering(s.clone())),
+            Node::SetPage(n) => self.page_marker(PageMarker::SetPage(*n)),
+            Node::EnlargePage(l) => {
+                let d = self.dimen_of(&l.0);
+                if self.is_main() {
+                    self.par_end();
+                    self.vitem(VItem::Enlarge(d));
+                }
             }
-            Node::PageNumbering(s) => self.page_marker(&format!("PN:{s}")),
-            Node::SetPage(n) => self.page_marker(&format!("SP:{n}")),
             Node::Geometry(g) => {
                 self.par_end();
                 let geom = match g {
@@ -354,7 +371,7 @@ impl Engine<'_> {
                             })
                             .cloned()
                             .collect();
-                        kv.extend(crate::build::parse_kv(s));
+                        kv.extend(crate::keyval::pairs(s));
                         self.apply_geometry(&kv)
                     }
                     None => self.base_geom.clone(),
@@ -398,10 +415,8 @@ impl Engine<'_> {
         self.ctx.last().is_some_and(|c| c.par.is_none())
     }
 
-    fn page_marker(&mut self, s: &str) {
-        let w = LNode::Whatsit(Box::new(Whatsit::Dest {
-            name: format!("\u{2}{s}"),
-        }));
+    fn page_marker(&mut self, m: PageMarker) {
+        let w = self.marker(m);
         if self.cur_par().is_some() {
             self.push_node(w);
         } else {
@@ -465,7 +480,7 @@ impl Engine<'_> {
         anchor: &str,
         appendix: bool,
     ) {
-        let is_book = matches!(self.doc.class.name.as_str(), "report" | "book");
+        let is_book = self.doc.class.has_chapters();
         if level <= 0 && (is_book || level == -1) {
             self.chapter_head(level, number, title, mark, anchor, appendix, is_book);
             return;
@@ -496,10 +511,14 @@ impl Engine<'_> {
             self.addpenalty(-300);
             self.addvspace(exg(style.before));
         }
-        self.anchor(anchor);
+        // the anchor goes into the heading (as hyperref's), not before it: a whatsit
+        // in the vertical list would make the glue after it a legal page break
+        if style.run_in {
+            self.anchor(anchor);
+        }
         // marks for running heads: \sectionmark / \subsectionmark
         let ps = self.doc.settings.page_style.clone();
-        let is_book = matches!(self.doc.class.name.as_str(), "report" | "book");
+        let is_book = self.doc.class.has_chapters();
         let both_level = if is_book { 0 } else { 1 };
         if matches!(ps.as_str(), "headings" | "fancy" | "myheadings") && level <= both_level + 1 {
             let num = number
@@ -578,6 +597,7 @@ impl Engine<'_> {
             c.no_indent_next = true;
         }
         self.ensure_par();
+        self.anchor(anchor);
         if let Some(b) = numbox {
             self.push_node(b.into_hlist());
         }
@@ -621,8 +641,11 @@ impl Engine<'_> {
         if self.is_main() {
             self.vitem(VItem::Clear(u8::from(double && self.doc.class.twoside)));
         }
-        self.page_marker("TPS:plain");
-        self.page_marker("NOTOP");
+        self.page_marker(PageMarker::PageStyle {
+            style: "plain".into(),
+            this_page: true,
+        });
+        self.page_marker(PageMarker::NoTopFloats);
         self.anchor(anchor);
         if level == -1 {
             // \part: \null\vfil, centred "Part I" \\ title, \vfil\newpage
@@ -1088,13 +1111,16 @@ impl Engine<'_> {
             if self.is_main() {
                 self.vitem(VItem::Clear(0));
             }
-            self.page_marker("TPS:empty");
-            self.page_marker("SP:1");
+            self.page_marker(PageMarker::PageStyle {
+                style: "empty".into(),
+                this_page: true,
+            });
+            self.page_marker(PageMarker::SetPage(1));
             self.vpush(LNode::empty_hbox(Scaled::ZERO).hbox_as_null());
             self.vskip(Glue::fil());
             self.vskip(Glue::fixed(Scaled::pt(60)));
         } else {
-            self.page_marker("NOTOP");
+            self.page_marker(PageMarker::NoTopFloats);
             // \null \vskip 2em
             self.append_box(folio_layout::BoxNode::default(), Glue::ZERO);
             let em = {
@@ -1175,13 +1201,16 @@ impl Engine<'_> {
             self.vskip(Glue::fil());
             self.vpush(LNode::Penalty(-10_000));
             if !self.doc.class.twoside {
-                self.page_marker("SP:1");
+                self.page_marker(PageMarker::SetPage(1));
             }
         } else {
             // end of center + \vskip 1.5em
             self.addvspace(lp.top_sep);
             self.vskip(Glue::fixed(em_n.xn_over_d(15, 10)));
-            self.page_marker("TPS:plain");
+            self.page_marker(PageMarker::PageStyle {
+                style: "plain".into(),
+                this_page: true,
+            });
         }
         self.pop_state();
         // \thanks footnotes
@@ -1197,8 +1226,11 @@ impl Engine<'_> {
             if self.is_main() {
                 self.vitem(VItem::Clear(0));
             }
-            self.page_marker("TPS:empty");
-            self.page_marker("SP:1");
+            self.page_marker(PageMarker::PageStyle {
+                style: "empty".into(),
+                this_page: true,
+            });
+            self.page_marker(PageMarker::SetPage(1));
             self.vpush(LNode::empty_hbox(Scaled::ZERO).hbox_as_null());
             self.vskip(Glue::fil());
             self.push_state();
@@ -1212,7 +1244,7 @@ impl Engine<'_> {
             self.vskip(Glue::fil());
             self.vpush(LNode::Penalty(-10_000));
             if !self.doc.class.twoside {
-                self.page_marker("SP:1");
+                self.page_marker(PageMarker::SetPage(1));
             }
             return;
         }
@@ -1238,7 +1270,7 @@ impl Engine<'_> {
     #[allow(clippy::too_many_lines)]
     fn list_of(&mut self, which: ListOf) {
         let doc = self.doc;
-        let is_book = matches!(doc.class.name.as_str(), "report" | "book");
+        let is_book = doc.class.has_chapters();
         let title = match which {
             ListOf::Contents => "Contents",
             ListOf::Figures => "List of Figures",
@@ -1419,10 +1451,9 @@ impl Engine<'_> {
         let dot_w = fnt.char(46).map_or(Scaled::ZERO, |m| m.width);
         let mu = fnt.quad().div_int(18);
         let w = dot_w + mu.xn_over_d(9, 1);
-        self.leader_box = Some((f, w, mu.xn_over_d(45, 10)));
-        self.push_node(LNode::Whatsit(Box::new(Whatsit::Dest {
-            name: "\u{3}leaders".into(),
-        })));
+        let id = self.marker_id(PageMarker::Leaders);
+        self.leader_box = Some((f, w, mu.xn_over_d(45, 10), id));
+        self.push_node(LNode::Whatsit(Box::new(Whatsit::Marker(id))));
         self.push_node(LNode::glue(Glue {
             stretch: Scaled::pt(1),
             stretch_order: Order::Fill,
@@ -1436,13 +1467,13 @@ impl Engine<'_> {
         self.pending_parfill = Some(Glue::fixed(fill));
         self.par_end();
         self.pending_parfill = None;
-        if let Some((f, w, _pad)) = self.leader_box.take() {
+        if let Some((f, w, _pad, id)) = self.leader_box.take() {
             // the last line box: replace leaders glue by dots aligned to multiples of w
             let n = self.ctx.len() - 1;
             let fonts = &self.fonts;
             for it in self.ctx[n].v.items.iter_mut().rev() {
                 if let VItem::N(LNode::HList(b)) = it {
-                    fill_leaders(b, f, w, fonts);
+                    fill_leaders(b, f, w, id, fonts);
                     break;
                 }
             }
@@ -1460,6 +1491,12 @@ impl Engine<'_> {
         self.st_mut().align = ParDecl::Justified;
         let list = self.vlist_of(body, width, false);
         self.pop_state();
+        // \@xfloat: \color@vbox\normalcolor (SPEC §5.9)
+        let list = if self.doc.settings.colors.loaded {
+            super::color::normal_color(list)
+        } else {
+            list
+        };
         let mut b = vbox_nat(list);
         b.width = width;
         if here || !self.is_main() {
@@ -1500,6 +1537,7 @@ impl Engine<'_> {
             b: letters.contains('b'),
             p: letters.contains('p'),
             bang: spec.contains('!'),
+            in_par: self.cur_par().is_some(),
         };
         self.floats.push(fb);
         let id = self.floats.len() - 1;
@@ -1532,9 +1570,23 @@ impl Engine<'_> {
         for d in &copts.font {
             self.font_decl(*d);
         }
+        // caption.sty's \caption@@make: a zero rule after the skip (so no interline glue)
+        // and a box with \strut-high first and \strut-deep last line (SPEC §5.8)
+        let pkg = self.doc.settings.packages.contains_key("caption") && !c.sub;
         if !c.sub {
             self.vskip(above);
+            if pkg {
+                self.set_ctx_prev_depth(None);
+            }
         }
+        let strut = |e: &mut Self| {
+            let bs = e.baselineskip().width;
+            LNode::Rule(Rule {
+                width: Some(Scaled::ZERO),
+                height: Some(bs.xn_over_d(7, 10)),
+                depth: Some(bs.xn_over_d(3, 10)),
+            })
+        };
         let mut nodes = Vec::new();
         if !c.label.is_empty() {
             nodes.push(Node::Text(c.label.clone()));
@@ -1551,10 +1603,11 @@ impl Engine<'_> {
         let b = self.hbox_of(&nodes);
         let w = self.line_width();
         if b.width <= w {
-            let row = hbox_to(
-                vec![LNode::glue(fil()), b.into_hlist(), LNode::glue(fil())],
-                w,
-            );
+            let mut l = vec![LNode::glue(fil()), b.into_hlist(), LNode::glue(fil())];
+            if pkg {
+                l.push(strut(self));
+            }
+            let row = hbox_to(l, w);
             if let Some(c) = self.ctx.last_mut() {
                 c.no_indent_next = true;
             }
@@ -1567,7 +1620,16 @@ impl Engine<'_> {
             }
             self.push_state();
             self.st_mut().align = ParDecl::Justified;
+            if pkg {
+                self.ensure_par();
+                let s = strut(self);
+                self.push_node(s);
+            }
             self.nodes(&nodes);
+            if pkg {
+                let s = strut(self);
+                self.push_node(s);
+            }
             self.par_end();
             self.pop_state();
         }
@@ -1922,11 +1984,12 @@ fn fill_leaders(
     line: &mut folio_layout::BoxNode,
     f: folio_layout::FontId,
     w: Scaled,
+    leaders: folio_layout::MarkerId,
     fonts: &folio_layout::FontStore,
 ) {
-    let Some(pos) = line.list.iter().position(|n| {
-        matches!(n, LNode::Whatsit(x) if matches!(&**x, Whatsit::Dest { name } if name == "\u{3}leaders"))
-    }) else {
+    let Some(pos) = line.list.iter().position(
+        |n| matches!(n, LNode::Whatsit(x) if matches!(&**x, Whatsit::Marker(id) if *id == leaders)),
+    ) else {
         return;
     };
     if w <= Scaled::ZERO || pos + 1 >= line.list.len() {
@@ -1998,6 +2061,58 @@ impl Engine<'_> {
     /// The list parameters of `depth`: the class's, with a class or package's preamble
     /// `\topsep`, `\itemsep`, `\parsep`, `\partopsep` at the first level (§5.8).
     pub(crate) fn list_params_at(&mut self, depth: u8) -> class::ListParams {
+        let roman = ["", "i", "ii", "iii", "iv", "v", "vi"];
+        let key = |n: &str| format!("@list{}:{n}", roman.get(usize::from(depth)).unwrap_or(&""));
+        let has_def = depth >= 2
+            && self
+                .doc
+                .settings
+                .lengths
+                .iter()
+                .any(|(n, _, _)| n.starts_with(&key("")));
+        if has_def {
+            // a package's \@listii..: its assignments over the enclosing level's values
+            let mut lp = self.list_params_at(depth - 1);
+            lp.left_margin_em = class::list_params(self.doc.class.size, depth).left_margin_em;
+            let mut vals: Vec<(String, String)> = Vec::new();
+            for n in ["topsep", "parsep", "itemsep", "partopsep"] {
+                if let Some(v) = self
+                    .doc
+                    .settings
+                    .lengths
+                    .iter()
+                    .rev()
+                    .find(|(k, _, _)| *k == key(n))
+                    .map(|(_, v, _)| v.0.clone())
+                {
+                    vals.push((n.to_string(), v));
+                }
+            }
+            let set = |lp: &mut class::ListParams, n: &str, g: Glue| match n {
+                "topsep" => lp.top_sep = g,
+                "parsep" => lp.par_sep = g,
+                "itemsep" => lp.item_sep = g,
+                _ => lp.par_top_sep = g,
+            };
+            for (n, v) in &vals {
+                if !v.starts_with('\\') {
+                    let g = self.glue_of(v);
+                    set(&mut lp, n, g);
+                }
+            }
+            for (n, v) in &vals {
+                if let Some(r) = v.strip_prefix('\\') {
+                    let g = match r {
+                        "topsep" => lp.top_sep,
+                        "parsep" => lp.par_sep,
+                        "itemsep" => lp.item_sep,
+                        _ => lp.par_top_sep,
+                    };
+                    set(&mut lp, n, g);
+                }
+            }
+            return lp;
+        }
         let mut lp = class::list_params(self.doc.class.size, depth);
         if depth == 1 {
             if let Some(g) = self.preamble_length("topsep") {

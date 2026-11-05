@@ -42,10 +42,19 @@ fn find(
 /// Runs the bibliography stage for `doc` (files are looked up next to the main file,
 /// then through kpathsea). `None` if the document has no `\bibliography`.
 pub fn prepare(doc: &Document, base_dir: &Path) -> Option<BblSplice> {
+    prepare_with(doc, base_dir, &folio_bib::Locator::new())
+}
+
+/// [`prepare`] with styles and databases found by `loc` (e.g. in the folio data
+/// tree, SPEC §8.1).
+pub fn prepare_with(
+    doc: &Document,
+    base_dir: &Path,
+    loc: &folio_bib::Locator,
+) -> Option<BblSplice> {
     let req = &doc.settings.bib;
     let span = req.span?;
     let mut diags = Vec::new();
-    let loc = folio_bib::Locator::new();
     let Some(style) = req.style.clone() else {
         diags.push(Diagnostic::new(
             codes::BIB_NO_STYLE,

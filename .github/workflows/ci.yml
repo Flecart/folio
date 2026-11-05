@@ -36,9 +36,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             texlive-base texlive-binaries texlive-latex-base texlive-latex-recommended \
             texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra \
-            texlive-bibtex-extra cm-super poppler-utils
+            texlive-bibtex-extra cm-super poppler-utils texlive-binaries
           # tests never run mktexpk (ADR-0005): make the PK files they use up front
           mktexpk --mfmode ljfour --bdpi 600 --mag 1 --dpi 600 bbm10
+          # the 11pt tests/dist document (dist check compares with TeX Live)
+          mktexpk --mfmode ljfour --bdpi 600 --mag 1+57/600 --dpi 657 bbm10
       - name: toolchain
         # rust-toolchain.toml pins 1.86.0 + rustfmt + clippy
         run: rustup show active-toolchain
@@ -56,3 +58,7 @@ jobs:
         run: command -v cargo-deny || cargo install --locked cargo-deny@0.18.3
       - name: cargo xtask ci
         run: cargo xtask ci
+      - name: cargo xtask dist check
+        # ADR-0010: the corpus and tests/dist compile from the folio data tree alone
+        # (a data file missing from dist/selection.txt fails here)
+        run: cargo xtask dist check

@@ -1,0 +1,183 @@
+# Releasing folio
+
+Releases are built in this repository and published from the separate
+**[Flecart/folio-apt](https://github.com/Flecart/folio-apt)** repository (local checkout:
+`~/folio-apt`). That repository holds the GitHub releases, and the signed APT repository on
+its `gh-pages` branch, served at <https://flecart.github.io/folio-apt>.
+
+| | form | example |
+|---|---|---|
+| `Cargo.toml` `[workspace.package] version` | semver | `0.1.0-alpha.1` |
+| git tag (folio and folio-apt) | `v` + semver | `v0.1.0-alpha.1` |
+| Debian version, artifact names, `publish.sh` argument | Debian | `0.1.0~alpha1` |
+| GitHub release asset names | semver | `folio_0.1.0-alpha.1_amd64.deb` |
+
+The mapping is implemented once, in `xtask/src/dist/version.rs`, and its tests check the
+order with `dpkg --compare-versions`. `~` sorts before everything, so
+`0.1.0~alpha1 < 0.1.0~alpha2 < 0.1.0~beta1 < 0.1.0~rc1 < 0.1.0`. The semver spelling
+`0.1.0-alpha.1` is not usable as a Debian version: dpkg would read it as `0.1.0`
+revision `alpha.1`, which sorts *after* the final `0.1.0`. Only `alpha`, `beta` and `rc`
+pre-releases are accepted, each with a number.
+
+## 1. Bump the version
+1. Set `version` in `[workspace.package]` in the root `Cargo.toml`, for example
+   `0.1.0-alpha.2`. Every crate inherits it.
+2. Run `cargo check` so that `Cargo.lock` picks up the new version.
+3. Commit, then tag the commit: `git tag -s v0.1.0-alpha.2`, and push the tag.
+
+`folio --version` then prints `folio 0.1.0-alpha.2 (alpha) commit <12-hex>`.
+`crates/folio-cli/build.rs` embeds the commit. It takes `FOLIO_GIT_COMMIT` if set (the
+source tarball sets it in `.cargo/config.toml`), and otherwise runs `git rev-parse`.
+
+## 2. Build: `cargo xtask dist release`
+Run this on a clean checkout of the tagged commit, on a machine with:
+- rootless podman;
+- `dpkg-deb`, `zstd`, `binutils`;
+- the TeX Live 2023 trees, which `cargo xtask dist` copies the data files from (ADR-0010);
+- git access to every git dependency, for `cargo vendor`. For 0.1.0-alpha.1 this is the
+  private `Flecart/slimtex`. If the fetch fails, `cargo vendor` falls back to the local
+  cargo cache.
+
+```sh
+cargo xtask dist release
+```
+
+It refuses to run on a dirty tree. `--allow-dirty` builds the working tree, tracked files
+plus untracked files that are not ignored, through a temporary git index. That build is
+versioned `0.1.0~alpha1+dirty` and is for testing only; `publish.sh` refuses `+dirty`
+versions. If the tag exists, it must point at `HEAD`. If it does not exist yet, the
+command prints a warning.
+
+The steps:
+1. **Source:** `folio-<v>-source.tar.zst` holds the complete corresponding source:
+   - `git archive` of the release tree;
+   - `cargo vendor --locked` of every dependency. For 0.1.0-alpha.1 this includes slimtex
+     (GPL-2.0-or-later) at the pinned revision, in `vendor/slimtex-*`;
+   - a `.cargo/config.toml` with `[net] offline = true`, the vendored-source replacement
+     and `FOLIO_GIT_COMMIT`;
+   - `COPYING` (GPL-2);
+   - the dist manifest and the licences in `dist/`;
+   - `TEXLIVE-DATA.txt`.
+
+   Anyone can build it with `cargo build --release --offline`.
+2. **Binary:** the tarball is unpacked and built in `docker.io/library/rust:1.86-bookworm`
+   with `--network=none`. This build is also the proof that the tarball builds offline.
+   - glibc is 2.36, and the binary needs only `GLIBC_2.34`, so it runs on Debian 12+ and
+     Ubuntu 22.04+. The command fails if the binary needs more than 2.35.
+   - `RUSTUP_TOOLCHAIN` pins the image's 1.86.0, overriding `rust-toolchain.toml`.
+   - `--remap-path-prefix` keeps build paths out of the binary.
+3. **Packages:** the data trees come from the local TeX Live and are checked against
+   `dist/manifest.tsv`. The command then builds the `.deb` files and the `.tar.zst`
+   tarballs for both tiers.
+   - The `.deb` `Depends` field comes from `readelf -d` and `objdump -T`.
+   - The core package's copyright file also lists every statically linked Rust crate,
+     with its licence notice.
+4. **Record:** `folio-<v>.buildinfo` records the commit, the source tree, the epoch, the
+   image digest, rustc, glibc and the sha256 of every artifact.
+
+**Reproducibility:**
+- `SOURCE_DATE_EPOCH` is the commit time. It applies to METAFONT for the PK fonts, to
+  dpkg-deb and to tar.
+- Tar entries are sorted, with uid and gid 0, normalised modes and fixed mtimes.
+- Staged package files get fixed mtimes.
+- The build path is fixed (`/src` in the container) and remapped.
+
+Two clean builds of the same tree are bit-identical; compare the sha256 lists in the two
+`.buildinfo` files.
+
+The output goes to `target/release-artifacts/<debian-version>/`:
+
+```text
+folio_<v>_amd64.deb             folio-fonts-extra_<v>_all.deb
+folio-<v>-x86_64-linux.tar.zst  folio-fonts-extra-<v>.tar.zst
+folio-<v>-source.tar.zst        folio-<v>.buildinfo
+```
+
+The command ends by printing the exact `publish.sh` command.
+
+### Why the TeX data files are not in the source tarball
+The packages ship unmodified TeX Live 2023 files (fonts, metrics, `.fd`, patterns, `.bst`),
+plus files that folio's xtask generates from them: the cut `pdftex.map`, `ls-R`,
+`FOLIO-DATA` and the bbm PK fonts.
+- **GPL corresponding source** means the preferred form for modification of the GPL
+  *program*: folio, plus slimtex while it is a dependency. That source is entirely in the
+  tarball.
+- The data files are separate works, aggregated with the program.
+- The GPL-licensed data files, such as cm-super and the URW fonts, are shipped verbatim,
+  in the form their authors distribute them. The `.deb` and `.tar.zst` packages published
+  in the same release, and in the same APT pool, therefore already offer them in source
+  form. That is "equivalent access from the same place" under GPL-2 §3.
+- The generated files are reproducible from the inputs by the code in the tarball.
+- **LPPL** (and GFL) works shipped in part are unmodified. Each package's copyright file
+  meets condition 6d by naming where the complete work is: CTAN, and TeX Live 2023.
+
+Including the data trees would add about 70 MB of duplicates of files that are already
+published next to the tarball. Instead, the tarball carries `dist/manifest.tsv`, which
+gives every file's path, size, hash, TeX Live package and licence, and
+`TEXLIVE-DATA.txt`, which says how to get TeX Live 2023 from the historic archive and
+rebuild the trees (`cargo xtask dist --texmf-root ...`).
+
+## 3. Publish: `~/folio-apt/publish.sh`
+```sh
+~/folio-apt/publish.sh 0.1.0~alpha1 ~/folio/target/release-artifacts/0.1.0~alpha1
+```
+
+1. It checks the artifacts and the `.deb` versions, and that
+   `folio-archive-keyring.gpg` contains the signing key.
+2. It builds the APT index locally on a checkout of `gh-pages`:
+   - pool, `Packages`, and `Release` signed as `InRelease` and `Release.gpg`;
+   - the newest `KEEP_VERSIONS` (3) of each package are kept in the pool.
+3. It creates the GitHub release `v<semver>` in Flecart/folio-apt. Pre-releases are
+   marked as such. The release carries the artifacts and a signed `SHA256SUMS`, and
+   `notes/<version>.md` is appended to the notes when it exists.
+4. It pushes `gh-pages`.
+
+The release assets are renamed to the semver spelling (`folio_0.1.0-alpha.1_amd64.deb`),
+because GitHub renames file names that contain `~`, and `SHA256SUMS` lists the renamed
+files.
+
+**Dry run.** Nothing reaches GitHub: no `gh`, no clone, no push.
+
+```sh
+export GNUPGHOME=$(mktemp -d); gpg --batch --passphrase '' --quick-gen-key 'test <t@invalid>' ed25519 sign 1d
+DRY_RUN=1 FOLIO_APT_KEY=<test-fpr> FOLIO_APT_SITE=/tmp/site ~/folio-apt/publish.sh 0.1.0~alpha1 <dir>
+```
+
+To try the site with apt, serve `/tmp/site` (`python3 -m http.server --bind 0.0.0.0`; without `--bind`, Python may listen on IPv6 only inside a container) and add
+`deb [signed-by=/tmp/site/folio-archive-keyring.gpg] http://<host>:8000 alpha main`.
+
+## Signing key
+- The archive and `SHA256SUMS` are signed with the maintainer's ed25519 key
+  **`B894610BF670F51C24A645CB5480C67127C874E8`**.
+- Its private part is held **locally only**, in the maintainer's GnuPG keyring. It is
+  never put in CI or GitHub secrets.
+- The key **expires on 2029-03-15**. apt rejects signatures from an expired key, so
+  extend the expiry (`gpg --quick-set-expire`) before that date, then re-export both
+  keyring files.
+- The public key is committed to folio-apt as `folio-archive-keyring.gpg` (binary, for
+  `signed-by=`) and `folio-archive-keyring.asc`.
+- If the key is rotated, update both files and the fingerprint in folio-apt's README, and
+  keep signing with the old key until users have the new keyring.
+
+## One-time: GitHub Pages for Flecart/folio-apt
+1. Run the first `publish.sh`. When there is no `gh-pages` branch, it creates one as an
+   orphan, containing only the site.
+2. Under Settings → Pages, set "Deploy from a branch", branch `gh-pages`, folder `/`. The
+   site has a `.nojekyll`, so files are served as they are.
+3. Check that `https://flecart.github.io/folio-apt/dists/alpha/InRelease` and
+   `/folio-archive-keyring.gpg` load. Then run the README's install steps in a fresh
+   `ubuntu:24.04` container.
+
+## Alpha → stable
+- A version with a pre-release part (`~alpha`, `~beta`, `~rc`) goes to the **`alpha`**
+  suite and is a GitHub pre-release. A plain version (`0.1.0`) goes to **`stable`**.
+  `publish.sh` picks the suite from the version.
+- The first stable release creates `dists/stable` and `pool/stable`. `dists/alpha` stays,
+  so alpha users keep receiving pre-releases.
+- At the first stable release:
+  1. Change the install line in folio-apt's README from `alpha main` to `stable main`.
+  2. Remove the "Alpha" banner there.
+  3. Tell alpha users to switch, by editing `/etc/apt/sources.list.d/folio.list`. Their
+     `0.1.0~rcN` is upgraded to `0.1.0` because `~` sorts first.
+- Beta and rc versions share the `alpha` suite. If a separate `beta` suite is wanted, add
+  it in `Channel::suite` (`xtask/src/dist/version.rs`) and in `publish.sh`'s suite rule.

@@ -10,6 +10,7 @@
 //! - `W02xx`: macro / expansion warnings (§4)
 //! - `E03xx`/`W03xx`: document model, resolution and layout (§5–§7)
 //! - `E07xx`/`W07xx`: the bibliography stage (§7.1, folio-bib)
+//! - `E08xx`/`W08xx`: data files and the environment (§8.1, §9.3)
 //! - `E09xx`: internal errors (folio bugs)
 //!
 //! Codes are never reused once published; retired codes stay in the table with a
@@ -331,6 +332,24 @@ codes! {
     /// §7.1: folio-bib `W0712`.
     BIB_NO_STYLE = ("W0712", Warning, "bibliography style not found",
         "The `\\bibliographystyle` or a `\\bibliography` database was not found; the bibliography is left out (SPEC §7.1).");
+
+    // ---- E08xx / W08xx: data files and the environment (SPEC §8.1, §9.3) ----------
+    /// §8.1: data files found in neither the folio data tree nor a TeX installation.
+    DATA_MISSING = ("W0801", Warning, "data file not found",
+        "Folio looks for fonts, `.fd` files, patterns, BibTeX styles and executed packages \
+         in its data tree (`--data-dir`, `$FOLIO_DATA`, `<exe>/../share/folio/texmf`, \
+         `/usr/share/folio/texmf`) and then in an installed TeX Live (SPEC §8.1). These \
+         files were in neither. Install TeX Live (e.g. `apt install texlive-latex-extra \
+         texlive-fonts-extra`), or put the files in a texmf tree named by `--data-dir`; \
+         `folio doctor` shows the trees in use.");
+    /// §9.3: the document needs the fallback engine, which needs TeX Live.
+    FALLBACK_UNAVAILABLE = ("W0802", Warning, "fallback engine unavailable",
+        "The document uses constructs outside folio's language (SPEC §9.3) and \
+         `--fallback=auto` would compile it with slimtex, but slimtex needs a TeX Live \
+         installation (its `pdflatex.fmt` format and `texmf.cnf`) or the slimtex binary, \
+         and one was not found. Folio compiles the document natively instead, skipping \
+         those constructs. Install TeX Live (`texlive-latex-base`) and slimtex to enable \
+         the fallback, or pass `--fallback=never` to silence this warning.");
 
     // ---- E09xx: internal errors (folio bugs, never the document's fault) -----------
     /// SPEC §10: an internal inconsistency, e.g. a stage reported a code that is not

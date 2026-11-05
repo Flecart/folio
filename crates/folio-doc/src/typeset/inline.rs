@@ -226,6 +226,25 @@ impl Engine<'_> {
             p.tolerance = 9999;
             p.emergency_stretch = es;
         }
+        // integer parameters set with TeX's syntax (`#name`, in sp; SPEC §5.1)
+        let int = |e: &Self, n: &str| e.st().lengths.get(n).map(|g| g.width.0);
+        let fields: [(&str, &mut i32); 10] = [
+            ("#tolerance", &mut p.tolerance),
+            ("#pretolerance", &mut p.pretolerance),
+            ("#looseness", &mut p.looseness),
+            ("#hyphenpenalty", &mut p.hyphen_penalty),
+            ("#exhyphenpenalty", &mut p.ex_hyphen_penalty),
+            ("#clubpenalty", &mut p.club_penalty),
+            ("#widowpenalty", &mut p.widow_penalty),
+            ("#brokenpenalty", &mut p.broken_penalty),
+            ("#linepenalty", &mut p.line_penalty),
+            ("#interlinepenalty", &mut p.inter_line_penalty),
+        ];
+        for (n, f) in fields {
+            if let Some(v) = int(self, n) {
+                *f = v;
+            }
+        }
         p
     }
 
@@ -283,14 +302,22 @@ impl Engine<'_> {
                 if let Some((f, size, min_room)) = fig {
                     // wrapfig's \WF@putfigmaybe: the page builder breaks the page here
                     // if the figure does not fit and little room is left (pages.rs)
-                    self.vpush(LNode::Whatsit(Box::new(Whatsit::Dest {
-                        name: format!("\u{2}WRAP:{}:{}", size.0, min_room.0),
-                    })));
+                    let m = self.marker(super::PageMarker::WrapFigure { size, min_room });
+                    self.vpush(m);
                     self.vpush(f.into_hlist());
                 }
             }
         }
-        let para = break_paragraph(list, &params, &self.fonts, Some(&self.hyph));
+        let para = if let Some(o) = self.mt_opts {
+            // microtype: \pdfprotrudechars=2, \pdfadjustspacing=2 (SPEC §6.2)
+            let mt = folio_layout::MtParams {
+                protrude_chars: if o.protrusion { 2 } else { 0 },
+                adjust_spacing: if o.expansion { 2 } else { 0 },
+            };
+            folio_layout::break_paragraph_mt(list, &params, mt, &mut self.fonts, Some(&self.hyph))
+        } else {
+            break_paragraph(list, &params, &self.fonts, Some(&self.hyph))
+        };
         if wrapped {
             self.wrap_consume(para.lines.len());
         }
@@ -321,7 +348,12 @@ impl Engine<'_> {
         let font = self.font();
         let enc = self.enc;
         for ch in s.chars() {
-            if ch.is_whitespace() && ch != '\u{a0}' {
+            if ch == '\u{a0}' {
+                // a no-break space is `~` (\nobreak\ ), not the slot-32 glyph
+                self.push_item(HItem::Tie(font));
+                continue;
+            }
+            if ch.is_whitespace() {
                 self.space();
                 continue;
             }
@@ -852,6 +884,12 @@ impl Engine<'_> {
                 return;
             }
         }
+        // \@makecol sets the footnotes in \normalcolor (SPEC §5.9)
+        let list = if self.doc.settings.colors.loaded {
+            super::color::normal_color(list)
+        } else {
+            list
+        };
         let ins = make_insert(FOOTINS, list, Glue::fixed(fsep), strut_dp, 20_000);
         self.push_node(ins);
     }
@@ -920,6 +958,14 @@ impl Engine<'_> {
             return;
         };
         let get = |k: &str| opts.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
+        // graphicx `trim={l b r t}` / `viewport={llx lly urx ury}` (bare numbers are bp):
+        // the box is the trimmed area, the image keeps its size around it (SPEC §5.8)
+        let trim = self.image_trim(get("trim"), get("viewport"), nw, nh);
+        let (full_w, full_h) = (nw, nh);
+        let (nw, nh) = match trim {
+            Some([l, b, r, t]) => ((nw - l - r).max(Scaled(1)), (nh - b - t).max(Scaled(1))),
+            None => (nw, nh),
+        };
         let mut w = nw;
         let mut h = nh;
         if let Some(s) = get("scale") {
@@ -961,6 +1007,38 @@ impl Engine<'_> {
                     .into(),
             );
         }
+        if let Some([l, b, ..]) = trim {
+            if get("clip").is_some_and(|v| v.trim() != "false") {
+                self.warn_once(
+                    "clip",
+                    "`clip` in `\\includegraphics` is not supported yet; the trimmed parts show"
+                        .into(),
+                );
+            }
+            let sx = |v: Scaled| Scaled((i64::from(v.0) * i64::from(w.0) / i64::from(nw.0)) as i32);
+            let sy = |v: Scaled| Scaled((i64::from(v.0) * i64::from(h.0) / i64::from(nh.0)) as i32);
+            let img = LNode::Image(Box::new(ImageNode {
+                image: idx,
+                width: sx(full_w),
+                height: sy(full_h),
+                depth: Scaled::ZERO,
+            }));
+            // the full image, moved left by the left trim and down by the bottom trim
+            let mut inner = hbox_nat(vec![img]);
+            inner.shift = sy(b);
+            let list = vec![
+                LNode::kern(-sx(l)),
+                inner.into_hlist(),
+                LNode::kern(w + sx(l) - sx(full_w)),
+            ];
+            let mut outer = hbox_nat(list);
+            outer.width = w;
+            outer.height = h;
+            outer.depth = Scaled::ZERO;
+            self.push_node(outer.into_hlist());
+            self.push_item(HItem::Sf(1000));
+            return;
+        }
         self.push_node(LNode::Image(Box::new(ImageNode {
             image: idx,
             width: w,
@@ -968,6 +1046,40 @@ impl Engine<'_> {
             depth: Scaled::ZERO,
         })));
         self.push_item(HItem::Sf(1000));
+    }
+
+    /// `[left, bottom, right, top]` trims of `trim=` or `viewport=` in natural units.
+    fn image_trim(
+        &mut self,
+        trim: Option<String>,
+        viewport: Option<String>,
+        nw: Scaled,
+        nh: Scaled,
+    ) -> Option<[Scaled; 4]> {
+        let src = trim.as_ref().or(viewport.as_ref())?;
+        let src = crate::keyval::strip_braces(src.trim());
+        let mut v = [Scaled::ZERO; 4];
+        let parts: Vec<&str> = src.split_whitespace().collect();
+        if parts.len() != 4 {
+            return None;
+        }
+        for (k, p) in parts.iter().enumerate() {
+            let p = if p
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c == '-')
+            {
+                format!("{p}bp")
+            } else {
+                (*p).to_string()
+            };
+            v[k] = self.dimen_of(&p);
+        }
+        if trim.is_none() {
+            // viewport = {llx lly urx ury}
+            let [x0, y0, x1, y1] = v;
+            v = [x0, y0, nw - x1, nh - y1];
+        }
+        Some(v)
     }
 
     /// Boxes (§5.2).
@@ -1024,8 +1136,8 @@ impl Engine<'_> {
                 let d = self.dimen_of(&d.0);
                 let mut b = self.hbox_of(body);
                 b.shift = -d;
-                let mut outer = hbox_nat(vec![b.into_hlist()]);
-                outer.height = (outer.height + d).max(Scaled::ZERO);
+                // \raisebox: \hbox{\raise d\box}; hpack already counts the shift
+                let outer = hbox_nat(vec![b.into_hlist()]);
                 self.push_node(outer.into_hlist());
             }
             BoxKind::Par {
@@ -1040,6 +1152,26 @@ impl Engine<'_> {
                 let b = align_vbox(b, *pos);
                 self.push_node(b);
                 self.push_item(HItem::Sf(1000));
+            }
+            BoxKind::Sup => {
+                // LaTeX's \@textsuperscript: $^{\mbox{\fontsize\sf@size..}}$
+                let size = self.size_sp();
+                self.push_state();
+                let script = crate::class::script_size(Scaled(size));
+                self.st_mut().size_sp = Some(script.0);
+                let b = self.hbox_of(body);
+                self.pop_state();
+                let mut outer = hbox_nat(vec![
+                    b.into_hlist(),
+                    LNode::kern(Scaled::from_decimal(0, "5")),
+                ]);
+                let raise = self.sup_shift(size);
+                if let Some(LNode::HList(inner)) = outer.list.first_mut() {
+                    inner.shift = -raise;
+                }
+                outer.height += raise;
+                outer.depth = (outer.depth - raise).max(Scaled::ZERO);
+                self.push_node(outer.into_hlist());
             }
             BoxKind::Line(pos) => {
                 // \hbox to\hsize{\hss..\hss} (\leftline: \hss on the right only)
@@ -1067,7 +1199,11 @@ impl Engine<'_> {
                 let list = self.vlist_in(body, w, false);
                 let mut b = vbox_nat(list);
                 b.width = w;
-                let b = if *top { align_vbox(b, 't') } else { b.into_vlist() };
+                let b = if *top {
+                    align_vbox(b, 't')
+                } else {
+                    b.into_vlist()
+                };
                 if self.cur_par().is_none() && !self.in_hbox() {
                     // vertical mode: appended with \baselineskip, no paragraph
                     let bskip = self.baselineskip();

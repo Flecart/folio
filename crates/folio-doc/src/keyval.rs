@@ -49,6 +49,18 @@ pub fn parse_str(s: &str) -> Vec<Item<()>> {
     parse(vec![Piece::Text(s.to_string())])
 }
 
+/// Parses a plain-string option list into `(key, value)` pairs; a key without `=` has
+/// the empty value (`a=1, b={x,y}, c` → `[("a","1"), ("b","x,y"), ("c","")]`).
+pub fn pairs(s: &str) -> Vec<(String, String)> {
+    parse_str(s)
+        .into_iter()
+        .map(|i| {
+            let v = i.text().unwrap_or_default();
+            (i.key, v)
+        })
+        .collect()
+}
+
 /// Parses an option list made of pieces.
 pub fn parse<T: Clone>(pieces: Vec<Piece<T>>) -> Vec<Item<T>> {
     let mut items: Vec<Item<T>> = Vec::new();
@@ -297,6 +309,16 @@ mod tests {
             Some(vec![Piece::Opaque(7), Piece::Text(" x".into())])
         );
         assert_eq!(items[1].value, Some(vec![Piece::Opaque(8)]));
+    }
+
+    #[test]
+    fn s5_8_keyval_pairs() {
+        let kv = pairs("width=0.4\\textwidth, angle=30,clip, x={a,b}");
+        assert_eq!(kv[0], ("width".into(), "0.4\\textwidth".into()));
+        assert_eq!(kv[1], ("angle".into(), "30".into()));
+        assert_eq!(kv[2], ("clip".into(), String::new()));
+        assert_eq!(kv[3], ("x".into(), "a,b".into()));
+        assert_eq!(kv.len(), 4);
     }
 
     #[test]

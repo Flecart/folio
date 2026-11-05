@@ -16,6 +16,7 @@ Space
 Float Figure [h]:
   Par(Centering)
   Text "X"
+  ParBreak
   Anchor("@a3")
   Caption "Figure 1.1" "Fig"
   Label("f")

@@ -1,6 +1,5 @@
 ---
 source: crates/folio-doc/tests/golden.rs
-assertion_line: 273
 ---
 class article 10pt ["10pt", "a4paper"]
 packages amsmath,amssymb,amsthm,babel,booktabs,caption,cleveref,enumitem,fontenc,geometry,graphicx,hyperref,inputenc,lmodern,mathtools,microtype,natbib,siunitx,subcaption,tikz,xcolor
@@ -89,6 +88,7 @@ Float Figure [t]:
     Anchor("@a5")
     Caption "(b)" "TikZ"
   Space
+  ParBreak
   Anchor("@a6")
   Caption "Figure 1" "Figures"
   Label("fig:k")
@@ -96,6 +96,7 @@ Float Figure [t]:
 Space
 Float Table [t]:
   Par(Centering)
+  ParBreak
   Anchor("@a7")
   Caption "Table 1" "Results"
   Label("tab:k")

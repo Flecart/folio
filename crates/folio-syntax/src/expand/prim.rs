@@ -346,10 +346,11 @@ impl Expander<'_> {
                 let Some(value) = self.take_glue(stack, false, false) else {
                     return false;
                 };
-                let target = if nm.starts_with('v') {
-                    "vspace"
-                } else {
-                    "hspace"
+                // \vskip keeps its name (no \vskip\z@skip after it, unlike \vspace)
+                let target = match nm {
+                    "vskip" => "vskip",
+                    "vspace" => "vspace",
+                    _ => "hspace",
                 };
                 if nm == "vskip" {
                     // TeX §1094: \vskip in horizontal mode ends the paragraph first

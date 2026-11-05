@@ -158,6 +158,8 @@ pub struct PageBuilder {
     marks: BTreeMap<u16, Option<String>>,
     pages: Vec<Page>,
     reserved: Scaled,
+    /// LaTeX's `\@addtobot`: `\global\maxdepth\z@` for the page being built.
+    zero_depth: bool,
 }
 
 impl PageBuilder {
@@ -182,6 +184,7 @@ impl PageBuilder {
             marks: BTreeMap::new(),
             pages: Vec::new(),
             reserved: Scaled::ZERO,
+            zero_depth: false,
         }
     }
 
@@ -207,6 +210,16 @@ impl PageBuilder {
             self.reserved += h;
         } else {
             self.goal -= h;
+        }
+    }
+
+    /// Float hook: a bottom float was placed on the current page, so the page may not
+    /// have depth (LaTeX's `\@addtobot` sets `\maxdepth` to 0 until the page is
+    /// output, SPEC §6.3).
+    pub fn bottom_float(&mut self) {
+        self.zero_depth = true;
+        if self.contents != Contents::Empty {
+            self.max_depth = Scaled::ZERO;
         }
     }
 
@@ -236,7 +249,11 @@ impl PageBuilder {
         self.contents = c;
         self.goal = self.params.vsize - self.reserved;
         self.reserved = Scaled::ZERO;
-        self.max_depth = self.params.max_depth;
+        self.max_depth = if self.zero_depth {
+            Scaled::ZERO
+        } else {
+            self.params.max_depth
+        };
         self.depth = Scaled::ZERO;
         self.total = Scaled::ZERO;
         self.stretch = [Scaled::ZERO; 4];
@@ -623,6 +640,7 @@ impl PageBuilder {
         self.contents = Contents::Empty;
         self.depth = Scaled::ZERO;
         self.max_depth = Scaled::ZERO;
+        self.zero_depth = false;
         self.total = Scaled::ZERO;
         self.best_break = None;
         self.ins.clear();

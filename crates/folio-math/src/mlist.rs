@@ -425,6 +425,10 @@ pub struct ArraySpec {
     pub stretch: i32,
     /// Vertical position: `b'c'` (`\vcenter`), `b't'`, `b'b'`.
     pub pos: u8,
+    /// `|` rules at each separator position (`cols.len() + 1`; empty: none).
+    pub vrules: Vec<u8>,
+    /// `\hline`s before each row and, last, after the last row (empty: none).
+    pub hlines: Vec<u8>,
 }
 
 impl Item {

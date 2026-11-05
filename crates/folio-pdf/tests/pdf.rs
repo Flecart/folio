@@ -220,9 +220,7 @@ fn every_whatsit() -> Vec<Whatsit> {
             target: LinkTarget::Dest("x".into()),
         },
         Whatsit::LinkEnd,
-        Whatsit::Dest {
-            name: "\u{1}x".into(),
-        },
+        Whatsit::Dest { name: "x".into() },
         Whatsit::Save,
         Whatsit::SetMatrix {
             a: 65_536,
@@ -235,6 +233,7 @@ fn every_whatsit() -> Vec<Whatsit> {
         Whatsit::Color(ColorOp::Push(Color::Rgb(65_536, 0, 0))),
         Whatsit::Color(ColorOp::Set(Color::Gray(0))),
         Whatsit::Color(ColorOp::Pop),
+        Whatsit::Marker(MarkerId(7)),
     ];
     for w in &all {
         match w {
@@ -245,7 +244,8 @@ fn every_whatsit() -> Vec<Whatsit> {
             | Whatsit::Save
             | Whatsit::SetMatrix { .. }
             | Whatsit::Restore
-            | Whatsit::Color(_) => {}
+            | Whatsit::Color(_)
+            | Whatsit::Marker(_) => {}
         }
     }
     all
@@ -264,7 +264,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
     let Some((kpse, fonts, rm)) = setup() else {
         return;
     };
-    assert_eq!(every_whatsit().len(), 10);
+    assert_eq!(every_whatsit().len(), 11);
     let par = ParParams::default();
     let mut v = VListBuilder::new();
     let red = Color::Rgb(65_536, 0, 0);
@@ -289,6 +289,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
             b.push(wnode(Whatsit::Color(ColorOp::Pop)));
         }
         b.push(wnode(every_whatsit()[3].clone()));
+        b.push(wnode(every_whatsit()[10].clone()));
         let packed = hpack(b.finish(), PackSpec::Natural, &PackParams::default());
         // through hpack, then line breaking of the same material
         let list = packed.node.list;
@@ -349,5 +350,6 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         last.contains("0 g 0 G"),
         "the colour is popped back to black"
     );
+    // the link resolves through the typed `Dest` (no in-band prefix)
     assert!(text.contains("/S /GoTo"), "links to the anchor `x`");
 }

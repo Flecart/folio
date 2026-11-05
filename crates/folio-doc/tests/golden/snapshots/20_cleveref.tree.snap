@@ -20,6 +20,7 @@ Float Table [h]:
   Par(Centering)
   Tabular Tabular cols=1 rows=1
     Row ["x"] rules=0
+  ParBreak
   Anchor("@a5")
   Caption "Table 1" "T"
   Label("tb1")
@@ -27,6 +28,7 @@ Space
 Float Figure [h]:
   Par(Centering)
   Rule { raise: None, width: LengthExpr("1cm"), height: LengthExpr("1cm") }
+  ParBreak
   Anchor("@a6")
   Caption "Figure 1" "F"
   Label("f1")

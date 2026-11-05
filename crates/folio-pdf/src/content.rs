@@ -85,7 +85,7 @@ pub(crate) struct PageWriter<'a, 'f> {
     pub colors: crate::color::ColorStack,
     /// Natural size (sp) of the images that are Form `XObjects` (PDF pages).
     pub forms: Vec<Option<(i64, i64)>>,
-    /// Named destinations on this page (anchors `\u{1}name`): name, h, v (sp from
+    /// Named destinations on this page (`Whatsit::Dest`): name, h, v (sp from
     /// the top-left corner).
     pub dests: Vec<(String, i64, i64)>,
 }
@@ -233,20 +233,33 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             self.font = Some(font);
             self.line_v = i64::MIN; // restart the line so the pen is exact
         }
+        // pdfTeX's expanded fonts: the text matrix scales x by (1000 + e) / 1000, so
+        // positions in text space are divided by it
+        let ex = i64::from(1000 + f.expand);
         // target position in 1/10000 em from the line origin
-        let target = |line_h: i64| ((h - line_h) * 10_000 + size / 2).div_euclid(size);
+        let target = |line_h: i64| ((h - line_h) * 10_000 * 1000 / ex + size / 2).div_euclid(size);
         let restart = v != self.line_v || {
             let d = target(self.line_h) - self.pen;
             !(-20_000..=200_000).contains(&d)
         };
         if restart {
             self.flush_tj();
-            let _ = writeln!(
-                self.out,
-                "1 0 0 1 {} {} Tm",
-                bp(h),
-                bp(self.page_height - v)
-            );
+            if ex == 1000 {
+                let _ = writeln!(
+                    self.out,
+                    "1 0 0 1 {} {} Tm",
+                    bp(h),
+                    bp(self.page_height - v)
+                );
+            } else {
+                let _ = writeln!(
+                    self.out,
+                    "{} 0 0 1 {} {} Tm",
+                    ratio(ex, 1000),
+                    bp(h),
+                    bp(self.page_height - v)
+                );
+            }
             self.line_v = v;
             self.line_h = h;
             self.pen = 0;
@@ -450,7 +463,8 @@ impl<'a, 'f> PageWriter<'a, 'f> {
     #[allow(clippy::many_single_char_names)] // h, v, a–d as in TeX and PDF
     fn whatsit(&mut self, w: &Whatsit, h: i64, v: i64, ht: i64, dp: i64) {
         match w {
-            Whatsit::Language { .. } => {}
+            // markers are instructions of the stage that created them, not output
+            Whatsit::Language { .. } | Whatsit::Marker(_) => {}
             Whatsit::LinkStart { target } => {
                 self.open_link = Some((target.clone(), h, v));
             }
@@ -469,11 +483,7 @@ impl<'a, 'f> PageWriter<'a, 'f> {
                     });
                 }
             }
-            Whatsit::Dest { name } => {
-                if let Some(n) = name.strip_prefix('\u{1}') {
-                    self.dests.push((n.to_string(), h, v - ht));
-                }
-            }
+            Whatsit::Dest { name } => self.dests.push((name.clone(), h, v - ht)),
             Whatsit::Save => {
                 self.end_text();
                 self.out.push_str("q\n");

@@ -1,0 +1,78 @@
+# The folio data tree (ADR-0010): which TeX Live files go into which tier.
+#
+#   <tier> <pattern>              files of the local TeX Live (texmf-dist-relative paths)
+#   <tier> pk <font>@<dpi>[,..]   a PK font generated with mf + gftopk (mode ljfour)
+#
+# Tiers: `core` (the `folio` package, /usr/share/folio/texmf) and `extra` (the
+# `folio-fonts-extra` package, /usr/share/folio/texmf-extra). The first rule that
+# matches a file decides its tier; `skip` keeps a file out. In a pattern, `*` matches
+# within one path component and `{a,b}` is an alternation. `cargo xtask dist manifest`
+# turns this into dist/manifest.tsv, using the TeX Live package database for the
+# package and licence of every file. Every file read while compiling tests/corpus,
+# tests/dist and the paper target (`--trace-files`) must be in `core`
+# (`cargo xtask dist check`).
+
+# ---- Computer Modern (Knuth) and the AMS fonts (OFL) -----------------------------
+core fonts/tfm/public/cm/*.tfm
+core fonts/tfm/public/amsfonts/{cmextra,euler,symbols}/*.tfm
+core fonts/tfm/public/latex-fonts/*.tfm
+core fonts/type1/public/amsfonts/{cm,cmextra,euler,symbols,latxfont}/*.pfb
+core tex/latex/base/{ot1,t1,ts1,oml,oms,omx,u}*.fd
+core tex/latex/amsfonts/*.fd
+
+# ---- EC (T1 metrics). copyrite.txt allows redistribution only of the complete
+# ---- distribution (every file of 00files.txt), so all of it is shipped.
+core fonts/tfm/jknappen/ec/*.tfm
+core fonts/source/jknappen/ec/*
+core doc/fonts/ec/*
+
+# ---- cm-super (GPL): the Type 1 outlines of the EC fonts. The full set is 58 MB; the
+# ---- core has the ten common shapes at the twelve standard sizes (5pt to 24.88pt).
+core fonts/type1/public/cm-super/sf{rm,bx,ti,sl,cc,tt,ss,sx,si,bi}{0500,0600,0700,0800,0900,1000,1095,1200,1440,1728,2074,2488}.pfb
+core fonts/enc/dvips/cm-super/cm-super-{t1,ts1}.enc
+extra fonts/type1/public/cm-super/*.pfb
+extra fonts/enc/dvips/cm-super/*.enc
+
+# ---- Latin Modern (GUST Font License): T1, TS1, OT1 and math metrics, all outlines
+core fonts/tfm/public/lm/{ec,ts1,rm}-*.tfm
+core fonts/tfm/public/lm/lm{mi,mib,sy,bsy,ex}*.tfm
+core fonts/type1/public/lm/*.pfb
+core fonts/enc/dvips/lm/*.enc
+core tex/latex/lm/{t1,ts1,ot1,oml,oms,omx}lm*.fd
+extra fonts/tfm/public/lm/*.tfm
+extra tex/latex/lm/*.fd
+
+# ---- URW base35 (GPL) for PSNFSS Times, Helvetica, Courier, Zapf Dingbats, Symbol
+core fonts/tfm/adobe/{times,helvetic,courier,zapfding,symbol}/*.tfm
+core fonts/vf/adobe/{times,helvetic,courier}/*.vf
+core fonts/type1/urw/{times,helvetic,courier,zapfding,symbol}/*.pfb
+core fonts/enc/dvips/base/8r.enc
+core tex/latex/psnfss/{ot1,t1,ts1}{ptm,phv,pcr}.fd
+core tex/latex/psnfss/{upzd,upsy}.fd
+# the other PSNFSS families folio supports (SPEC §5.3: palatino, newcent, bookman, ...)
+extra fonts/tfm/adobe/{avantgar,bookman,ncntrsbk,palatino,zapfchan}/*.tfm
+extra fonts/vf/adobe/{avantgar,bookman,ncntrsbk,palatino,zapfchan}/*.vf
+extra fonts/type1/urw/{avantgar,bookman,ncntrsbk,palatino,zapfchan}/*.pfb
+extra tex/latex/psnfss/*.fd
+
+# ---- bbm (METAFONT only; free licence): metrics, and PK fonts at 600 dpi for the
+# ---- sizes of the 10/11/12pt classes (\mathbbm, SPEC §6.4)
+core fonts/tfm/public/bbm/*.tfm
+core pk bbm5@600 bbm6@600 bbm7@600 bbm8@600 bbm9@600
+core pk bbm10@600,657,720 bbm12@600,720 bbm17@610,732,878
+
+# ---- hyphenation patterns: English (US: hyphen.tex; GB), German (1996, 1901),
+# ---- French, Italian, Spanish, Portuguese, Dutch, Polish, Swedish, Danish, Catalan
+core tex/generic/hyphen/hyphen.tex
+core tex/generic/hyph-utf8/patterns/tex/hyph-{en-gb,de-1996,de-1901,fr,it,es,pt,nl,pl,sv,da,ca}.tex
+
+# ---- BibTeX: the standard styles (Patashnik) and natbib's
+core bibtex/bst/base/*.bst
+core bibtex/bst/natbib/*.bst
+
+# ---- microtype's font configuration (protrusion and expansion settings that folio's
+# ---- native microtype module reads; 228 KB, LPPL)
+core tex/latex/microtype/{microtype,mt-*}.cfg
+
+# ---- pdfTeX's glyph-to-Unicode table (ToUnicode maps, SPEC §8)
+core tex/generic/pdftex/glyphtounicode.tex

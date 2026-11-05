@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 slimtex-kpse.workspace = true
+folio-data.workspace = true
 
 [dev-dependencies]
 folio-testkit.workspace = true

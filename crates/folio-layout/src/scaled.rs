@@ -65,20 +65,37 @@ impl Unit {
         }
     }
 
-    /// Parses a unit keyword (`pt`, `bp`, ...).
+    /// Every unit, in TeX's order (§458).
+    pub const ALL: [Unit; 9] = [
+        Unit::Pt,
+        Unit::Bp,
+        Unit::Mm,
+        Unit::Cm,
+        Unit::In,
+        Unit::Pc,
+        Unit::Dd,
+        Unit::Cc,
+        Unit::Sp,
+    ];
+
+    /// The unit's keyword (`pt`, `bp`, ...).
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Unit::Pt => "pt",
+            Unit::Bp => "bp",
+            Unit::Mm => "mm",
+            Unit::Cm => "cm",
+            Unit::In => "in",
+            Unit::Pc => "pc",
+            Unit::Dd => "dd",
+            Unit::Cc => "cc",
+            Unit::Sp => "sp",
+        }
+    }
+
+    /// Parses a unit keyword (`pt`, `bp`, ...). Case-sensitive (lowercase).
     pub fn from_keyword(s: &str) -> Option<Unit> {
-        Some(match s {
-            "pt" => Unit::Pt,
-            "bp" => Unit::Bp,
-            "mm" => Unit::Mm,
-            "cm" => Unit::Cm,
-            "in" => Unit::In,
-            "pc" => Unit::Pc,
-            "dd" => Unit::Dd,
-            "cc" => Unit::Cc,
-            "sp" => Unit::Sp,
-            _ => return None,
-        })
+        Self::ALL.into_iter().find(|u| u.keyword() == s)
     }
 }
 

@@ -1,0 +1,59 @@
+% Common-paper test document (tests/dist, ADR-0010): article, OT1 Computer Modern,
+% the AMS packages, graphicx, hyperref, booktabs, xcolor, geometry, natbib.
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{bbm}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[numbers]{natbib}
+\usepackage[colorlinks]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\title{A Common Paper in Computer Modern}
+\author{A. Author \and B. Author}
+\begin{document}
+\maketitle
+\begin{abstract}
+We typeset a small paper with the packages most papers use, so that the folio data
+tree can be checked against them. Hyphenation, ligatures (fi, fl, ffi) and kerning
+(AV, To) are exercised by ordinary text.
+\end{abstract}
+\section{Introduction}\label{sec:intro}
+Literate programming~\cite{knuth84} and document preparation~\citep{lamport94} rely on
+good line breaking; see also \citet{liang83} and the archive~\cite{ctan}. Section~\ref{sec:math}
+has the mathematics and Table~\ref{tab:t} a table. \textcolor{RoyalBlue}{Coloured text},
+\textbf{bold}, \textit{italic}, \textsl{slanted}, \textsc{Small Caps}, \texttt{typewriter},
+\textsf{sans serif} and \emph{emphasis}.
+\section{Mathematics}\label{sec:math}
+\begin{theorem}\label{thm:a}
+For all $n \ge 1$, $\sum_{k=1}^{n} k = \frac{n(n+1)}{2}$ and
+$\mathbb{R} \subsetneq \mathbb{C}$, $\mathcal{L}$, $\mathfrak{g}$.
+\end{theorem}
+\begin{proof}
+By induction on $n$.
+\end{proof}
+\begin{align}
+  e^{i\pi} + 1 &= 0, \label{eq:euler}\\
+  \int_{-\infty}^{\infty} e^{-x^2}\,dx &= \sqrt{\pi}, \qquad
+  \left(\begin{matrix} a & b \\ c & d \end{matrix}\right) \leqslant \varnothing.
+\end{align}
+Equation~\eqref{eq:euler} is famous; $\mathbbm{1}_{A}$, $\boldsymbol{\alpha} \lesssim \beta$, $x \in \mathbb{N}$.
+\begin{table}[t]
+\centering
+\begin{tabular}{lrr}
+\toprule
+Method & Time (s) & Memory (MB) \\
+\midrule
+pdflatex & 12.4 & 100 \\
+folio & 0.9 & 92 \\
+\bottomrule
+\end{tabular}
+\caption{A booktabs table.}\label{tab:t}
+\end{table}
+\section{Conclusion}
+Plass~\cite{plass81} studied pagination. \url{https://example.org} is a link.
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

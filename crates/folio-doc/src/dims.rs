@@ -284,4 +284,43 @@ mod tests {
             Some(Scaled::pt(1))
         );
     }
+
+    // SPEC §4.5 (R7): the syntax stage's unit keywords (token-level parser; syntax cannot
+    // depend on layout) and the layout's unit table, which every string-level parser here
+    // converts through, name the same absolute units; the font-relative ones are this
+    // module's (em, ex, mu) and the glue orders' (fil...).
+    #[test]
+    fn s4_5_unit_tables_agree() {
+        use folio_syntax::ast::Unit as SynUnit;
+        let syn: Vec<&str> = SynUnit::KEYWORDS
+            .iter()
+            .filter(|(_, u)| u.is_absolute())
+            .map(|(k, _)| *k)
+            .collect();
+        let lay: Vec<&str> = folio_layout::Unit::ALL
+            .iter()
+            .map(|u| u.keyword())
+            .collect();
+        assert_eq!(syn, lay);
+        for (k, u) in SynUnit::KEYWORDS {
+            assert_eq!(
+                folio_layout::Unit::from_keyword(k).is_some(),
+                u.is_absolute(),
+                "{k}"
+            );
+            if u.is_absolute() {
+                // the same value through both stages' numbers
+                assert_eq!(
+                    eval_dimen(&format!("1.5{k}"), &E),
+                    Scaled::parse(&format!("1.5{k}"))
+                );
+            }
+        }
+        for rel in ["em", "ex", "mu", "fil", "fill", "filll"] {
+            assert!(
+                SynUnit::from_keyword(rel).is_some_and(|u| !u.is_absolute()),
+                "{rel}"
+            );
+        }
+    }
 }

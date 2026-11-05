@@ -1,0 +1,24 @@
+% Common-paper test document (tests/dist, ADR-0010): babel with english, german,
+% french and italian, and their hyphenation patterns.
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[german,french,italian,english]{babel}
+\begin{document}
+\section{English}
+Uncharacteristically incomprehensible internationalisation considerations
+notwithstanding, hyphenation works.
+\selectlanguage{german}
+\section{Deutsch}
+Donaudampfschifffahrtsgesellschaftskapitän und Rechtsschutzversicherungsgesellschaften
+sind lange Wörter, die getrennt werden müssen, damit der Blocksatz gelingt.
+\selectlanguage{french}
+\section{Français}
+Les anticonstitutionnellement et les incompréhensibilités sont des mots très longs
+qu'il faut couper correctement en fin de ligne.
+\selectlanguage{italian}
+\section{Italiano}
+La precipitevolissimevolmente e l'incomprensibilità sono parole lunghissime che
+bisogna dividere correttamente.
+\end{document}

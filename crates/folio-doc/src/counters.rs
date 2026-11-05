@@ -279,6 +279,11 @@ impl Counters {
         }
     }
 
+    /// The `\thex` template of a counter.
+    pub fn format_of(&self, name: &str) -> Option<&[FmtPart]> {
+        self.map.get(name).map(|c| c.format.as_slice())
+    }
+
     /// The value (0 for an unknown counter).
     pub fn get(&self, name: &str) -> i64 {
         self.map.get(name).map_or(0, |c| c.value)

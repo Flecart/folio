@@ -21,6 +21,7 @@ mod table;
 use crate::class::{self, Geometry};
 use crate::dims::{self, LengthEnv};
 use crate::encoding::Encoding;
+use crate::language::Language;
 use crate::nfss::Nfss;
 use crate::tree::{Document, Family, FontDecl, Node, ParDecl, Series, Shape, Size};
 use folio_diag::{codes, Diagnostic};
@@ -71,6 +72,35 @@ pub struct VList {
     pub(crate) prev_depth: Option<Scaled>,
 }
 
+/// An instruction of the typesetter to its own page builder and post-passes, carried
+/// through the layout IR as a `Whatsit::Marker` whose id indexes `Engine::markers`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PageMarker {
+    /// `\pagestyle` (`this_page`: `\thispagestyle`).
+    PageStyle {
+        /// The style name.
+        style: String,
+        /// Only the page this lands on.
+        this_page: bool,
+    },
+    /// `\pagenumbering{style}`: numbers restart at 1 in this style.
+    PageNumbering(String),
+    /// `\setcounter{page}{n}`: the number of the page this lands on.
+    SetPage(i32),
+    /// No top floats on the page this lands on (after a title or a chapter head).
+    NoTopFloats,
+    /// wrapfig's `\WF@putfigmaybe`: break the page here if the figure (`size`) does
+    /// not fit and less than `min_room` is left.
+    WrapFigure {
+        /// The figure's height plus depth.
+        size: Scaled,
+        /// The least room worth starting the figure in.
+        min_room: Scaled,
+    },
+    /// The glue after this fills with aligned dot leaders (TOC lines).
+    Leaders,
+}
+
 /// An item of a vertical list: a layout node, or (main list only) a float or a page
 /// control marker.
 #[derive(Debug)]
@@ -85,6 +115,8 @@ pub enum VItem {
     Clear(u8),
     /// `\newgeometry` / `\restoregeometry`: the new geometry.
     Geometry(Box<Geometry>),
+    /// `\enlargethispage`: the current page's goal and text block grow (SPEC §6.3).
+    Enlarge(Scaled),
 }
 
 /// A typeset float waiting for placement.
@@ -104,6 +136,8 @@ pub struct FloatBox {
     pub p: bool,
     /// `!`
     pub bang: bool,
+    /// The float was in a paragraph (LaTeX's horizontal-mode `\@floatpenalty`).
+    pub in_par: bool,
 }
 
 #[derive(Debug)]
@@ -188,6 +222,11 @@ pub struct Engine<'a> {
     pub(crate) fonts: FontStore,
     nfss: Nfss,
     font_cache: BTreeMap<(String, String, String, String, i32), Option<FontId>>,
+    /// microtype (SPEC §6.2): the options if the package is loaded, the lists read,
+    /// and the fonts already given their codes.
+    pub(crate) mt_opts: Option<crate::microtype::MtOptions>,
+    mt_cfg: crate::microtype::MtConfig,
+    mt_done: std::collections::BTreeSet<FontId>,
     raw_cache: BTreeMap<(String, i32), Option<FontId>>,
     pub(crate) hyph: Hyphenator,
     langs: BTreeMap<String, u8>,
@@ -206,7 +245,11 @@ pub struct Engine<'a> {
     pub(crate) icr_pending: bool,
     pub(crate) cur_left_mark: String,
     pub(crate) pending_vspace: Vec<Glue>,
-    pub(crate) leader_box: Option<(FontId, Scaled, Scaled)>,
+    /// The dot box of the pending TOC leaders: font, width, padding, and the
+    /// [`PageMarker::Leaders`] that marks the glue to fill.
+    pub(crate) leader_box: Option<(FontId, Scaled, Scaled, folio_layout::MarkerId)>,
+    /// The table behind every `Whatsit::Marker` this engine made (ADR-0006).
+    pub(crate) markers: Vec<PageMarker>,
     pub(crate) pending_parfill: Option<Glue>,
     pub(crate) pending_floats: Vec<usize>,
     /// An active `wrapfigure` (SPEC §5.8).
@@ -290,6 +333,14 @@ impl<'a> Engine<'a> {
                     .collect(),
             ),
             font_cache: BTreeMap::new(),
+            mt_opts: doc
+                .settings
+                .packages
+                .get("microtype")
+                .map(|o| crate::microtype::MtOptions::from_options(o))
+                .filter(|o| o.protrusion || o.expansion),
+            mt_cfg: crate::microtype::MtConfig::default(),
+            mt_done: std::collections::BTreeSet::new(),
             raw_cache: BTreeMap::new(),
             hyph: Hyphenator::new(LcCodes::ascii()),
             langs: BTreeMap::new(),
@@ -321,6 +372,7 @@ impl<'a> Engine<'a> {
             cur_left_mark: String::new(),
             pending_vspace: Vec::new(),
             leader_box: None,
+            markers: Vec::new(),
             pending_parfill: None,
             pending_floats: Vec::new(),
             wrap: None,
@@ -611,6 +663,7 @@ impl<'a> Engine<'a> {
         let series = Self::series_name(st.series);
         let shape = Self::shape_name(st.shape);
         if let Some(id) = self.nfss_font(enc, fam, series, shape, size) {
+            self.apply_mt(id, enc, fam, series, shape, st.family != Family::Mono);
             return id;
         }
         // NFSS substitution (as LaTeX's \@subst@...): the other shape, the other
@@ -653,6 +706,17 @@ impl<'a> Engine<'a> {
         self.raw_font("cmr10", size)
             .or_else(|| self.raw_font("cmr10", Scaled::pt(10).0))
             .unwrap_or(FontId(0))
+    }
+
+    /// microtype's protrusion codes and expansion limits for a text font (SPEC §6.2).
+    fn apply_mt(&mut self, id: FontId, enc: &str, fam: &str, series: &str, shape: &str, ex: bool) {
+        let Some(o) = self.mt_opts else { return };
+        if !self.mt_done.insert(id) {
+            return;
+        }
+        let font = self.fonts.get_mut(id);
+        self.mt_cfg
+            .apply(self.resolver, o, font, enc, fam, series, shape, ex);
     }
 
     /// The TS1 (textcomp) font matching the current font.
@@ -849,26 +913,12 @@ impl<'a> Engine<'a> {
     }
 
     fn language_number(&mut self, name: &str) -> u8 {
-        let canonical = match name {
-            "english" | "american" | "USenglish" | "british" | "UKenglish" | "" => "english",
-            "ngerman" | "german" | "naustrian" | "austrian" => "ngerman",
-            "french" | "francais" => "french",
-            "italian" => "italian",
-            "spanish" => "spanish",
-            other => other,
-        };
+        let canonical = Language::key(name);
         if let Some(&n) = self.langs.get(canonical) {
             return n;
         }
         let n = self.langs.len() as u8;
-        let file = match canonical {
-            "english" => "hyphen.tex",
-            "ngerman" => "hyph-de-1996.tex",
-            "french" => "hyph-fr.tex",
-            "italian" => "hyph-it.tex",
-            "spanish" => "hyph-es.tex",
-            _ => "hyphen.tex",
-        };
+        let file = Language::from_babel(name).patterns();
         match Patterns::load(self.resolver, file) {
             Ok(p) => self.hyph.add_language(n, p),
             Err(_) => {
@@ -883,11 +933,7 @@ impl<'a> Engine<'a> {
     }
 
     pub(crate) fn hyphen_mins(&self) -> (u8, u8) {
-        match self.st().lang_name.as_str() {
-            "ngerman" | "german" => (2, 2),
-            "french" => (2, 3),
-            _ => (2, 3),
-        }
+        Language::from_babel(&self.st().lang_name).hyphen_mins()
     }
 
     fn push_language_whatsit(&mut self, lang: u8) {
@@ -1152,15 +1198,43 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Registers `m` in the marker table.
+    pub(crate) fn marker_id(&mut self, m: PageMarker) -> folio_layout::MarkerId {
+        let id = folio_layout::MarkerId(u32::try_from(self.markers.len()).unwrap_or(u32::MAX));
+        self.markers.push(m);
+        id
+    }
+
+    /// A `Whatsit::Marker` for `m`.
+    pub(crate) fn marker(&mut self, m: PageMarker) -> LNode {
+        let id = self.marker_id(m);
+        LNode::Whatsit(Box::new(Whatsit::Marker(id)))
+    }
+
+    /// The marker `n` stands for, if it is one of this engine's markers.
+    pub(crate) fn marker_of(&self, n: &LNode) -> Option<&PageMarker> {
+        match n {
+            LNode::Whatsit(w) => match &**w {
+                Whatsit::Marker(id) => self.markers.get(id.0 as usize),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Records the page of an anchor (§7).
     pub(crate) fn anchor(&mut self, name: &str) {
         let w = LNode::Whatsit(Box::new(Whatsit::Dest {
-            name: format!("\u{1}{name}"),
+            name: name.to_string(),
         }));
         if let Some(p) = self.cur_par() {
             p.items.push(HItem::Node(w));
         } else {
             self.vpush(w);
+            // LaTeX's \@esphack in vertical mode: \if@nobreak\nobreak (after a heading)
+            if self.ctx.last().is_some_and(|c| c.nobreak) {
+                self.vpush(LNode::Penalty(10_000));
+            }
         }
     }
 

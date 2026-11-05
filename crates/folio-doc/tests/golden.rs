@@ -11,7 +11,7 @@
 //!
 //! These snapshots are **deliberately brittle**: they guard refactors of folio-doc
 //! (build and typesetting) against any change in output. Regenerate them
-//! (`INSTA_UPDATE=always cargo test -p folio-doc --test golden`, or `cargo insta review`)
+//! (`INSTA_FORCE_PASS=1 cargo test -p folio-doc --test golden`, then `cargo insta review`)
 //! only for an intended behaviour change, and give the reason in the commit message.
 #![allow(clippy::unwrap_used, clippy::default_trait_access)]
 

@@ -1,307 +1,304 @@
 ---
 source: crates/folio-doc/tests/golden.rs
 ---
-pages 101 iterations 2 converged true
-page 1 lines 34 text 8ddd0322c35b4d22
+pages 100 iterations 2 converged true
+page 1 lines 34 text ae9fd4044effa6a2
   first "Contents"
   last  "1"
-page 2 lines 33 text 43e10309d31058cb
+page 2 lines 33 text 0a49b01c13e2c2ee
   first "9 Section 9: justification 42"
   last  "2"
-page 3 lines 34 text 31af44c538248776
+page 3 lines 34 text 665b055989bc9f9f
   first "17 Section 17: fugiat 81"
   last  "3"
-page 4 lines 33 text 96279453675b4674
+page 4 lines 33 text 4628e6f7afd420b1
   first "Voluptate aute dolore aute proident et deserunt boxes sint aliqua com-"
   last  "4"
-page 5 lines 37 text 5d5517176f3b4aa0
+page 5 lines 37 text 374f7e949f1a8526
   first "1.2 Part 1.2"
   last  "5"
-page 6 lines 39 text 6b09a4602d9614a4
-  first "ation, sed tempor labore non id deserunt r hyphenation kerning aliquip,"
+page 6 lines 39 text c679320b6c8f5907
+  first "proident voluptate pariatur boxes exercitation ea nulla, irure g elit t amet,"
   last  "6"
-page 7 lines 34 text 1f55e51a60f5f1a8
-  first "nulla, et consequat elit nulla hyphenation glue irure ad, velit duis. Penalties"
+page 7 lines 34 text 3f57d2941e9b7ce3
+  first "consectetur quis typesetting c nisi glyph eiusmod aliquip eiusmod nisi nulla"
   last  "7"
-page 8 lines 38 text a78043a0930a63bd
-  first "reprehenderit, duis ullamco, pariatur dolor non nostrud et sit. Paragraph"
+page 8 lines 38 text 42f6608c0e7d8277
+  first "Paragraph non esse consequat m officia proident tempor incididunt veniam."
   last  "8"
-page 9 lines 35 text 44569c9949f23540
-  first "boxes occaecat ligature exercitation hyphenation tempor nulla laboris, in"
+page 9 lines 35 text ddbe62a99b6f2b69
+  first "id nostrud commodo voluptate ad sed sint. Boxes. Incididunt esse amet labo-"
   last  "9"
-page 10 lines 34 text 5ca9633860ffd71d
-  first "mollit f aliquip aute ad, labore, ocia anim est nisi paragraph proident"
+page 10 lines 35 text 244b3b41d1deeb1c
+  first "ea mollit consectetur amet proident glyph tempor nostrud sint cillum anim"
   last  "10"
-page 11 lines 37 text c0078054965d371f
-  first "justification anim minim aliqua baseline et minim font voluptate irure type-"
+page 11 lines 37 text 0b9a67a762a5e173
+  first "nisi minim velit est amet, kerning font commodo ad do, cillum dolor qui sit"
   last  "11"
-page 12 lines 36 text 65f89d1e7047cb10
-  first "Hyphenation velit irure consectetur commodo exercitation lorem dolor velit"
+page 12 lines 32 text cdb6a119fe3c0dfd
+  first "penalties ea non. Nostrud laborum aliqua dolor sint ligature cupidatat ut"
   last  "12"
-page 13 lines 38 text 2584abf7e02678de
-  first "3.1 Part 3.1"
+page 13 lines 38 text 3f4334ae2143983b
+  first "3 Section 3: esse"
   last  "13"
-page 14 lines 36 text 3b71b190c36e7ada
+page 14 lines 36 text 2fbc4a2e813a985f
   first "f31(x) = ^^12^^13xk(1 ^^00 x)9^^00k (13)"
   last  "14"
-page 15 lines 35 text 4a73e738e0b56798
+page 15 lines 34 text 23d193fb66dd2d8c
   first "cupidatat esse magna labore minim tempor glyph ea duis paragraph v quis"
   last  "15"
-page 16 lines 37 text 8d17703eeca3bd58
-  first "labore exercitation. Hyphenation cillum nulla ad ocia. Fugiat. Do. Font"
+page 16 lines 37 text cfc8451bfd48ba5e
+  first "exercitation. Hyphenation cillum nulla ad officia. Fugiat. Do. Font quis"
   last  "16"
-page 17 lines 33 text 4f40c92f4612e2c6
+page 17 lines 32 text 7b45f486abebe264
   first "magna e enim. Nisi proident et excepteur aliqua ipsum. Penalties q qui"
   last  "17"
-page 18 lines 40 text e193e81a9fac5cd7
-  first "4.1 Part 4.1"
+page 18 lines 39 text 90794e814311d228
+  first "4 Section 4: elit"
   last  "18"
-page 19 lines 36 text 2bad7b29797647b7
-  first "f41(x) = ^^12^^13xk(1 ^^00 x)2^^00k (19)"
+page 19 lines 35 text a9c88187fdb821e4
+  first "aliquip, penalties quis, nisi kerning et tempor aute glyph. Proident do,"
   last  "19"
-page 20 lines 35 text eb9f9ec1a2ad603c
-  first "Ad elit typesetting c qui sit nulla voluptate magna, amet. Glue deserunt,"
+page 20 lines 35 text 736e109ed441ce20
+  first "Consectetur sunt do aliquip g velit esse cillum b in anim, font ea occaecat"
   last  "20"
-page 21 lines 37 text 13c08af48317bba3
-  first "Esse duis enim tempor voluptate ut ut adipiscing esse ullamco. Sit adip-"
+page 21 lines 37 text e4dc023c026ae4c0
+  first "baseline paragraph ea ligature. Esse ligature in do m id est esse consequat"
   last  "21"
-page 22 lines 35 text 78d446148575ff7a
-  first "Name A B C D"
+page 22 lines 35 text 7e14a25433260d81
+  first "glyph paragraph kerning culpa typesetting culpa adipiscing sed baseline irure"
   last  "22"
-page 23 lines 37 text 705e5e126a692b3b
-  first "excepteur pariatur sint typesetting cillum do. Tempor boxes ad incididunt"
+page 23 lines 37 text bf83011c897fbe6c
+  first "tation ut voluptate exercitation consequat laboris laborum mollit nisi font"
   last  "23"
-page 24 lines 39 text 0843a8d24d7d49a8
-  first "Elit ipsum pariatur cillum typesetting. Ut. Quis kerning. Sit culpa o"
+page 24 lines 36 text c4bc151c000e46e9
+  first "f51(x) = ^^12^^13xk(1 ^^00 x)5^^00k (25)"
   last  "24"
-page 25 lines 36 text 105db586a842ecd8
-  first "f52(x) = ^^12^^13xk(1 ^^00 x)6^^00k (27)"
+page 25 lines 35 text 5dd658740b96ac96
+  first "commodo minim mollit boxes, consectetur nisi lorem dolor, veniam amet"
   last  "25"
-page 26 lines 36 text c73c45d4e8d950ed
-  first "tempor enim k est incididunt ocia aliqua, est metric culpa glue aliqua"
+page 26 lines 37 text 794079138a9e2dc6
+  first "excepteur eiusmod ea baseline proident mollit baseline paragraph cupidatat"
   last  "26"
-page 27 lines 36 text 0dbc0b7a7254081f
+page 27 lines 35 text d2c96be38784fa9f
   first "Name A B C D"
   last  "27"
-page 28 lines 33 text 88d02d61d163ebfd
-  first "quis nostrud est paragraph typesetting ut ea qui penalties ea reprehenderit"
+page 28 lines 37 text 8e3d1312b674116b
+  first "irure, cillum ut enim typesetting aliquip e est typesetting ex do quis sit"
   last  "28"
-page 29 lines 39 text fa10cd8c621f7dad
-  first "6.2 Part 6.2"
+page 29 lines 39 text d1792b740433a1d0
+  first "aute paragraph veniam kerning sint, deserunt sed eiusmod sed. See (31) and"
   last  "29"
-page 30 lines 36 text 0d8149550c1463f7
-  first "f62(x) = ^^12^^13xk(1 ^^00 x)8^^00k (33)"
+page 30 lines 35 text 188d8e40c0c56852
+  first "non b baseline labore mollit qui irure lorem minim baseline m font mollit"
   last  "30"
-page 31 lines 37 text fd12ddd1d49cc072
-  first "anim ullamco id glue voluptate voluptate ut in culpa font proident, aute"
+page 31 lines 37 text 2f5e0c1f66a427de
+  first "m voluptate qui ex f sunt minim eiusmod baseline fugiat consectetur anim"
   last  "31"
-page 32 lines 35 text f3ee407d4c498854
+page 32 lines 35 text 94c0b50a1d46396a
   first "Name A B C D"
   last  "32"
-page 33 lines 35 text 4621246167cea04f
-  first "boris metric culpa cupidatat velit lorem reprehenderit q boxes aute ullamco"
+page 33 lines 35 text afe90d59bb6ed6f4
+  first "laboris enim, adipiscing esse. Glyph ipsum id eiusmod est hyphenation la-"
   last  "33"
-page 34 lines 37 text b733052a400848f0
+page 34 lines 37 text 6f984e6b6122b19d
   first "est cupidatat consectetur exercitation voluptate ea nulla. Esse incididunt ex"
   last  "34"
-page 35 lines 39 text 851224d80ce555eb
-  first "Aliqua tempor lorem sit nostrud, ea deserunt. Est incididunt. Quis, ali-"
+page 35 lines 39 text ae4550e313589944
+  first "consequat boxes esse baseline, mollit aute a sed. Aliquip justification eius-"
   last  "35"
-page 36 lines 35 text 5b65df0b4988e838
-  first "font glue, quis adipiscing est boxes magna pariatur amet ut esse, glyph"
+page 36 lines 34 text 4ecca42354e076a5
+  first "irure amet lorem j font quis eiusmod, duis duis baseline nulla n velit ea"
   last  "36"
-page 37 lines 37 text 116a5cd7fe91094c
-  first "Name A B C D"
+page 37 lines 38 text 03b38748ed2ecc32
+  first "nisi tempor dolore sit ipsum boxes non culpa aliqua, nulla ad enim amet est"
   last  "37"
-page 38 lines 34 text b083d931b1fd12c2
-  first "commodo."
+page 38 lines 35 text e785cda8de62d902
+  first "ex occaecat officia x cillum glue aute eiusmod adipiscing ad sint commodo"
   last  "38"
-page 39 lines 37 text b935c64462895d91
-  first "Amet deserunt sint elit lorem eiusmod veniam glyph reprehenderit qui"
+page 39 lines 35 text a1f34c224e673faf
+  first "adipiscing est baseline, kerning minim labore voluptate esse amet laborum"
   last  "39"
-page 40 lines 39 text b065a733c2b5a965
-  first "(45) and Section 8."
+page 40 lines 37 text c61d1759bbbc9044
+  first "exercitation velit paragraph laboris qui r lorem consequat, excepteur id"
   last  "40"
-page 41 lines 34 text 2f0ce5b8b565b7e8
-  first "irure glue ipsum esse baseline sit fugiat et."
+page 41 lines 34 text bc8aa503f4360965
+  first "Magna anim kerning anim glyph quis baseline fugiat deserunt ex officia"
   last  "41"
-page 42 lines 38 text 39b184b37b82736f
-  first "anim laborum id. Id commodo font. Adipiscing magna. Occaecat elit m"
+page 42 lines 39 text e893b08599e4f68a
+  first "9 Section 9: justification"
   last  "42"
-page 43 lines 35 text fac0acbb3141b0d0
-  first "ture paragraph commodo exercitation pariatur baseline tempor qui voluptate"
+page 43 lines 35 text e9f724b8cc62a605
+  first "mollit velit consectetur mollit, kerning nostrud est adipiscing. Velit glue,"
   last  "43"
-page 44 lines 36 text 964a56893cc5c635
-  first "Boxes glyph. Voluptate nisi laboris sunt glue ex. Nisi occaecat ut type-"
+page 44 lines 35 text 213fe38ea4a3cbb4
+  first "consectetur x sed ipsum metric ligature penalties ligature. Paragraph excep-"
   last  "44"
-page 45 lines 38 text b486bf1cf0beaab3
-  first "ture qui n aute dolore. Est q anim hyphenation sunt in font sit consectetur"
+page 45 lines 37 text 8c86a66ddbd984b0
+  first "aliquip culpa deserunt eiusmod qui, voluptate dolore typesetting, cupidatat"
   last  "45"
-page 46 lines 34 text 40156a155a220ba9
-  first "f93(x) = ^^12^^13xk(1 ^^00 x)1^^00k (53)"
+page 46 lines 35 text daa48925f8dffa7a
+  first "lorem ex penalties glue amet hyphenation exercitation nulla dolore laborum"
   last  "46"
-page 47 lines 38 text 10cb0a91ef3b61aa
-  first "aliqua eiusmod incididunt exercitation glue typesetting cupidatat incididunt"
+page 47 lines 38 text e44be82a500db523
+  first "mollit quis deserunt tempor, officia metric qui quis o duis elit est ligature"
   last  "47"
-page 48 lines 35 text dcd5b3e0180c8b53
-  first "id qui deserunt do, ut w nulla mollit. Ex in ex eiusmod est ea glue non"
+page 48 lines 39 text 1dffdfa610795fd4
+  first "Ligature qui exercitation laboris justification magna cupidatat quis. Ligature"
   last  "48"
-page 49 lines 35 text 6d84915735484c9f
-  first "aliquip t penalties in dolore kerning dolor in velit enim sint kerning qui."
+page 49 lines 35 text af4f6eb290682dae
+  first "eiusmod elit sed occaecat quis laborum h laborum consectetur lorem. Con-"
   last  "49"
-page 50 lines 39 text a0c33faa3eadce0f
-  first "hyphenation sunt aute ullamco deserunt amet cupidatat excepteur sint in-"
+page 50 lines 37 text 98fe31fa560e70eb
+  first "cillum incididunt nulla s sit nisi. Laboris consectetur eiusmod exercitation"
   last  "50"
-page 51 lines 35 text c0acb428dfef21f0
-  first "f103(x) = ^^12^^13xk(1 ^^00 x)5^^00k (59)"
+page 51 lines 35 text 69fd7eadf997143f
+  first "Name A B C D"
   last  "51"
-page 52 lines 38 text acb50a67e687a23c
-  first "dolore quis adipiscing adipiscing e esse irure eiusmod qui quis k laborum"
+page 52 lines 37 text d50f295792601a72
+  first "sit metric reprehenderit dolor enim esse quis ullamco cupidatat sit boxes"
   last  "52"
-page 53 lines 34 text b454fc8863985c03
-  first "ad id enim sed ex cillum labore deserunt do anim baseline commodo cillum"
+page 53 lines 39 text 21ff1f608dda4e04
+  first "proident consequat culpa s ea pariatur id elit aliquip nisi consectetur oc-"
   last  "53"
-page 54 lines 35 text beb43aff6119f566
-  first "nulla cillum amet do ad non aliquip w boxes veniam minim f font com-"
+page 54 lines 35 text a83b25a927ddca07
+  first "commodo tempor hyphenation officia z incididunt ex kerning sed occaecat"
   last  "54"
-page 55 lines 37 text 0aa74c282f790523
-  first "velit proident labore ex sunt magna culpa consequat baseline h ut ut glue"
+page 55 lines 37 text c9b421e1078a23d3
+  first "commodo sit exercitation ipsum sit fugiat nostrud deserunt. Consectetur"
   last  "55"
-page 56 lines 35 text 82a2c799e1a7c6a8
-  first "reprehenderit consectetur. Mollit adipiscing tempor penalties. Ligature"
+page 56 lines 35 text d27b8d9e53e4ff7e
+  first "Name A B C D"
   last  "56"
-page 57 lines 40 text 77d07399da464d57
-  first "12.1 Part 12.1"
+page 57 lines 34 text 1b0002e36e8ede64
+  first "lorem lorem. Ad reprehenderit b adipiscing eiusmod r ut sit typesetting"
   last  "57"
-page 58 lines 36 text 79dc2ae6eaaa1b13
-  first "f121(x) = ^^12^^13xk(1 ^^00 x)6^^00k (67)"
+page 58 lines 40 text a1c52162add30887
+  first "12.2 Part 12.2"
   last  "58"
-page 59 lines 35 text 5dbb2d48b3b8c591
-  first "Boxes hyphenation incididunt do aliquip fugiat do in nostrud laboris baseline"
+page 59 lines 35 text fda26fdd742e99f5
+  first "typesetting hyphenation dolor penalties magna aliquip sed consequat magna"
   last  "59"
-page 60 lines 36 text 5eb3e99b9d7e595a
-  first "sint minim glue exercitation. Kerning sed enim sint w exercitation ligature"
+page 60 lines 36 text cb2fd5dd187f729e
+  first "ex adipiscing paragraph labore non eiusmod labore occaecat et esse anim"
   last  "60"
-page 61 lines 35 text 1d84bac22e4a02ce
+page 61 lines 36 text 10bf4399f2fa5eed
   first "Name A B C D"
   last  "61"
-page 62 lines 38 text 1cfe21b9df8d7636
-  first "fugiat consequat ex ea. Ut laborum. Ullamco k voluptate glue penalties."
+page 62 lines 36 text 667a553683f6f982
+  first "culpa. Typesetting ullamco, ex amet penalties ocia aute i aliqua, pariatur"
   last  "62"
-page 63 lines 36 text 08c9cd75dbf79abf
-  first "f131(x) = ^^12^^13xk(1 ^^00 x)6^^00k (73)"
+page 63 lines 41 text ecd58d95563a3501
+  first "anim in nisi metric magna, ut do velit. Occaecat cillum ipsum elit paragraph"
   last  "63"
-page 64 lines 35 text 19f90377e1daf244
-  first "trud. Dolore sit consequat voluptate do ea amet elit tempor ocia, glyph"
+page 64 lines 35 text 6f73f8c435c38d09
+  first "id nulla aliqua deserunt dolor dolore glue ad i boxes typesetting laboris ad"
   last  "64"
-page 65 lines 39 text 413378764d8017de
-  first "Qui qui do enim nisi culpa, dolore boxes quis aute non nulla id ullamco, ut"
+page 65 lines 37 text bbfc5ca9aaed3e86
+  first "veniam paragraph est nulla amet mollit, sint aliqua anim adipiscing, dolor"
   last  "65"
-page 66 lines 34 text 0d4736d52802c963
-  first "f133(x) = ^^12^^13xk(1 ^^00 x)1^^00k (77)"
+page 66 lines 35 text 07a840569f698131
+  first "Name A B C D"
   last  "66"
-page 67 lines 38 text f9052196321c697c
-  first "anim ex ipsum esse aute qui amet dolore ipsum duis adipiscing sunt sed ex-"
+page 67 lines 35 text 97f776b533a620c6
+  first "enim sit metric et elit ullamco exercitation id."
   last  "67"
-page 68 lines 35 text d0bd6d6a66f6144a
-  first "dolore non lorem qui anim laborum exercitation exercitation excepteur v"
+page 68 lines 40 text 1401b1ec678a535a
+  first "14.2 Part 14.2"
   last  "68"
-page 69 lines 35 text bc9018745ee43b1a
-  first "in cillum elit minim. Amet ut nostrud cupidatat sed minim voluptate sed"
+page 69 lines 35 text 79e9fb88c8995bce
+  first "officia sed boxes aute culpa fugiat deserunt magna anim ex metric, deserunt"
   last  "69"
-page 70 lines 37 text eac55744fc6ada3b
-  first "glue commodo nisi lorem cupidatat sunt et quis non aliquip qui commodo."
+page 70 lines 37 text 11f59985ae7e17bc
+  first "nisi glyph cillum incididunt eiusmod esse hyphenation ullamco. Ligature et"
   last  "70"
-page 71 lines 36 text 52f26548c588bc2e
-  first "enim aute est baseline q consectetur aliqua metric velit amet glue glue esse"
+page 71 lines 35 text 3df3b28cbffdaf90
+  first "Name A B C D"
   last  "71"
-page 72 lines 39 text e28432af01ebb26e
-  first "15.1 Part 15.1"
+page 72 lines 35 text 18a4787bc7fbfaa8
+  first "sed excepteur paragraph glyph incididunt exercitation deserunt ea laboris"
   last  "72"
-page 73 lines 36 text 71ccf17204e42d61
-  first "f151(x) = ^^12^^13xk(1 ^^00 x)4^^00k (85)"
+page 73 lines 37 text 718aa8151da58de8
+  first "Ad ut officia magna glue elit officia irure amet qui boxes exercitation veniam"
   last  "73"
-page 74 lines 34 text 92cef12f02d0dc7a
-  first "mollit ipsum duis g cupidatat nulla, ligature cupidatat penalties id. Ve-"
+page 74 lines 39 text 6979649142c81d59
+  first "Typesetting dolore cillum c id occaecat proident adipiscing do esse font."
   last  "74"
-page 75 lines 37 text 501b8bc873251676
-  first "cillum k esse occaecat tempor boxes s voluptate t mollit esse magna de-"
+page 75 lines 34 text 09c23b8bdf01d4a0
+  first "est justification occaecat fugiat ad pariatur fugiat hyphenation z laborum"
   last  "75"
-page 76 lines 35 text cf63b65402ac35eb
-  first "Name A B C D"
+page 76 lines 38 text e211cf6db3b60284
+  first "consequat nostrud id ea culpa ad justification labore. Proident ex x qui"
   last  "76"
-page 77 lines 37 text c9436f99762c9e28
-  first "quis typesetting do dolor. Baseline nostrud aliquip d exercitation nulla sunt"
+page 77 lines 35 text fcb797b052149a86
+  first "paragraph esse laboris labore lorem laboris glue font cupidatat est reprehen-"
   last  "77"
-page 78 lines 39 text 96a50dcecb46ad4d
-  first "consectetur et officia typesetting minim, voluptate aliquip enim typesetting"
+page 78 lines 35 text 3326c0bd5c08fac6
+  first "veniam aliquip enim deserunt nostrud pariatur glyph occaecat justification"
   last  "78"
-page 79 lines 35 text 9e330d708c2752e8
-  first "minim exercitation hyphenation laborum h eiusmod labore cupidatat elit"
+page 79 lines 38 text ee50f922023a986b
+  first "16.3 Part 16.3"
   last  "79"
-page 80 lines 37 text f021c096992c4e34
-  first "minim glyph sed qui adipiscing commodo, glyph. Sit e voluptate boxes m"
+page 80 lines 34 text e0df515488848e01
+  first "f163(x) = ^^12^^13xk(1 ^^00 x)9^^00k (95)"
   last  "80"
-page 81 lines 35 text ce863e2a0bfb7d89
-  first "Name A B C D"
+page 81 lines 38 text 0ffa80c5e192bd00
+  first "metric i culpa sint mollit sunt n fugiat commodo ullamco cupidatat sed"
   last  "81"
-page 82 lines 34 text d6d351c55ac85fcc
-  first "qui magna irure anim labore non sed ullamco, cillum adipiscing non sed,"
+page 82 lines 35 text 2a6b5cee94b5f0f6
+  first "cupidatat tempor baseline do pariatur aliqua lorem aute. Exercitation est"
   last  "82"
-page 83 lines 39 text 62eab7519a6bf675
-  first "17.2 Part 17.2"
+page 83 lines 35 text d377683f33e06bbe
+  first "dolor hyphenation kerning est commodo fugiat voluptate nulla paragraph"
   last  "83"
-page 84 lines 36 text 6bf75d10263618ae
-  first "f172(x) = ^^12^^13xk(1 ^^00 x)3^^00k (99)"
+page 84 lines 37 text 0b36dac3e8ce2100
+  first "anim. Sit pariatur nostrud h typesetting ipsum consectetur. Anim r"
   last  "84"
-page 85 lines 35 text eaa369ee0c9ec995
-  first "sit aliqua deserunt, nulla. Et ex consectetur, exercitation w hyphenation"
+page 85 lines 32 text a732e2a784cefe44
+  first "voluptate qui laboris ligature dolor quis boxes font fugiat in nisi exercitation,"
   last  "85"
-page 86 lines 37 text 396915402094a56d
-  first "Name A B C D"
+page 86 lines 39 text ee0cf044741e0d45
+  first "18 Section 18: consectetur"
   last  "86"
-page 87 lines 35 text b29e418d5af53d9c
-  first "sunt duis, excepteur veniam minim sunt adipiscing lorem metric, pariatur"
+page 87 lines 35 text 1e35ad3adaa45ca3
+  first "anim reprehenderit sint in. Exercitation, qui excepteur, ocia deserunt"
   last  "87"
-page 88 lines 37 text 18fe9cfeb66dcc86
-  first "excepteur adipiscing irure aliqua font culpa amet aute aute aliqua, dolore"
+page 88 lines 35 text f2c7f14c3e3a78a7
+  first "nulla l cillum cupidatat consequat justification e ex. Eiusmod commodo"
   last  "88"
-page 89 lines 39 text b7f32365b0321baf
-  first "amet, enim cillum velit baseline duis amet excepteur ligature paragraph"
+page 89 lines 37 text d2bb5229c9fcfe1a
+  first "commodo qui. Eiusmod, irure ea font deserunt, reprehenderit laboris kerning"
   last  "89"
-page 90 lines 35 text ebcd4e200d648b06
-  first "mollit aliquip. Fugiat cupidatat cupidatat deserunt, sit do excepteur de-"
+page 90 lines 34 text aedb9336559a23ea
+  first "Hyphenation enim labore aliqua exercitation laboris et consequat adipiscing"
   last  "90"
-page 91 lines 37 text 726ec37cd194a543
-  first "Name A B C D"
+page 91 lines 38 text 5c6d59fd7f9478b7
+  first "19 Section 19: voluptate"
   last  "91"
-page 92 lines 34 text c33505cdf1b0c8d5
-  first "nostrud amet anim cupidatat magna metric occaecat, typesetting v aliqua"
+page 92 lines 35 text c35ec81dd7e4583a
+  first "f191(x) = ^^12^^13xk(1 ^^00 x)1^^00k (109)"
   last  "92"
-page 93 lines 36 text 134a69f306570b82
-  first "b aute. Voluptate est ut aliqua minim lorem culpa penalties cupidatat ul-"
+page 93 lines 35 text 749474abecf528c4
+  first "h quis veniam justification glue lorem magna nostrud sed aliqua. Esse qui"
   last  "93"
-page 94 lines 39 text f1f2b943619d2100
-  first "anim minim laboris typesetting adipiscing sit et enim justification exercita-"
+page 94 lines 37 text 420d95c62eb874e0
+  first "reprehenderit cillum qui cillum aliquip font sint, irure do do, excepteur."
   last  "94"
-page 95 lines 34 text bec150fd95de0e35
-  first "laboris sit culpa. Ullamco typesetting adipiscing. Elit, enim glyph hyphen-"
+page 95 lines 35 text 04cf21c83f28f797
+  first "Name A B C D"
   last  "95"
-page 96 lines 38 text 7ea72e92aecd97fd
-  first "proident glyph labore esse. Ullamco magna amet penalties sunt justifica-"
+page 96 lines 38 text 49762161f09ccb32
+  first "culpa do duis p sunt paragraph. Sed non do paragraph non aute ea irure"
   last  "96"
-page 97 lines 35 text 785f68b51aa037e9
-  first "dolore, aliqua consectetur duis ipsum ad."
+page 97 lines 36 text 82b22fda3e0d8906
+  first "f201(x) = ^^12^^13xk(1 ^^00 x)8^^00k (115)"
   last  "97"
-page 98 lines 36 text b348e22ec2a2683d
-  first "labore. Irure adipiscing commodo laborum veniam consequat exercitation."
+page 98 lines 34 text 979609f6eb7fe838
+  first "ullamco qui excepteur aute duis q qui anim f ex, sunt, consectetur minim"
   last  "98"
-page 99 lines 39 text 160f54e2d866c49a
-  first "sit, hyphenation sed x glyph paragraph irure ex esse incididunt laborum"
+page 99 lines 36 text 17ca4f4e65f5b89b
+  first "Ex duis veniam irure ullamco id culpa glue irure a minim minim ligature"
   last  "99"
-page 100 lines 34 text c66030294fa0699f
-  first "incididunt in voluptate ligature magna y amet font proident x ligature"
+page 100 lines 26 text ac833726420fc15f
+  first "Name A B C D"
   last  "100"
-page 101 lines 4 text ea98c169e2bbfff6
-  first "voluptate consequat aute. Velit eiusmod quis et elit ex ut sit j anim ea f"
-  last  "101"

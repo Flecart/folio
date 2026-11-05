@@ -1,0 +1,16 @@
+% Common-paper test document (tests/dist, ADR-0010): the PSNFSS Times/Helvetica/Courier
+% families (URW base35), mathptmx, pifont dingbats.
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{courier}
+\usepackage{pifont}
+\usepackage{amsmath}
+\begin{document}
+\section{Times}
+Times roman text with \textbf{bold}, \textit{italic}, \textbf{\textit{bold italic}},
+\textsc{small caps}, \textsf{Helvetica sans}, \textsf{\textbf{bold Helvetica}} and
+\texttt{Courier typewriter}. Accents: café, Straße.
+Dingbats: \ding{51} \ding{55} \ding{43}. Math: $a^2+b^2=c^2$, $\sum_{i=1}^n x_i$.
+\end{document}

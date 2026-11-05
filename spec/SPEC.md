@@ -331,9 +331,16 @@ syntax is recognised by the expander for LaTeX's dimen and skip parameters (`\pa
 `\reg [=] <glue>` is `\setlength`, `\advance\reg [by] <glue>` is `\addtolength`, where
 `<glue>` is read from the following text as TeX does (`9.0 true in`, `4pt plus 1pt minus
 2pt`, `0.5\textwidth`, `\leftmarginii`). `\vskip <glue>`/`\hskip <glue>` are `\vspace`/
-`\hspace` (`\vskip` preceded by `\par`: in horizontal mode it ends the paragraph, TeX
-§1094), and `\hrule [height h] [width w]` a rule of the line width (0.4pt high by
-default) in its own paragraph. A register not followed by a glue is left as it is.
+`\hspace`, except that `\vskip` is preceded by `\par` (in horizontal mode it ends the
+paragraph, TeX §1094) and is a plain skip: LaTeX's `\vspace` adds `\vskip\z@skip` after
+its skip so that a following `\addvspace` adds to it, `\vskip` does not, so
+`\addvspace` (the larger of the two) replaces it. `\hrule [height h] [width w]` is a
+rule of the line width (0.4pt high by default) in its own paragraph. The integer
+paragraph parameters `\tolerance`, `\pretolerance`, `\looseness`, `\hyphenpenalty`,
+`\exhyphenpenalty`, `\clubpenalty`, `\widowpenalty`, `\brokenpenalty`, `\linepenalty` and
+`\interlinepenalty` assigned with `\name[=]n` are read by the line breaker (§6.2); in the
+preamble (and so in executed packages) such assignments, like `\sloppy`, are the
+document's defaults. A register not followed by a glue is left as it is.
 
 ---
 
@@ -394,7 +401,9 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
 Counters are evaluated by the document builder in source order; their values never
 depend on layout, so every number is final before layout (only page numbers are left to
 §7). `\stepcounter` resets all descendants. A `\renewcommand\thex{..}` body is read as a
-template of literal text, `\arabic{c}`-style formats and `\thec` references. The classes
+template of literal text, `\arabic{c}`-style formats and `\thec` references; like any
+definition it is local to the enclosing `{..}` or `\begingroup..\endgroup` (values set
+by `\setcounter`/`\stepcounter` are global). The classes
 add LaTeX's counters (`report`/`book`: sections, figures, tables and equations within
 chapters; `footnote` reset per chapter but printed arabic). Theorems from `\newtheorem`
 (shared and `within` counters), enumerate items (enumitem `label=` templates with
@@ -439,7 +448,11 @@ Normative details (implemented by `folio-math`):
   `\vcenter`: column widths are the widest entries, LaTeX's `\@arstrut` (scaled by
   `\arraystretch`; 1.2 for `cases`) or amsmath's `\strut@` sets minimum row sizes,
   interline glue follows each environment's `\baselineskip`/`\lineskip` settings
-  (`\openup\jot` for the amsmath ones).
+  (`\openup\jot` for the amsmath ones). In `array`, a `|` in the preamble is array.sty's
+  `\vline` (a rule of `\arrayrulewidth` and the row's height and depth, `\doublerulesep`
+  between adjacent ones) and `\hline` at the start of a row is `\noalign{\hrule height
+  \arrayrulewidth}` across the array (`\doublerulesep` between adjacent ones; no
+  interline glue after it); a final row holding only `\hline`s is not a row.
 - Displays follow TeX's `after_math` (§1199–§1206): centering, the equation number on
   the same line or (if the formula is too wide, after squeezing its shrink) on its own
   line, `\abovedisplayskip`/`\belowdisplayskip` or the short skips by
@@ -553,7 +566,12 @@ Details (P3):
     `\hrule height h`, `\vskip`, `\centering`, `tabular` (a `\\` that an argument brings
     into a cell ends the row) and `\@float{type}[pos]..\end@float` (a float of that type;
     unknown types such as `noticebox` are figures without a caption);
-  - `\renewenvironment{figure|table}` around `\@float` keeps the native float;
+  - `\def\@listii{..}`..`\@listvi` (and `\@listi`): their `\topsep`, `\parsep`, `\itemsep`
+    and `\partopsep` assignments (`\itemsep \parsep` copies) are the parameters of lists at
+    that depth, over the enclosing depth's values;
+  - `\renewenvironment{figure|table}` around `\@float` keeps the native float; the begin
+    code before `\@float` (`\setlength{\abovecaptionskip}..`) runs at the start of every
+    such float's body;
   - `\AtBeginDocument{code}`/`\AtEndDocument{code}` (and `\AtEndPreamble`): the code is
     expanded at the start (end) of the `document` environment; inside the document it runs
     at once.
@@ -692,8 +710,8 @@ results are deterministic across platforms. Normative details:
 
 **§6.2 Line breaking.** Knuth–Plass total-fit, with TeX's badness, demerits, `\tolerance`,
 `\pretolerance`, `\emergencystretch`, looseness, and Liang hyphenation using the TeX
-pattern files for the active babel language. microtype-style protrusion and
-expansion are a phase-2 feature (§9.1). Normative details:
+pattern files for the active babel language, and pdfTeX's character protrusion and font
+expansion when the `microtype` package is loaded (below). Normative details:
 - The algorithm is TeX §813–§890: up to three passes (pretolerance without
   hyphenation; tolerance with hyphenation; then `\emergencystretch` added to the
   background stretch), legal breakpoints at glue after a non-discardable, at explicit
@@ -725,6 +743,37 @@ expansion are a phase-2 feature (§9.1). Normative details:
   per TeX §679 (`\baselineskip`, or `\lineskip` below `\lineskiplimit`).
 - Validation (ADR-0001): on the P2 demo corpus (198 paragraphs, `article` 10pt, cmr10,
   hsize 345/200/150/100pt) the breaks are identical to pdflatex's in 100% of paragraphs.
+- **microtype** (`\usepackage{microtype}` with pdfTeX defaults: `protrusion` and
+  `expansion` on, `stretch = shrink = 20`, `step = 1`, all characters expanded alike;
+  the options `protrusion=false`, `expansion=false`, `draft`, `stretch`, `shrink`, `step`
+  are read; `\microtypesetup` is not) sets `\pdfprotrudechars=2` and
+  `\pdfadjustspacing=2`. It follows pdftex.web 1.40.25 (`crates/folio-layout/src/microtype.rs`):
+  - *Codes.* Protrusion applies to the text fonts of encodings T1 and OT1 (microtype's
+    `alltext` set), expansion to the roman and sans families (`alltext-nott`). The
+    `\SetProtrusion` lists come from `microtype.cfg` and `mt-<family>.cfg` of the TeX
+    installation: the list whose context matches encoding and, in microtype's order
+    (`\MT@try@order`), family, series and shape, with its `load`ed lists; T1 accented
+    letters inherit their base letter's codes (`\DeclareCharacterInheritance`). A value
+    `v` (thousandths of the character width) becomes the code `round(wd·v/quad)`.
+  - *Breaking.* A character's font stretch (shrink) is its width in the font expanded
+    to the limit minus its width; font kerns between two characters of one expandable
+    font stretch the same way. They are summed like glue stretch. For a candidate line
+    the shortfall grows by the left protrusion of its first character and the right
+    protrusion of its last one (`total_pw`; inserts, marks, penalties, whatsits, zero
+    kerns, font kerns, zero glue and empty boxes are skipped), then the font stretch
+    (shrink) absorbs it: if it is larger than the shortfall, the shortfall becomes
+    `stretch / (limit / step) / 2`, else it is reduced by it (`try_break`).
+  - *Lines.* Margin kerns of minus the protrusion are put before the first and after
+    the last character (`\pdfprotrudechars > 0`). With `\pdfadjustspacing > 0` the line
+    is packed with `cal_expand_ratio`: if it must stretch (shrink) with finite glue and
+    has font stretch (shrink), the ratio `divide_scaled(excess, font stretch, 3)`
+    (clamped to ±1000) expands every character to `ratio · limit / 1000` thousandths,
+    rounded to the step (`do_subst_font`, `fix_expand_value`); font kerns are re-read
+    from the expanded font; the glue takes the rest.
+  - *Expanded fonts* are pdfTeX's auto-expanded fonts: the base font with every width,
+    italic correction and kern scaled by `(1000 + e) / 1000` (rounded), the parameters
+    kept; a virtual font's local fonts are expanded alike. The PDF writer draws them
+    with the base font and a text matrix scaled horizontally by `(1000 + e) / 1000`.
 
 **§6.3 Page building.** Specified *independently* of TeX's output routine:
 1. Main-column material is broken with TeX's page-cost formula
@@ -739,7 +788,17 @@ expansion are a phase-2 feature (§9.1). Normative details:
    the document layer, which composes the page as LaTeX's `\@makecol` and
    `\@outputpage` do (text block of `\textheight`, footnotes after `\skip\footins`
    and `\footnoterule`, `\raggedbottom` by `\vskip 0pt plus .0001fil`, head box of
-   `\headheight`, foot at `\footskip`). The end of the document is
+   `\headheight`, foot at `\footskip`). Bottom floats are added after the footnotes, as
+   `\@combinefloats` runs after `\@makecol` has appended them, so they are below the
+   footnotes. After a heading (LaTeX's `\if@nobreak`) no break is allowed until the
+   next paragraph: a `\label` or anchor in vertical mode is followed by `\nobreak`
+   (`\@esphack`), a heading's own anchor is inside the heading, and a float placed
+   `h` there is preceded by `\nobreak` (`\@addtocurcol`). A float placed `h` is set as
+   `\@addtocurcol` does: penalty, `\intextsep`, the float, `\penalty\interlinepenalty`,
+   `\intextsep`, and `\vskip-\parskip` for a float met between paragraphs. Placing a bottom float on the page sets the page's `\maxdepth` to 0
+   (LaTeX's `\@addtobot`), so the depth of the page's last line counts in its total.
+   `\enlargethispage{l}` adds `l` to the goal of the current page and its text
+   block grows by `l` (`\enlargethispage*` is the same). The end of the document is
    `\vfil\penalty-10000`.
 2. Floats use LaTeX's placement rules, made explicit and deterministic:
    the `htbp!H` specifiers, `\topfraction`, `\bottomfraction`, `\textfraction`,
@@ -845,7 +904,8 @@ uses. The layout IR carries it as whatsits (`folio_layout`):
 - Pages are written in order with one stack for the whole document, so material continues in
   its colour after a line or page break. Each page starts from the PDF default (black) and the
   writer reinstates the current colour before the first painting operation. The head and foot
-  are set in `\normalcolor` (black) as LaTeX's `\@outputpage` does.
+  are set in `\normalcolor` (black) as LaTeX's `\@outputpage` does, float bodies as
+  `\@xfloat` does and footnotes as `\@makecol` does.
 - The writer emits colour operators lazily, immediately before a glyph or rule is painted when
   the content stream's colour differs from the top of the stack: `g G`, `rg RG` or `k K` (fill
   and stroke together, as xcolor does), each component printed as TeX's `print_scaled`
@@ -996,6 +1056,37 @@ timestamps unless requested. Normative details:
   green, magenta). Bookmarks are outline entries with page destinations.
 - `/ID` uses a block-wise MD5; it is the RFC 1321 digest.
 
+### §8.1 Data files
+Folio reads TeX data files: TFM and VF metrics, Type 1 fonts, `.enc` and `.map` files, PK
+fonts, `.fd` font definitions, hyphenation patterns, BibTeX styles and databases,
+`glyphtounicode.tex`, microtype's `.cfg` files and the `.sty`/`.cls` files it executes
+(§5.8). Every lookup follows kpathsea's rules (formats, suffixes, `ls-R`, the current
+directory first) in an ordered list of **trees** (ADR-0010, `crates/folio-data`):
+1. the **folio data tree**, a texmf tree with an `ls-R` index and a `FOLIO-DATA` marker
+   at its root (`/usr/share/folio/texmf` in the `folio` package). It is searched with a
+   built-in kpathsea configuration (`!!` paths into the tree): no `texmf.cnf` is read, so
+   it works on a system without TeX Live. Add-on trees installed next to it (siblings
+   named `texmf-*` that are data trees, e.g. `texmf-extra` of `folio-fonts-extra`) follow
+   it;
+2. the **system tree**: an installed TeX Live, through its own `texmf.cnf`, as a fallback
+   for the long tail. It is skipped with `--no-system-texmf` or `FOLIO_SYSTEM_TEXMF=never`,
+   and when no `texmf.cnf` is found.
+
+A file is taken from the first tree that has it. The CLI finds the data tree as the first
+of: `--data-dir DIR`; `$FOLIO_DATA`; `<exe>/../share/folio/texmf` (the canonical path of
+the running binary, for relocatable installs); `/usr/share/folio/texmf`. An explicit
+`--data-dir` or `$FOLIO_DATA` that is not a data tree is a fatal error; without a data
+tree folio uses the system tree alone (the behaviour before data trees). Font maps add
+up: `pdftex.map` comes from the first tree that has one, and when a font has no entry
+there, the `pdftex.map` of every later tree is added (pdfTeX's `\pdfmapfile{+...}`). The
+process environment (`TEXINPUTS`, `TFMFONTS`, ...) overrides the paths of every tree, as
+in kpathsea. mktexpk runs only in the system tree (ADR-0005). Fonts, encodings, map files,
+PK fonts and BibTeX styles that no tree has are named, once per run, in warning `W0801`
+with how to get them; packages and `\IfFileExists` probes may miss by design.
+`--trace-files[=FILE]` (or `FOLIO_TRACE_FILES=FILE`) logs every lookup as a line
+`trace<TAB>format<TAB>name<TAB>tree<TAB>path` (`-` for a miss); `folio --version` and
+`folio doctor` print the data tree and the fallback tree and engine in use.
+
 ---
 
 ## §9 Compatibility
@@ -1031,7 +1122,10 @@ specific message:
 - `\loop...\repeat`.
 
 In `--fallback=auto` mode, if any of these is hit the whole document is compiled with
-slimtex instead, and folio says so. Hits inside executed package code (§5.8) do not count:
+slimtex instead, and folio says so. The fallback needs slimtex and a TeX Live with
+`pdflatex.fmt` (the system tree of §8.1); when they are missing (a folio installed
+without TeX Live) it is unavailable: folio reports warning `W0802` with the reason and
+compiles the document natively, exactly as with `--fallback=never`. Hits inside executed package code (§5.8) do not count:
 they are skipped. A source without `\documentclass` (plain TeX, out of
 scope by §0) also takes the fallback. `auto` is the CLI's default (`--fallback=never` or
 `FOLIO_FALLBACK=never` disables it); the fallback reruns slimtex while its log asks for a
@@ -1053,7 +1147,7 @@ Details:
   warnings, `W01xx` the §9.3 unsupported constructs (one code per construct; any of them
   sets the expansion's `needs_fallback`), `W02xx` expansion warnings. Later stages add
   their own ranges in the same file (`E03xx`/`W03xx` document and layout, `E07xx`/`W07xx`
-  bibliography). `E09xx` are internal errors: a folio bug, such as a stage reporting an
+  bibliography, `E08xx`/`W08xx` data files and the environment, §8.1). `E09xx` are internal errors: a folio bug, such as a stage reporting an
   unregistered code; the original message is kept and reported under `E0901`.
 - A diagnostic has one or more labelled spans: primary (the location; underlined `^`) and
   secondary (context such as "opened here"; underlined `-`), free-form notes, and fix-it

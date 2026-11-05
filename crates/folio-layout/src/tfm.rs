@@ -340,5 +340,8 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
         hyphen_char: i32::from(b'-'),
         skew_char: -1,
         vf: None,
+        mt: None,
+        expand: 0,
+        expand_of: None,
     })
 }

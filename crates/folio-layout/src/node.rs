@@ -17,7 +17,8 @@
 //! | `Image` | document layer (`\includegraphics`, an [`ImageId`] from `folio-pdf`'s image store) | PDF output |
 //! | `Whatsit::Language` | document layer | hyphenation; ignored by output |
 //! | `Whatsit::LinkStart`/`LinkEnd` | document layer (hyperref, `\url`) | PDF link annotations |
-//! | `Whatsit::Dest` | document layer (anchors `\u{1}name`; other prefixes are internal page markers) | page-reference resolution, PDF destinations |
+//! | `Whatsit::Dest` | document layer (labels, citations, headings: the anchor name) | page-reference resolution, PDF destinations |
+//! | `Whatsit::Marker` | document layer (an opaque [`MarkerId`] into its own table: page style, numbering, float and wrap instructions, leaders) | the creating document layer only (page builder, post-passes); ignored by layout and output |
 //! | `Whatsit::Save`/`SetMatrix`/`Restore` | document layer (graphicx, adjustbox) | PDF `q`/`cm`/`Q` |
 //! | `Whatsit::Color` | document layer (xcolor, colortbl, hyperref `colorlinks`) | PDF colour stack (SPEC §6.6) |
 //!
@@ -273,13 +274,18 @@ impl std::fmt::Display for ImageId {
     }
 }
 
+/// An opaque marker id: an index into the marker table of the stage that created the
+/// [`Whatsit::Marker`] (ADR-0006: the IR stays free of package-specific variants).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MarkerId(pub u32);
+
 /// Where a link goes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LinkTarget {
     /// An external URI (`\url`, `\href`).
     Uri(String),
-    /// A destination in the document: the name of an anchor (`Dest` whatsit
-    /// `\u{1}name`), e.g. `L:key` for a label or `cite.key` for a citation.
+    /// A destination in the document: the name of an anchor ([`Whatsit::Dest`]),
+    /// e.g. `L:key` for a label or `cite.key` for a citation.
     Dest(String),
 }
 
@@ -302,11 +308,15 @@ pub enum Whatsit {
     },
     /// End of a hyperlink.
     LinkEnd,
-    /// A named destination or an internal page marker (by its first character).
+    /// A named destination: an anchor for page references and PDF links.
     Dest {
         /// Destination name.
         name: String,
     },
+    /// An instruction of the stage that created it to itself, such as a page-builder
+    /// instruction of the document layer. The id indexes that stage's own table;
+    /// layout and the PDF writer pass it through unchanged.
+    Marker(MarkerId),
     /// pdfTeX's `\pdfsave`: saves the graphics state (PDF `q`) (SPEC §6.1, §8).
     Save,
     /// pdfTeX's `\pdfsetmatrix{a b c d}` at the current point: the following material

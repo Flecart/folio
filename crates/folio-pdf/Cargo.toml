@@ -14,6 +14,7 @@ folio-layout.workspace = true
 slimtex-fonts.workspace = true
 slimtex-images.workspace = true
 slimtex-kpse.workspace = true
+folio-data.workspace = true
 # streaming inflate of PNG IDAT (already in the tree via slimtex-images)
 miniz_oxide = "0.8"
 

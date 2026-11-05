@@ -11,6 +11,7 @@ Float Figure [H]:
   HFill(2)
   Image { path: "photo.jpg", opts: [("width", "0.4\\textwidth")] }
   Space
+  ParBreak
   Anchor("@a1")
   Caption "Figure 1" "A PNG and a JPEG."
   Label("fig:a")
@@ -43,6 +44,7 @@ Float Figure [htbp]:
     Caption "(c)" "Alpha + palette"
     Space
   Space
+  ParBreak
   Anchor("@a5")
   Caption "Figure 2" "Subfigures: is vector."
   Label("fig:b")

@@ -17,6 +17,7 @@ mod bench;
 mod ci;
 mod conform;
 mod deny;
+mod dist;
 mod fuzz;
 mod hooks;
 mod spec_coverage;
@@ -42,6 +43,17 @@ Commands:
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
   bench [ARGS..]         run criterion benches, store + diff a summary
+  dist [build]           the self-contained distribution (ADR-0010): release binary + the
+        [--no-build] [--bin FILE] [--formats tar,deb] [--tiers core,extra]
+        [--texmf-root DIR].. [--map FILE] [--allow-drift]
+                         data trees from dist/manifest.tsv -> target/dist/*.tar.zst, *.deb
+  dist manifest          regenerate dist/manifest.tsv (selection.txt + licenses.tsv + tlpdb)
+        [--tlpdb FILE] [--texmf-root DIR]..
+  dist check             compile tests/corpus + tests/dist from the data tree only (CI gate)
+        [--data-dir DIR] [--bin FILE] [--doc FILE].. [--[no-]compare] [--strace]
+  dist release           reproducible release build (RELEASING.md): source tarball with
+        [--allow-dirty]  vendored crates, binary built from it offline in rust:1.86-bookworm,
+        [--image IMAGE]  all packages -> target/release-artifacts/<debian-version>/
   install-hooks          git config core.hooksPath .githooks
   help                   this text
 ";
@@ -61,6 +73,7 @@ fn main() -> ExitCode {
         "deny" => deny::main(&args),
         "fuzz" => fuzz::main(&args),
         "bench" => bench::main(&args),
+        "dist" => dist::main(&args),
         "install-hooks" => hooks::install(),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");

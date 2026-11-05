@@ -5,4 +5,4 @@ pages 1 iterations 2 converged true
 page 1 lines 15 text e551fbb22941268e
   first "Figure 1: A PNG and a JPEG."
   last  "1"
-diag Warning W0301 x1
+diag Warning W0301 x2

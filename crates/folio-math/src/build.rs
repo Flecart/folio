@@ -1288,6 +1288,8 @@ impl<'a> Builder<'a> {
                     row_skip: Vec::new(),
                     stretch: 65536,
                     pos: b'c',
+                    vrules: Vec::new(),
+                    hlines: Vec::new(),
                 };
                 out.push(Item::Deferred(Box::new(Deferred::Array(Box::new(spec)))));
             }
@@ -1935,6 +1937,8 @@ impl<'a> Builder<'a> {
                     row_skip: self.row_skips(&e.body),
                     stretch: 65536,
                     pos: b'c',
+                    vrules: Vec::new(),
+                    hlines: Vec::new(),
                 };
                 let sep = self.params.array_col_sep;
                 let mut l = vec![Item::Node(Node::glue(Glue::fixed(-sep)))];
@@ -1967,6 +1971,8 @@ impl<'a> Builder<'a> {
                     row_skip: self.row_skips(&e.body),
                     stretch: 65536,
                     pos: b'c',
+                    vrules: Vec::new(),
+                    hlines: Vec::new(),
                 };
                 // \null\,\vcenter\bgroup .. \egroup\,
                 out.push(Item::noad(
@@ -1997,6 +2003,8 @@ impl<'a> Builder<'a> {
                     row_skip: self.row_skips(&e.body),
                     stretch: 78643, // 1.2
                     pos: b'c',
+                    vrules: Vec::new(),
+                    hlines: Vec::new(),
                 };
                 let (ld, rd) = if name == "rcases" {
                     (DelimCode::NULL, self.delim("\\rbrace"))
@@ -2034,6 +2042,9 @@ impl<'a> Builder<'a> {
                     .unwrap_or(b'c');
                 let (cols, seps) = self.parse_colspec(&spec_text);
                 let sub = name == "subarray";
+                // array.sty: `|` rules and \hline (SPEC §5.6)
+                let vrules = colspec_vrules(&spec_text);
+                let (rows, hlines) = self.split_hlines(rows);
                 let spec = ArraySpec {
                     kind: if sub {
                         ArrayKind::Sub
@@ -2046,6 +2057,8 @@ impl<'a> Builder<'a> {
                     row_skip: self.row_skips(&e.body),
                     stretch: 65536,
                     pos,
+                    vrules,
+                    hlines,
                 };
                 out.push(Item::Deferred(Box::new(Deferred::Array(Box::new(spec)))));
             }
@@ -2103,6 +2116,8 @@ impl<'a> Builder<'a> {
                     row_skip: self.row_skips(&e.body),
                     stretch: 65536,
                     pos,
+                    vrules: Vec::new(),
+                    hlines: Vec::new(),
                 };
                 // \alignedspace@left: \null (\null\, after a negative skip or kern)
                 let neg_before = matches!(
@@ -2163,6 +2178,8 @@ impl<'a> Builder<'a> {
             row_skip: self.row_skips(body),
             stretch: 65536,
             pos: b'c',
+            vrules: Vec::new(),
+            hlines: Vec::new(),
         };
         out.push(Item::Deferred(Box::new(Deferred::Array(Box::new(spec)))));
     }
@@ -2196,6 +2213,47 @@ impl<'a> Builder<'a> {
             rows.pop();
         }
         rows
+    }
+
+    /// Takes the `\hline`s at the start of each row's first cell (array.sty's
+    /// `\noalign{\hrule}`): the counts before each row and, last, after the last row (a
+    /// final row holding only `\hline`s is not a row).
+    fn split_hlines(&self, mut rows: Vec<Vec<Vec<NodeId>>>) -> (Vec<Vec<Vec<NodeId>>>, Vec<u8>) {
+        let mut counts = Vec::with_capacity(rows.len() + 1);
+        for row in &mut rows {
+            let mut n = 0u8;
+            if let Some(first) = row.first_mut() {
+                let mut k = 0;
+                while k < first.len() {
+                    match self.ast.kind(first[k]) {
+                        NodeKind::Space | NodeKind::Comment(_) => k += 1,
+                        _ if self.ast.command_name(first[k]) == Some("hline") => {
+                            n = n.saturating_add(1);
+                            k += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                if n > 0 {
+                    first.drain(..k);
+                }
+            }
+            counts.push(n);
+        }
+        if rows.len() > 1
+            && counts.last().is_some_and(|&n| n > 0)
+            && rows
+                .last()
+                .is_some_and(|r| r.len() <= 1 && r.iter().all(|c| self.blank(c)))
+        {
+            rows.pop();
+        } else {
+            counts.push(0);
+        }
+        if counts.iter().all(|&n| n == 0) {
+            counts.clear();
+        }
+        (rows, counts)
     }
 
     fn blank(&self, ids: &[NodeId]) -> bool {
@@ -2636,6 +2694,40 @@ fn nx_plus_y(n: i32, x: i32, y: i32) -> i32 {
 
 #[cfg(test)]
 mod dispatch_names;
+
+/// The `|` rules at each separator position of an array preamble (array.sty `\vline`);
+/// empty when there are none.
+fn colspec_vrules(s: &str) -> Vec<u8> {
+    let mut out = vec![0u8];
+    let mut depth = 0;
+    let mut skip_group = false;
+    for ch in s.chars() {
+        match ch {
+            '{' => {
+                depth += 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    skip_group = false;
+                }
+            }
+            _ if depth > 0 || skip_group => {}
+            '@' | '!' | '>' | '<' => skip_group = true,
+            'l' | 'c' | 'r' => out.push(0),
+            '|' => {
+                if let Some(last) = out.last_mut() {
+                    *last = last.saturating_add(1);
+                }
+            }
+            _ => {}
+        }
+    }
+    if out.iter().all(|&n| n == 0) {
+        out.clear();
+    }
+    out
+}
 
 #[cfg(test)]
 mod tests {

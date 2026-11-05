@@ -449,7 +449,7 @@ impl Engine<'_> {
             return;
         }
         let cfg = self.nat_cfg();
-        let book = matches!(self.doc.class.name.as_str(), "report" | "book");
+        let book = self.doc.class.has_chapters();
         let name_key = if book { "bibname" } else { "refname" };
         let title = self
             .doc

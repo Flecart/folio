@@ -404,6 +404,54 @@ pub enum Unit {
     Register(Sym),
 }
 
+impl Unit {
+    /// Every unit keyword (TeX §458; `true` is a prefix handled by the parser). The
+    /// absolute ones must agree with `folio_layout::Unit` (tested in folio-doc, which
+    /// sees both crates; syntax cannot depend on layout).
+    pub const KEYWORDS: &'static [(&'static str, Unit)] = &[
+        ("pt", Unit::Pt),
+        ("bp", Unit::Bp),
+        ("mm", Unit::Mm),
+        ("cm", Unit::Cm),
+        ("in", Unit::In),
+        ("pc", Unit::Pc),
+        ("dd", Unit::Dd),
+        ("cc", Unit::Cc),
+        ("sp", Unit::Sp),
+        ("em", Unit::Em),
+        ("ex", Unit::Ex),
+        ("mu", Unit::Mu),
+        ("fil", Unit::Fil(1)),
+        ("fill", Unit::Fil(2)),
+        ("filll", Unit::Fil(3)),
+    ];
+
+    /// Parses a unit keyword, ignoring case as TeX does.
+    pub fn from_keyword(word: &str) -> Option<Unit> {
+        let w = word.to_ascii_lowercase();
+        Self::KEYWORDS
+            .iter()
+            .find(|(k, _)| *k == w)
+            .map(|&(_, u)| u)
+    }
+
+    /// The keyword of a unit; `None` for a register.
+    pub fn keyword(self) -> Option<&'static str> {
+        Self::KEYWORDS
+            .iter()
+            .find(|(_, u)| *u == self)
+            .map(|&(k, _)| k)
+    }
+
+    /// `true` for the absolute units (`pt` … `sp`), the ones with a fixed size.
+    pub fn is_absolute(self) -> bool {
+        !matches!(
+            self,
+            Unit::Em | Unit::Ex | Unit::Mu | Unit::Fil(_) | Unit::Register(_)
+        )
+    }
+}
+
 /// `factor × unit`, the factor in fixed point (1/65536), like TeX's scaled points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Dimen {
@@ -824,20 +872,9 @@ impl Ast {
         let dimen = |d: Dimen| {
             let f = d.factor as f64 / 65536.0;
             let u = match d.unit {
-                Unit::Pt => "pt".to_owned(),
-                Unit::Bp => "bp".to_owned(),
-                Unit::Mm => "mm".to_owned(),
-                Unit::Cm => "cm".to_owned(),
-                Unit::In => "in".to_owned(),
-                Unit::Pc => "pc".to_owned(),
-                Unit::Dd => "dd".to_owned(),
-                Unit::Cc => "cc".to_owned(),
-                Unit::Sp => "sp".to_owned(),
-                Unit::Em => "em".to_owned(),
-                Unit::Ex => "ex".to_owned(),
-                Unit::Mu => "mu".to_owned(),
-                Unit::Fil(n) => format!("fi{}", "l".repeat(n as usize)),
                 Unit::Register(r) => format!("\\{}", self.str(r)),
+                Unit::Fil(n) => format!("fi{}", "l".repeat(n as usize)),
+                other => other.keyword().unwrap_or_default().to_owned(),
             };
             format!("{f}{u}")
         };

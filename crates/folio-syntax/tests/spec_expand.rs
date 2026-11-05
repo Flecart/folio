@@ -596,7 +596,8 @@ fn s4_5_register_syntax_and_vskip() {
     assert_eq!(a, vec!["topsep=4pt plus 1pt", "textheight=9.0in"]);
     let out = folio_syntax::print(&e.ast, false);
     assert!(
-        out.contains(r"\vspace{0.1in}") && out.trim_end().ends_with('X'),
+        // `\vskip` ends the paragraph and keeps its name (no `\vskip\z@skip` after it)
+        out.contains(r"\par\vskip{0.1in}") && out.trim_end().ends_with('X'),
         "{out}"
     );
 }

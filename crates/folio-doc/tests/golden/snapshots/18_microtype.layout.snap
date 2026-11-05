@@ -2,9 +2,9 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 2 iterations 2 converged true
-page 1 lines 37 text 25d8c9648051b304
+page 1 lines 37 text 8634b778210d05f4
   first "Typography is the art and technique of arranging type to make written"
   last  "1"
-page 2 lines 9 text c1a525802a1085e3
-  first "adjusting the space between pairs of letters. ``Quoted'' text, hyphen-ated words,"
+page 2 lines 9 text a3d3bb67141e956b
+  first "adjusting the space between pairs of letters. ``Quoted'' text, hyphen-ated words, and"
   last  "2"

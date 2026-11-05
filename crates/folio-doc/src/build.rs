@@ -7,6 +7,8 @@
 //! are final here; only page numbers are left to the §7 fixpoint.
 
 use crate::counters::{Counters, FmtPart, NumStyle};
+use crate::keyval;
+use crate::language::Language;
 use crate::packages::{self, PackageRegistry};
 use crate::tree::{
     BoxKind, Caption, Cell, ClassInfo, ColAlign, Column, Document, EnvKind, FloatKind, FontDecl,
@@ -76,6 +78,8 @@ struct Builder<'a> {
     title: TitleData,
     theorems: BTreeMap<String, TheoremDef>,
     theorem_style: String,
+    /// Undo log of `\thex` redefinitions per open group (they are local, SPEC §5.4).
+    format_undo: Vec<Vec<(String, Vec<FmtPart>)>>,
     list_defaults: ListDefaults,
     new_lists: BTreeMap<String, (ListKind, u8)>,
     list_depth: [u8; 4],
@@ -127,6 +131,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
         theorems: BTreeMap::new(),
         boxes: boxes::BoxState::default(),
         theorem_style: "plain".into(),
+        format_undo: Vec::new(),
         list_defaults: ListDefaults::default(),
         new_lists: BTreeMap::new(),
         list_depth: [0; 4],
@@ -146,21 +151,23 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
     let mut body = Vec::new();
     let children = ast.root_children().to_vec();
     let mut seen_doc = false;
-    for &id in &children {
+    // the preamble is walked as a list, so TeX's register syntax (`\clubpenalty=10000`)
+    // is read there too; its material is not typeset (LaTeX would complain)
+    let doc_at = children.iter().position(
+        |&id| matches!(ast.kind(id), NodeKind::Environment(e) if ast.str(e.name) == "document"),
+    );
+    let pre_end = doc_at.unwrap_or(children.len());
+    let mut scratch = Vec::new();
+    b.list(&children[..pre_end], &mut scratch);
+    for &id in &children[pre_end..] {
         if let NodeKind::Environment(e) = ast.kind(id) {
-            if ast.str(e.name) == "document" {
+            if !seen_doc && ast.str(e.name) == "document" {
                 seen_doc = true;
                 b.begin_document();
                 let mut out = Vec::new();
                 b.list(&e.body, &mut out);
                 body = out;
-                continue;
             }
-        }
-        if !seen_doc {
-            let mut scratch = Vec::new();
-            b.node(id, &mut scratch);
-            // material in the preamble is not typeset (LaTeX would complain)
         }
     }
     Document {
@@ -203,6 +210,7 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
         theorems: BTreeMap::new(),
         boxes: boxes::BoxState::default(),
         theorem_style: String::new(),
+        format_undo: Vec::new(),
         list_defaults: ListDefaults::default(),
         new_lists: BTreeMap::new(),
         list_depth: [0; 4],
@@ -225,64 +233,6 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
 }
 
 // ---------------------------------------------------------------- helpers
-
-/// Splits a key-value list at top-level commas: `a=1, b={x,y}` → `[("a","1"),("b","x,y")]`.
-pub fn parse_kv(s: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut depth = 0i32;
-    let mut cur = String::new();
-    let mut parts = Vec::new();
-    for c in s.chars() {
-        match c {
-            '{' => {
-                depth += 1;
-                cur.push(c);
-            }
-            '}' => {
-                depth -= 1;
-                cur.push(c);
-            }
-            ',' if depth == 0 => parts.push(std::mem::take(&mut cur)),
-            _ => cur.push(c),
-        }
-    }
-    parts.push(cur);
-    for p in parts {
-        let p = p.trim();
-        if p.is_empty() {
-            continue;
-        }
-        let (k, v) = match p.split_once('=') {
-            Some((k, v)) => (k.trim(), v.trim()),
-            None => (p, ""),
-        };
-        out.push((k.to_string(), strip_braces(v).to_string()));
-    }
-    out
-}
-
-/// Removes one level of surrounding braces.
-pub fn strip_braces(s: &str) -> &str {
-    let t = s.trim();
-    if t.starts_with('{') && t.ends_with('}') && t.len() >= 2 {
-        // only if the braces match each other
-        let mut depth = 0;
-        for (i, c) in t.char_indices() {
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 && i != t.len() - 1 {
-                        return t;
-                    }
-                }
-                _ => {}
-            }
-        }
-        return &t[1..t.len() - 1];
-    }
-    t
-}
 
 fn month_name(lang: &str, m: u32) -> &'static str {
     const EN: [&str; 12] = [
@@ -328,20 +278,18 @@ fn month_name(lang: &str, m: u32) -> &'static str {
         "d\u{e9}cembre",
     ];
     let i = (m.clamp(1, 12) - 1) as usize;
-    match lang {
-        "ngerman" | "german" | "austrian" | "naustrian" => DE[i],
-        "french" | "francais" => FR[i],
+    match Language::from_babel(lang) {
+        Language::German => DE[i],
+        Language::French => FR[i],
         _ => EN[i],
     }
 }
 
 /// `\today` in a babel language.
 pub fn today(lang: &str, (y, m, d): (i32, u32, u32)) -> String {
-    match lang {
-        "ngerman" | "german" | "austrian" | "naustrian" => {
-            format!("{d}. {} {y}", month_name(lang, m))
-        }
-        "french" | "francais" => {
+    match Language::from_babel(lang) {
+        Language::German => format!("{d}. {} {y}", month_name(lang, m)),
+        Language::French => {
             let day = if d == 1 {
                 "1er".to_string()
             } else {
@@ -726,6 +674,20 @@ impl Builder<'_> {
                                 value: LengthExpr(v),
                                 add: false,
                             });
+                        } else if let Some(n) = int_param(&name, &v) {
+                            // integer parameters (\clubpenalty=10000): `#name` in sp
+                            let value = LengthExpr(format!("{n}sp"));
+                            let key = format!("#{name}");
+                            if !self.boxes.in_body {
+                                self.settings
+                                    .lengths
+                                    .push((key.clone(), value.clone(), false));
+                            }
+                            out.push(Node::SetLength {
+                                name: key,
+                                value,
+                                add: false,
+                            });
                         }
                         i = j;
                         continue;
@@ -738,7 +700,7 @@ impl Builder<'_> {
     }
 
     fn push_text(&mut self, out: &mut Vec<Node>, t: &str) {
-        let t = if self.language == "ngerman" || self.language == "german" {
+        let t = if Language::from_babel(&self.language).german_shorthands() {
             german_shorthands(t)
         } else {
             t.to_string()
@@ -775,7 +737,9 @@ impl Builder<'_> {
             NodeKind::Group(c) => {
                 let c = c.clone();
                 let mut inner = Vec::new();
+                self.format_undo.push(Vec::new());
                 self.list(&c, &mut inner);
+                self.end_format_group();
                 out.push(Node::Group(inner));
             }
             NodeKind::Math(m) => {
@@ -869,9 +833,27 @@ impl Builder<'_> {
             self.native_table_definition(&name, &d.body);
             return;
         }
+        if list_level(&name).is_some() {
+            // `\def\@listii{\leftmargin.. \topsep 2\p@ \@plus 1\p@ ..}`: the list
+            // parameters of that level (SPEC §5.8)
+            let src = self.src(&d.body);
+            for (k, v) in list_def_params(&src) {
+                let key = format!("{name}:{k}");
+                self.settings.lengths.push((key, LengthExpr(v), false));
+            }
+            return;
+        }
         if let Some(counter) = name.strip_prefix("the") {
             if self.counters.exists(counter) {
                 let fmt = self.format_template(&d.body);
+                if let Some(frame) = self.format_undo.last_mut() {
+                    let old = self
+                        .counters
+                        .format_of(counter)
+                        .unwrap_or_default()
+                        .to_vec();
+                    frame.push((counter.to_string(), old));
+                }
                 self.counters.set_format(counter, fmt);
                 return;
             }
@@ -879,6 +861,15 @@ impl Builder<'_> {
         // value macros: \headrulewidth, \contentsname, \arraystretch, ...
         let val = self.src(&d.body);
         self.settings.names.insert(name, val);
+    }
+
+    /// Restores the `\thex` templates redefined in the group that ends.
+    fn end_format_group(&mut self) {
+        if let Some(frame) = self.format_undo.pop() {
+            for (name, fmt) in frame.into_iter().rev() {
+                self.counters.set_format(&name, fmt);
+            }
+        }
     }
 
     /// Parses a `\thex` body into a template.
@@ -971,7 +962,7 @@ impl Builder<'_> {
             return Some(v);
         }
         if let Some(rest) = s.strip_prefix("\\value") {
-            let c = strip_braces(rest);
+            let c = keyval::strip_braces(rest);
             return Some(self.counters.get(c));
         }
         None
@@ -1063,7 +1054,7 @@ impl Builder<'_> {
                     if p.is_empty() {
                         continue;
                     }
-                    let o: Vec<String> = parse_kv(&opts)
+                    let o: Vec<String> = keyval::pairs(&opts)
                         .into_iter()
                         .map(|(k, v)| if v.is_empty() { k } else { format!("{k}={v}") })
                         .collect();
@@ -1210,7 +1201,7 @@ impl Builder<'_> {
             }
             "geometry" => {
                 let s = self.arg_src(a(0)).unwrap_or_default();
-                self.settings.geometry.extend(parse_kv(&s));
+                self.settings.geometry.extend(keyval::pairs(&s));
             }
             "newgeometry" => {
                 let s = self.arg_src(a(0)).unwrap_or_default();
@@ -1219,7 +1210,7 @@ impl Builder<'_> {
             "restoregeometry" => out.push(Node::Geometry(None)),
             "hypersetup" => {
                 let s = self.arg_src(a(0)).unwrap_or_default();
-                for (k, v) in parse_kv(&s) {
+                for (k, v) in keyval::pairs(&s) {
                     self.settings.pdf_info.insert(k, v);
                 }
             }
@@ -1265,18 +1256,18 @@ impl Builder<'_> {
             "TeX" => out.push(Node::Logo(Logo::TeX)),
             "appendix" => {
                 self.appendix = true;
-                if self.class.name == "article" || self.class.name == "amsart" {
+                if self.class.has_chapters() {
+                    self.counters.set("chapter", 0);
+                    self.counters.set_format(
+                        "chapter",
+                        vec![FmtPart::Num(NumStyle::AlphUpper, "chapter".into())],
+                    );
+                } else {
                     self.counters.set("section", 0);
                     self.counters.set("subsection", 0);
                     self.counters.set_format(
                         "section",
                         vec![FmtPart::Num(NumStyle::AlphUpper, "section".into())],
-                    );
-                } else {
-                    self.counters.set("chapter", 0);
-                    self.counters.set_format(
-                        "chapter",
-                        vec![FmtPart::Num(NumStyle::AlphUpper, "chapter".into())],
                     );
                 }
             }
@@ -1453,7 +1444,7 @@ impl Builder<'_> {
                 let path = self.arg_text(args.last()).unwrap_or_default();
                 out.push(Node::Image {
                     path,
-                    opts: parse_kv(&opts),
+                    opts: keyval::pairs(&opts),
                 });
             }
             "caption" => self.caption(c, out),
@@ -1513,15 +1504,23 @@ impl Builder<'_> {
                 out.push(Node::LineBreak { space, star });
             }
             "par" | "endgraf" => out.push(Node::ParBreak),
-            "sloppy" | "fussy" => out.push(Node::SetLength {
-                name: "@sloppy".into(),
-                value: LengthExpr(if name == "sloppy" {
+            "sloppy" | "fussy" => {
+                let value = LengthExpr(if name == "sloppy" {
                     "1".into()
                 } else {
                     "0".into()
-                }),
-                add: false,
-            }),
+                });
+                if !self.boxes.in_body {
+                    // a preamble \sloppy (neurips_2026.sty) is the document default
+                    let n = "@sloppy".to_string();
+                    self.settings.lengths.push((n, value.clone(), false));
+                }
+                out.push(Node::SetLength {
+                    name: "@sloppy".into(),
+                    value,
+                    add: false,
+                });
+            }
             "noindent" => out.push(Node::NoIndent),
             "indent" => out.push(Node::Indent),
             " " => out.push(Node::ControlSpace),
@@ -1538,14 +1537,22 @@ impl Builder<'_> {
                     star,
                 });
             }
-            "vspace" | "addvspace" => {
+            "vspace" => {
                 let star = matches!(a(0).map(|x| &x.value), Some(ArgValue::Bool(true)));
-                let len = self
-                    .arg_src(a(if name == "addvspace" { 0 } else { 1 }))
-                    .unwrap_or_default();
+                let len = self.arg_src(a(1)).unwrap_or_default();
                 out.push(Node::VSpace {
                     len: LengthExpr(len),
                     star,
+                });
+            }
+            "addvspace" | "vskip" => {
+                // `\vskip` as the expander rewrites it carries `\vspace`'s arguments
+                let len = self
+                    .arg_src(a(if name == "addvspace" { 0 } else { 1 }))
+                    .unwrap_or_default();
+                out.push(Node::VSkip {
+                    len: LengthExpr(len),
+                    add: name == "addvspace",
                 });
             }
             "smallskip" => out.push(Node::VSpace {
@@ -1632,6 +1639,12 @@ impl Builder<'_> {
                     kind: BoxKind::Raise(LengthExpr(d)),
                     body,
                 });
+            }
+            "begingroup" => self.format_undo.push(Vec::new()),
+            "endgroup" => self.end_format_group(),
+            "enlargethispage" => {
+                let len = self.arg_src(a(1)).unwrap_or_default();
+                out.push(Node::EnlargePage(LengthExpr(len)));
             }
             "vbox" | "vtop" => {
                 let body = self.conv_arg(a(0));
@@ -1817,7 +1830,6 @@ impl Builder<'_> {
             | "tracingall"
             | "microtypesetup"
             | "PassOptionsToPackage"
-            | "enlargethispage"
             | "samepage"
             | "showthe"
             | "badness"
@@ -1859,12 +1871,8 @@ impl Builder<'_> {
             "textsuperscript" => {
                 let body = self.conv_arg(a(0));
                 out.push(Node::Box {
-                    kind: BoxKind::Raise(LengthExpr("1ex".into())),
-                    body: {
-                        let mut v = vec![Node::Font(FontDecl::Size(Size::Script))];
-                        v.extend(body);
-                        v
-                    },
+                    kind: BoxKind::Sup,
+                    body,
                 });
             }
             "textls" => {
@@ -2024,7 +2032,7 @@ impl Builder<'_> {
             }
         };
         self.class.name.clone_from(&base);
-        if base == "report" || base == "book" {
+        if self.class.has_chapters() {
             self.counters = Counters::report();
             self.class.titlepage = true;
         }
@@ -2080,7 +2088,7 @@ impl Builder<'_> {
                 let (k, v) = o.split_once('=').unwrap_or((o, ""));
                 self.settings
                     .pdf_info
-                    .insert(k.to_string(), strip_braces(v).to_string());
+                    .insert(k.to_string(), keyval::strip_braces(v).to_string());
             }
         }
         self.color_package(name, &opts);
@@ -2216,6 +2224,9 @@ impl Builder<'_> {
         let anchor = self.refstep(counter, crate::tree::plain_text(&text));
         self.boxes.main_caption = true;
         let number = self.counters.the(counter);
+        // \@caption begins with \par: the anchor goes after the paragraph before it, which
+        // loses its trailing space (TeX §1096)
+        out.push(Node::ParBreak);
         out.push(Node::Anchor(anchor.clone()));
         let toc_title = short.unwrap_or_else(|| text.clone());
         if kind != FloatKind::Listing {
@@ -2316,12 +2327,12 @@ impl Builder<'_> {
                 if let Some(rest) = e.strip_prefix("seealso") {
                     (
                         Some("seealso".to_string()),
-                        Some(strip_braces(rest).to_string()),
+                        Some(keyval::strip_braces(rest).to_string()),
                     )
                 } else if let Some(rest) = e.strip_prefix("see") {
                     (
                         Some("see".to_string()),
-                        Some(strip_braces(rest).to_string()),
+                        Some(keyval::strip_braces(rest).to_string()),
                     )
                 } else {
                     (Some(e), None)
@@ -2517,7 +2528,7 @@ impl Builder<'_> {
                     .unwrap_or_default();
                 if name == "lstlisting" {
                     let opts = self.arg_src(e.args.first()).unwrap_or_default();
-                    for (k, v) in parse_kv(&opts) {
+                    for (k, v) in keyval::pairs(&opts) {
                         if k == "caption" {
                             let anchor = self.refstep("lstlisting", v.clone());
                             out.push(Node::Anchor(anchor));
@@ -2659,11 +2670,11 @@ impl Builder<'_> {
         for (n, level, k) in &self.list_defaults.keys {
             let applies = n.is_empty() || n == base || n == name;
             if applies && level.is_none_or(|l| l == depth) {
-                keys.extend(parse_kv(k));
+                keys.extend(keyval::pairs(k));
             }
         }
         if let Some(o) = self.arg_src(e.args.first()) {
-            keys.extend(parse_kv(&o));
+            keys.extend(keyval::pairs(&o));
         }
         let mut opts = ListOpts {
             inline,
@@ -2829,6 +2840,7 @@ impl Builder<'_> {
             theorems: BTreeMap::new(),
             boxes: boxes::BoxState::default(),
             theorem_style: String::new(),
+            format_undo: Vec::new(),
             list_defaults: ListDefaults::default(),
             new_lists: BTreeMap::new(),
             list_depth: [0; 4],
@@ -3292,6 +3304,13 @@ impl Builder<'_> {
             "toprule" => HRule::Top,
             "midrule" => HRule::Mid,
             "bottomrule" => HRule::Bottom,
+            "addlinespace" => {
+                let len = self
+                    .arg_src(c.args.first())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "0.5em".into());
+                HRule::Space(LengthExpr(len))
+            }
             "cline" | "cmidrule" => {
                 let t = self.arg_text(c.args.last()).unwrap_or_default();
                 let (a, b) = t.split_once('-').unwrap_or((&t, &t));
@@ -3549,6 +3568,76 @@ fn is_length_register(name: &str) -> bool {
             | "belowdisplayskip"
             | "parfillskip"
     )
+}
+
+/// The level of LaTeX's `\@listi`..`\@listvi`.
+fn list_level(name: &str) -> Option<u8> {
+    Some(match name {
+        "@listi" => 1,
+        "@listii" => 2,
+        "@listiii" => 3,
+        "@listiv" => 4,
+        "@listv" => 5,
+        "@listvi" => 6,
+        _ => return None,
+    })
+}
+
+/// The `\topsep`, `\parsep`, `\itemsep` and `\partopsep` assignments of a `\@listii` body
+/// (`\topsep 2\p@ \@plus 1\p@`, `\itemsep \parsep`): name and glue text, or `\parsep`
+/// for a reference to another parameter of the level.
+fn list_def_params(src: &str) -> Vec<(String, String)> {
+    let s = src
+        .replace("\\p@", "pt ")
+        .replace("\\@plus", " plus ")
+        .replace("\\@minus", " minus ")
+        .replace("\\z@", "0pt ");
+    let mut out = Vec::new();
+    for name in ["topsep", "parsep", "itemsep", "partopsep"] {
+        let pat = format!("\\{name}");
+        let mut rest = s.as_str();
+        while let Some(i) = rest.find(&pat) {
+            let after = &rest[i + pat.len()..];
+            rest = after;
+            if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                continue; // a longer name
+            }
+            let after = after.trim_start().trim_start_matches('=').trim_start();
+            let v = if let Some(r) = after.strip_prefix('\\') {
+                let n: String = r.chars().take_while(char::is_ascii_alphabetic).collect();
+                format!("\\{n}")
+            } else {
+                let end = after.find('\\').unwrap_or(after.len());
+                after[..end].trim().to_string()
+            };
+            if !v.is_empty() {
+                out.push((name.to_string(), v));
+            }
+        }
+    }
+    out
+}
+
+/// The value of an integer paragraph parameter assignment (`\widowpenalty=10000`) that
+/// the line breaker reads (SPEC §5.1).
+fn int_param(name: &str, v: &str) -> Option<i64> {
+    let known = matches!(
+        name,
+        "tolerance"
+            | "pretolerance"
+            | "looseness"
+            | "hyphenpenalty"
+            | "exhyphenpenalty"
+            | "clubpenalty"
+            | "widowpenalty"
+            | "brokenpenalty"
+            | "linepenalty"
+            | "interlinepenalty"
+    );
+    if !known {
+        return None;
+    }
+    v.trim().parse::<i64>().ok()
 }
 
 fn is_register(name: &str) -> bool {
@@ -3817,7 +3906,7 @@ impl Builder<'_> {
     /// `\abovedisplayskip 7\p@ ...` in a `\normalsize` definition: preamble lengths.
     fn display_skips(&mut self, body: &[NodeId]) {
         let src = replace_constants(&self.src(body));
-        let mut prev: Option<(String, String)> = None;
+        let mut prev: BTreeMap<String, String> = BTreeMap::new();
         let mut pending: Option<String> = None;
         for part in src.split('\\').skip(1) {
             let n = part
@@ -3826,12 +3915,10 @@ impl Builder<'_> {
             let (name, val) = part.split_at(n);
             let val = val.trim();
             if let Some(target) = pending.take() {
-                // `\belowdisplayskip \abovedisplayskip`: copy the previous value
-                if let Some((pn, pv)) = &prev {
-                    if pn == name {
-                        let pv = pv.clone();
-                        self.settings.lengths.push((target, LengthExpr(pv), false));
-                    }
+                // `\belowdisplayskip \abovedisplayskip`: copy that skip's value
+                if let Some(pv) = prev.get(name) {
+                    let pv = pv.clone();
+                    self.settings.lengths.push((target, LengthExpr(pv), false));
                 }
             }
             if !name.ends_with("skip") {
@@ -3843,7 +3930,7 @@ impl Builder<'_> {
                 self.settings
                     .lengths
                     .push((name.to_string(), LengthExpr(val.to_string()), false));
-                prev = Some((name.to_string(), val.to_string()));
+                prev.insert(name.to_string(), val.to_string());
             }
         }
     }
@@ -3852,14 +3939,6 @@ impl Builder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn kv_parsing() {
-        let kv = parse_kv("width=0.4\\textwidth, angle=30,clip, x={a,b}");
-        assert_eq!(kv[0], ("width".into(), "0.4\\textwidth".into()));
-        assert_eq!(kv[2], ("clip".into(), String::new()));
-        assert_eq!(kv[3], ("x".into(), "a,b".into()));
-    }
 
     #[test]
     fn s5_4_enumitem_label_templates() {

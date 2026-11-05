@@ -921,8 +921,47 @@ impl Engine<'_, '_> {
                 Scaled::ZERO
             }
         };
-        let total: Scaled =
-            widths.iter().copied().sum::<Scaled>() + (0..ncols).map(tab).sum::<Scaled>();
+        // array.sty `|`: \vline (\arrayrulewidth, \doublerulesep between doubled rules)
+        let rule_w = Scaled::from_decimal(0, "4");
+        let dbl_sep = Scaled::pt(2);
+        let vrules = |k: usize| -> NodeList {
+            let n = spec.vrules.get(k).copied().unwrap_or(0);
+            let mut l = Vec::new();
+            for i in 0..n {
+                if i > 0 {
+                    l.push(Node::glue(Glue::fixed(dbl_sep)));
+                }
+                l.push(Node::Rule(folio_layout::Rule {
+                    width: Some(rule_w),
+                    height: None,
+                    depth: None,
+                }));
+            }
+            l
+        };
+        let rules_w = |k: usize| -> Scaled {
+            let n = i32::from(spec.vrules.get(k).copied().unwrap_or(0));
+            if n == 0 {
+                Scaled::ZERO
+            } else {
+                rule_w.mul_int(n) + dbl_sep.mul_int(n - 1)
+            }
+        };
+        let total: Scaled = widths.iter().copied().sum::<Scaled>()
+            + (0..ncols).map(tab).sum::<Scaled>()
+            + (0..=ncols).map(rules_w).sum::<Scaled>();
+        let hline = |v: &mut folio_layout::VListBuilder, n: u8| {
+            for i in 0..n {
+                if i > 0 {
+                    v.push(Node::glue(Glue::fixed(dbl_sep)));
+                }
+                v.push(Node::Rule(folio_layout::Rule {
+                    width: None,
+                    height: Some(rule_w),
+                    depth: Some(Scaled::ZERO),
+                }));
+            }
+        };
         // rows
         let (bs, ls, lsl) = match spec.kind {
             ArrayKind::Array => (Scaled::ZERO, Scaled::ZERO, self.params.line_skip_limit),
@@ -950,11 +989,15 @@ impl Engine<'_, '_> {
             ),
         };
         let mut v = folio_layout::VListBuilder::new();
+        let nrows = cells.len();
         for (ri, r) in cells.into_iter().enumerate() {
+            hline(&mut v, spec.hlines.get(ri).copied().unwrap_or(0));
             let mut list = Vec::new();
             let mut ht = Scaled::ZERO;
             let mut dp = Scaled::ZERO;
+            let ncells = r.len();
             for (k, (cl, _, h, d)) in r.into_iter().enumerate() {
+                list.extend(vrules(k));
                 let w = widths.get(k).copied().unwrap_or_default();
                 let mut b = hpack_to(cl, w);
                 b.height = h;
@@ -967,6 +1010,12 @@ impl Engine<'_, '_> {
                     list.push(Node::glue(Glue::fixed(t)));
                 }
             }
+            // missing cells keep the rules aligned (\halign pads short rows)
+            for k in ncells..if spec.vrules.is_empty() { 0 } else { ncols } {
+                list.extend(vrules(k));
+                list.push(Node::kern(widths.get(k).copied().unwrap_or_default()));
+            }
+            list.extend(vrules(ncols));
             if let Some(&skip) = spec.row_skip.get(ri) {
                 if skip > Scaled::ZERO {
                     dp = dp.max(skip + strut_d);
@@ -981,6 +1030,7 @@ impl Engine<'_, '_> {
             };
             v.append_box(row, Glue::fixed(bs), Glue::fixed(ls), lsl);
         }
+        hline(&mut v, spec.hlines.get(nrows).copied().unwrap_or(0));
         let b = vpack_nat(v.finish());
         match spec.pos {
             b't' => {

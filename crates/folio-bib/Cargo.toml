@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 slimtex-kpse.workspace = true
+folio-data.workspace = true
 
 [dev-dependencies]
 # R8: tests/codes.rs checks every bib code against the registry (test-only edge).

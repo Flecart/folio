@@ -55,6 +55,9 @@ members; use `rustfmt <file>` on files you change.
 | `cargo xtask conform [docs..]` | SPEC §9.2 levels A/B/C/F on `tests/corpus` vs the oracle, appended to `tests/conformance/history.jsonl` with the folio and slimtex revs (see `tests/conformance/README.md`). Recording needs a clean tree (`--allow-dirty` records a line flagged `"dirty":true`) | after behaviour changes; commit the history line |
 | `cargo xtask conform --self-test` | harness sanity check (oracle vs itself: all A) | after changing the harness |
 | `cargo xtask fuzz <lex\|parse\|pipeline> [--time S]` | cargo-fuzz on nightly (see `fuzz/README.md`) | periodically; every crash becomes a test |
+| `cargo xtask dist [--formats tar,deb] [--tiers core,extra]` | builds the release binary, assembles the data trees from `dist/manifest.tsv` (copying from the local TeX Live; fails on content drift) and writes `target/dist/folio-<v>-<arch>-linux.tar.zst`, `folio_<v>_<arch>.deb` and the `folio-fonts-extra` packages (ADR-0010). Needs TeX Live (with `mf`, `gftopk`), `dpkg-deb`, binutils | releases |
+| `cargo xtask dist check [--doc FILE].. [--strace]` | compiles `tests/corpus` + `tests/dist` from the core data tree only (empty environment, `--no-system-texmf`): fails on `W0801` (missing data file) or a fatal exit; with TeX Live installed also fails if TeX Live provided a file the tree lacks, and compares the PDFs | after changing what folio reads; CI |
+| `cargo xtask dist manifest --tlpdb FILE` | regenerates `dist/manifest.tsv` from `dist/selection.txt`, `dist/licenses.tsv` and TeX Live's package database (licence allow-list) | when the selection or the TeX Live release changes |
 | `cargo xtask bench [-- criterion args]` | `cargo bench --workspace`, summary in `target/xtask/bench/latest.json`, change vs the previous run | perf work |
 
 ## Writing tests

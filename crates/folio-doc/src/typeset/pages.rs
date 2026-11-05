@@ -6,7 +6,7 @@
 //! §F.5 when a page starts, §F.6 float pages, §F.7 `\clearpage`); top and bottom floats
 //! reserve space on the current page through [`PageBuilder::reserve`].
 
-use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, PageRefs, VItem};
+use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, PageMarker, PageRefs, VItem};
 use crate::class::{self, Geometry};
 use crate::counters::NumStyle;
 use crate::tree::{Node, PageVar, Size};
@@ -125,6 +125,8 @@ pub enum OutPage {
         bot: Vec<usize>,
         /// Geometry in effect.
         geom: Box<Geometry>,
+        /// `\enlargethispage` amount.
+        enlarge: Scaled,
     },
     /// A float page.
     Floats {
@@ -388,6 +390,13 @@ struct Loop<'f> {
     seen: usize,
     geom: Geometry,
     reserved: Scaled,
+    /// `\enlargethispage` total for the page being built.
+    enlarge: Scaled,
+    /// The last penalty contributed (glue, kerns and whatsits aside) forbids a break:
+    /// LaTeX's `\if@nobreak` after a heading.
+    nobreak: bool,
+    /// The document's `\parskip` (taken back after a float placed here).
+    parskip: Glue,
 }
 
 fn page_params(e: &Engine<'_>, g: &Geometry) -> PageParams {
@@ -412,6 +421,11 @@ impl Loop<'_> {
     }
 
     fn contribute(&mut self, n: LNode) {
+        match &n {
+            LNode::Penalty(p) => self.nobreak = *p >= 10_000,
+            LNode::Glue(_) | LNode::Kern(_) | LNode::Whatsit(_) | LNode::Mark(_) => {}
+            _ => self.nobreak = false,
+        }
         self.pb.contribute([n]);
         self.check_fired();
     }
@@ -422,11 +436,13 @@ impl Loop<'_> {
             self.seen += 1;
             let top = std::mem::take(&mut self.placer.s.toplist);
             let bot = std::mem::take(&mut self.placer.s.botlist);
+            let enlarge = std::mem::take(&mut self.enlarge);
             self.out.push(OutPage::Text {
                 page,
                 top,
                 bot,
                 geom: Box::new(self.geom.clone()),
+                enlarge,
             });
             self.start_column();
         }
@@ -450,8 +466,13 @@ impl Loop<'_> {
         for f in pending {
             let redeferred = self.placer.s.deferlist.clone();
             match self.placer.add(f, Scaled::ZERO, true, &redeferred) {
-                Placed::Top(h) | Placed::Bottom(h) => {
+                Placed::Top(h) => {
                     self.pb.reserve(h);
+                    self.reserved += h;
+                }
+                Placed::Bottom(h) => {
+                    self.pb.reserve(h);
+                    self.pb.bottom_float();
                     self.reserved += h;
                 }
                 Placed::Here | Placed::Deferred => self.placer.defer(f),
@@ -466,14 +487,35 @@ impl Loop<'_> {
             Placed::Here => {
                 let sep = self.placer.p.in_text_sep;
                 let b = self.placer.floats[f].vbox.clone();
-                self.contribute(LNode::Penalty(0));
+                // \@addtocurcol: \nobreak after a heading, else \addpenalty\interlinepenalty
+                let pen = if self.nobreak { 10_000 } else { 0 };
+                self.contribute(LNode::Penalty(pen));
                 self.contribute(LNode::glue(sep));
                 self.contribute(b.into_vlist());
                 self.contribute(LNode::Penalty(0));
                 self.contribute(LNode::glue(sep));
+                // \@addtocurcol for a float in vertical mode: \vskip -\parskip (the next
+                // paragraph adds it again)
+                let ps = if self.placer.floats[f].in_par {
+                    Glue::ZERO
+                } else {
+                    self.parskip
+                };
+                self.contribute(LNode::glue(Glue {
+                    width: -ps.width,
+                    stretch: -ps.stretch,
+                    shrink: -ps.shrink,
+                    ..ps
+                }));
             }
-            Placed::Top(h) | Placed::Bottom(h) => {
+            Placed::Top(h) => {
                 self.pb.reserve(h);
+                self.reserved += h;
+            }
+            Placed::Bottom(h) => {
+                // \@addtobot: \global\maxdepth\z@
+                self.pb.reserve(h);
+                self.pb.bottom_float();
                 self.reserved += h;
             }
             Placed::Deferred => self.placer.defer(f),
@@ -517,20 +559,6 @@ impl Loop<'_> {
     }
 }
 
-fn wrap_marker(n: &LNode) -> Option<(Scaled, Scaled)> {
-    let LNode::Whatsit(w) = n else { return None };
-    let Whatsit::Dest { name } = &**w else {
-        return None;
-    };
-    let rest = name.strip_prefix("\u{2}WRAP:")?;
-    let (a, b) = rest.split_once(':')?;
-    Some((Scaled(a.parse().ok()?), Scaled(b.parse().ok()?)))
-}
-
-fn is_marker(n: &LNode, tag: &str) -> bool {
-    matches!(n, LNode::Whatsit(w) if matches!(&**w, Whatsit::Dest { name } if name.strip_prefix('\u{2}') == Some(tag)))
-}
-
 /// Paginates the main vertical list, composes pages, and records the page of every
 /// anchor.
 pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs) {
@@ -555,16 +583,34 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             seen: 0,
             geom: geom.clone(),
             reserved: Scaled::ZERO,
+            enlarge: Scaled::ZERO,
+            nobreak: false,
+            parskip: e.register("parskip").unwrap_or(Glue::ZERO),
         };
         lp.placer.reset();
         let mut next_geom = None;
         for it in items.by_ref() {
             match it {
                 VItem::N(n) => {
-                    if is_marker(&n, "NOTOP") {
+                    if std::env::var_os("FOLIO_DBG_VLIST").is_some() {
+                        let d = match &n {
+                            LNode::HList(b) => {
+                                format!("HList h={} d={} n={}", b.height, b.depth, b.list.len())
+                            }
+                            LNode::VList(b) => format!("VList h={}", b.height),
+                            LNode::Glue(g) => format!("Glue {:?} {}", g.kind, g.spec.width),
+                            LNode::Penalty(p) => format!("Penalty {p}"),
+                            LNode::Whatsit(w) => format!("Whatsit {w:?}"),
+                            LNode::Kern(k) => format!("Kern {}", k.width),
+                            other => format!("{other:?}").chars().take(40).collect(),
+                        };
+                        eprintln!("DBGV {d}");
+                    }
+                    let marker = e.marker_of(&n).cloned();
+                    if marker == Some(PageMarker::NoTopFloats) {
                         lp.placer.s.topnum = 0;
                     }
-                    if let Some((size, min_room)) = wrap_marker(&n) {
+                    if let Some(PageMarker::WrapFigure { size, min_room }) = marker {
                         // wrapfig (SPEC §5.8): a figure that does not fit in the room
                         // left starts the next page when that room is small
                         let total = lp.pb.page_total();
@@ -577,6 +623,11 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 }
                 VItem::Float(f) => lp.float(f),
                 VItem::Clear(d) => lp.clear(d),
+                VItem::Enlarge(d) => {
+                    // LaTeX's \@enlargepage: \advance\pagegoal (this page only)
+                    lp.pb.reserve(-d);
+                    lp.enlarge += d;
+                }
                 VItem::Geometry(g) => {
                     lp.clear(0);
                     next_geom = Some(*g);
@@ -591,11 +642,13 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
         let pages = lp.pb.finish();
         if pages.len() > lp.seen {
             for p in pages.into_iter().skip(lp.seen) {
+                let enlarge = std::mem::take(&mut lp.enlarge);
                 lp.out.push(OutPage::Text {
                     page: p,
                     top: Vec::new(),
                     bot: Vec::new(),
                     geom: Box::new(lp.geom.clone()),
+                    enlarge,
                 });
             }
         }
@@ -607,14 +660,20 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
     compose(e, out_pages, &floats)
 }
 
-fn find_markers(list: &[LNode], out: &mut Vec<String>) {
+/// A destination or a marker found on a page.
+enum Found {
+    Dest(String),
+    Marker(folio_layout::MarkerId),
+}
+
+fn find_markers(list: &[LNode], out: &mut Vec<Found>) {
     for n in list {
         match n {
-            LNode::Whatsit(w) => {
-                if let Whatsit::Dest { name } = &**w {
-                    out.push(name.clone());
-                }
-            }
+            LNode::Whatsit(w) => match &**w {
+                Whatsit::Dest { name } => out.push(Found::Dest(name.clone())),
+                Whatsit::Marker(id) => out.push(Found::Marker(*id)),
+                _ => {}
+            },
             LNode::HList(b) | LNode::VList(b) => find_markers(&b.list, out),
             LNode::Insert(i) => find_markers(&i.list, out),
             LNode::Disc(d) => find_markers(&d.replace, out),
@@ -659,9 +718,15 @@ fn compose(
                 page,
                 top,
                 bot,
-                geom,
+                mut geom,
+                enlarge,
             } => {
-                let p = attach_floats(page, &top, &bot, floats, &fp, &geom);
+                // \@makespecialcolbox: the text is set to \@colht + l and sticks
+                // out of a box of \@colht, so the foot stays where it was
+                geom.text_height += enlarge;
+                geom.foot_skip -= enlarge;
+                let fskip = class::footins_skip(e.doc.class.size);
+                let p = attach_floats(page, &top, &bot, floats, &fp, fskip);
                 (p, geom, false)
             }
             OutPage::Floats { floats: fl, geom } => {
@@ -689,29 +754,41 @@ fn compose(
         }
         let mut this_style: Option<String> = None;
         for m in &markers {
-            if let Some(rest) = m.strip_prefix('\u{2}') {
-                if let Some(s) = rest.strip_prefix("PN:") {
+            let Found::Marker(id) = m else { continue };
+            match e.markers.get(id.0 as usize) {
+                Some(PageMarker::PageNumbering(s)) => {
                     counter = 1;
-                    style = match s {
+                    style = match s.as_str() {
                         "roman" => NumStyle::Roman,
                         "Roman" => NumStyle::RomanUpper,
                         "alph" => NumStyle::Alph,
                         "Alph" => NumStyle::AlphUpper,
                         _ => NumStyle::Arabic,
                     };
-                } else if let Some(n) = rest.strip_prefix("SP:") {
-                    // \setcounter{page}{n}: the number of the page it lands on
-                    counter = n.parse().unwrap_or(1);
-                } else if let Some(s) = rest.strip_prefix("TPS:") {
-                    this_style = Some(s.to_string());
-                } else if let Some(s) = rest.strip_prefix("PS:") {
-                    page_style = s.to_string();
                 }
+                // \setcounter{page}{n}: the number of the page it lands on
+                Some(PageMarker::SetPage(n)) => counter = i64::from(*n),
+                Some(PageMarker::PageStyle {
+                    style: s,
+                    this_page: true,
+                }) => {
+                    this_style = Some(s.clone());
+                }
+                Some(PageMarker::PageStyle {
+                    style: s,
+                    this_page: false,
+                }) => {
+                    page_style.clone_from(s);
+                }
+                Some(
+                    PageMarker::NoTopFloats | PageMarker::WrapFigure { .. } | PageMarker::Leaders,
+                )
+                | None => {}
             }
         }
         let num = style.format(counter);
         for m in &markers {
-            if let Some(a) = m.strip_prefix('\u{1}') {
+            if let Found::Dest(a) = m {
                 refs.entry(a.to_string()).or_insert_with(|| num.clone());
                 refs.entry(format!("@phys{a}"))
                     .or_insert_with(|| (phys - 1).to_string());
@@ -804,11 +881,18 @@ fn attach_floats(
     bot: &[usize],
     floats: &[FloatBox],
     p: &FloatParams,
-    g: &Geometry,
+    footins_skip: Glue,
 ) -> Page {
     if top.is_empty() && bot.is_empty() {
         return page;
     }
+    // \@makecol puts the footnotes under box255 before \@combinefloats adds the
+    // bottom floats, so these come below the footnotes (SPEC §6.3)
+    let footnotes = if bot.is_empty() {
+        None
+    } else {
+        page.inserts.remove(&FOOTINS)
+    };
     let body = std::mem::take(&mut page.body);
     let depth = body.depth;
     let mut list: NodeList = Vec::new();
@@ -822,6 +906,11 @@ fn attach_floats(
         list.push(LNode::glue(p.text_float_sep));
     }
     list.push(body.into_vlist());
+    if let Some(fn_box) = footnotes {
+        list.push(LNode::glue(footins_skip));
+        list.extend(folio_layout::output::footnote_rule());
+        list.extend(fn_box.list);
+    }
     if !bot.is_empty() {
         list.push(LNode::glue(p.text_float_sep));
         for (i, &f) in bot.iter().enumerate() {
@@ -841,7 +930,6 @@ fn attach_floats(
     if bot.is_empty() {
         b.depth = depth;
     }
-    let _ = g;
     page.body = b;
     page
 }
@@ -1136,6 +1224,7 @@ mod tests {
             b,
             p,
             bang: false,
+            in_par: false,
         }
     }
 

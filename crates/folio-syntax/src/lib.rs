@@ -27,10 +27,10 @@
 pub mod ast;
 mod expand;
 pub mod lexer;
+pub mod manifest;
 mod parser;
 mod printer;
 pub mod signature;
-pub mod manifest;
 pub mod sigtable;
 
 pub use ast::{Ast, Node, NodeId, NodeKind, Sym};

@@ -346,6 +346,11 @@ impl Engine<'_> {
                         }
                         prev_booktabs = true;
                     }
+                    HRule::Space(len) => {
+                        let d = self.dimen_of(&len.0);
+                        pre.push(LNode::kern(d));
+                        prev_booktabs = false;
+                    }
                     HRule::Partial { from, to, booktabs } => {
                         let (a, b) = ((*from).max(1) - 1, (*to).min(ncols).max(1) - 1);
                         let mut x0 = Scaled::ZERO;

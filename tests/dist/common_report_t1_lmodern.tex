@@ -1,0 +1,23 @@
+% Common-paper test document (tests/dist, ADR-0010): report, T1 + Latin Modern,
+% babel english, tcolorbox.
+\documentclass{report}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{hyperref}
+\begin{document}
+\tableofcontents
+\chapter{Latin Modern in T1}
+Accented text: café, naïve, Ærøskøbing, Straße, «guillemets», “quotes” — dashes –.
+\textbf{Bold}, \textit{italic}, \textsc{Small Caps}, \texttt{typewriter}, \textsf{sans}
+and \textsf{\textbf{bold sans}}, $\alpha+\beta=\gamma$.
+\begin{tcolorbox}[colback=blue!5,colframe=blue!50!black,title=A box]
+A coloured box with a title, as many papers use for highlights.
+\end{tcolorbox}
+\section{More}
+Hyphenation of long words: incomprehensibilities, characteristically, uncharacteristically.
+\end{document}

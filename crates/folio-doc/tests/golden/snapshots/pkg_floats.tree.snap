@@ -17,11 +17,12 @@ Float Figure [H]:
     Anchor("@a2")
     Caption "(b)" "Right"
   Space
+  ParBreak
   Anchor("@a3")
   Caption "Figure 1" "Both"
   Label("fb")
 Space
-Wrap(WrapFloat { kind: Figure, lines: None, side: 'r', overhang: None, width: LengthExpr("3cm"), body: [Text("W"), Anchor("@a4"), Caption(Caption { label: "Figure 2", text: [Text("Wrapped")], sub: false, kind: Figure })] })
+Wrap(WrapFloat { kind: Figure, lines: None, side: 'r', overhang: None, width: LengthExpr("3cm"), body: [Text("W"), ParBreak, Anchor("@a4"), Caption(Caption { label: "Figure 2", text: [Text("Wrapped")], sub: false, kind: Figure })] })
 Space
 Text "Text"
 Space
@@ -45,10 +46,12 @@ Ref { kind: Ref, keys: ["sa"], text: None }
 Text "."
 Space
 Group:
+  ParBreak
   Anchor("@a5")
   Caption "Figure 3" "Algo"
   Text "Step."
 Space
+ParBreak
 Anchor("@a6")
 Caption "Table 1" "Free caption"
 Space
