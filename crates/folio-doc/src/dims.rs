@@ -197,7 +197,7 @@ pub fn eval_glue(s: &str, env: &dyn LengthEnv) -> Option<Glue> {
     loop {
         p.ws();
         match p.peek() {
-            Some(b'+') | Some(b'-') if !p.s[p.i..].starts_with(b"plus") => {
+            Some(b'+' | b'-') if !p.s[p.i..].starts_with(b"plus") => {
                 let neg = p.peek() == Some(b'-');
                 p.i += 1;
                 if let Some((d, _)) = dimen(&mut p, env, false) {

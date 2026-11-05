@@ -11,15 +11,12 @@ license = "GPL-2.0-or-later"
 [package.metadata]
 cargo-fuzz = true
 
-[features]
-# Wired up (P1): the feature no longer gates anything. It is kept, empty, only because
-# `cargo xtask fuzz` still passes `--features wired`; remove both together.
-wired = []
-
 [dependencies]
 libfuzzer-sys = "0.4"
 folio-syntax = { path = "../crates/folio-syntax" }
 folio-diag = { path = "../crates/folio-diag" }
+folio-doc = { path = "../crates/folio-doc" }
+folio-layout = { path = "../crates/folio-layout" }
 
 # Own (empty) workspace so the root workspace doesn't try to adopt this crate.
 [workspace]

@@ -245,14 +245,39 @@ fn prefix_symbol(p: &str) -> Option<&'static str> {
     })
 }
 
+/// A superscript as siunitx sets it (`$^{..}$`: raised by `sup2`, then `\scriptspace`).
+fn sup_nodes(body: Vec<Node>) -> Node {
+    let mut v = vec![Node::Font(FontDecl::Size(Size::Script))];
+    v.extend(body);
+    Node::Group(vec![
+        Node::Box {
+            kind: BoxKind::Raise(LengthExpr("0.363em".into())),
+            body: v,
+        },
+        Node::Kern(LengthExpr("0.5pt".into())),
+    ])
+}
+
 fn sup(s: &str) -> Node {
-    Node::Box {
-        kind: BoxKind::Raise(LengthExpr("0.45em".into())),
-        body: vec![
-            Node::Font(FontDecl::Size(Size::Script)),
-            Node::Text(s.into()),
-        ],
-    }
+    sup_nodes(vec![Node::Text(s.into())])
+}
+
+fn degree() -> Node {
+    sup_nodes(vec![Node::Symbol {
+        font: "cmsy",
+        code: 14,
+    }])
+}
+
+fn prime(n: usize) -> Node {
+    sup_nodes(
+        (0..n)
+            .map(|_| Node::Symbol {
+                font: "cmsy",
+                code: 48,
+            })
+            .collect(),
+    )
 }
 
 fn minus() -> Node {
@@ -337,17 +362,14 @@ pub fn format_number(s: &str) -> Vec<Node> {
         out.push(medsp());
         out.push(Node::Text("10".into()));
         let e = e.strip_prefix('+').unwrap_or(e);
-        let mut sup_nodes = vec![Node::Font(FontDecl::Size(Size::Script))];
+        let mut body = Vec::new();
         if let Some(rest) = e.strip_prefix('-') {
-            sup_nodes.push(minus());
-            sup_nodes.push(Node::Text(rest.to_string()));
+            body.push(minus());
+            body.push(Node::Text(rest.to_string()));
         } else {
-            sup_nodes.push(Node::Text(e.to_string()));
+            body.push(Node::Text(e.to_string()));
         }
-        out.push(Node::Box {
-            kind: BoxKind::Raise(LengthExpr("0.45em".into())),
-            body: sup_nodes,
-        });
+        out.push(sup_nodes(body));
     }
     out
 }
@@ -378,13 +400,7 @@ pub fn format_unit(src: &str) -> Vec<Node> {
             if !first {
                 out.push(thin());
             }
-            out.push(Node::Box {
-                kind: BoxKind::Raise(LengthExpr("0pt".into())),
-                body: vec![Node::Symbol {
-                    font: "cmsy",
-                    code: 14,
-                }],
-            });
+            out.push(degree());
             out.push(Node::Text("C".into()));
             first = false;
         } else if let Some(u) = unit_symbol(t_name) {
@@ -463,39 +479,15 @@ pub(crate) fn siunitx(b: &dyn BuilderAccess, name: &str, c: &Command) -> Vec<Nod
         }
         "ang" => {
             let parts: Vec<String> = g(0).split(';').map(|s| s.trim().to_string()).collect();
-            let marks = [
-                Node::Symbol {
-                    font: "cmsy",
-                    code: 14,
-                },
-                Node::Symbol {
-                    font: "cmsy",
-                    code: 48,
-                },
-                Node::Text("\u{2033}".into()),
-            ];
             for (i, p) in parts.iter().enumerate().take(3) {
                 if p.is_empty() {
                     continue;
                 }
                 out.extend(format_number(p));
-                let m = if i == 2 {
-                    vec![
-                        Node::Symbol {
-                            font: "cmsy",
-                            code: 48,
-                        },
-                        Node::Symbol {
-                            font: "cmsy",
-                            code: 48,
-                        },
-                    ]
-                } else {
-                    vec![marks[i].clone()]
-                };
-                out.push(Node::Box {
-                    kind: BoxKind::Raise(LengthExpr("0pt".into())),
-                    body: m,
+                out.push(match i {
+                    0 => degree(),
+                    1 => prime(1),
+                    _ => prime(2),
                 });
             }
         }

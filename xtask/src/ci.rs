@@ -152,6 +152,16 @@ pub fn ci(args: &[String]) -> Result<()> {
         cmd: doc,
     });
 
+    // fuzz/ is its own workspace: make sure its targets keep compiling (stable is
+    // enough for `check`; running them needs nightly, see fuzz/README.md)
+    let mut fuzz = cargo();
+    fuzz.current_dir(util::root())
+        .args(["check", "--manifest-path", "fuzz/Cargo.toml", "--bins"]);
+    gates.push(Gate {
+        name: "check (fuzz/)",
+        cmd: fuzz,
+    });
+
     // Report-only for now: most sections have no tests yet. Raise to `--fail-under` once
     // P1 lands (coordinator decision).
     let cov = || crate::spec_coverage::main(&[]);

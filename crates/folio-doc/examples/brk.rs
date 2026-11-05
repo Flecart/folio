@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used)]
-use folio_layout::*;
+use folio_layout::{
+    badness, break_paragraph, FontSize, FontStore, HListBuilder, Hyphenator, KpseResolver, Node,
+    ParParams, Scaled, TextParams,
+};
 fn main() {
     let kpse = KpseResolver::new("pdflatex");
     let mut fonts = FontStore::new();

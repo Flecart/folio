@@ -156,7 +156,7 @@ pub fn text_symbol(name: &str) -> Option<(&'static str, u16)> {
 fn spacing(l: AtomClass, r: AtomClass) -> u8 {
     use AtomClass::{Bin, Close, Inner, Op, Open, Ord, Punct, Rel};
     match (l, r) {
-        (Ord, Op) | (Op, Ord) | (Op, Op) | (Close, Op) | (Inner, Op) => 1,
+        (Ord | Op | Close | Inner, Op) | (Op, Ord) => 1,
         (Ord | Op | Close | Inner, Inner) | (Inner, Ord | Open | Punct) => 1,
         (Punct, _) => 1,
         (Ord | Close | Inner, Bin) | (Bin, Ord | Op | Open | Inner) => 2,
@@ -775,7 +775,7 @@ impl Engine<'_> {
     fn math_fonts_ready(&mut self) -> Option<i32> {
         let size = self.size_sp();
         // math sizes follow the normal size of the class for the body text
-        if !self.math.fonts.contains_key(&size) {
+        if let std::collections::btree_map::Entry::Vacant(e) = self.math.fonts.entry(size) {
             let s = &self.doc.settings.packages;
             let ams = s.contains_key("amsmath") || s.contains_key("mathtools");
             let amssymb = s.contains_key("amssymb") || s.contains_key("amsfonts");
@@ -785,7 +785,7 @@ impl Engine<'_> {
                 amssymb,
             };
             let mf = folio_math::MathFonts::load(self.resolver, &mut self.fonts, cfg).ok();
-            self.math.fonts.insert(size, mf);
+            e.insert(mf);
         }
         self.math
             .fonts
@@ -937,31 +937,28 @@ impl Engine<'_> {
                 };
             let mut ml =
                 folio_math::MathLayout::new(self.ast, mf, &self.fonts, &params).with_text(&mut cb);
-            match kind {
-                Some(k) => {
-                    let rows = ml.align_rows(&m.body);
-                    let mut nums: Vec<Option<BoxNode>> = Vec::with_capacity(rows.len());
-                    if k == folio_math::AlignKind::Multline {
-                        for i in 0..rows.len() {
-                            nums.push(if i + 1 == rows.len() {
-                                numbers.first().cloned().flatten()
-                            } else {
-                                None
-                            });
-                        }
-                    } else {
-                        for i in 0..rows.len() {
-                            nums.push(numbers.get(i).cloned().flatten());
-                        }
+            if let Some(k) = kind {
+                let rows = ml.align_rows(&m.body);
+                let mut nums: Vec<Option<BoxNode>> = Vec::with_capacity(rows.len());
+                if k == folio_math::AlignKind::Multline {
+                    for i in 0..rows.len() {
+                        nums.push(if i + 1 == rows.len() {
+                            numbers.first().cloned().flatten()
+                        } else {
+                            None
+                        });
                     }
-                    let mut inter = |_: &[NodeId], _: &mut folio_layout::VListBuilder| {};
-                    ml.align(k, &rows, &nums, &dp, &mut vlb, &mut inter)
-                        .warnings
+                } else {
+                    for i in 0..rows.len() {
+                        nums.push(numbers.get(i).cloned().flatten());
+                    }
                 }
-                None => {
-                    let num = numbers.first().cloned().flatten();
-                    ml.display(&m.body, num, &dp, &mut vlb).1
-                }
+                let mut inter = |_: &[NodeId], _: &mut folio_layout::VListBuilder| {};
+                ml.align(k, &rows, &nums, &dp, &mut vlb, &mut inter)
+                    .warnings
+            } else {
+                let num = numbers.first().cloned().flatten();
+                ml.display(&m.body, num, &dp, &mut vlb).1
             }
         };
         self.math_warnings(warnings);

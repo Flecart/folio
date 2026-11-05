@@ -1,6 +1,7 @@
 # Float placement — draft specification (SPEC §6.3 item 2)
 
-Status: **draft** (P2), to be implemented in P3. It is derived from the LaTeX kernel
+Status: **implemented** (P3, `crates/folio-doc/src/typeset/pages.rs`; tests
+`s6_3_floats_*`). Refinements found while implementing are in §F.11. It is derived from the LaTeX kernel
 (`latex.ltx` 2023: `\@xfloat`, `\end@float`, `\@specialoutput`, `\@addtocurcol`,
 `\@addtotoporbot`, `\@addtobot`, `\@flcheckspace`, `\@startcolumn`, `\@addtonextcol`,
 `\@tryfcolumn`, `\@makefcolumn`, `\@doclearpage`, `\@makecol`, `\@cflt`, `\@cflb`) and
@@ -229,3 +230,25 @@ applied when a page (both columns) starts.
    width (`\@flupdates` uses `\advance` on skips, which drops stretch and shrink).
 4. "Float(s) lost" (a float in a box or a pending list at the end) is an error with the
    float's source span (§10), never a silent drop.
+
+## F.11 Implementation notes (P3)
+
+1. The float box is the float body set as a `\vbox` of `\textwidth` with
+   `\@parboxrestore` (`\parindent` 0, `\sloppy`); its natural height plus depth is `ht(F)`.
+2. A float environment that ends inside a paragraph is placed (§F.4) after the paragraph
+   is broken into lines, with `pageht` taken there (LaTeX places it at the current line;
+   D-019). In vertical mode it is placed exactly where it ends.
+3. The page builder is fed one vertical item at a time. When it fires a page, the
+   current `toplist`/`botlist` belong to that page and §F.5 runs for the next one; a
+   top/bottom placement reserves `ht(F) + sep` of the page goal
+   (`PageBuilder::reserve`), and §F.7 undoes reservations made on the empty page it
+   clears.
+4. Pages that LaTeX starts with `\global\@topnum\z@` (chapter first pages, `\maketitle`)
+   allow no top floats: a marker in the vertical list sets `topnum := 0` for its page.
+5. `\cleardoublepage` adds a blank page (in the current page style) when the next page
+   number would be even; `\@endpart` in two-sided books adds an unconditional blank page
+   in the `empty` style.
+6. `H` floats and floats inside boxes (minipage, parbox) are set in place with
+   `\intextsep` above and below.
+7. `figure*`/`table*` are treated as `figure`/`table` while two-column output is not
+   supported (§F.9 is not implemented yet).

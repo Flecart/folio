@@ -5,8 +5,8 @@ use super::inline::HItem;
 use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, VItem};
 use crate::class;
 use crate::tree::{
-    BoxKind, Caption, EnvKind, FloatKind, FontDecl, Item, ListKind, ListOf, ListOpts, MathEnv,
-    Node, ParDecl, Series, Shape, Size, Theorem, TitleData,
+    Caption, EnvKind, FloatKind, FontDecl, Item, ListKind, ListOf, ListOpts, MathEnv, Node,
+    ParDecl, Series, Shape, Size, Theorem, TitleData,
 };
 use folio_layout::{Glue, GlueKind, Node as LNode, NodeList, Order, Rule, Scaled, Whatsit};
 
@@ -143,7 +143,7 @@ impl Engine<'_> {
                 }
             }
             Node::LineBreak { space, star } => {
-                self.line_break(space.as_ref().map(|s| s.0.as_str()), *star)
+                self.line_break(space.as_ref().map(|s| s.0.as_str()), *star);
             }
             Node::Penalty(p) => {
                 if self.cur_par().is_some() {
@@ -308,7 +308,11 @@ impl Engine<'_> {
                                 k.ends_with("paper")
                                     || matches!(
                                         k.as_str(),
-                                        "paper" | "landscape" | "headheight" | "headsep" | "footskip"
+                                        "paper"
+                                            | "landscape"
+                                            | "headheight"
+                                            | "headsep"
+                                            | "footskip"
                                     )
                             })
                             .cloned()
@@ -614,7 +618,7 @@ impl Engine<'_> {
         if matches!(ps.as_str(), "headings" | "fancy") {
             let num = number.map(|n| {
                 let name = if appendix { "Appendix" } else { "Chapter" };
-                format!("{} {n}.\u{a0}", name).to_uppercase()
+                format!("{name} {n}.\u{a0}").to_uppercase()
             });
             let t = format!("{}{}", num.unwrap_or_default(), mark.to_uppercase());
             self.node(&Node::Mark {
@@ -1111,12 +1115,11 @@ impl Engine<'_> {
         self.push_state();
         self.font_decl(FontDecl::Size(Size::Large1));
         self.noindent();
-        match &t.date {
-            Some(d) => self.nodes(d),
-            None => {
-                let s = crate::build::today(&self.st().lang_name.clone(), (1970, 1, 1));
-                self.text_with_spaces(&s);
-            }
+        if let Some(d) = &t.date {
+            self.nodes(d);
+        } else {
+            let s = crate::build::today(&self.st().lang_name.clone(), (1970, 1, 1));
+            self.text_with_spaces(&s);
         }
         self.par_end();
         self.pop_state();
@@ -1332,13 +1335,13 @@ impl Engine<'_> {
             self.push_node(LNode::empty_hbox(Scaled::ZERO));
             self.push_node(LNode::Penalty(10_000));
             self.push_node(LNode::glue(Glue::fixed(-(indent + numw) + indent)));
-            if !e.number.is_empty() {
+            if e.number.is_empty() {
+                self.push_node(LNode::glue(Glue::fixed(numw)));
+            } else {
                 let nb = self.hlist_of(&[Node::Text(e.number.clone())]);
                 let mut l = nb;
                 l.push(LNode::glue(fil()));
                 self.push_node(hbox_to(l, numw).into_hlist());
-            } else {
-                self.push_node(LNode::glue(Glue::fixed(numw)));
             }
             self.nodes(&e.title);
             self.push_node(LNode::Penalty(10_000));
@@ -1431,7 +1434,7 @@ impl Engine<'_> {
         } else {
             placement
         };
-        let letters: String = spec.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+        let letters: String = spec.chars().filter(char::is_ascii_alphabetic).collect();
         let letters = if letters.is_empty() {
             "tbp".to_string()
         } else {
@@ -1707,17 +1710,14 @@ impl Engine<'_> {
                     ent.disp.clone_from(disp);
                 }
                 if i + 1 == n {
-                    match (&e.encap, &e.see) {
-                        (Some(k), Some(t)) => {
-                            if !ent.see.iter().any(|(_, x)| x == t) {
-                                ent.see.push((k.clone(), t.clone()));
-                            }
+                    if let (Some(k), Some(t)) = (&e.encap, &e.see) {
+                        if !ent.see.iter().any(|(_, x)| x == t) {
+                            ent.see.push((k.clone(), t.clone()));
                         }
-                        _ => {
-                            let p = (page.clone(), e.encap.clone());
-                            if !ent.pages.iter().any(|(q, _)| *q == p.0) {
-                                ent.pages.push(p);
-                            }
+                    } else {
+                        let p = (page.clone(), e.encap.clone());
+                        if !ent.pages.iter().any(|(q, _)| *q == p.0) {
+                            ent.pages.push(p);
                         }
                     }
                 }
@@ -1729,10 +1729,13 @@ impl Engine<'_> {
         self.chapter_head(0, None, &title, "INDEX", "@index", false, true);
         self.push_state();
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
-        self.st_mut()
-            .lengths
-            .insert("parskip".into(), Glue::new(Scaled::ZERO, class::pt("0.3"), Scaled::ZERO));
-        let colsep = self.register("columnsep").map_or(Scaled::pt(10), |g| g.width);
+        self.st_mut().lengths.insert(
+            "parskip".into(),
+            Glue::new(Scaled::ZERO, class::pt("0.3"), Scaled::ZERO),
+        );
+        let colsep = self
+            .register("columnsep")
+            .map_or(Scaled::pt(10), |g| g.width);
         let old_w = self.ctx_last().width;
         self.ctx_last().width = (old_w - colsep).div_int(2);
         let hang = Scaled::pt(40);

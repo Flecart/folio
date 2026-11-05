@@ -1,6 +1,6 @@
 //! The typed document tree (SPEC §5).
 //!
-//! The builder ([`crate::build`]) turns the expanded AST into a [`Document`]: a
+//! The builder ([`crate::build()`]) turns the expanded AST into a [`Document`]: a
 //! sequence of [`Node`]s that are either *block* nodes (§5.1: headings, lists, floats,
 //! tables, display math, ...) or *inline* nodes (§5.2: text, spaces, font changes, math,
 //! refs, footnotes, ...). Font and paragraph declarations (`\bfseries`, `\centering`)
@@ -1001,7 +1001,7 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
         Node::Theorem(t) => dump_list(&format!("Theorem {:?}", t.head), &t.body, depth, out),
         Node::Box { kind, body } => dump_list(&format!("Box {kind:?}"), body, depth, out),
         Node::Footnote { mark, body, .. } => {
-            dump_list(&format!("Footnote {mark}"), body, depth, out)
+            dump_list(&format!("Footnote {mark}"), body, depth, out);
         }
         Node::Link { target, body } => dump_list(&format!("Link {target}"), body, depth, out),
         Node::Abstract(b) => dump_list("Abstract", b, depth, out),

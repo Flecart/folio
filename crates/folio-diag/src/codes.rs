@@ -261,6 +261,14 @@ codes! {
     /// floats.md §F.4: an `h` float specifier was changed to `ht`.
     DOC_FLOAT_SPEC = ("W0308", Warning, "float specifier changed",
         "An `h`-only float that does not fit here gets `t` added, as in LaTeX (floats.md §F.4).");
+    /// §5.3: NFSS substituted a font shape.
+    DOC_FONT_SUBST = ("W0310", Warning, "font shape substituted",
+        "The requested font shape has no TFM; NFSS substitution picked another shape, \
+         series or family, as LaTeX's font substitution does (SPEC §5.3).");
+    /// §5.8: an `\\input` file was not found.
+    DOC_INPUT = ("W0311", Warning, "input file not found",
+        "`\\input`/`\\include` names a file that was not found next to the main file; \
+         it is skipped.");
     /// §6.1: an overfull box.
     DOC_OVERFULL = ("W0309", Warning, "overfull box",
         "A line or box is wider than its target width (SPEC §6.1).");

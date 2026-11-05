@@ -52,6 +52,7 @@ struct CurLabel {
     value: String,
     counter: String,
     name: String,
+    #[allow(dead_code)] // kept for the hyperref anchor of the label target
     anchor: String,
 }
 
@@ -1187,7 +1188,7 @@ impl Builder<'_> {
                 this_page: true,
             }),
             "pagenumbering" => {
-                out.push(Node::PageNumbering(self.arg_text(a(0)).unwrap_or_default()))
+                out.push(Node::PageNumbering(self.arg_text(a(0)).unwrap_or_default()));
             }
             "fancyhead" | "fancyfoot" | "lhead" | "chead" | "rhead" | "lfoot" | "cfoot"
             | "rfoot" | "fancyhf" => self.fancy(&name, c),
@@ -1259,7 +1260,7 @@ impl Builder<'_> {
                 let level = match self.arg_text(a(1)).as_deref() {
                     Some("part") => -1,
                     Some("chapter") => 0,
-                    Some("section") | Some("figure") | Some("table") => 1,
+                    Some("section" | "figure" | "table") => 1,
                     Some("subsection") => 2,
                     _ => 3,
                 };
@@ -1334,18 +1335,15 @@ impl Builder<'_> {
                 } else {
                     ("footnote", false)
                 };
-                let mark = match mark_arg.and_then(|s| s.parse::<i64>().ok()) {
-                    Some(n) => {
-                        if mp {
-                            NumStyle::Alph.format(n)
-                        } else {
-                            n.to_string()
-                        }
+                let mark = if let Some(n) = mark_arg.and_then(|s| s.parse::<i64>().ok()) {
+                    if mp {
+                        NumStyle::Alph.format(n)
+                    } else {
+                        n.to_string()
                     }
-                    None => {
-                        self.counters.step(ctr);
-                        self.counters.the(ctr)
-                    }
+                } else {
+                    self.counters.step(ctr);
+                    self.counters.the(ctr)
                 };
                 let saved = self.cur.clone();
                 let body = self.conv_arg(a(1));
@@ -1580,7 +1578,6 @@ impl Builder<'_> {
                 });
             }
             "colorbox" | "fcolorbox" => {
-                let n = if name == "fcolorbox" { 3 } else { 2 };
                 let body = self.conv_arg(args.last());
                 out.push(Node::Box {
                     kind: BoxKind::Color {
@@ -1946,13 +1943,8 @@ impl Builder<'_> {
     }
 
     fn load_package(&mut self, name: &str, opts: Vec<String>, span: Span) {
-        if !self.registry.load(name, &opts, &mut self.settings) {
-            self.warn_once(
-                &format!("pkg:{name}"),
-                span,
-                format!("package `{name}` has no native module; it is ignored (SPEC §5.8)"),
-            );
-        }
+        // packages without a module were already reported by the parser (W0003)
+        let _ = (self.registry.load(name, &opts, &mut self.settings), span);
         if name == "babel" {
             // the last language option is the main language
             if let Some(l) = opts.iter().rev().find(|o| !o.contains('=')) {
@@ -2190,9 +2182,15 @@ impl Builder<'_> {
         let (encap, see) = match encap {
             Some(e) => {
                 if let Some(rest) = e.strip_prefix("seealso") {
-                    (Some("seealso".to_string()), Some(strip_braces(rest).to_string()))
+                    (
+                        Some("seealso".to_string()),
+                        Some(strip_braces(rest).to_string()),
+                    )
                 } else if let Some(rest) = e.strip_prefix("see") {
-                    (Some("see".to_string()), Some(strip_braces(rest).to_string()))
+                    (
+                        Some("see".to_string()),
+                        Some(strip_braces(rest).to_string()),
+                    )
                 } else {
                     (Some(e), None)
                 }
@@ -2625,15 +2623,12 @@ impl Builder<'_> {
                 let n = self.counters.get(counter);
                 let text = match tpl {
                     Some(t) => expand_label_template(t, n),
-                    None => {
-                        let v = match depth {
-                            1 => format!("{}.", n),
-                            2 => format!("({})", NumStyle::Alph.format(n)),
-                            3 => format!("{}.", NumStyle::Roman.format(n)),
-                            _ => format!("{}.", NumStyle::AlphUpper.format(n)),
-                        };
-                        v
-                    }
+                    None => match depth {
+                        1 => format!("{n}."),
+                        2 => format!("({})", NumStyle::Alph.format(n)),
+                        3 => format!("{}.", NumStyle::Roman.format(n)),
+                        _ => format!("{}.", NumStyle::AlphUpper.format(n)),
+                    },
                 };
                 if let Some(cur) = &mut self.cur {
                     // \ref to an item prints the label without the trailing punctuation
@@ -3173,28 +3168,29 @@ impl Builder<'_> {
             let mut notag = false;
             let mut tag: Option<String> = None;
             for &id in &ids {
-                self.ast.walk(id, |n| match self.ast.kind(n) {
-                    NodeKind::Command(c) => match self.ast.str(c.name) {
-                        "label" => {
-                            if let Some(ArgValue::Nodes(k)) = c.args.first().map(|a| &a.value) {
-                                labels.push(
-                                    self.ast
-                                        .plain_text(k)
-                                        .unwrap_or_else(|| self.src(k))
-                                        .trim()
-                                        .to_string(),
-                                );
+                self.ast.walk(id, |n| {
+                    if let NodeKind::Command(c) = self.ast.kind(n) {
+                        match self.ast.str(c.name) {
+                            "label" => {
+                                if let Some(ArgValue::Nodes(k)) = c.args.first().map(|a| &a.value) {
+                                    labels.push(
+                                        self.ast
+                                            .plain_text(k)
+                                            .unwrap_or_else(|| self.src(k))
+                                            .trim()
+                                            .to_string(),
+                                    );
+                                }
                             }
-                        }
-                        "notag" | "nonumber" => notag = true,
-                        "tag" => {
-                            if let Some(ArgValue::Nodes(k)) = c.args.get(1).map(|a| &a.value) {
-                                tag = Some(self.src(k).trim().to_string());
+                            "notag" | "nonumber" => notag = true,
+                            "tag" => {
+                                if let Some(ArgValue::Nodes(k)) = c.args.get(1).map(|a| &a.value) {
+                                    tag = Some(self.src(k).trim().to_string());
+                                }
                             }
+                            _ => {}
                         }
-                        _ => {}
-                    },
-                    _ => {}
+                    }
                 });
             }
             // a trailing empty row (after the last \\) gets no number
@@ -3249,6 +3245,7 @@ fn a_off(args: &[Arg]) -> usize {
 enum SpecTok {
     Char(char),
     Group(Vec<NodeId>),
+    #[allow(dead_code)] // a command in a column spec (kept for diagnostics)
     Cmd(NodeId, String),
     Text(String),
 }

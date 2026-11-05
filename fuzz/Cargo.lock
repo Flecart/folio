@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -37,12 +43,51 @@ name = "folio-diag"
 version = "0.1.0"
 
 [[package]]
+name = "folio-doc"
+version = "0.1.0"
+dependencies = [
+ "folio-diag",
+ "folio-layout",
+ "folio-math",
+ "folio-pdf",
+ "folio-syntax",
+]
+
+[[package]]
 name = "folio-fuzz"
 version = "0.0.0"
 dependencies = [
  "folio-diag",
+ "folio-doc",
+ "folio-layout",
  "folio-syntax",
  "libfuzzer-sys",
+]
+
+[[package]]
+name = "folio-layout"
+version = "0.1.0"
+dependencies = [
+ "slimtex-kpse",
+]
+
+[[package]]
+name = "folio-math"
+version = "0.1.0"
+dependencies = [
+ "folio-diag",
+ "folio-layout",
+ "folio-syntax",
+]
+
+[[package]]
+name = "folio-pdf"
+version = "0.1.0"
+dependencies = [
+ "folio-layout",
+ "slimtex-fonts",
+ "slimtex-images",
+ "slimtex-kpse",
 ]
 
 [[package]]
@@ -90,6 +135,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
+
+[[package]]
 name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -100,3 +154,24 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "slimtex-fonts"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "slimtex-images"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+]
+
+[[package]]
+name = "slimtex-kpse"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]

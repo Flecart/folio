@@ -490,6 +490,29 @@ pub fn par_indent(size: u8, twocolumn: bool) -> Scaled {
     }
 }
 
+/// `\sf@size`: the script size for a text size (`\DeclareMathSizes` of `fontmath.ltx`).
+pub fn script_size(text: Scaled) -> Scaled {
+    let t = text.0;
+    let p = |s: &str| pt(s);
+    if t <= p("7").0 {
+        p("5")
+    } else if t <= p("9").0 {
+        p("6")
+    } else if t <= p("10").0 {
+        p("7")
+    } else if t <= p("12").0 {
+        p("8")
+    } else if t <= p("14.4").0 {
+        p("10")
+    } else if t <= p("17.28").0 {
+        p("12")
+    } else if t <= p("20.74").0 {
+        p("14.4")
+    } else {
+        p("20.74")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,28 +542,5 @@ mod tests {
         let g = class_geometry(&c12);
         assert_eq!(g.text_width, Scaled::pt(390));
         assert_eq!(g.text_height, Scaled::pt(592));
-    }
-}
-
-/// `\sf@size`: the script size for a text size (`\DeclareMathSizes` of `fontmath.ltx`).
-pub fn script_size(text: Scaled) -> Scaled {
-    let t = text.0;
-    let p = |s: &str| pt(s);
-    if t <= p("7").0 {
-        p("5")
-    } else if t <= p("9").0 {
-        p("6")
-    } else if t <= p("10").0 {
-        p("7")
-    } else if t <= p("12").0 {
-        p("8")
-    } else if t <= p("14.4").0 {
-        p("10")
-    } else if t <= p("17.28").0 {
-        p("12")
-    } else if t <= p("20.74").0 {
-        p("14.4")
-    } else {
-        p("20.74")
     }
 }

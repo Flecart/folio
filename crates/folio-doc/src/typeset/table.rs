@@ -26,7 +26,25 @@ fn fil() -> Glue {
 impl Engine<'_> {
     fn cell_box(&mut self, col: &Column, cell: &Cell, width: Option<Scaled>) -> BoxNode {
         let mut nodes: Vec<Node> = col.before.clone();
-        nodes.extend(cell.content.iter().cloned());
+        // siunitx `S` column: a bare number is formatted like \num
+        let plain: Option<String> = if col.numeric && cell.spec.is_none() {
+            let mut s = String::new();
+            let all_text = cell.content.iter().all(|n| match n {
+                Node::Text(t) => {
+                    s.push_str(t);
+                    true
+                }
+                Node::Space => true,
+                _ => false,
+            });
+            (all_text && !s.is_empty()).then_some(s)
+        } else {
+            None
+        };
+        match plain {
+            Some(s) => nodes.extend(crate::packages::format_number(&s)),
+            None => nodes.extend(cell.content.iter().cloned()),
+        }
         nodes.extend(col.after.iter().cloned());
         match (col.align, width) {
             (ColAlign::Para | ColAlign::X, Some(w)) => {
@@ -432,7 +450,7 @@ impl Engine<'_> {
                     }
                     let lb = bwidths[ci] - if ci > 0 { tabcolsep } else { Scaled::ZERO };
                     let rb = bwidths[end] - if end < ncols { tabcolsep } else { Scaled::ZERO };
-                    let own = left_b.0 - if ci > 0 { Scaled::ZERO } else { Scaled::ZERO };
+                    let own = left_b.0;
                     let w = w + lb + rb - own - right_b.0;
                     let align = first_col.map_or(ColAlign::Center, |f| f.align);
                     ht = ht.max(c.b.height);

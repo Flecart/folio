@@ -1,0 +1,41 @@
+---
+source: crates/folio-doc/tests/doc.rs
+expression: doc.dump()
+---
+class article 11pt ["11pt"]
+packages booktabs
+Space
+Heading 1 Some("1") "Intro"
+Label("s")
+Space
+Text "Text"
+Space
+Text "with"
+Space
+Group:
+  Font(Emph)
+  Text "emphasis"
+  ItalicCorr
+Space
+Text "and"
+Space
+Text "a"
+Space
+Text "ref"
+Tie
+Ref { kind: Ref, keys: ["s"], text: None }
+Text "."
+Space
+List Itemize inline=false
+  Item "•"
+    Text "one"
+  Item "x"
+    Space
+    Text "two"
+Space
+Tabular Tabular cols=2 rows=2
+  Row ["a", "1"] rules=1
+  Row [] rules=1
+Space
+label s = 1 (section)
+toc Contents 1 "1" "Intro"

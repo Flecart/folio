@@ -6,7 +6,7 @@ Targets (in `fuzz_targets/`), all asserting "never panics on any input":
 |---|---|---|
 | `lex` | SPEC §2 lexer | `folio_syntax::lex(&str)` |
 | `parse` | SPEC §3 parser | `folio_syntax::parse(&str)` |
-| `pipeline` | SPEC §1 whole pipeline | `parse`, then expand/resolve/layout/pdf as they land |
+| `pipeline` | SPEC §1 whole pipeline | parse → expand → `folio_doc::build` → `fixpoint` → `write_pdf` |
 
 ```sh
 cargo xtask fuzz lex                 # runs until stopped
@@ -32,16 +32,13 @@ cargo +nightly install cargo-fuzz --locked
 
 ## Wiring status
 
-Wired (P1): `lex` feeds bytes through `folio_syntax::load_source` (UTF-8 validation,
+Wired: `lex` feeds bytes through `folio_syntax::load_source` (UTF-8 validation,
 SPEC §2.1) and `folio_syntax::lex`, checking token spans (§2.6); `parse` uses
 `folio_syntax::parse_str` and checks spans plus the print → parse round-trip for inputs
-without errors; `pipeline` runs `load_source` → `parse` → `expand`.
-
-Remaining clean-up (xtask is owned by the infra work):
-1. The `wired` feature in `Cargo.toml` is now empty and gates nothing. Remove it together
-   with `--features wired` in `xtask/src/fuzz.rs`.
-2. Add `cargo check --manifest-path fuzz/Cargo.toml --bins` to `cargo xtask ci`, so the
-   targets keep compiling.
+without errors; `pipeline` (P3) runs the whole pipeline: `load_source` → `parse` →
+`expand` → `folio_doc::build` → `folio_doc::fixpoint` (layout, §6/§7) →
+`folio_doc::write_pdf` (§8). `cargo xtask ci` runs
+`cargo check --manifest-path fuzz/Cargo.toml --bins`, so the targets keep compiling.
 
 `fuzz/` is its own workspace (cargo-fuzz requirement) and is not a member of the root
 workspace, so stable `cargo xtask ci` never needs libfuzzer-sys. `cargo xtask ci` still

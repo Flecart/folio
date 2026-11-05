@@ -2,7 +2,7 @@
 //!
 //! The source is UTF-8 (§2.1). Each character is mapped to the font encoding of the
 //! current font: ASCII is passed through as character codes (TeX's own behaviour, so
-//! the TFM ligature programs produce `` `` ``, `''`, `--` and `---`), precomposed
+//! the TFM ligature programs produce the quotes from two backquotes or two quotes, `--` and `---`), precomposed
 //! letters use T1's glyphs, and letters without a glyph are built with TeX's `\accent`
 //! (§1123–§1125 of TeX: The Program). Symbols outside both encodings come from TS1
 //! (textcomp) or the math symbol fonts, as LaTeX's LICR definitions do.

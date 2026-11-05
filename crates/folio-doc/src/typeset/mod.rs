@@ -52,8 +52,6 @@ pub struct State {
     pub(crate) lengths: BTreeMap<String, Glue>,
     pub(crate) lang: u8,
     pub(crate) lang_name: String,
-    /// Inside math-like text (`\textsuperscript`): no hyphenation discretionaries.
-    pub(crate) hbox_mode: bool,
     /// `\sloppy` (as `\@arrayparboxrestore` sets in every parbox, minipage, float and
     /// footnote): `\tolerance` 9999 and `\emergencystretch` 3em.
     pub(crate) sloppy: Option<Scaled>,
@@ -102,14 +100,14 @@ pub struct FloatBox {
 }
 
 #[derive(Debug)]
-enum CtxKind {
+pub(crate) enum CtxKind {
     Main,
     VBox,
     HBox,
 }
 
 #[derive(Debug)]
-struct Ctx {
+pub(crate) struct Ctx {
     kind: CtxKind,
     v: VList,
     par: Option<inline::Par>,
@@ -293,7 +291,6 @@ impl<'a> Engine<'a> {
                 lengths: BTreeMap::new(),
                 lang: 0,
                 lang_name: "english".into(),
-                hbox_mode: false,
                 sloppy: None,
             }],
             ctx: Vec::new(),
@@ -312,6 +309,21 @@ impl<'a> Engine<'a> {
             resume_after_display: false,
             clear_single: false,
         };
+        if e.enc == Encoding::T1 {
+            // T1 needs the EC/cm-super (or Latin Modern) TFMs; without them, OT1
+            let probe = if doc.settings.lmodern {
+                "ec-lmr10.tfm"
+            } else {
+                "ecrm1000.tfm"
+            };
+            if resolver.find(probe, folio_layout::FileKind::Tfm).is_none() {
+                e.diags.push(Diagnostic::new(
+                    codes::DOC_FONT_SUBST,
+                    format!("T1 fonts (`{probe}`) not found; falling back to OT1 encoding"),
+                ));
+                e.enc = Encoding::OT1;
+            }
+        }
         let mut lc = LcCodes::ascii();
         for (c, ch, up) in crate::encoding::lc_entries(enc) {
             lc.set(c, ch, up);
@@ -519,18 +531,6 @@ impl<'a> Engine<'a> {
             self.fonts.get_mut(id).hyphen_char = r.hyphen_char;
             Some(id)
         });
-        if id.is_none() {
-            let k = format!("font:{enc}/{fam}/{series}/{shape}");
-            if self.warned.insert(k) {
-                self.diags.push(Diagnostic::new(
-                    codes::DOC_FONT,
-                    format!(
-                        "no font for {enc}/{fam}/{series}/{shape} at {}",
-                        Scaled(size)
-                    ),
-                ));
-            }
-        }
         self.font_cache.insert(key, id);
         id
     }
@@ -559,16 +559,44 @@ impl<'a> Engine<'a> {
             "OT1"
         };
         let fam = self.family_name(st.family);
-        if let Some(id) = self.nfss_font(
-            enc,
-            fam,
-            Self::series_name(st.series),
-            Self::shape_name(st.shape),
-            size,
-        ) {
+        let series = Self::series_name(st.series);
+        let shape = Self::shape_name(st.shape);
+        if let Some(id) = self.nfss_font(enc, fam, series, shape, size) {
             return id;
         }
-        // last resort: cmr10
+        // NFSS substitution (as LaTeX's \@subst@...): the other shape, the other
+        // series, then the default family; never fatal (warning W0310)
+        let roman = self.family_name(Family::Roman);
+        let tries: [(&str, &str, &str); 4] = [
+            (fam, series, "n"),
+            (fam, "m", "n"),
+            (roman, series, shape),
+            (roman, "m", "n"),
+        ];
+        for (f, se, sh) in tries {
+            if let Some(id) = self.nfss_font(enc, f, se, sh, size) {
+                let k = format!("subst:{enc}/{fam}/{series}/{shape}");
+                if self.warned.insert(k) {
+                    self.diags.push(Diagnostic::new(
+                        codes::DOC_FONT_SUBST,
+                        format!(
+                            "font shape {enc}/{fam}/{series}/{shape} not available; using {enc}/{f}/{se}/{sh} instead"
+                        ),
+                    ));
+                }
+                return id;
+            }
+        }
+        let k = "subst:last".to_string();
+        if self.warned.insert(k) {
+            self.diags.push(Diagnostic::new(
+                codes::DOC_FONT_SUBST,
+                format!(
+                    "no font for {enc}/{fam}/{series}/{shape} at {}; using cmr10",
+                    Scaled(size)
+                ),
+            ));
+        }
         self.raw_font("cmr10", size)
             .or_else(|| self.raw_font("cmr10", Scaled::pt(10).0))
             .unwrap_or(FontId(0))
@@ -677,16 +705,15 @@ impl<'a> Engine<'a> {
         let f = self.font();
         let (em, ex) = (self.fonts.get(f).quad(), self.fonts.get(f).x_height());
         let env = Env { e: self, em, ex };
-        match dims::eval_glue(s, &env) {
-            Some(g) => g,
-            None => {
-                if !s.trim().is_empty() {
-                    let k = format!("len:{s}");
-                    let msg = format!("cannot evaluate the length `{s}`; using 0pt");
-                    self.warn_once(&k, msg);
-                }
-                Glue::ZERO
+        if let Some(g) = dims::eval_glue(s, &env) {
+            g
+        } else {
+            if !s.trim().is_empty() {
+                let k = format!("len:{s}");
+                let msg = format!("cannot evaluate the length `{s}`; using 0pt");
+                self.warn_once(&k, msg);
             }
+            Glue::ZERO
         }
     }
 

@@ -16,8 +16,7 @@ cargo-fuzz needs a nightly toolchain and the cargo-fuzz binary (per-user install
     rustup toolchain install nightly --profile minimal
     cargo +nightly install cargo-fuzz --locked
 
-The fuzz targets are compiled against the minimal folio_syntax API only when the
-`wired` feature is on; see fuzz/README.md for what to wire up.";
+See fuzz/README.md for the targets.";
 
 fn has_nightly() -> bool {
     util::capture(Command::new("rustup").args(["toolchain", "list"]))
@@ -77,7 +76,7 @@ pub fn main(args: &[String]) -> Result<()> {
     let mut cmd = Command::new("cargo");
     // `rust-toolchain.toml` pins stable; `+nightly` overrides it for this command only.
     cmd.current_dir(&root)
-        .args(["+nightly", "fuzz", "run", "--features", "wired", target]);
+        .args(["+nightly", "fuzz", "run", target]);
     cmd.arg(&corpus);
     // Seed from the conformance corpus: real documents are the best starting inputs.
     cmd.arg(root.join("tests/corpus"));

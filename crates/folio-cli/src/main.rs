@@ -253,6 +253,26 @@ fn run(args: &Args) -> u8 {
         }
     };
     let name = args.input.to_string_lossy().into_owned();
+    // \input/\include are spliced in before parsing (SPEC §5.8)
+    let base_dir = args
+        .input
+        .parent()
+        .map(Path::to_path_buf)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let bytes = match std::str::from_utf8(&bytes) {
+        Ok(t) if t.contains("\\input") || t.contains("\\include") => {
+            let (t, missing) = folio_doc::inline_inputs(t, &base_dir);
+            for m in missing {
+                sink.emit(Diagnostic::new(
+                    codes::DOC_INPUT,
+                    format!("input file `{m}` not found; skipped"),
+                ));
+            }
+            t.into_bytes()
+        }
+        _ => bytes,
+    };
     let (file, d) = folio_syntax::load_source(&mut sm, &name, &bytes);
     sink.extend(d);
     let Some(file) = file else {

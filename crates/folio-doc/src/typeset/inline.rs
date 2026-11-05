@@ -40,17 +40,12 @@ pub struct Par {
     pub mins: (u8, u8),
     /// The paragraph starts after a heading (club penalty 10000).
     pub club: bool,
-    /// Paragraph (true) or LR box (false).
-    pub is_par: bool,
 }
 
 impl Par {
     /// An empty paragraph.
-    pub fn new(is_par: bool) -> Par {
-        Par {
-            is_par,
-            ..Par::default()
-        }
+    pub fn new(_is_par: bool) -> Par {
+        Par::default()
     }
 
     fn last_char(&self) -> Option<(FontId, u16)> {
@@ -596,31 +591,27 @@ impl Engine<'_> {
                         out.push(',');
                     }
                     let k2 = k.trim_end_matches("\u{1}sub");
-                    match lookup(k2) {
-                        Some(l) => {
-                            if k.ends_with("\u{1}sub") {
-                                out.push_str(l.value.trim_start_matches(char::is_numeric));
-                            } else if kind == RefKind::LabelCref {
-                                out.push_str(&fmt_value(&l.counter, &l.value));
-                            } else {
-                                out.push_str(&l.value);
-                            }
+                    if let Some(l) = lookup(k2) {
+                        if k.ends_with("\u{1}sub") {
+                            out.push_str(l.value.trim_start_matches(char::is_numeric));
+                        } else if kind == RefKind::LabelCref {
+                            out.push_str(&fmt_value(&l.counter, &l.value));
+                        } else {
+                            out.push_str(&l.value);
                         }
-                        None => {
-                            missing(self, k);
-                            out.push_str("??");
-                        }
+                    } else {
+                        missing(self, k);
+                        out.push_str("??");
                     }
                 }
             }
             RefKind::EqRef => {
                 let k = keys.first().map_or("", String::as_str);
-                match lookup(k) {
-                    Some(l) => out.push_str(&format!("({})", l.value)),
-                    None => {
-                        missing(self, k);
-                        out.push_str("(??)");
-                    }
+                if let Some(l) = lookup(k) {
+                    out.push_str(&format!("({})", l.value));
+                } else {
+                    missing(self, k);
+                    out.push_str("(??)");
                 }
             }
             RefKind::PageRef | RefKind::CPageRef => {
@@ -645,39 +636,35 @@ impl Engine<'_> {
             }
             RefKind::NameRef => {
                 let k = keys.first().map_or("", String::as_str);
-                match lookup(k) {
-                    Some(l) => out.push_str(&l.name),
-                    None => {
-                        missing(self, k);
-                        out.push_str("??");
-                    }
+                if let Some(l) = lookup(k) {
+                    out.push_str(&l.name);
+                } else {
+                    missing(self, k);
+                    out.push_str("??");
                 }
             }
             RefKind::AutoRef => {
                 let k = keys.first().map_or("", String::as_str);
-                match lookup(k) {
-                    Some(l) => {
-                        let n = match l.counter.as_str() {
-                            "section" => "section",
-                            "subsection" => "subsection",
-                            "subsubsection" => "subsubsection",
-                            "chapter" => "chapter",
-                            "equation" => "Equation",
-                            "figure" => "Figure",
-                            "table" => "Table",
-                            "enumi" => "item",
-                            "footnote" => "footnote",
-                            "theorem" => "Theorem",
-                            c => c,
-                        };
-                        out.push_str(n);
-                        out.push('\u{a0}');
-                        out.push_str(&fmt_value(&l.counter, &l.value));
-                    }
-                    None => {
-                        missing(self, k);
-                        out.push_str("??");
-                    }
+                if let Some(l) = lookup(k) {
+                    let n = match l.counter.as_str() {
+                        "section" => "section",
+                        "subsection" => "subsection",
+                        "subsubsection" => "subsubsection",
+                        "chapter" => "chapter",
+                        "equation" => "Equation",
+                        "figure" => "Figure",
+                        "table" => "Table",
+                        "enumi" => "item",
+                        "footnote" => "footnote",
+                        "theorem" => "Theorem",
+                        c => c,
+                    };
+                    out.push_str(n);
+                    out.push('\u{a0}');
+                    out.push_str(&fmt_value(&l.counter, &l.value));
+                } else {
+                    missing(self, k);
+                    out.push_str("??");
                 }
             }
             RefKind::Cref | RefKind::CrefCap | RefKind::CrefRange | RefKind::NameCref => {

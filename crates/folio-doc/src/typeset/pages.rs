@@ -856,7 +856,7 @@ impl Engine<'_> {
             "empty" => (Vec::new(), Vec::new()),
             "headings" | "myheadings" => {
                 let twoside = self.doc.class.twoside;
-                let mut mk = |e: &mut Self, s: &str| -> Vec<Node> {
+                let mk = |e: &mut Self, s: &str| -> Vec<Node> {
                     let mut v = vec![Node::Font(crate::tree::FontDecl::Shape(
                         crate::tree::Shape::Slanted,
                     ))];
@@ -902,7 +902,10 @@ impl Engine<'_> {
                     // fancyhdr sets each field as \parbox[b]{..}{..\strut}
                     let bs = e.baselineskip().width;
                     let strut = || Node::Rule {
-                        raise: Some(crate::tree::LengthExpr(format!("-{}sp", bs.xn_over_d(3, 10).0))),
+                        raise: Some(crate::tree::LengthExpr(format!(
+                            "-{}sp",
+                            bs.xn_over_d(3, 10).0
+                        ))),
                         width: crate::tree::LengthExpr("0pt".into()),
                         height: crate::tree::LengthExpr(format!("{}sp", bs.0)),
                     };

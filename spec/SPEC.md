@@ -137,7 +137,8 @@ Details:
   `@align`) the body is a list of rows; `&` separates cells and the row terminators `\\`,
   `\tabularnewline` and `\cr` (with their own arguments, e.g. `\\[2pt]`) end a row. Only
   `&`/terminators at the top level of the body count; nested groups and environments have
-  their own content.
+  their own content. A command argument whose signature flag is `@alignarg` (amsmath's
+  `\substack`) is read the same way: its braced content is one list of rows.
 - Inline math ends at a paragraph break (an error, `E0109`). A blank line inside display
   math or a math environment is an error (`E0124`) and is ignored.
 - Recovery: braces and `\end` are trusted most. A construct that is not closed when an
@@ -314,13 +315,50 @@ Cite, Footnote, Link, Image, Box{kind, width}, Kern/HSpace, LineBreak, Color.
 **§5.3 Fonts.** NFSS semantics: the axes family/series/shape/size/encoding. `\textbf`,
 `\bfseries`, `\emph` (toggles italic/upright), and the size commands `\tiny..\Huge`, which
 use the class's size table. Declarations (`\bfseries`) last until the end of the group.
+Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
+- A shape (encoding, family, series, shape, size) is resolved by reading the font
+  definition file `<enc><family>.fd` through kpathsea and interpreting its
+  `\DeclareFontShape` size functions natively: plain names, `gen*`, `genb*`, `sub*`/`ssub*`,
+  size ranges `<a-b>`, and shape macros the file defines with `\providecommand`
+  (`\EC@family`, `\EC@ttfamily`, ...). A single size not listed takes the nearest listed
+  size. `\DeclareFontFamily` code `\hyphenchar\font\m@ne` disables hyphenation (typewriter).
+- Families: OT1 `cmr`/`cmss`/`cmtt`; T1 `cmr`/`cmss`/`cmtt` (EC/cm-super `ecrm1000`, ...),
+  or `lmr`/`lmss`/`lmtt` with `lmodern`; TS1 (textcomp) for symbols outside the text
+  encoding. `\bfseries` is `bx`; a missing `bx` shape tries `b`.
+- A missing shape is never fatal: NFSS substitution tries, in order, the upright shape,
+  the medium series, the roman family with the same series and shape, and roman medium
+  upright, with warning `W0310`; as a last resort `cmr10`. If the T1 fonts themselves
+  (`ecrm1000`, or `ec-lmr10` with `lmodern`) are not found, the document is set in OT1
+  with a warning.
+- Text is Unicode until layout. Each character is encoded for the current font: ASCII as
+  its code (so TeX's TFM ligatures make the double quotes, `--` and `---`, and TeX's OT1
+  quirks such as `<` → `¡` are reproduced), Latin letters precomposed in T1 or built with
+  TeX's `\accent` (§1123–§1125) otherwise, symbols from TS1 or the math symbol fonts
+  (`\textbullet` in OT1 is cmsy 15). The LICR commands whose OT1 glyph differs from the
+  ASCII one (`\textless`, `\{`, `\_`, ...) are distinguished from the raw characters.
+  A character without a glyph is warning `W0307`.
 
 **§5.4 Counters.** These are native, with LaTeX's reset hierarchy (`\newcounter{x}[parent]`,
 `\counterwithin`, `\numberwithin`) and `\thex` formatting macros. Users MAY redefine them.
+Counters are evaluated by the document builder in source order; their values never
+depend on layout, so every number is final before layout (only page numbers are left to
+§7). `\stepcounter` resets all descendants. A `\renewcommand\thex{..}` body is read as a
+template of literal text, `\arabic{c}`-style formats and `\thec` references. The classes
+add LaTeX's counters (`report`/`book`: sections, figures, tables and equations within
+chapters; `footnote` reset per chapter but printed arabic). Theorems from `\newtheorem`
+(shared and `within` counters), enumerate items (enumitem `label=` templates with
+`\arabic*` etc., `start=`), equations (per row in `align`/`gather`, `\tag`, `\notag`,
+`subequations` as `10a`, `10b`), footnotes (`mpfootnote` as `a`, `b` in minipages) and
+subfigure captions (`1a`, printed `(a)` by `\subref`) are numbered this way.
 
 **§5.5 Labels and refs.** `\label` binds to the most recent *refstepped* counter in scope
 (LaTeX semantics, made explicit: D-004). `\ref`, `\pageref`, `\eqref`, `\autoref`,
 `\cref`/`\Cref`, `\nameref`.
+A label records the formatted value, the counter name (for the `\autoref`/`\cref` names
+`Section`, `Eq.`, `Fig.`, `Table`, plurals, cleveref's `capitalise` and ranges) and the
+current title (for `\nameref`). Refs keep the key and are resolved at layout, so forward
+references work in one pass. An undefined key prints `??` with warning `W0304`.
+`\pageref` is resolved by §7.
 
 **§5.6 Math.** The math AST has atoms with TeX's classes (ord, op, bin, rel, open, close,
 punct, inner). It covers fractions, radicals, scripts, `\left..\right`, `\middle`,
@@ -367,11 +405,56 @@ Normative details (implemented by `folio-math`):
 (best effort) are *native class modules*. They provide the size tables, the sectioning
 hierarchy, the page geometry defaults and the title and abstract layout. Class options:
 `10pt/11pt/12pt`, `a4paper/letterpaper`, `twocolumn`, `twoside`, `draft`, `titlepage`.
+Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
+- The size tables, `\textwidth`, `\textheight` (whole baselines plus `\topskip`), the
+  margins (`\@settopoint`), list parameters (`\@listi`..), `\parindent`, `\footnotesep` and
+  `\skip\footins` are those of `size10/11/12.clo`. `amsart` is laid out as `article`.
+- Headings follow an explicit `\@startsection` model: `\addpenalty{-300}` and
+  `\addvspace{beforeskip}` (in ex of `\normalsize`; skipped right after another heading),
+  the number box `\thesection\quad` as hanging indentation, `\interlinepenalty` 10000,
+  then `\nobreak\vskip afterskip` and LaTeX's `\@afterheading` (no indentation and
+  `\clubpenalty` 10000 for the next paragraph). Levels 4 and 5 are run-in. `report`/`book`
+  chapters clear the page (`\cleardoublepage` with `openright`), use the `plain` page
+  style and allow no top floats on their first page. `\frontmatter`/`\mainmatter`/
+  `\backmatter`, `\appendix` and `\part` (with the empty back page in two-sided books)
+  are as in the classes; a `\cleardoublepage` blank page has the current page style.
+- `\maketitle` (a title page for report/book), `abstract`, `\tableofcontents`,
+  `\listoffigures`, `\listoftables` (`\l@section`, `\@dottedtocline` with aligned dot
+  leaders), running heads from marks (`\sectionmark`/`\chaptermark` of the `headings`
+  style; fancyhdr fields as `\parbox[b]{..}{..\strut}` with `\headrulewidth`/
+  `\footrulewidth`), `\pagenumbering`, `\setcounter{page}`, `\pagestyle`/`\thispagestyle`
+  are native.
+- Every `\parbox`, `minipage`, float body, `p{}` cell and footnote is set with
+  `\@arrayparboxrestore`: `\parindent` 0, `\parskip` 0 and `\sloppy` (`\tolerance` 9999,
+  `\emergencystretch` 3em), as in LaTeX.
+- The `geometry` package computes the layout from `paper`, `margin`, `left`/`right`/
+  `top`/`bottom`, `textwidth`/`textheight`, `headheight`, `headsep`, `footskip` and
+  `bindingoffset` (mirrored on even pages with `twoside`); without layout options its
+  default is a 0.7 scale. `\newgeometry` clears the page and keeps the paper and
+  head/foot sizes; `\restoregeometry` returns to the preamble layout. As in pdfTeX's
+  default configuration, the PDF media box is A4 unless `geometry` or `hyperref` sets it
+  from `\paperwidth`/`\paperheight`.
 
 **§5.8 Packages.** `\usepackage[opts]{name}` loads a **native package module**: Rust code
 that registers signatures, environments, counters and layout hooks. There is no `.sty`
 interpretation. Unknown packages produce a warning and are ignored. The command-level
 fallback in §3.3 keeps the rest of the document compiling. The v0 module list is in §9.1.
+Details (P3):
+- A module implements the `Package` trait (`crates/folio-doc/src/packages.rs`, ADR-0002):
+  a name and a `load(options, settings)` hook that records what layout needs. The command
+  semantics of a package are cases of the builder (`build.rs`, AST → tree) and the
+  typesetter (`typeset/`), keyed by the package being loaded; signatures come from
+  `crates/folio-syntax/signatures/<name>.sig`.
+- An unknown package, command or environment never stops page output: an unknown
+  environment's body and an unknown command's last mandatory argument are typeset in the
+  surrounding mode (D-007). Constructs recognised but not yet native (TikZ pictures,
+  `\marginpar`, two-column output, `multicols` balancing, bibliographies) give warning
+  `W0301` and are left out or set in one column. `figure*`/`table*` are `figure`/`table`.
+- `\input{f}`, `\input f` and `\include{f}` are spliced into the source before parsing,
+  recursively, relative to the main file's directory (trying `f` and `f.tex`), so that
+  definitions and scopes run across files as in LaTeX; `\include` adds `\clearpage` before
+  and after. A missing file is warning `W0311`. Diagnostics in included files point into
+  the combined text.
 
 ---
 
@@ -522,6 +605,19 @@ If there is no fixpoint after **5 iterations**, it emits a warning naming the
 oscillating labels and keeps the last iteration. It MAY write a `.aux` for tool
 compatibility, but it never reads one to decide its output, so stale-aux bugs can't
 happen (D-005).
+Details (P3, `crates/folio-doc/src/resolve.rs`): counter values, labels and the TOC/LOF/LOT
+entries are final after the document builder (§5.4, §5.5), so the fixpoint is over page
+numbers only. Iteration 1 lays out with no page values (`??` for `\pageref`, an empty TOC
+page column); each iteration records the page of every anchor (labels, headings,
+captions, index entries, `LastPage`) and the next one uses them. The values are stable
+when the anchor → page map equals the previous one; typical documents converge in 2
+iterations, documents whose TOC changes the page count in 3. pdflatex's output after a
+fixed number of runs may be unconverged (e.g. a TOC filled with the previous run's page
+numbers); folio prints the converged values (D-005). A native index replaces makeindex:
+`\index{sort@display!sub|encap}` entries are sorted case-insensitively, grouped by initial
+letter (`\indexspace`), merged per page, with `|textbf`/`|textit` encaps and
+`|see{..}`/`|seealso{..}`, and `\printindex` sets them as makeindex's default style writes
+`theindex`.
 
 Bibliography: `\bibliography{}` plus `.bst` style via a built-in BibTeX-compatible
 formatter for the standard styles (plain, unsrt, alpha, abbrv, and natbib's plainnat
@@ -589,7 +685,10 @@ specific message:
 - `\loop...\repeat`.
 
 In `--fallback=auto` mode, if any of these is hit the whole document is compiled with
-slimtex instead, and folio says so.
+slimtex instead, and folio says so. A source without `\documentclass` (plain TeX, out of
+scope by §0) also takes the fallback. `auto` is the CLI's default (`--fallback=never` or
+`FOLIO_FALLBACK=never` disables it); the fallback reruns slimtex while its log asks for a
+rerun (at most 4 runs) and writes the PDF where folio would have.
 
 ---
 

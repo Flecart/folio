@@ -36,7 +36,16 @@
     clippy::needless_pass_by_value,
     clippy::match_same_arms,
     clippy::struct_excessive_bools,
-    clippy::fn_params_excessive_bools
+    clippy::fn_params_excessive_bools,
+    // layout code indexes parallel per-column arrays and mirrors TeX's loops
+    clippy::needless_range_loop,
+    clippy::assigning_clones,
+    clippy::bool_to_int_with_if,
+    clippy::unused_self,
+    clippy::default_trait_access,
+    clippy::format_push_string,
+    clippy::items_after_statements,
+    clippy::struct_field_names
 )]
 
 pub mod build;
@@ -71,4 +80,137 @@ pub fn write_pdf(
     opts.info.keywords = info.get("pdfkeywords").cloned();
     opts.outlines.clone_from(&r.laid.outlines);
     folio_pdf::write_pdf(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
+}
+
+/// Splices `\input{file}`, `\input file` and `\include{file}` (with its `\clearpage`s)
+/// into the source, recursively, resolving names relative to `base_dir` and trying a
+/// `.tex` extension. Commented-out uses are ignored. Returns the text and the names
+/// that were not found (those uses are dropped).
+///
+/// This is a source-level operation done before parsing (SPEC §5.8), so that macro
+/// definitions and scopes run across files as in LaTeX. Diagnostics in included
+/// files point into the combined text.
+pub fn inline_inputs(text: &str, base_dir: &std::path::Path) -> (String, Vec<String>) {
+    let mut missing = Vec::new();
+    let out = inline_rec(text, base_dir, 0, &mut missing);
+    (out, missing)
+}
+
+fn inline_rec(text: &str, base: &std::path::Path, depth: u32, missing: &mut Vec<String>) -> String {
+    if depth > 16 || !(text.contains("\\input") || text.contains("\\include")) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let b = text.as_bytes();
+    let mut i = 0;
+    let mut in_comment = false;
+    while i < b.len() {
+        let c = b[i];
+        if in_comment {
+            let ch = text[i..].chars().next().unwrap_or('?');
+            out.push(ch);
+            if ch == '\n' {
+                in_comment = false;
+            }
+            i += ch.len_utf8();
+            continue;
+        }
+        if c == b'%' {
+            in_comment = true;
+            out.push('%');
+            i += 1;
+            continue;
+        }
+        if c == b'\\' {
+            let rest = &text[i..];
+            let kw = if rest.starts_with("\\input") {
+                Some(("\\input", false))
+            } else if rest.starts_with("\\include")
+                && !rest.starts_with("\\includegraphics")
+                && !rest.starts_with("\\includeonly")
+            {
+                Some(("\\include", true))
+            } else {
+                None
+            };
+            if let Some((k, clear)) = kw {
+                let after = &rest[k.len()..];
+                let next = after.chars().next();
+                if next.is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '@') {
+                    // another command (\inputencoding, ...)
+                    out.push('\\');
+                    i += 1;
+                    continue;
+                }
+                let trimmed = after.trim_start_matches([' ', '\t']);
+                let skipped = after.len() - trimmed.len();
+                let (name, used) = if let Some(r) = trimmed.strip_prefix('{') {
+                    match r.find('}') {
+                        Some(e) => (r[..e].trim().to_string(), skipped + e + 2),
+                        None => (String::new(), 0),
+                    }
+                } else {
+                    let e = trimmed
+                        .find(|ch: char| ch.is_whitespace() || ch == '\\' || ch == '%' || ch == '}')
+                        .unwrap_or(trimmed.len());
+                    (trimmed[..e].to_string(), skipped + e)
+                };
+                if !name.is_empty() {
+                    let cands = [base.join(&name), base.join(format!("{name}.tex"))];
+                    let found = cands
+                        .iter()
+                        .find(|p| p.is_file())
+                        .and_then(|p| std::fs::read(p).ok());
+                    match found {
+                        Some(bytes) => {
+                            let t = String::from_utf8_lossy(&bytes).into_owned();
+                            if clear {
+                                out.push_str("\\clearpage ");
+                            }
+                            out.push_str(&inline_rec(&t, base, depth + 1, missing));
+                            out.push(if clear { ' ' } else { '\n' });
+                            if clear {
+                                out.push_str("\\clearpage ");
+                            }
+                        }
+                        None => missing.push(name),
+                    }
+                    i += k.len() + used;
+                    continue;
+                }
+            }
+            // keep a control symbol together (\% is not a comment)
+            out.push('\\');
+            if let Some(n) = text[i + 1..].chars().next() {
+                out.push(n);
+                i += 1 + n.len_utf8();
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        let ch = text[i..].chars().next().unwrap_or('?');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+#[cfg(test)]
+mod input_tests {
+    #[test]
+    fn s5_8_input_is_spliced_and_comments_ignored() {
+        let dir = std::env::temp_dir().join(format!("folio-input-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).expect("tmp dir");
+        std::fs::write(dir.join("sub/a.tex"), "AAA \\input{sub/b}").expect("write");
+        std::fs::write(dir.join("sub/b.tex"), "BBB").expect("write");
+        let (t, missing) = super::inline_inputs(
+            "x \\input{sub/a} % \\input{nope}\n\\input{gone} \\% y",
+            &dir,
+        );
+        assert!(t.contains("AAA BBB"), "{t}");
+        assert!(t.contains("% \\input{nope}"));
+        assert_eq!(missing, vec!["gone".to_string()]);
+        assert!(t.ends_with("\\% y"));
+    }
 }

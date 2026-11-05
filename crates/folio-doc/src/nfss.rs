@@ -176,18 +176,28 @@ pub fn parse_fd(src: &str) -> FamilyDefs {
     }
     let src = clean;
     let mut defs = FamilyDefs::default();
-    // \EC@family macro (t1cmr.fd etc.)
-    let mut ec_body: Option<String> = None;
-    if let Some(p) = src.find("\\providecommand{\\EC@family}") {
-        if let Some((g, _)) = groups(&src, p + "\\providecommand{\\EC@family}".len() + 3, 1) {
-            if let Some(q) = g[0].find("}%") {
-                let _ = q;
-            }
-            // the size function is the 5th group inside: take everything after the 4th "}"
+    // shape macros such as \EC@family / \EC@ttfamily (t1cmr.fd, t1cmtt.fd, ...):
+    // `\providecommand{\NAME}[5]{\DeclareFontShape{#1}{#2}{#3}{#4}{SIZES}{}}`
+    let mut macros: Vec<(String, String)> = Vec::new();
+    let mut search = 0;
+    while let Some(p) = src[search..].find("\\providecommand{\\") {
+        let at = search + p + "\\providecommand{".len();
+        search = at;
+        let Some(close) = src[at..].find('}') else {
+            break;
+        };
+        let name = src[at..at + close].to_string();
+        let after = at + close + 1;
+        let after = if src[after..].starts_with("[5]") {
+            after + 3
+        } else {
+            after
+        };
+        if let Some((g, _)) = groups(&src, after, 1) {
             let body = &g[0];
             if let Some(start) = body.rfind("{<") {
                 let end = body[start..].find('}').map_or(body.len(), |e| start + e);
-                ec_body = Some(body[start + 1..end].to_string());
+                macros.push((name, body[start + 1..end].to_string()));
             }
         }
     }
@@ -215,10 +225,11 @@ pub fn parse_fd(src: &str) -> FamilyDefs {
                 i = end;
                 continue;
             }
-        } else if rest.starts_with("\\EC@family") {
-            if let (Some((g, end)), Some(body)) =
-                (groups(&src, at + "\\EC@family".len(), 5), &ec_body)
-            {
+        } else if let Some((name, body)) = macros.iter().find(|(n, _)| {
+            rest.starts_with(n.as_str())
+                && !rest[n.len()..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '@')
+        }) {
+            if let Some((g, end)) = groups(&src, at + name.len(), 5) {
                 let f = body.replace("#5", &g[4]);
                 defs.shapes.insert(
                     (g[2].trim().into(), g[3].trim().into()),
