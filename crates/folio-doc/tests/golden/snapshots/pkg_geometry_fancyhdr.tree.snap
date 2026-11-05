@@ -1,0 +1,28 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages fancyhdr,geometry
+Space
+Heading 1 Some("1") "Head"
+Space
+Text "Text"
+Space
+Text "on"
+Space
+Text "a"
+Space
+Text "page"
+Space
+Text "with"
+Space
+Text "fancy"
+Space
+Text "headers."
+Space
+NewPage
+Text "Second"
+Space
+Text "page."
+Space
+toc Contents 1 "1" "Head"

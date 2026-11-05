@@ -1,0 +1,776 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages fontenc,lmodern,microtype
+Space
+Text "Typography"
+Space
+Text "is"
+Space
+Text "the"
+Space
+Text "art"
+Space
+Text "and"
+Space
+Text "technique"
+Space
+Text "of"
+Space
+Text "arranging"
+Space
+Text "type"
+Space
+Text "to"
+Space
+Text "make"
+Space
+Text "written"
+Space
+Text "language"
+Space
+Text "legible,"
+Space
+Text "readable"
+Space
+Text "and"
+Space
+Text "appealing"
+Space
+Text "when"
+Space
+Text "displayed."
+Space
+Text "The"
+Space
+Text "arrangement"
+Space
+Text "of"
+Space
+Text "type"
+Space
+Text "involves"
+Space
+Text "selecting"
+Space
+Text "typefaces,"
+Space
+Text "point"
+Space
+Text "sizes,"
+Space
+Text "line"
+Space
+Text "lengths,"
+Space
+Text "line-spacing,"
+Space
+Text "and"
+Space
+Text "letter-spacing,"
+Space
+Text "and"
+Space
+Text "adjusting"
+Space
+Text "the"
+Space
+Text "space"
+Space
+Text "between"
+Space
+Text "pairs"
+Space
+Text "of"
+Space
+Text "letters."
+Space
+Text "``Quoted''"
+Space
+Text "text,"
+Space
+Text "hyphen-ated"
+Space
+Text "words,"
+Space
+Text "and"
+Space
+Text "punctuation---dashes,"
+Space
+Text "commas,"
+Space
+Text "full"
+Space
+Text "stops."
+ParBreak
+Text "Typography"
+Space
+Text "is"
+Space
+Text "the"
+Space
+Text "art"
+Space
+Text "and"
+Space
+Text "technique"
+Space
+Text "of"
+Space
+Text "arranging"
+Space
+Text "type"
+Space
+Text "to"
+Space
+Text "make"
+Space
+Text "written"
+Space
+Text "language"
+Space
+Text "legible,"
+Space
+Text "readable"
+Space
+Text "and"
+Space
+Text "appealing"
+Space
+Text "when"
+Space
+Text "displayed."
+Space
+Text "The"
+Space
+Text "arrangement"
+Space
+Text "of"
+Space
+Text "type"
+Space
+Text "involves"
+Space
+Text "selecting"
+Space
+Text "typefaces,"
+Space
+Text "point"
+Space
+Text "sizes,"
+Space
+Text "line"
+Space
+Text "lengths,"
+Space
+Text "line-spacing,"
+Space
+Text "and"
+Space
+Text "letter-spacing,"
+Space
+Text "and"
+Space
+Text "adjusting"
+Space
+Text "the"
+Space
+Text "space"
+Space
+Text "between"
+Space
+Text "pairs"
+Space
+Text "of"
+Space
+Text "letters."
+Space
+Text "``Quoted''"
+Space
+Text "text,"
+Space
+Text "hyphen-ated"
+Space
+Text "words,"
+Space
+Text "and"
+Space
+Text "punctuation---dashes,"
+Space
+Text "commas,"
+Space
+Text "full"
+Space
+Text "stops."
+ParBreak
+Box Par { width: LengthExpr("6cm"), pos: 'c', minipage: true }:
+  Text "Typography"
+  Space
+  Text "is"
+  Space
+  Text "the"
+  Space
+  Text "art"
+  Space
+  Text "and"
+  Space
+  Text "technique"
+  Space
+  Text "of"
+  Space
+  Text "arranging"
+  Space
+  Text "type"
+  Space
+  Text "to"
+  Space
+  Text "make"
+  Space
+  Text "written"
+  Space
+  Text "language"
+  Space
+  Text "legible,"
+  Space
+  Text "readable"
+  Space
+  Text "and"
+  Space
+  Text "appealing"
+  Space
+  Text "when"
+  Space
+  Text "displayed."
+  Space
+  Text "The"
+  Space
+  Text "arrangement"
+  Space
+  Text "of"
+  Space
+  Text "type"
+  Space
+  Text "involves"
+  Space
+  Text "selecting"
+  Space
+  Text "typefaces,"
+  Space
+  Text "point"
+  Space
+  Text "sizes,"
+  Space
+  Text "line"
+  Space
+  Text "lengths,"
+  Space
+  Text "line-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "letter-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "adjusting"
+  Space
+  Text "the"
+  Space
+  Text "space"
+  Space
+  Text "between"
+  Space
+  Text "pairs"
+  Space
+  Text "of"
+  Space
+  Text "letters."
+  Space
+  Text "``Quoted''"
+  Space
+  Text "text,"
+  Space
+  Text "hyphen-ated"
+  Space
+  Text "words,"
+  Space
+  Text "and"
+  Space
+  Text "punctuation---dashes,"
+  Space
+  Text "commas,"
+  Space
+  Text "full"
+  Space
+  Text "stops."
+  ParBreak
+Space
+Group:
+  Text "L"
+  Kern(LengthExpr("0.2em"))
+  Text "E"
+  Kern(LengthExpr("0.2em"))
+  Text "T"
+  Kern(LengthExpr("0.2em"))
+  Text "T"
+  Kern(LengthExpr("0.2em"))
+  Text "E"
+  Kern(LengthExpr("0.2em"))
+  Text "R"
+  Kern(LengthExpr("0.2em"))
+  Text "S"
+  Kern(LengthExpr("0.2em"))
+  Text "P"
+  Kern(LengthExpr("0.2em"))
+  Text "A"
+  Kern(LengthExpr("0.2em"))
+  Text "C"
+  Kern(LengthExpr("0.2em"))
+  Text "E"
+  Kern(LengthExpr("0.2em"))
+  Text "D"
+  Space
+  Text "C"
+  Kern(LengthExpr("0.2em"))
+  Text "A"
+  Kern(LengthExpr("0.2em"))
+  Text "P"
+  Kern(LengthExpr("0.2em"))
+  Text "I"
+  Kern(LengthExpr("0.2em"))
+  Text "T"
+  Kern(LengthExpr("0.2em"))
+  Text "A"
+  Kern(LengthExpr("0.2em"))
+  Text "L"
+  Kern(LengthExpr("0.2em"))
+  Text "S"
+Space
+Text "and"
+Space
+Group:
+  Text "n"
+  Kern(LengthExpr("0.1em"))
+  Text "o"
+  Kern(LengthExpr("0.1em"))
+  Text "r"
+  Kern(LengthExpr("0.1em"))
+  Text "m"
+  Kern(LengthExpr("0.1em"))
+  Text "a"
+  Kern(LengthExpr("0.1em"))
+  Text "l"
+Text "."
+Space
+Group:
+  Text "Typography"
+  Space
+  Text "is"
+  Space
+  Text "the"
+  Space
+  Text "art"
+  Space
+  Text "and"
+  Space
+  Text "technique"
+  Space
+  Text "of"
+  Space
+  Text "arranging"
+  Space
+  Text "type"
+  Space
+  Text "to"
+  Space
+  Text "make"
+  Space
+  Text "written"
+  Space
+  Text "language"
+  Space
+  Text "legible,"
+  Space
+  Text "readable"
+  Space
+  Text "and"
+  Space
+  Text "appealing"
+  Space
+  Text "when"
+  Space
+  Text "displayed."
+  Space
+  Text "The"
+  Space
+  Text "arrangement"
+  Space
+  Text "of"
+  Space
+  Text "type"
+  Space
+  Text "involves"
+  Space
+  Text "selecting"
+  Space
+  Text "typefaces,"
+  Space
+  Text "point"
+  Space
+  Text "sizes,"
+  Space
+  Text "line"
+  Space
+  Text "lengths,"
+  Space
+  Text "line-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "letter-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "adjusting"
+  Space
+  Text "the"
+  Space
+  Text "space"
+  Space
+  Text "between"
+  Space
+  Text "pairs"
+  Space
+  Text "of"
+  Space
+  Text "letters."
+  Space
+  Text "``Quoted''"
+  Space
+  Text "text,"
+  Space
+  Text "hyphen-ated"
+  Space
+  Text "words,"
+  Space
+  Text "and"
+  Space
+  Text "punctuation---dashes,"
+  Space
+  Text "commas,"
+  Space
+  Text "full"
+  Space
+  Text "stops."
+  ParBreak
+Space
+Env Center:
+  Box Par { width: LengthExpr("4cm"), pos: 'c', minipage: true }:
+    Par(RaggedRight)
+    Text "Typography"
+    Space
+    Text "is"
+    Space
+    Text "the"
+    Space
+    Text "art"
+    Space
+    Text "and"
+    Space
+    Text "technique"
+    Space
+    Text "of"
+    Space
+    Text "arranging"
+    Space
+    Text "type"
+    Space
+    Text "to"
+    Space
+    Text "make"
+    Space
+    Text "written"
+    Space
+    Text "language"
+    Space
+    Text "legible,"
+    Space
+    Text "readable"
+    Space
+    Text "and"
+    Space
+    Text "appealing"
+    Space
+    Text "when"
+    Space
+    Text "displayed."
+    Space
+    Text "The"
+    Space
+    Text "arrangement"
+    Space
+    Text "of"
+    Space
+    Text "type"
+    Space
+    Text "involves"
+    Space
+    Text "selecting"
+    Space
+    Text "typefaces,"
+    Space
+    Text "point"
+    Space
+    Text "sizes,"
+    Space
+    Text "line"
+    Space
+    Text "lengths,"
+    Space
+    Text "line-spacing,"
+    Space
+    Text "and"
+    Space
+    Text "letter-spacing,"
+    Space
+    Text "and"
+    Space
+    Text "adjusting"
+    Space
+    Text "the"
+    Space
+    Text "space"
+    Space
+    Text "between"
+    Space
+    Text "pairs"
+    Space
+    Text "of"
+    Space
+    Text "letters."
+    Space
+    Text "``Quoted''"
+    Space
+    Text "text,"
+    Space
+    Text "hyphen-ated"
+    Space
+    Text "words,"
+    Space
+    Text "and"
+    Space
+    Text "punctuation---dashes,"
+    Space
+    Text "commas,"
+    Space
+    Text "full"
+    Space
+    Text "stops."
+    ParBreak
+Space
+Group:
+  Font(Family(Sans))
+  Text "Typography"
+  Space
+  Text "is"
+  Space
+  Text "the"
+  Space
+  Text "art"
+  Space
+  Text "and"
+  Space
+  Text "technique"
+  Space
+  Text "of"
+  Space
+  Text "arranging"
+  Space
+  Text "type"
+  Space
+  Text "to"
+  Space
+  Text "make"
+  Space
+  Text "written"
+  Space
+  Text "language"
+  Space
+  Text "legible,"
+  Space
+  Text "readable"
+  Space
+  Text "and"
+  Space
+  Text "appealing"
+  Space
+  Text "when"
+  Space
+  Text "displayed."
+  Space
+  Text "The"
+  Space
+  Text "arrangement"
+  Space
+  Text "of"
+  Space
+  Text "type"
+  Space
+  Text "involves"
+  Space
+  Text "selecting"
+  Space
+  Text "typefaces,"
+  Space
+  Text "point"
+  Space
+  Text "sizes,"
+  Space
+  Text "line"
+  Space
+  Text "lengths,"
+  Space
+  Text "line-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "letter-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "adjusting"
+  Space
+  Text "the"
+  Space
+  Text "space"
+  Space
+  Text "between"
+  Space
+  Text "pairs"
+  Space
+  Text "of"
+  Space
+  Text "letters."
+  Space
+  Text "``Quoted''"
+  Space
+  Text "text,"
+  Space
+  Text "hyphen-ated"
+  Space
+  Text "words,"
+  Space
+  Text "and"
+  Space
+  Text "punctuation---dashes,"
+  Space
+  Text "commas,"
+  Space
+  Text "full"
+  Space
+  Text "stops."
+  ParBreak
+Group:
+  Font(Family(Mono))
+  Text "Typography"
+  Space
+  Text "is"
+  Space
+  Text "the"
+  Space
+  Text "art"
+  Space
+  Text "and"
+  Space
+  Text "technique"
+  Space
+  Text "of"
+  Space
+  Text "arranging"
+  Space
+  Text "type"
+  Space
+  Text "to"
+  Space
+  Text "make"
+  Space
+  Text "written"
+  Space
+  Text "language"
+  Space
+  Text "legible,"
+  Space
+  Text "readable"
+  Space
+  Text "and"
+  Space
+  Text "appealing"
+  Space
+  Text "when"
+  Space
+  Text "displayed."
+  Space
+  Text "The"
+  Space
+  Text "arrangement"
+  Space
+  Text "of"
+  Space
+  Text "type"
+  Space
+  Text "involves"
+  Space
+  Text "selecting"
+  Space
+  Text "typefaces,"
+  Space
+  Text "point"
+  Space
+  Text "sizes,"
+  Space
+  Text "line"
+  Space
+  Text "lengths,"
+  Space
+  Text "line-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "letter-spacing,"
+  Space
+  Text "and"
+  Space
+  Text "adjusting"
+  Space
+  Text "the"
+  Space
+  Text "space"
+  Space
+  Text "between"
+  Space
+  Text "pairs"
+  Space
+  Text "of"
+  Space
+  Text "letters."
+  Space
+  Text "``Quoted''"
+  Space
+  Text "text,"
+  Space
+  Text "hyphen-ated"
+  Space
+  Text "words,"
+  Space
+  Text "and"
+  Space
+  Text "punctuation---dashes,"
+  Space
+  Text "commas,"
+  Space
+  Text "full"
+  Space
+  Text "stops."
+  ParBreak
+Space

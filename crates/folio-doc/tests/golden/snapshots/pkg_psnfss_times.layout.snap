@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 43d37e93e3083c94
+  first "Roman text, sans, typewriter, x + y."
+  last  "1"

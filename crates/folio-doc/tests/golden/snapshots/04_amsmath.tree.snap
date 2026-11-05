@@ -1,0 +1,138 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 11pt ["11pt"]
+packages amsmath,amssymb,amsthm
+Space
+Heading 1 Some("1") "Alignments"
+Space
+DisplayMath align [Some("1"), None, Some("2")]
+Space
+Text "By"
+Space
+Ref { kind: EqRef, keys: ["eq:sq"], text: None }
+Space
+Text "and"
+Space
+Ref { kind: EqRef, keys: ["eq:euler"], text: None }
+Space
+Text "we"
+Space
+Text "obtain"
+Space
+Text "the"
+Space
+Text "result."
+Space
+DisplayMath gather [Some("3"), Some("4")]
+Space
+DisplayMath multline [Some("5")]
+Space
+DisplayMath equation [Some("6")]
+Space
+DisplayMath alignat [Some("7"), Some("8")]
+Space
+DisplayMath equation [Some("9")]
+Space
+Anchor("@a11")
+Space
+DisplayMath align [Some("10a"), Some("10b")]
+Space
+Space
+Heading 1 Some("2") "Theorems"
+Space
+Anchor("@a13")
+Theorem "Definition 2.1":
+  Text "A"
+  Space
+  Text "set"
+  Space
+  Math display=false nodes=3
+  Space
+  Text "is"
+  Space
+  Group:
+    Font(Emph)
+    Text "open"
+    ItalicCorr
+  Space
+  Text "if"
+  Space
+  Math display=false nodes=9
+  Text "."
+Space
+Anchor("@a14")
+Theorem "Theorem 2.2":
+  Label("thm:p")
+  Text "For"
+  Space
+  Text "a"
+  Space
+  Text "right"
+  Space
+  Text "triangle,"
+  Space
+  Math display=false nodes=5
+  Text "."
+Space
+Theorem "Proof":
+  Text "Trivial;"
+  Space
+  Text "see"
+  Space
+  Text "Theorem"
+  Tie
+  Ref { kind: Ref, keys: ["thm:p"], text: None }
+  Text "."
+  Space
+  Text "Also"
+  Space
+  Math display=false nodes=6
+  Space
+  Text "maybe."
+Space
+Anchor("@a15")
+Theorem "Lemma 2.3":
+  Math display=false nodes=7
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text "."
+Space
+Theorem "Remark":
+  Text "Inline:"
+  Space
+  Math display=false nodes=3
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text "."
+Space
+DisplayMath equation* [None]
+Space
+label eq:euler = 3 (equation)
+label eq:sq = 1 (equation)
+label thm:p = 2.2 (theorem)
+toc Contents 1 "1" "Alignments"
+toc Contents 1 "2" "Theorems"

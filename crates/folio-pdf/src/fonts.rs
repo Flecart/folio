@@ -28,8 +28,8 @@ impl FontFiles for folio_layout::KpseResolver {
             FileKind::OpenType => k.find_file(name, F::OpenType),
             FileKind::Sfd => k.find_file(name, F::Sfd),
             FileKind::MiscFonts => k.find_file(name, F::MiscFonts),
-            // kpathsea's glyph lookup: tolerance, fallback resolutions and mktexpk
-            // (enabled by `KpseResolver::new`, as in pdfTeX)
+            // kpathsea's glyph lookup: tolerance, fallback resolutions, and mktexpk
+            // only when opted in (`KpseResolver::with_mktexpk`, ADR-0005)
             FileKind::Pk { dpi } => k.find_pk(name, dpi).map(|g| g.path),
         }
     }

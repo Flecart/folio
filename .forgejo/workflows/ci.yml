@@ -1,6 +1,7 @@
-# Forgejo Actions (GitHub Actions syntax). Runs the same gates as the pre-commit hook and
-# `cargo xtask ci` locally. Needs a Forgejo runner with a Docker-capable label; adjust
-# `runs-on` to your runner's labels (`forgejo-runner` registers `docker` by default).
+# Forgejo Actions (GitHub Actions syntax). Runs `cargo xtask ci`, exactly as locally
+# (fmt, clippy, tests with FOLIO_REQUIRE_TEXLIVE=1, doc, spec-coverage, cargo-deny).
+# Needs a Forgejo runner with a Docker-capable label; adjust `runs-on` to your runner's
+# labels (`forgejo-runner` registers `docker` by default).
 name: ci
 
 on:
@@ -22,10 +23,22 @@ jobs:
       image: rust:1.86-bookworm
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
-      # Workspace deps reference ../slimtex/crates/* (kpse, fonts, images). Uncomment once a
-      # crate depends on them and slimtex is reachable from the runner:
-      # - uses: https://data.forgejo.org/actions/checkout@v4
-      #   with: { repository: flecart/slimtex, path: ../slimtex }
+      # slimtex is a git dependency pinned by rev (ADR-0004). Its URL is still
+      # file:///home/flecart/slimtex, which the runner cannot reach: once slimtex is on
+      # Forgejo, switch the URL in Cargo.toml (and deny.toml's allow-git) and this job
+      # fetches it like any git dependency.
+      - name: TeX Live
+        # `cargo xtask ci` runs the tests with FOLIO_REQUIRE_TEXLIVE=1, so every TFM, PK,
+        # .bst and pattern file a test needs must be here, or the test fails (R5).
+        # cm-super: T1 Type 1 fonts. fonts-extra: bbm. latex-extra: natbib, mwe.
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            texlive-base texlive-binaries texlive-latex-base texlive-latex-recommended \
+            texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra \
+            texlive-bibtex-extra cm-super poppler-utils
+          # tests never run mktexpk (ADR-0005): make the PK files they use up front
+          mktexpk --mfmode ljfour --bdpi 600 --mag 1 --dpi 600 bbm10
       - name: toolchain
         # rust-toolchain.toml pins 1.86.0 + rustfmt + clippy; rustup installs it on first use.
         run: rustup show active-toolchain
@@ -34,9 +47,13 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo/bin/cargo-deny
             target
           key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: cargo-
+      - name: cargo-deny
+        # 0.18.3 is the last release that builds with rustc 1.86
+        run: command -v cargo-deny || cargo install --locked cargo-deny@0.18.3
       - name: cargo xtask ci
         run: cargo xtask ci
 

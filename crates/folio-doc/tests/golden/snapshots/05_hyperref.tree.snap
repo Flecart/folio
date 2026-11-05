@@ -1,0 +1,102 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages amsmath,fontenc,hyperref,lmodern
+Space
+ListOf(Contents)
+Heading 1 Some("1") "Introduction"
+Label("sec:intro")
+Space
+Text "See"
+Space
+Text "Section"
+Tie
+Ref { kind: Ref, keys: ["sec:links"], text: None }
+Space
+Text "on"
+Space
+Text "page"
+Tie
+Ref { kind: PageRef, keys: ["sec:links"], text: None }
+Text ","
+Space
+Text "or"
+Space
+Ref { kind: AutoRef, keys: ["sec:links"], text: None }
+Text "."
+Space
+Text "External:"
+Space
+Link https://www.tug.org/:
+  Url("https://www.tug.org/")
+Text ","
+Space
+Link https://ctan.org:
+  Text "CTAN"
+Text ","
+Space
+Text "and"
+Space
+Link mailto:nobody@example.com:
+  Text "mail"
+Text "."
+Space
+Text "Footnote"
+Footnote 1:
+  Text "With"
+  Space
+  Text "a"
+  Space
+  Link #target:
+    Text "hyperlink"
+  Text "."
+Space
+Text "here."
+Space
+Heading 1 Some("2") "Links"
+Label("sec:links")
+Space
+Heading 2 Some("2.1") "Targets"
+Space
+Anchor("target")
+Group:
+  Text "This"
+  Space
+  Text "is"
+  Space
+  Text "the"
+  Space
+  Text "target."
+Space
+Ref { kind: NameRef, keys: ["sec:intro"], text: None }
+Text "."
+Space
+Heading 2 Some("2.2") "Math in bookmarks"
+Space
+DisplayMath equation [Some("1")]
+Space
+Text "Equation"
+Tie
+Ref { kind: EqRef, keys: ["eq:e"], text: None }
+Space
+Text "links."
+Space
+NewPage
+Heading 1 Some("3") "Second page"
+Space
+Text "Back"
+Space
+Text "to"
+Space
+Ref { kind: Ref, keys: ["sec:intro"], text: Some([Text("the"), Space, Text("intro")]) }
+Text "."
+Space
+label eq:e = 1 (equation)
+label sec:intro = 1 (section)
+label sec:links = 2 (section)
+toc Contents 1 "1" "Introduction"
+toc Contents 1 "2" "Links"
+toc Contents 2 "2.1" "Targets"
+toc Contents 2 "2.2" "Math in bookmarks"
+toc Contents 1 "3" "Second page"

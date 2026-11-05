@@ -1,0 +1,126 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 273
+---
+class article 10pt ["10pt", "a4paper"]
+packages amsmath,amssymb,amsthm,babel,booktabs,caption,cleveref,enumitem,fontenc,geometry,graphicx,hyperref,inputenc,lmodern,mathtools,microtype,natbib,siunitx,subcaption,tikz,xcolor
+Space
+TitleBlock(TitleData { title: Some([Text("On"), Space, Text("the"), Space, Text("Kitchen"), Space, Text("Sink")]), authors: [[Text("A."), Tie, Text("Author"), Space], [Text("B."), Tie, Text("Author")]], date: Some([Text("January"), Space, Text("1,"), Space, Text("1970")]), thanks: [] })
+Abstract:
+  Text "We"
+  Space
+  Text "combine"
+  Space
+  Text "many"
+  Space
+  Text "packages"
+  Tie
+  Cite { cmd: "cite", keys: ["knuth1984", "lamport1994", "knuth1986"], notes: (None, None) }
+  Space
+  Text "and"
+  Space
+  Text "check"
+  Space
+  Text "that"
+  Space
+  Text "they"
+  Space
+  Text "interact."
+Space
+Heading 1 Some("1") "Introduction"
+Label("sec:intro")
+Space
+Text "As"
+Space
+Text "shown"
+Space
+Text "in"
+Space
+Ref { kind: Cref, keys: ["fig:k", "tab:k", "eq:k"], text: None }
+Text ","
+Space
+Text "results"
+Space
+Text "hold"
+Tie
+Cite { cmd: "citep", keys: ["plass1981"], notes: (None, None) }
+Text "."
+Space
+Text "Values:"
+Space
+Group:
+  Text "3.0"
+  Kern(LengthExpr("0.22222em"))
+  Symbol { font: "cmsy", code: 2 }
+  Kern(LengthExpr("0.22222em"))
+  Text "10"
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Text "8"
+    Kern(LengthExpr("0.5pt"))
+  Kern(LengthExpr("0.16667em"))
+  Text "m"
+  Text "/"
+  Text "s"
+Text "."
+Space
+DisplayMath equation [Some("1")]
+Space
+Anchor("@a3")
+Theorem "Theorem 1":
+  Label("thm:k")
+  Text "Every"
+  Space
+  Text "package"
+  Space
+  Text "loads."
+Space
+Float Figure [t]:
+  Par(Centering)
+  Box Par { width: LengthExpr(""), pos: 'c', minipage: true }:
+    Image { path: "figure.pdf", opts: [("width", "\\linewidth")] }
+    Anchor("@a4")
+    Caption "(a)" "PDF"
+  Space
+  Box Par { width: LengthExpr(""), pos: 'c', minipage: true }:
+    Par(Centering)
+    Text "(0,0)circle(1);"
+    Anchor("@a5")
+    Caption "(b)" "TikZ"
+  Space
+  Anchor("@a6")
+  Caption "Figure 1" "Figures"
+  Label("fig:k")
+  Space
+Space
+Float Table [t]:
+  Par(Centering)
+  Anchor("@a7")
+  Caption "Table 1" "Results"
+  Label("tab:k")
+  Space
+  Tabular Tabular cols=2 rows=4
+    Row ["Method", "Score"] rules=1
+    Row ["A", "12.345"] rules=1
+    Row ["B", "9.8"] rules=0
+    Row [] rules=1
+  Space
+Space
+List Itemize inline=false
+  Item "•"
+    Text "One"
+    Space
+  Item "•"
+    Text "Two"
+Space
+Bibliography([BibItem { label: "1", key: "knuth1984", text: [Text("Donald"), Tie, Text("E."), Space, Text("Knuth."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Text("Literate"), Space, Text("programming."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Group([Font(Emph), Text("The"), Space, Text("Computer"), Space, Text("Journal"), ItalicCorr]), Text(","), Space, Text("27"), Penalty(0), Text("(2):"), Penalty(0), Text("97--111,"), Space, Text("1984."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Text("doi:"), Space, Text("10.1093/comjnl/27.2.97.")] }, BibItem { label: "2", key: "knuth1986", text: [Text("Donald"), Tie, Text("E."), Space, Text("Knuth."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Group([Font(Emph), Text("The"), Space, Group([Logo(TeX)]), Text("book"), ItalicCorr]), Text(","), Space, Text("volume"), Tie, Text("A"), Space, Text("of"), Space, Group([Font(Emph), Text("Computers"), Space, Text("and"), Space, Text("Typesetting"), ItalicCorr]), Text("."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Text("Addison-Wesley,"), Space, Text("1986.")] }, BibItem { label: "3", key: "lamport1994", text: [Text("Leslie"), Space, Text("Lamport."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Group([Font(Emph), Group([Logo(LaTeX)]), Text(":"), Space, Text("A"), Space, Text("Document"), Space, Text("Preparation"), Space, Text("System"), ItalicCorr]), Text("."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Text("Addison-Wesley,"), Space, Text("Reading,"), Space, Text("MA,"), Space, Text("2"), Space, Text("edition,"), Space, Text("1994.")] }, BibItem { label: "4", key: "plass1981", text: [Text("Michael"), Tie, Text("F."), Space, Text("Plass"), Space, Text("and"), Space, Text("Donald"), Tie, Text("E."), Space, Text("Knuth."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Text("Breaking"), Space, Text("paragraphs"), Space, Text("into"), Space, Text("lines."), Space, HSpace { len: LengthExpr(".11em plus .33em minus .07em"), star: false }, Group([Font(Emph), Text("Software:"), Space, Text("Practice"), Space, Text("and"), Space, Text("Experience"), ItalicCorr]), Text(","), Space, Text("11:"), Penalty(0), Text("1119--1184,"), Space, Text("1981.")] }])
+ParBreak
+label eq:k = 1 (equation)
+label fig:k = 1 (figure)
+label sec:intro = 1 (section)
+label tab:k = 1 (table)
+label thm:k = 1 (theorem)
+toc Contents 1 "1" "Introduction"
+toc Figures 1 "1" "Figures"
+toc Tables 1 "1" "Results"

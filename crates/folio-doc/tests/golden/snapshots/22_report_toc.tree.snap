@@ -1,0 +1,549 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class report 12pt ["a4paper", "12pt"]
+packages graphicx
+Space
+Space
+TitleBlock(TitleData { title: Some([Text("A"), Space, Text("Report")]), authors: [[Text("The"), Space, Text("slimtex"), Space, Text("Corpus")]], date: Some([Text("1"), Space, Text("January"), Space, Text("1970")]), thanks: [] })
+Abstract:
+  Text "This"
+  Space
+  Text "chapter"
+  Space
+  Text "contains"
+  Space
+  Text "text"
+  Space
+  Text "that"
+  Space
+  Text "refers"
+  Space
+  Text "to"
+  Space
+  Text "things"
+  Space
+  Text "defined"
+  Space
+  Text "elsewhere"
+  Space
+  Text "in"
+  Space
+  Text "the"
+  Space
+  Text "document,"
+  Space
+  Text "so"
+  Space
+  Text "two"
+  Space
+  Text "or"
+  Space
+  Text "more"
+  Space
+  Text "runs"
+  Space
+  Text "are"
+  Space
+  Text "needed"
+  Space
+  Text "to"
+  Space
+  Text "resolve"
+  Space
+  Text "every"
+  Space
+  Text "cross"
+  Space
+  Text "reference"
+  Space
+  Text "correctly."
+  Space
+Space
+ListOf(Contents)
+ListOf(Figures)
+ListOf(Tables)
+Heading 0 Some("1") "Introduction"
+Label("ch:intro")
+Space
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+Text "See"
+Space
+Text "Chapter"
+Tie
+Ref { kind: Ref, keys: ["ch:later"], text: None }
+Space
+Text "on"
+Space
+Text "page"
+Tie
+Ref { kind: PageRef, keys: ["ch:later"], text: None }
+Text "."
+Space
+Heading 1 Some("1.1") "Background"
+Label("sec:bg")
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+Heading 2 Some("1.1.1") "Detail"
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+Heading 3 None "Deeper"
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+Heading 4 None "Para"
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+Float Figure [ht]:
+  Par(Centering)
+  Box Frame:
+    Text "figure"
+  Anchor("@a6")
+  Caption "Figure 1.1" "A figure"
+  Label("fig:1")
+Space
+Heading 0 Some("2") "Later"
+Label("ch:later")
+Space
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+Text "Figure"
+Tie
+Ref { kind: Ref, keys: ["fig:1"], text: None }
+Text ","
+Space
+Text "Table"
+Tie
+Ref { kind: Ref, keys: ["tab:1"], text: None }
+Text ","
+Space
+Text "Section"
+Tie
+Ref { kind: Ref, keys: ["sec:bg"], text: None }
+Text "."
+Space
+Float Table [ht]:
+  Par(Centering)
+  Tabular Tabular cols=2 rows=1
+    Row ["a", "b"] rules=0
+  Anchor("@a8")
+  Caption "Table 2.1" "A table"
+  Label("tab:1")
+Space
+Heading 0 Some("A") "Extra"
+Text "This"
+Space
+Text "chapter"
+Space
+Text "contains"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "refers"
+Space
+Text "to"
+Space
+Text "things"
+Space
+Text "defined"
+Space
+Text "elsewhere"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "document,"
+Space
+Text "so"
+Space
+Text "two"
+Space
+Text "or"
+Space
+Text "more"
+Space
+Text "runs"
+Space
+Text "are"
+Space
+Text "needed"
+Space
+Text "to"
+Space
+Text "resolve"
+Space
+Text "every"
+Space
+Text "cross"
+Space
+Text "reference"
+Space
+Text "correctly."
+Space
+label ch:intro = 1 (chapter)
+label ch:later = 2 (chapter)
+label fig:1 = 1.1 (figure)
+label sec:bg = 1.1 (section)
+label tab:1 = 2.1 (table)
+toc Contents 0 "1" "Introduction"
+toc Contents 1 "1.1" "Background"
+toc Contents 2 "1.1.1" "Detail"
+toc Figures 1 "1.1" "A figure"
+toc Contents 0 "2" "Later"
+toc Tables 1 "2.1" "A table"
+toc Contents 0 "A" "Extra"

@@ -13,7 +13,7 @@ use crate::tree::{
     HRule, Item, LabelInfo, LengthExpr, ListKind, ListOf, ListOpts, MathEnv, Node, ParDecl,
     RefKind, Settings, Size, TabRow, Tabular, TabularKind, Theorem, TitleData, TocEntry,
 };
-use crate::tree::{Family, Series, Shape};
+use crate::tree::{Family, Logo, PageVar, Series, Shape};
 use folio_diag::{codes, DiagSink, Diagnostic, Span};
 use folio_syntax::ast::{Arg, ArgShape, ArgValue, AssignOp, Command, Environment, MathDelim};
 use folio_syntax::{Ast, NodeId, NodeKind};
@@ -955,7 +955,10 @@ impl Builder<'_> {
                     value: value.clone(),
                     add,
                 });
-                self.settings.lengths.push((name, value, add));
+                // only the preamble's values are document defaults (SPEC §5.1)
+                if !self.boxes.in_body {
+                    self.settings.lengths.push((name, value, add));
+                }
             }
             AssignOp::SetToWidth | AssignOp::SetToHeight | AssignOp::SetToDepth => {}
         }
@@ -1258,8 +1261,8 @@ impl Builder<'_> {
                 let t = today(&self.language, self.opts.today);
                 self.push_text(out, &t);
             }
-            "LaTeX" | "LaTeXe" => out.push(Node::Text("\u{1}LaTeX".into())),
-            "TeX" => out.push(Node::Text("\u{1}TeX".into())),
+            "LaTeX" | "LaTeXe" => out.push(Node::Logo(Logo::LaTeX)),
+            "TeX" => out.push(Node::Logo(Logo::TeX)),
             "appendix" => {
                 self.appendix = true;
                 if self.class.name == "article" || self.class.name == "amsart" {
@@ -1457,8 +1460,8 @@ impl Builder<'_> {
             "subref" => {
                 let key = self.arg_text(args.last()).unwrap_or_default();
                 out.push(Node::Ref {
-                    kind: RefKind::Ref,
-                    keys: vec![format!("{key}\u{1}sub")],
+                    kind: RefKind::SubRef,
+                    keys: vec![key],
                     text: None,
                 });
             }
@@ -1630,6 +1633,15 @@ impl Builder<'_> {
                     body,
                 });
             }
+            "vbox" | "vtop" => {
+                let body = self.conv_arg(a(0));
+                out.push(Node::Box {
+                    kind: BoxKind::VBox {
+                        top: name == "vtop",
+                    },
+                    body,
+                });
+            }
             "parbox" => {
                 let pos = self
                     .arg_text(a(0))
@@ -1704,17 +1716,18 @@ impl Builder<'_> {
                 });
             }
             "centerline" | "leftline" | "rightline" => {
-                // \par\hbox to\hsize{..}: a one-line paragraph of its own
-                let decl = match name.as_str() {
-                    "centerline" => ParDecl::Centering,
-                    "leftline" => ParDecl::RaggedRight,
-                    _ => ParDecl::RaggedLeft,
+                // \par\hbox to\hsize{..}: a box in vertical mode (SPEC §5.7)
+                let pos = match name.as_str() {
+                    "centerline" => 'c',
+                    "leftline" => 'l',
+                    _ => 'r',
                 };
-                let mut inner = vec![Node::Par(decl), Node::NoIndent];
-                inner.extend(self.conv_arg(a(0)));
-                inner.push(Node::ParBreak);
+                let body = self.conv_arg(a(0));
                 out.push(Node::ParBreak);
-                out.push(Node::Group(inner));
+                out.push(Node::Box {
+                    kind: BoxKind::Line(pos),
+                    body,
+                });
             }
             "hrule" if !args.is_empty() => {
                 // `\hrule height h` as the expander reads it (SPEC §4.5)
@@ -1919,9 +1932,9 @@ impl Builder<'_> {
                 }
             }
             "pagebreak*" => out.push(Node::NewPage),
-            "thepage" => out.push(Node::Text("\u{4}page".into())),
-            "leftmark" => out.push(Node::Text("\u{4}leftmark".into())),
-            "rightmark" => out.push(Node::Text("\u{4}rightmark".into())),
+            "thepage" => out.push(Node::PageVar(PageVar::Page)),
+            "leftmark" => out.push(Node::PageVar(PageVar::LeftMark)),
+            "rightmark" => out.push(Node::PageVar(PageVar::RightMark)),
             "quad" | "qquad" | "enskip" => out.push(Node::HSpace {
                 len: LengthExpr(match name.as_str() {
                     "quad" => "1em".into(),
@@ -3730,8 +3743,13 @@ impl Builder<'_> {
                 return;
             };
             let arg = |i: usize| {
-                self.arg_src(c.args.get(i))
-                    .map(|s| replace_constants(&s).trim().trim_end_matches("pt").trim().to_string())
+                self.arg_src(c.args.get(i)).map(|s| {
+                    replace_constants(&s)
+                        .trim()
+                        .trim_end_matches("pt")
+                        .trim()
+                        .to_string()
+                })
             };
             let (sz, skip) = match self.s(c.name) {
                 "@setfontsize" => (arg(1), arg(2)),

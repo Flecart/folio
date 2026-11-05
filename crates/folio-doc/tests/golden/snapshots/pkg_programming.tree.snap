@@ -1,0 +1,25 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 273
+---
+class article 10pt []
+packages calc,etoolbox,ifthen,keyval,kvoptions,lastpage,xparse
+Space
+Group:
+  Text "small"
+Space
+Text "abab"
+Space
+HSpace { len: LengthExpr("\\mylen"), star: false }
+Text "x."
+Space
+Text "Page"
+Space
+PageVar(Page)
+Group:
+Space
+Text "of"
+Space
+Ref { kind: PageRef, keys: ["LastPage"], text: None }
+Text "."
+Space

@@ -1,0 +1,4 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+fallback \halign \ifnum \loop \noalign

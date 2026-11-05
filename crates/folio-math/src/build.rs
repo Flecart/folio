@@ -2635,6 +2635,9 @@ fn nx_plus_y(n: i32, x: i32, y: i32) -> i32 {
 }
 
 #[cfg(test)]
+mod dispatch_names;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

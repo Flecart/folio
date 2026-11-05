@@ -1,0 +1,35 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages enumitem
+Space
+List Enumerate inline=false
+  Item "(a)"
+    Text "a"
+    Label("ia")
+  Item "(b)"
+    Text "b"
+Space
+List Itemize inline=false
+  Item "•"
+    Text "x"
+Space
+List Description inline=false
+  Item "Key"
+    Space
+    Text "value"
+Space
+List Enumerate inline=true
+  Item "1."
+    Text "one"
+    Space
+  Item "2."
+    Text "two"
+Space
+Text "Item"
+Tie
+Ref { kind: Ref, keys: ["ia"], text: None }
+Text "."
+Space
+label ia = (a) (enumi)

@@ -331,7 +331,8 @@ syntax is recognised by the expander for LaTeX's dimen and skip parameters (`\pa
 `\reg [=] <glue>` is `\setlength`, `\advance\reg [by] <glue>` is `\addtolength`, where
 `<glue>` is read from the following text as TeX does (`9.0 true in`, `4pt plus 1pt minus
 2pt`, `0.5\textwidth`, `\leftmarginii`). `\vskip <glue>`/`\hskip <glue>` are `\vspace`/
-`\hspace`, and `\hrule [height h] [width w]` a rule of the line width (0.4pt high by
+`\hspace` (`\vskip` preceded by `\par`: in horizontal mode it ends the paragraph, TeX
+§1094), and `\hrule [height h] [width w]` a rule of the line width (0.4pt high by
 default) in its own paragraph. A register not followed by a glue is left as it is.
 
 ---
@@ -477,6 +478,13 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
 - Every `\parbox`, `minipage`, float body, `p{}` cell and footnote is set with
   `\@arrayparboxrestore`: `\parindent` 0, `\parskip` 0 and `\sloppy` (`\tolerance` 9999,
   `\emergencystretch` 3em), as in LaTeX.
+- The primitives `\vbox{..}` and `\vtop{..}` are vertical boxes of the current `\hsize`
+  whose paragraphs keep the surrounding `\parindent`, `\parskip` and alignment (no
+  `\@parboxrestore`). The baseline of `\vbox` is that of its last box (depth 0 if the
+  list ends in glue), that of `\vtop` its first. In vertical mode the box is appended to
+  the vertical list with `\baselineskip` glue and starts no paragraph; in horizontal mode
+  it is an inline box. Length assignments inside the box (`\hsize\textwidth`) are local
+  to it, and only the preamble's `\setlength`s are document defaults.
 - The `geometry` package computes the layout from `paper`, `margin`, `left`/`right`/
   `top`/`bottom`, `textwidth`/`textheight`, `headheight`, `headsep`, `footskip` and
   `bindingoffset` (mirrored on even pages with `twoside`); without layout options its
@@ -1044,7 +1052,9 @@ Details:
   input and lexical errors, `E01xx` syntax errors, `E02xx` macro errors, `W00xx` syntax
   warnings, `W01xx` the §9.3 unsupported constructs (one code per construct; any of them
   sets the expansion's `needs_fallback`), `W02xx` expansion warnings. Later stages add
-  their own ranges in the same file.
+  their own ranges in the same file (`E03xx`/`W03xx` document and layout, `E07xx`/`W07xx`
+  bibliography). `E09xx` are internal errors: a folio bug, such as a stage reporting an
+  unregistered code; the original message is kept and reported under `E0901`.
 - A diagnostic has one or more labelled spans: primary (the location; underlined `^`) and
   secondary (context such as "opened here"; underlined `-`), free-form notes, and fix-it
   suggestions (replace a span with a text; an empty span inserts, an empty text removes).

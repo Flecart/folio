@@ -87,7 +87,9 @@ pub struct PdfOptions {
     pub info: DocInfo,
     /// The font map file (`pdftex.map`).
     pub font_map: String,
-    /// Use `slimtex-fonts`' persistent parsed-map cache.
+    /// Use `slimtex-fonts`' persistent parsed-map cache (`$SLIMTEX_FONTS_CACHE`, else
+    /// `$XDG_CACHE_HOME/slimtex`, else `~/.cache/slimtex`). Off by default: it writes
+    /// outside the build (ADR-0005). The `folio` CLI turns it on; tests never do.
     pub font_map_cache: bool,
     /// Write `ToUnicode` maps (from `glyphtounicode.tex`).
     pub tounicode: bool,
@@ -107,7 +109,7 @@ impl Default for PdfOptions {
             creation_date: None,
             info: DocInfo::default(),
             font_map: "pdftex.map".to_string(),
-            font_map_cache: true,
+            font_map_cache: false,
             tounicode: true,
             outlines: Vec::new(),
             link_borders: false,

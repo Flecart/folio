@@ -1,0 +1,5 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 0 iterations 1 converged true
+diag Warning W0301 x1

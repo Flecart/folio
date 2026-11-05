@@ -1,0 +1,95 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages array,booktabs,longtable,multirow,tabularx
+Space
+Float Table [ht]:
+  Par(Centering)
+  Anchor("@a1")
+  Caption "Table 1" "Booktabs"
+  Label("tab:b")
+  Space
+  Tabular Tabular cols=4 rows=6
+    Row ["Name", "Mass", "Count", "Flag"] rules=1
+    Row ["Alpha", "1.25", "10", "x"] rules=1
+    Row ["Beta", "22.5", "3", "y"] rules=0
+    Row ["Gamma", "0.003", "1000", "z"] rules=0
+    Row ["", "merged", "w"] rules=1
+    Row [] rules=1
+  Space
+Space
+NoIndent
+Tabular Wide cols=3 rows=2
+  Row ["A long cell with text that wraps across several lines in a flexible X column.", "centred", "right side with more words to wrap around nicely."] rules=1
+  Row [] rules=1
+ParBreak
+Tabular Long cols=3 rows=54
+  Row ["#", "Word", "Square"] rules=1
+  Row ["1", "one", "1"] rules=1
+  Row ["2", "two", "4"] rules=0
+  Row ["3", "three", "9"] rules=0
+  Row ["4", "four", "16"] rules=0
+  Row ["5", "five", "25"] rules=0
+  Row ["6", "six", "36"] rules=0
+  Row ["7", "seven", "49"] rules=0
+  Row ["8", "eight", "64"] rules=0
+  Row ["9", "nine", "81"] rules=0
+  Row ["10", "ten", "100"] rules=0
+  Row ["11", "eleven", "121"] rules=0
+  Row ["12", "twelve", "144"] rules=0
+  Row ["13", "thirteen", "169"] rules=0
+  Row ["14", "fourteen", "196"] rules=0
+  Row ["15", "fifteen", "225"] rules=0
+  Row ["16", "sixteen", "256"] rules=0
+  Row ["17", "seventeen", "289"] rules=0
+  Row ["18", "eighteen", "324"] rules=0
+  Row ["19", "nineteen", "361"] rules=0
+  Row ["20", "twenty", "400"] rules=0
+  Row ["21", "a", "441"] rules=0
+  Row ["22", "b", "484"] rules=0
+  Row ["23", "c", "529"] rules=0
+  Row ["24", "d", "576"] rules=0
+  Row ["25", "e", "625"] rules=0
+  Row ["26", "f", "676"] rules=0
+  Row ["27", "g", "729"] rules=0
+  Row ["28", "h", "784"] rules=0
+  Row ["29", "i", "841"] rules=0
+  Row ["30", "j", "900"] rules=0
+  Row ["31", "k", "961"] rules=0
+  Row ["32", "l", "1024"] rules=0
+  Row ["33", "m", "1089"] rules=0
+  Row ["34", "n", "1156"] rules=0
+  Row ["35", "o", "1225"] rules=0
+  Row ["36", "p", "1296"] rules=0
+  Row ["37", "q", "1369"] rules=0
+  Row ["38", "r", "1444"] rules=0
+  Row ["39", "s", "1521"] rules=0
+  Row ["40", "t", "1600"] rules=0
+  Row ["41", "u", "1681"] rules=0
+  Row ["42", "v", "1764"] rules=0
+  Row ["43", "w", "1849"] rules=0
+  Row ["44", "x", "1936"] rules=0
+  Row ["45", "y", "2025"] rules=0
+  Row ["46", "z", "2116"] rules=0
+  Row ["47", "aa", "2209"] rules=0
+  Row ["48", "bb", "2304"] rules=0
+  Row ["49", "cc", "2401"] rules=0
+  Row ["50", "dd", "2500"] rules=0
+  Row ["51", "ee", "2601"] rules=0
+  Row ["52", "ff", "2704"] rules=0
+  Row [] rules=0
+Space
+Text "Tables"
+Tie
+Ref { kind: Ref, keys: ["tab:b"], text: None }
+Space
+Text "and"
+Tie
+Ref { kind: Ref, keys: ["tab:long"], text: None }
+Text "."
+Space
+label tab:b = 1 (table)
+label tab:long = 2 (table)
+toc Tables 1 "1" "Booktabs"
+toc Tables 1 "2" "A long table"

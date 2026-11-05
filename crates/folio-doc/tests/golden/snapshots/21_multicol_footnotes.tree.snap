@@ -1,0 +1,1781 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages multicol
+Space
+MultiCols:
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Footnote 1:
+    Text "A"
+    Space
+    Text "footnote"
+    Space
+    Text "inside"
+    Space
+    Text "multicols."
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Footnote 2:
+    Text "Second"
+    Space
+    Text "footnote,"
+    Space
+    Text "which"
+    Space
+    Text "is"
+    Space
+    Text "somewhat"
+    Space
+    Text "longer"
+    Space
+    Text "so"
+    Space
+    Text "that"
+    Space
+    Text "it"
+    Space
+    Text "wraps"
+    Space
+    Text "onto"
+    Space
+    Text "another"
+    Space
+    Text "line."
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+Space
+MultiCols:
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+  Text "The"
+  Space
+  Text "quick"
+  Space
+  Text "brown"
+  Space
+  Text "fox"
+  Space
+  Text "jumps"
+  Space
+  Text "over"
+  Space
+  Text "the"
+  Space
+  Text "lazy"
+  Space
+  Text "dog."
+  Space
+  Text "Pack"
+  Space
+  Text "my"
+  Space
+  Text "box"
+  Space
+  Text "with"
+  Space
+  Text "five"
+  Space
+  Text "dozen"
+  Space
+  Text "liquor"
+  Space
+  Text "jugs."
+  Space
+  Text "How"
+  Space
+  Text "vexingly"
+  Space
+  Text "quick"
+  Space
+  Text "daft"
+  Space
+  Text "zebras"
+  Space
+  Text "jump."
+  Space
+Space
+Text "Main"
+Space
+Text "text"
+Footnote 3:
+  Text "Main"
+  Space
+  Text "footnote."
+Footnote 7:
+  Text "Numbered"
+  Space
+  Text "seven."
+Text "."
+Space
+Box Par { width: LengthExpr("0.5\\textwidth"), pos: 'c', minipage: true }:
+  Text "Minipage"
+  Footnote a:
+    Text "Minipage"
+    Space
+    Text "note."
+Space
+Text "Text"
+Space
+Text "with"
+Space
+Text "a"
+Space
+Text "margin"
+Space
+Text "paragraph."
+Space
+Columns(2)
+Heading 1 Some("2") "Twocolumn"
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+Text "The"
+Space
+Text "quick"
+Space
+Text "brown"
+Space
+Text "fox"
+Space
+Text "jumps"
+Space
+Text "over"
+Space
+Text "the"
+Space
+Text "lazy"
+Space
+Text "dog."
+Space
+Text "Pack"
+Space
+Text "my"
+Space
+Text "box"
+Space
+Text "with"
+Space
+Text "five"
+Space
+Text "dozen"
+Space
+Text "liquor"
+Space
+Text "jugs."
+Space
+Text "How"
+Space
+Text "vexingly"
+Space
+Text "quick"
+Space
+Text "daft"
+Space
+Text "zebras"
+Space
+Text "jump."
+Space
+toc Contents 1 "1" "Three columns"
+toc Contents 1 "2" "Twocolumn"

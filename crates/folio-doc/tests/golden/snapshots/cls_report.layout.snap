@@ -1,0 +1,16 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 4 iterations 2 converged true
+page 1 lines 5 text 879bc9cf751c6ef6
+  first "Contents"
+  last  "1"
+page 2 lines 8 text 88b2db317cb06a5e
+  first "Chapter 1"
+  last  "2"
+page 3 lines 3 text ee089ade4ced5d2c
+  first "Unnumbered"
+  last  "3"
+page 4 lines 4 text 8d648eee8b28316f
+  first "Appendix A"
+  last  "4"

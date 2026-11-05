@@ -1,0 +1,16 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 273
+---
+class article 10pt []
+packages natbib
+Space
+Cite { cmd: "citet", keys: ["k"], notes: (None, None) }
+Space
+Text "and"
+Space
+Cite { cmd: "citep", keys: ["k", "l"], notes: (None, None) }
+Text "."
+Space
+Bibliography([BibItem { label: "1", key: "k", text: [Text("D."), Space, Text("Knuth."), Space, Text("Literate"), Space, Text("programming."), Space, Text("1984.")] }, BibItem { label: "2", key: "l", text: [Text("L."), Space, Text("Lamport."), Space, Logo(LaTeX), Text("."), Space, Text("1994.")] }])
+Space

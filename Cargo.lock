@@ -210,6 +210,8 @@ name = "folio-bib"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "folio-diag",
+ "folio-testkit",
  "proptest",
  "slimtex-kpse",
 ]
@@ -252,6 +254,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "folio-pdf",
+ "folio-testkit",
  "insta",
  "proptest",
  "slimtex-kpse",
@@ -265,6 +268,7 @@ dependencies = [
  "folio-diag",
  "folio-layout",
  "folio-syntax",
+ "folio-testkit",
  "insta",
  "proptest",
 ]
@@ -275,6 +279,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "folio-layout",
+ "folio-testkit",
  "insta",
  "miniz_oxide",
  "proptest",
@@ -292,6 +297,10 @@ dependencies = [
  "insta",
  "proptest",
 ]
+
+[[package]]
+name = "folio-testkit"
+version = "0.1.0"
 
 [[package]]
 name = "getrandom"

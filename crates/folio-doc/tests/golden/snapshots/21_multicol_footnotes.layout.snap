@@ -1,0 +1,11 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 43 text 61d343d19b40549e
+  first "1 Three columns"
+  last  "1"
+page 2 lines 28 text deac81ef706b638d
+  first "2 Twocolumn"
+  last  "2"
+diag Warning W0301 x3

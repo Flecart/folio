@@ -318,16 +318,6 @@ impl Engine<'_> {
 
     /// Text in the current font (encoding, ligatures, accents).
     pub(crate) fn text(&mut self, s: &str) {
-        if let Some(rest) = s.strip_prefix('\u{1}') {
-            if rest.starts_with("LaTeX") {
-                self.logo(true);
-                return;
-            }
-            if rest.starts_with("TeX") {
-                self.logo(false);
-                return;
-            }
-        }
         let font = self.font();
         let enc = self.enc;
         for ch in s.chars() {
@@ -461,7 +451,22 @@ impl Engine<'_> {
         self.push_node(LNode::Glyph(b));
     }
 
-    fn logo(&mut self, latex: bool) {
+    /// `\thepage`, `\leftmark`, `\rightmark` outside a running head, where they are
+    /// not evaluated yet. To keep the output of the typed-marker refactor (R6)
+    /// unchanged, this typesets what the old in-band encoding produced: a missing
+    /// character warning and the variable's name.
+    // TODO(behaviour): evaluate \thepage in the body through the page-reference fixpoint
+    pub(crate) fn page_var_in_body(&mut self, v: crate::tree::PageVar) {
+        let font = self.font();
+        self.missing(char::from(4u8), font);
+        self.text(match v {
+            crate::tree::PageVar::Page => "page",
+            crate::tree::PageVar::LeftMark => "leftmark",
+            crate::tree::PageVar::RightMark => "rightmark",
+        });
+    }
+
+    pub(crate) fn logo(&mut self, latex: bool) {
         let font = self.font();
         let push = |e: &mut Self, c: u8| {
             if e.fonts.get(font).has_char(u16::from(c)) {
@@ -605,14 +610,13 @@ impl Engine<'_> {
             }
         };
         match kind {
-            RefKind::Ref | RefKind::LabelCref => {
+            RefKind::Ref | RefKind::LabelCref | RefKind::SubRef => {
                 for (i, k) in keys.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
-                    let k2 = k.trim_end_matches("\u{1}sub");
-                    if let Some(l) = lookup(k2) {
-                        if k.ends_with("\u{1}sub") {
+                    if let Some(l) = lookup(k) {
+                        if kind == RefKind::SubRef {
                             out.push_str(l.value.trim_start_matches(char::is_numeric));
                         } else if kind == RefKind::LabelCref {
                             out.push_str(&fmt_value(&l.counter, &l.value));
@@ -1036,6 +1040,42 @@ impl Engine<'_> {
                 let b = align_vbox(b, *pos);
                 self.push_node(b);
                 self.push_item(HItem::Sf(1000));
+            }
+            BoxKind::Line(pos) => {
+                // \hbox to\hsize{\hss..\hss} (\leftline: \hss on the right only)
+                let w = self.line_width();
+                let mut l = Vec::new();
+                if *pos != 'l' {
+                    l.push(LNode::glue(Glue::ZERO.fil_both()));
+                }
+                l.extend(self.hlist_of(body));
+                if *pos != 'r' {
+                    l.push(LNode::glue(Glue::ZERO.fil_both()));
+                }
+                let b = hbox_to(l, w);
+                if self.cur_par().is_none() && !self.in_hbox() {
+                    let bskip = self.baselineskip();
+                    self.append_box(b, bskip);
+                } else {
+                    self.push_node(b.into_hlist());
+                    self.push_item(HItem::Sf(1000));
+                }
+            }
+            BoxKind::VBox { top } => {
+                // SPEC §5.7: the current \hsize, the surrounding paragraph settings
+                let w = self.line_width();
+                let list = self.vlist_in(body, w, false);
+                let mut b = vbox_nat(list);
+                b.width = w;
+                let b = if *top { align_vbox(b, 't') } else { b.into_vlist() };
+                if self.cur_par().is_none() && !self.in_hbox() {
+                    // vertical mode: appended with \baselineskip, no paragraph
+                    let bskip = self.baselineskip();
+                    self.append_node(b, bskip);
+                } else {
+                    self.push_node(b);
+                    self.push_item(HItem::Sf(1000));
+                }
             }
             BoxKind::Scale(x, y) => {
                 // graphicx \scalebox through a transformation matrix (SPEC §6.1)

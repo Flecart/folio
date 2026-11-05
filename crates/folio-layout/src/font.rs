@@ -229,17 +229,32 @@ impl fmt::Debug for KpseResolver {
 
 impl KpseResolver {
     /// A resolver for program name `progname` (normally `pdflatex`).
+    ///
+    /// Hermetic (ADR-0005): it only finds existing files and never runs mktex scripts.
+    /// A PK font that is not installed stays missing; see [`Self::with_mktexpk`].
     pub fn new(progname: &str) -> KpseResolver {
         let kpse = slimtex_kpse::Kpse::new(progname);
         // as pdfTeX: `kpse_init_prog("PDFTEX", 600, <default mode>, NULL)` so that PK
-        // fonts are found (and made by mktexpk) at \pdfpkresolution (SPEC §6.4)
+        // fonts are found at \pdfpkresolution (SPEC §6.4)
         kpse.init_prog("PDFTEX", 600, None, None);
-        kpse.set_program_enabled(
+        KpseResolver { kpse }
+    }
+
+    /// Opt in to pdfTeX's behaviour of running `mktexpk` for a missing PK font.
+    ///
+    /// This spawns a subprocess that writes into the TeX tree (`$TEXMFVAR`), so
+    /// libraries and tests never enable it (ADR-0005); the `folio` CLI does.
+    #[must_use]
+    pub fn with_mktexpk(self) -> KpseResolver {
+        self.kpse.set_maketex(slimtex_kpse::MakeTex::RunScripts);
+        self.kpse.set_program_enabled(
             slimtex_kpse::FileFormat::Pk,
             true,
             slimtex_kpse::EnableSource::Compile,
         );
-        KpseResolver { kpse }
+        // the script's progress output would interleave with folio's diagnostics
+        self.kpse.set_maketex_discard_errors(true);
+        self
     }
 
     /// The underlying kpse instance.

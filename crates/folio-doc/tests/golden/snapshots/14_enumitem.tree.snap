@@ -1,0 +1,104 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages enumitem
+Space
+List Enumerate inline=false
+  Item "(c)"
+    Text "First"
+    Space
+  Item "(d)"
+    Text "Second"
+    Space
+    List Enumerate inline=false
+      Item "i."
+        Text "nested"
+        Space
+        Text "one"
+        Space
+      Item "ii."
+        Text "nested"
+        Space
+        Text "two"
+        Space
+        List Itemize inline=false
+          Item ""
+            Text "deep"
+        Space
+    Space
+  Item "(e)"
+    Text "Third"
+    Space
+Space
+List Itemize inline=false
+  Item "•"
+    Text "compact"
+    Space
+  Item "•"
+    Text "list"
+    Space
+Space
+List Description inline=false
+  Item "Term"
+    Space
+    Text "A"
+    Space
+    Text "description"
+    Space
+    Text "that"
+    Space
+    Text "is"
+    Space
+    Text "long"
+    Space
+    Text "enough"
+    Space
+    Text "to"
+    Space
+    Text "require"
+    Space
+    Text "a"
+    Space
+    Text "second"
+    Space
+    Text "line"
+    Space
+    Text "of"
+    Space
+    Text "text"
+    Space
+    Text "in"
+    Space
+    Text "the"
+    Space
+    Text "output."
+    Space
+  Item "Other"
+    Space
+    Text "Short."
+    Space
+Space
+List Enumerate inline=true
+  Item "1)"
+    Text "inline"
+    Space
+  Item "2)"
+    Text "enumerate"
+    Space
+  Item "3)"
+    Text "list"
+    Space
+Space
+Space
+List Enumerate inline=false
+  Item "Step 1:"
+    Text "Do"
+    Space
+    Text "this."
+    Space
+  Item "Step 2:"
+    Text "Then"
+    Space
+    Text "that."
+Space

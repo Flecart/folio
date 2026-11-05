@@ -1,0 +1,9 @@
+\documentclass{article}
+\usepackage{booktabs,array,tabularx,multirow,longtable,dcolumn}
+\begin{document}
+\begin{tabular}{>{\bfseries}l|c|r}\toprule A & B & C\\\midrule \multirow{2}{*}{m} & 1 & 2\\ & \multicolumn{2}{c}{span}\\\bottomrule\end{tabular}
+
+\begin{tabularx}{\linewidth}{lX}a & a long paragraph cell that wraps across lines in X\\\end{tabularx}
+
+\begin{longtable}{ll}\caption{Long}\\ h1 & h2\\\endhead x & y\\\end{longtable}
+\end{document}

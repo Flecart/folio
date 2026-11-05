@@ -8,7 +8,10 @@ use folio_pdf::{write_pdf, DocInfo, ImageStore, Outline, PdfOptions};
 fn setup() -> Option<(KpseResolver, FontStore, FontId)> {
     let kpse = KpseResolver::new("pdflatex");
     let mut fonts = FontStore::new();
-    let rm = fonts.load(&kpse, "cmr10", FontSize::Design).ok()?;
+    let rm = folio_testkit::require(
+        fonts.load(&kpse, "cmr10", FontSize::Design).ok(),
+        "cmr10.tfm",
+    )?;
     Some((kpse, fonts, rm))
 }
 
@@ -158,6 +161,7 @@ fn s8_png_image() {
         .kpse()
         .find_file("example-image.png", slimtex_kpse_format())
     else {
+        folio_testkit::skip("example-image.png (mwe)");
         return;
     };
     let mut images = ImageStore::new();

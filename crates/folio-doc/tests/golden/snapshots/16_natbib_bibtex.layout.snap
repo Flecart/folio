@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 17 text d6fdce68498422b4
+  first "Knuth (1984) introduced literate programming; see also (Lamport, 1994;"
+  last  "1"

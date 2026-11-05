@@ -1,0 +1,29 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages microtype,titlesec
+Space
+Heading 1 Some("1") "Formatted"
+Space
+Text "Microtype"
+Space
+Text "protrusion"
+Space
+Text "and"
+Space
+Text "expansion"
+Space
+Text "apply"
+Space
+Text "to"
+Space
+Text "this"
+Space
+Text "paragraph"
+Space
+Text "of"
+Space
+Text "text."
+Space
+toc Contents 1 "1" "Formatted"

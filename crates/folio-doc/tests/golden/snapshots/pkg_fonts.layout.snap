@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 18e839e0f974c870
+  first "Caf^^e9, na^^efve, ^^b0, ^^bf, ``quotes'' -- and --- dashes. bold italic mono sans Caps."
+  last  "1"

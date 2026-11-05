@@ -1,0 +1,31 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 9 iterations 2 converged true
+page 1 lines 3 text ccee0ad11f1e6005
+  first "A Report"
+  last  "1 January 1970"
+page 2 lines 4 text 306bfead4e35d294
+  first "Abstract"
+  last  "every cross reference correctly."
+page 3 lines 7 text 3dafe7f6da2c762d
+  first "Contents"
+  last  "1"
+page 4 lines 3 text fcec05407178e193
+  first "List of Figures"
+  last  "2"
+page 5 lines 3 text ebc24757a5fdcdee
+  first "List of Tables"
+  last  "3"
+page 6 lines 23 text 9ae48ce82cabdc7e
+  first "Chapter 1"
+  last  "4"
+page 7 lines 3 text c8e908635544b195
+  first "figure"
+  last  "5"
+page 8 lines 8 text 799c03e7a95d7f65
+  first "Chapter 2"
+  last  "6"
+page 9 lines 6 text 3b560ca7f814a4e4
+  first "Appendix A"
+  last  "7"

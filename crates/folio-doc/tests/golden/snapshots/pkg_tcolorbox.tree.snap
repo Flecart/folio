@@ -1,0 +1,13 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages tcolorbox
+Space
+TcBox(TcBox { title: None, body: [Text("Plain"), Space, Text("box.")], colback: "black!5!white", colframe: "red", coltitle: "white", colbacktitle: None, coltext: None, boxrule: LengthExpr("0.5mm"), titlerule: None, arc: LengthExpr("1mm"), boxsep: LengthExpr("1mm"), pad: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("2mm"), LengthExpr("2mm")], pad_title: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("0pt"), LengthExpr("0pt")], skips: (LengthExpr("0.5\\baselineskip plus 2pt"), LengthExpr("0.5\\baselineskip plus 2pt")), balanced: true, width: None, sharp: "", breakable: false, center: false })
+Space
+TcBox(TcBox { title: Some([Text("Note")]), body: [Text("Defined"), Space, Text("box.")], colback: "blue!5", colframe: "black!75!white", coltitle: "white", colbacktitle: None, coltext: None, boxrule: LengthExpr("0.5mm"), titlerule: None, arc: LengthExpr("1mm"), boxsep: LengthExpr("1mm"), pad: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("2mm"), LengthExpr("2mm")], pad_title: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("0pt"), LengthExpr("0pt")], skips: (LengthExpr("0.5\\baselineskip plus 2pt"), LengthExpr("0.5\\baselineskip plus 2pt")), balanced: true, width: None, sharp: "", breakable: false, center: false })
+Space
+Group:
+  Text "inline"
+Space

@@ -47,8 +47,7 @@ fn bodies(ast: &Ast, id: NodeId, out: &mut Vec<Vec<NodeId>>) {
 
 #[test]
 fn s6_5_corpus_math_commands_are_mapped() {
-    let Some(env) = common::env(10) else {
-        eprintln!("math fonts not found: skipping");
+    let Some(env) = folio_testkit::require(common::env(10), "CM/AMS math TFM files") else {
         return;
     };
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus");

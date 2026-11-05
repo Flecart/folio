@@ -1,0 +1,10 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 4 text d9e189c8f833bf0f
+  first "Left 1"
+  last  "Foot"
+page 2 lines 3 text 00dce3eae2241a47
+  first "Left 2"
+  last  "Foot"

@@ -20,10 +20,13 @@
 ## Quality gates (run by `cargo xtask ci` and the pre-commit hook)
 1. `cargo fmt --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. `cargo test --workspace`
+3. `cargo test --workspace`, in ci with `FOLIO_REQUIRE_TEXLIVE=1`: a test whose TeX Live
+   input is missing fails instead of skipping (`folio-testkit`).
 4. Spec traceability: every test that checks normative behaviour names its section, e.g.
    `#[test] fn s2_4_blank_lines_make_parbreak()` or a `// SPEC §2.4` comment.
-   `cargo xtask spec-coverage` lists the spec sections that have no tests.
+   `cargo xtask spec-coverage` lists the spec sections that have no tests; ci fails
+   below the threshold recorded in the ROADMAP decisions log.
+   Also in ci: `cargo xtask deny` (licences compatible with GPL-2.0-or-later, `deny.toml`).
 5. Conformance (slower, not in pre-commit): `cargo xtask conform` runs the corpus
    against the oracle and reports the A/B/C levels from SPEC §9.2. Results are stored
    in `tests/conformance/history.jsonl`, so regressions show up as diffs.

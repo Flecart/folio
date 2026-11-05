@@ -1,0 +1,11 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages tikz
+Space
+Text "Before"
+Space
+Space
+Text "after."
+Space

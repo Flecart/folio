@@ -1,0 +1,9 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 4 text 07ed68cc7059db6a
+  first "First paragraph with fooand a note1."
+  last  "1"
+diag Warning W0001 x1
+diag Warning W0002 x1

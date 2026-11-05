@@ -8,7 +8,16 @@
 //!   --fallback=auto|never   with `auto` (the default), documents that use a SPEC §9.3
 //!                           construct are compiled with slimtex instead
 //!   --color=auto|always|never
+//!   --hermetic              no state outside the build: no font-map cache, no mktexpk
 //! ```
+//!
+//! **External state (ADR-0005).** The libraries are hermetic by default; the CLI opts
+//! in to two things pdflatex users expect, unless `--hermetic` is given:
+//! - the slimtex-fonts parsed-map cache (`PdfOptions::font_map_cache`), which makes
+//!   repeated runs faster; it lives in `$SLIMTEX_FONTS_CACHE` (`off` disables it),
+//!   else `$XDG_CACHE_HOME/slimtex`, else `~/.cache/slimtex`;
+//! - `mktexpk` for PK fonts that are not installed yet
+//!   (`KpseResolver::with_mktexpk`), as pdfTeX does.
 //!
 //! Exit status: 0 (ok), 1 (errors), 2 (fatal).
 
@@ -31,10 +40,12 @@ struct Args {
     timings: bool,
     fallback: Fallback,
     color: ColorChoice,
+    /// `--hermetic`: don't opt in to the font-map cache and mktexpk (ADR-0005).
+    hermetic: bool,
 }
 
 const USAGE: &str = "usage: folio [-o FILE] [--quiet] [--timings] [--fallback=auto|never] \
-                     [--color=auto|always|never] <doc>.tex";
+                     [--color=auto|always|never] [--hermetic] <doc>.tex";
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
@@ -47,6 +58,7 @@ fn parse_args() -> Result<Args, String> {
         _ => Fallback::Auto,
     };
     let mut color = ColorChoice::Auto;
+    let mut hermetic = false;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--output" => {
@@ -54,6 +66,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "-q" | "--quiet" => quiet = true,
             "--timings" => timings = true,
+            "--hermetic" => hermetic = true,
             "-h" | "--help" => return Err(String::new()),
             "--version" | "-V" => {
                 println!("folio {}", env!("CARGO_PKG_VERSION"));
@@ -96,6 +109,7 @@ fn parse_args() -> Result<Args, String> {
         timings,
         fallback,
         color,
+        hermetic,
     })
 }
 
@@ -422,7 +436,11 @@ fn run(args: &Args) -> u8 {
         None => (sm, doc, ex),
     };
     tm.lap("build");
-    let kpse = folio_layout::KpseResolver::new("pdflatex");
+    let kpse = if args.hermetic {
+        folio_layout::KpseResolver::new("pdflatex")
+    } else {
+        folio_layout::KpseResolver::new("pdflatex").with_mktexpk()
+    };
     let base_dir = args
         .input
         .parent()
@@ -433,7 +451,11 @@ fn run(args: &Args) -> u8 {
     let r = folio_doc::fixpoint(&doc, &ex.ast, &kpse, &opts);
     sink.extend(r.laid.diags.iter().cloned());
     tm.lap("layout");
-    let pdf = folio_doc::write_pdf(&doc, &r, &kpse);
+    let pdf_opts = folio_pdf::PdfOptions {
+        font_map_cache: !args.hermetic,
+        ..folio_pdf::PdfOptions::from_env()
+    };
+    let pdf = folio_doc::write_pdf_with(&doc, &r, &kpse, pdf_opts);
     tm.lap("pdf");
     match pdf {
         Ok(bytes) => {

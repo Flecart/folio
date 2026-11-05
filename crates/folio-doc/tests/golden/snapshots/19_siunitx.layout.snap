@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 3 text 0be8a1be0e74f65e
+  first "12345.6789, 1.23^^0210^^007, 3.14^^060.01, 9.81m/s2, 300K, kgm/s, 10^^0eC to"
+  last  "1"

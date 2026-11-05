@@ -1,0 +1,55 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages siunitx
+Space
+Group:
+  Text "3.0"
+  Kern(LengthExpr("0.22222em"))
+  Symbol { font: "cmsy", code: 2 }
+  Kern(LengthExpr("0.22222em"))
+  Text "10"
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Text "8"
+    Kern(LengthExpr("0.5pt"))
+  Kern(LengthExpr("0.16667em"))
+  Text "m"
+  Text "/"
+  Text "s"
+Text ","
+Space
+Group:
+  Text "1"
+  Kern(LengthExpr("0.16667em"))
+  Text "234"
+  Kern(LengthExpr("0.16667em"))
+  Text "567"
+Text ","
+Space
+Group:
+  Text "kg"
+Text ","
+Space
+Group:
+  Text "5"
+  Kern(LengthExpr("0.16667em"))
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Symbol { font: "cmsy", code: 14 }
+    Kern(LengthExpr("0.5pt"))
+  Text "C"
+Text ","
+Space
+Group:
+  Text "30"
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Symbol { font: "cmsy", code: 14 }
+    Kern(LengthExpr("0.5pt"))
+Text "."
+Space

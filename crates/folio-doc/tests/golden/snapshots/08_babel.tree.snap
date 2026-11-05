@@ -1,0 +1,118 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages babel,fontenc,inputenc
+Space
+ListOf(Contents)
+Heading 1 Some("1") "English"
+Space
+Text "Hyphenation"
+Space
+Text "of"
+Space
+Text "long"
+Space
+Text "words:"
+Space
+Text "electroencephalographically,"
+Space
+Text "incomprehensibilities,"
+Space
+Text "characteristically,"
+Space
+Text "January 2, 2026."
+Space
+Group:
+  Language("ngerman")
+  Space
+  Heading 1 Some("2") "Deutsch"
+  Space
+  Text "Die"
+  Space
+  Text "Donaudampfschifffahrtsgesellschaft"
+  Space
+  Text "feierte"
+  Space
+  Text "„Geburtstag“"
+  Space
+  Text "am"
+  Space
+  Text "2. Januar 2026."
+  Space
+  Text "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz"
+  Space
+  Text "ist"
+  Space
+  Text "ein"
+  Space
+  Text "Wort."
+  Space
+  Language("english")
+Space
+Group:
+  Language("french")
+  Space
+  Heading 1 Some("3") "Français"
+  Space
+  Text "Bonjour"
+  Space
+  Text "!"
+  Space
+  Text "Comment"
+  Space
+  Text "ça"
+  Space
+  Text "va"
+  Space
+  Text "?"
+  Space
+  Text "«"
+  Space
+  Text "Très"
+  Space
+  Text "bien"
+  Space
+  Text "»"
+  Space
+  Text ";"
+  Space
+  Text "merci"
+  Space
+  Text ":"
+  Space
+  Text "c'est"
+  Space
+  Text "l'anticonstitutionnellement"
+  Space
+  Text "le"
+  Space
+  Text "plus"
+  Space
+  Text "long."
+  Space
+  Text "2 janvier 2026."
+  Space
+  Language("english")
+Space
+Language("english")
+Space
+Heading 1 Some("4") "Back"
+Space
+Group:
+  Language("ngerman")
+  Text "Straße"
+  Language("english")
+Space
+Text "and"
+Space
+Group:
+  Language("french")
+  Text "très"
+  Language("english")
+Text "."
+Space
+toc Contents 1 "1" "English"
+toc Contents 1 "2" "Deutsch"
+toc Contents 1 "3" "Français"
+toc Contents 1 "4" "Back"

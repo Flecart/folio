@@ -1,0 +1,9 @@
+\documentclass{article}
+\usepackage{ifthen,xparse,calc,etoolbox,keyval,kvoptions,lastpage}
+\newcounter{n}\setcounter{n}{3}
+\NewDocumentCommand{\twice}{m}{#1#1}
+\newlength{\mylen}\setlength{\mylen}{1cm+2pt}
+\begin{document}
+\ifthenelse{\value{n}>2}{big}{small} \twice{ab} \hspace{\mylen}x.
+Page \thepage{} of \pageref{LastPage}.
+\end{document}

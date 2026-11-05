@@ -1,0 +1,27 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages avant,bookman,charter,mathpazo,mathptm,newcent,palatino
+Space
+Text "Charter"
+Space
+Text "is"
+Space
+Text "the"
+Space
+Text "last"
+Space
+Text "roman"
+Space
+Text "default;"
+Space
+Group:
+  Font(Family(Sans))
+  Text "avant"
+  Space
+  Text "garde"
+  Space
+  Text "sans"
+Text "."
+Space

@@ -8,4 +8,13 @@ Status: accepted (2026-11-05)
 - Library defaults are hermetic: the map cache is off and mktexpk is off. The CLI opts in to both.
 - Tests never enable either. The one exception is a test that exercises them, and it must use a temporary cache directory.
 
+**Implementation (2026-11-05).**
+- `folio_layout::KpseResolver::new` finds existing files only. `.with_mktexpk()` opts in
+  (it sets slimtex-kpse's `MakeTex::RunScripts` and enables the PK program).
+- `folio_pdf::PdfOptions::font_map_cache` defaults to `false`;
+  `folio_doc::write_pdf_with` lets a caller pass options with it turned on.
+- `folio` (the CLI) opts in to both by default; `--hermetic` turns both off.
+- PK-based tests use installed PK files and go through `folio-testkit` when one is
+  missing (a failure under `FOLIO_REQUIRE_TEXLIVE=1`).
+
 **Why.** Shared mutable caches and subprocesses make tests flaky and order-dependent, especially when several runners or agents run in parallel.

@@ -88,10 +88,15 @@ pub fn prepare(doc: &Document, base_dir: &Path) -> Option<BblSplice> {
         if m.severity == folio_bib::Severity::Info {
             continue;
         }
-        let Some(code) = codes::lookup(m.code) else {
-            continue;
+        // Every folio-bib code is registered in folio-diag (tested in folio-bib's
+        // tests/codes.rs); an unknown one is a folio bug, reported rather than dropped.
+        let mut d = match codes::lookup(m.code) {
+            Some(code) => Diagnostic::new(code, m.text.clone()),
+            None => Diagnostic::new(
+                codes::INTERNAL,
+                format!("unregistered bibliography code {}: {}", m.code, m.text),
+            ),
         };
-        let mut d = Diagnostic::new(code, m.text.clone());
         if m.severity == folio_bib::Severity::Fatal {
             d = d.with_severity(Severity::Error);
         }

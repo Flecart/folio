@@ -13,6 +13,7 @@ workspace = true
 slimtex-kpse.workspace = true
 
 [dev-dependencies]
+folio-testkit.workspace = true
 insta.workspace = true
 proptest.workspace = true
 criterion = { version = "0.5", default-features = false }

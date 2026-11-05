@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc d712db65a3f8c2fe0765194d2dcdb98a294f0ad38ae5309e65b68105a5d890c1 # shrinks to s = "{,"
+cc c61f4a84e3c2855d66360521f7d28cd3252fa127fc71e0e2fa667142c5daac04 # shrinks to s = "}{,"

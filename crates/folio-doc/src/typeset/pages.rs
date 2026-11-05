@@ -9,7 +9,7 @@
 use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, PageRefs, VItem};
 use crate::class::{self, Geometry};
 use crate::counters::NumStyle;
-use crate::tree::{Node, Size};
+use crate::tree::{Node, PageVar, Size};
 use folio_layout::{
     compose_page, vpack, BoxNode, Glue, Node as LNode, NodeList, Order, Page, PageBox, PageBuilder,
     PageLayout, PageParams, Rule, Scaled, Whatsit, FOOTINS,
@@ -743,8 +743,8 @@ fn compose(
         // package sets \pdfpagewidth/\pdfpageheight: geometry, hyperref, and the
         // packages that load the pdftex.def driver (graphics, color, tikz, ...) (SPEC §8)
         let sets_media = [
-            "geometry", "hyperref", "graphicx", "graphics", "color", "xcolor", "colortbl",
-            "tikz", "pgfplots", "siunitx",
+            "geometry", "hyperref", "graphicx", "graphics", "color", "xcolor", "colortbl", "tikz",
+            "pgfplots", "siunitx",
         ];
         let (mw, mh) = if sets_media
             .iter()
@@ -769,7 +769,10 @@ fn compose(
         };
         // \@outputpage sets the head and foot in \normalcolor (SPEC §6.6)
         let (head, foot) = if e.doc.settings.colors.loaded {
-            (super::color::normal_color(head), super::color::normal_color(foot))
+            (
+                super::color::normal_color(head),
+                super::color::normal_color(foot),
+            )
         } else {
             (head, foot)
         };
@@ -878,10 +881,13 @@ fn subst(nodes: &[Node], page: &str, left: &str, right: &str) -> Vec<Node> {
     nodes
         .iter()
         .map(|n| match n {
-            Node::Text(t) if t.contains('\u{4}') => Node::Text(
-                t.replace("\u{4}page", page)
-                    .replace("\u{4}leftmark", left)
-                    .replace("\u{4}rightmark", right),
+            Node::PageVar(v) => Node::Text(
+                match v {
+                    PageVar::Page => page,
+                    PageVar::LeftMark => left,
+                    PageVar::RightMark => right,
+                }
+                .to_string(),
             ),
             Node::Group(c) => Node::Group(subst(c, page, left, right)),
             Node::Ref { kind, keys, text } if keys.iter().any(|k| k == "LastPage") => Node::Ref {

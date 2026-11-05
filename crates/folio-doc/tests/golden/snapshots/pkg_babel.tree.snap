@@ -1,0 +1,29 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages babel,csquotes
+Space
+Heading 1 Some("1") "Einleitung"
+Space
+Text "2. Januar 2026."
+Space
+Group:
+  Text "Zitat"
+Text "."
+Space
+Language("english")
+Heading 1 Some("2") "Intro"
+Space
+Text "Hyphenation"
+Space
+Text "of"
+Space
+Text "extraordinarily"
+Space
+Text "long"
+Space
+Text "words."
+Space
+toc Contents 1 "1" "Einleitung"
+toc Contents 1 "2" "Intro"

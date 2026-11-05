@@ -1,0 +1,10 @@
+\documentclass{article}
+\usepackage{enumitem}
+\setlist{nosep}
+\begin{document}
+\begin{enumerate}[label=(\alph*)]\item a\label{ia}\item b\end{enumerate}
+\begin{itemize}[leftmargin=*]\item x\end{itemize}
+\begin{description}\item[Key] value\end{description}
+\begin{enumerate*}\item one \item two\end{enumerate*}
+Item~\ref{ia}.
+\end{document}

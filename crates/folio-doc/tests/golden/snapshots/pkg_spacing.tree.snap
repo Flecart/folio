@@ -1,0 +1,33 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages fixltx2e,footmisc,parskip,ragged2e,setspace,xspace
+Space
+Text "First"
+Space
+Text "paragraph"
+Space
+Text "with"
+Space
+Text "fooand"
+Space
+Text "a"
+Space
+Text "note"
+Footnote 1:
+  Text "Bottom."
+Text "."
+ParBreak
+Text "Second"
+Space
+Text "paragraph."
+Space
+Group:
+  Text "Double."
+Space
+Group:
+  Text "Ragged"
+  Space
+  Text "right."
+Space

@@ -351,6 +351,16 @@ impl Expander<'_> {
                 } else {
                     "hspace"
                 };
+                if nm == "vskip" {
+                    // TeX §1094: \vskip in horizontal mode ends the paragraph first
+                    let par = Command {
+                        name: self.sym("par"),
+                        args: Vec::new(),
+                        known: true,
+                        transparent: false,
+                    };
+                    out.push(self.emit_node(NodeKind::Command(Box::new(par)), span, origin));
+                }
                 let cmd = Command {
                     name: self.sym(target),
                     args: vec![

@@ -1,0 +1,46 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages fontenc,inputenc,lmodern,textcomp
+Space
+Text "Café,"
+Space
+Text "naïve,"
+Space
+Text "°,"
+Space
+Text "€,"
+Space
+Text "``quotes''"
+Space
+Text "--"
+Space
+Text "and"
+Space
+Text "---"
+Space
+Text "dashes."
+Space
+Group:
+  Font(Series(Bold))
+  Text "bold"
+Space
+Group:
+  Font(Shape(Italic))
+  Text "italic"
+  ItalicCorr
+Space
+Group:
+  Font(Family(Mono))
+  Text "mono"
+Space
+Group:
+  Font(Family(Sans))
+  Text "sans"
+Space
+Group:
+  Font(Shape(SmallCaps))
+  Text "Caps"
+Text "."
+Space

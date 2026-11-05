@@ -8,6 +8,9 @@
 //! - `W00xx`: syntax warnings (§2, §3, §5.8)
 //! - `W01xx`: unsupported constructs (§9.3); each triggers `needs_fallback`
 //! - `W02xx`: macro / expansion warnings (§4)
+//! - `E03xx`/`W03xx`: document model, resolution and layout (§5–§7)
+//! - `E07xx`/`W07xx`: the bibliography stage (§7.1, folio-bib)
+//! - `E09xx`: internal errors (folio bugs)
 //!
 //! Codes are never reused once published; retired codes stay in the table with a
 //! `(retired)` title.
@@ -329,6 +332,11 @@ codes! {
     BIB_NO_STYLE = ("W0712", Warning, "bibliography style not found",
         "The `\\bibliographystyle` or a `\\bibliography` database was not found; the bibliography is left out (SPEC §7.1).");
 
+    // ---- E09xx: internal errors (folio bugs, never the document's fault) -----------
+    /// SPEC §10: an internal inconsistency, e.g. a stage reported a code that is not
+    /// registered here. The message is kept, not dropped.
+    INTERNAL = ("E0901", Error, "internal error",
+        "Folio reached a state that is a bug in folio, not in the document (for example, a stage reported an unregistered diagnostic code). The original message is shown; please report it (SPEC §10).");
 }
 
 /// Looks a code up by its identifier (e.g. `"E0101"`).

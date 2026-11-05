@@ -1,0 +1,1818 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt ["twoside"]
+packages fancyhdr,geometry,lastpage
+Space
+Heading 1 Some("1") "First"
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Heading 1 Some("2") "Second"
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Geometry(Some("margin=1cm"))
+Heading 1 Some("3") "Wide"
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Geometry(None)
+Heading 1 Some("4") "Third"
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+Text "Lorem"
+Space
+Text "ipsum"
+Space
+Text "dolor"
+Space
+Text "sit"
+Space
+Text "amet,"
+Space
+Text "consectetur"
+Space
+Text "adipiscing"
+Space
+Text "elit,"
+Space
+Text "sed"
+Space
+Text "do"
+Space
+Text "eiusmod"
+Space
+Text "tempor"
+Space
+Text "incididunt"
+Space
+Text "ut"
+Space
+Text "labore"
+Space
+Text "et"
+Space
+Text "dolore"
+Space
+Text "magna"
+Space
+Text "aliqua."
+Space
+Text "Ut"
+Space
+Text "enim"
+Space
+Text "ad"
+Space
+Text "minim"
+Space
+Text "veniam,"
+Space
+Text "quis"
+Space
+Text "nostrud"
+Space
+Text "exercitation"
+Space
+Text "ullamco"
+Space
+Text "laboris"
+Space
+Text "nisi"
+Space
+Text "ut"
+Space
+Text "aliquip"
+Space
+Text "ex"
+Space
+Text "ea"
+Space
+Text "commodo"
+Space
+Text "consequat."
+Space
+PageStyle { style: "plain", this_page: true }
+Space
+toc Contents 1 "1" "First"
+toc Contents 1 "2" "Second"
+toc Contents 1 "3" "Wide"
+toc Contents 1 "4" "Third"

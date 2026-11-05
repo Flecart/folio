@@ -1,0 +1,8 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 13 text bd65c2dd6d880e0a
+  first "Article"
+  last  "1"
+diag Warning W0307 x1

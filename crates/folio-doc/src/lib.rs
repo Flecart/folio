@@ -55,8 +55,8 @@ pub mod color;
 mod color_names;
 pub mod counters;
 pub mod dims;
-pub mod keyval;
 pub mod encoding;
+pub mod keyval;
 pub mod math;
 pub mod nfss;
 pub mod packages;
@@ -76,7 +76,17 @@ pub fn write_pdf(
     r: &Resolved,
     files: &dyn folio_pdf::FontFiles,
 ) -> Result<Vec<u8>, folio_pdf::PdfError> {
-    let mut opts = folio_pdf::PdfOptions::from_env();
+    write_pdf_with(doc, r, files, folio_pdf::PdfOptions::from_env())
+}
+
+/// [`write_pdf`] starting from the caller's `opts` (e.g. with `font_map_cache` turned
+/// on, as the CLI does); the document's info, outlines and link style are filled in.
+pub fn write_pdf_with(
+    doc: &Document,
+    r: &Resolved,
+    files: &dyn folio_pdf::FontFiles,
+    mut opts: folio_pdf::PdfOptions,
+) -> Result<Vec<u8>, folio_pdf::PdfError> {
     let info = &doc.settings.pdf_info;
     opts.info.title = info.get("pdftitle").cloned();
     opts.info.author = info.get("pdfauthor").cloned();

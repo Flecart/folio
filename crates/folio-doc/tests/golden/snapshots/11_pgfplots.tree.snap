@@ -1,0 +1,9 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages pgfplots
+Space
+ParBreak
+Space
+Space

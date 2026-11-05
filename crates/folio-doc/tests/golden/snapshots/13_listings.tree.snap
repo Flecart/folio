@@ -1,0 +1,19 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages listings,xcolor
+Space
+Anchor("@a1")
+Caption "Listing 1" "Hello in C"
+Verbatim { text: "\n#include <stdio.h>\n/* a block comment */\nint main(int argc, char **argv) {\n    for (int i = 0; i < argc; i++)\n        printf(\"arg %d: %s\\n\", i, argv[i]); // line comment\n    return 0;\n}\n", listing: true, inline: false }
+Space
+Verbatim { text: "\ndef fib(n: int) -> int:\n    \"\"\"Return the n-th Fibonacci number.\"\"\"\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b   # tuple swap\n    return a\nprint([fib(i) for i in range(20)])\n", listing: true, inline: false }
+Space
+Text "Inline:"
+Space
+Verbatim { text: "public static void main(String[] args)", listing: false, inline: true }
+Text "."
+Space
+Verbatim { text: "\n\\documentclass{article} % comment\n\\begin{document} Hello $x^2$ \\end{document}\n", listing: true, inline: false }
+Space

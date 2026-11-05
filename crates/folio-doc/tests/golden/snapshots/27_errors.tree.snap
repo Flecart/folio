@@ -1,0 +1,85 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+Space
+Text "Undefined"
+Space
+Text "control"
+Space
+Text "sequence:"
+Space
+Text "."
+Space
+Text "Missing"
+Space
+Text "dollar:"
+Space
+Text "x^2"
+Space
+Text "here."
+Space
+Text "Overfull:"
+Space
+Box Make { width: None, pos: 'c' }:
+  Text "t"
+Text "o"
+Space
+Text "2cm"
+Group:
+  Text "This"
+  Space
+  Text "text"
+  Space
+  Text "is"
+  Space
+  Text "far"
+  Space
+  Text "too"
+  Space
+  Text "wide"
+  Space
+  Text "for"
+  Space
+  Text "the"
+  Space
+  Text "box"
+  Space
+  Text "it"
+  Space
+  Text "is"
+  Space
+  Text "in"
+Space
+Text "Underfull:"
+Space
+Box Make { width: None, pos: 'c' }:
+  Text "t"
+Text "o"
+Space
+Text "10cm"
+Group:
+  Text "a"
+Space
+Text "Reference"
+Space
+Text "to"
+Space
+Ref { kind: Ref, keys: ["nolabel"], text: None }
+Space
+Text "and"
+Space
+Text "citation"
+Space
+Cite { cmd: "cite", keys: ["nobody"], notes: (None, None) }
+Text "."
+Space
+List Itemize inline=false
+  Item "•"
+    Text "ok"
+Space
+Text "Extra"
+Space
+Text "brace"
+Space
+Space

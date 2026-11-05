@@ -13,8 +13,8 @@ mod bib;
 mod blocks;
 mod boxes;
 mod color;
-mod links;
 mod inline;
+mod links;
 pub mod pages;
 mod table;
 
@@ -471,16 +471,14 @@ impl<'a> Engine<'a> {
 
     /// The current text size in sp.
     pub(crate) fn size_sp(&self) -> i32 {
-        self.st()
-            .size_sp
-            .unwrap_or_else(|| {
-                let (sz, _) = class::sized(
-                    self.doc.class.size,
-                    self.st().size,
-                    &self.doc.settings.size_overrides,
-                );
-                sz.0
-            })
+        self.st().size_sp.unwrap_or_else(|| {
+            let (sz, _) = class::sized(
+                self.doc.class.size,
+                self.st().size,
+                &self.doc.settings.size_overrides,
+            );
+            sz.0
+        })
     }
 
     /// The `\baselineskip` of the current size.
@@ -942,10 +940,20 @@ impl<'a> Engine<'a> {
 
     /// Appends a box with interline glue (TeX §679).
     pub(crate) fn append_box(&mut self, b: BoxNode, bskip: Glue) {
+        self.append_node(b.into_hlist(), bskip);
+    }
+
+    /// Appends a box (`HList` or `VList`) to the vertical list with interline glue
+    /// (TeX §679).
+    pub(crate) fn append_node(&mut self, b: LNode, bskip: Glue) {
+        let (bh, bd) = match &b {
+            LNode::HList(x) | LNode::VList(x) => (x.height, x.depth),
+            _ => (Scaled::ZERO, Scaled::ZERO),
+        };
         let line_skip = Glue::fixed(Scaled::pt(1));
         let c = self.ctx();
         if let Some(pd) = c.v.prev_depth {
-            let d = bskip.width - pd - b.height;
+            let d = bskip.width - pd - bh;
             if d < Scaled::ZERO {
                 c.v.items
                     .push(VItem::N(LNode::glue_kind(line_skip, GlueKind::LineSkip)));
@@ -956,8 +964,8 @@ impl<'a> Engine<'a> {
                     .push(VItem::N(LNode::glue_kind(g, GlueKind::BaselineSkip)));
             }
         }
-        c.v.prev_depth = Some(b.depth);
-        c.v.items.push(VItem::N(b.into_hlist()));
+        c.v.prev_depth = Some(bd);
+        c.v.items.push(VItem::N(b));
     }
 
     /// LaTeX's `\addvspace`: the larger of the last glue and `g`.
@@ -1087,18 +1095,26 @@ impl<'a> Engine<'a> {
     /// Typesets `nodes` as a vertical box of width `width` (a `\parbox`/`minipage`).
     /// Returns the list (not packed) and the minipage footnotes.
     pub(crate) fn vlist_of(&mut self, nodes: &[Node], width: Scaled, minipage: bool) -> NodeList {
+        let _ = minipage;
+        self.vlist_in(nodes, width, true)
+    }
+
+    /// A vertical list of `width`; `restore`: with `\@parboxrestore` (`\parbox`,
+    /// minipage), else with the surrounding paragraph settings (`\vbox`).
+    pub(crate) fn vlist_in(&mut self, nodes: &[Node], width: Scaled, restore: bool) -> NodeList {
         let mut c = Ctx::new(CtxKind::VBox, width, Scaled::ZERO);
         c.list_depth = 0;
         self.ctx.push(c);
         self.push_state();
-        // \@parboxrestore
-        self.st_mut()
-            .lengths
-            .insert("parindent".into(), Glue::fixed(Scaled::ZERO));
-        self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
-        self.st_mut().align = ParDecl::Justified;
-        self.parbox_restore();
-        let _ = minipage;
+        if restore {
+            // \@parboxrestore
+            self.st_mut()
+                .lengths
+                .insert("parindent".into(), Glue::fixed(Scaled::ZERO));
+            self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
+            self.st_mut().align = ParDecl::Justified;
+            self.parbox_restore();
+        }
         self.nodes(nodes);
         self.par_end();
         self.pop_state();

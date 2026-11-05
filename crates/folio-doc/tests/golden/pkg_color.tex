@@ -1,0 +1,9 @@
+\documentclass{article}
+\usepackage[table]{xcolor}
+\usepackage{color,colortbl}
+\definecolor{mine}{RGB}{10,120,200}
+\begin{document}
+\textcolor{red}{red} {\color{mine} mine} \colorbox{yellow}{box} \fcolorbox{red}{blue!20}{frame}
+\textcolor{green!50!black}{mix}
+\begin{tabular}{ll}\rowcolor{gray!20} a & b\\ \cellcolor{red} c & d\end{tabular}
+\end{document}

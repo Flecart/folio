@@ -1,0 +1,14 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages bbm,eurosym,fontawesome,pifont
+Space
+Text "\u{f133}"
+Space
+Math display=false nodes=1
+Space
+Text "€"
+Space
+Text "10."
+Space

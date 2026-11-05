@@ -1,7 +1,7 @@
 //! `cargo xtask spec-coverage`: which SPEC.md sections have tests.
 //!
-//! Sections come from `spec/SPEC.md`: `## §n Title` headings and `**§n.m Title.**`
-//! markers. A test traces to a section by either
+//! Sections come from `spec/SPEC.md`: `## §n Title` / `### §n.m Title` headings and
+//! `**§n.m Title.**` markers. A test traces to a section by either
 //! * its name: `fn s2_4_blank_lines_make_parbreak` (→ §2.4) or `fn s7_fixpoint_...` (→ §7);
 //! * a comment `// SPEC §2.4` (several allowed: `// SPEC §2.4, §2.5`). A comment counts
 //!   only in test context: files under a `tests/` directory, or after a `#[cfg(test)]`
@@ -51,7 +51,10 @@ fn parse_id(s: &str) -> Option<(String, &str)> {
 pub fn parse_spec(text: &str) -> Vec<Section> {
     let mut out = Vec::new();
     for line in text.lines() {
-        if let Some(h) = line.strip_prefix("## ") {
+        if let Some(h) = line
+            .strip_prefix("## ")
+            .or_else(|| line.strip_prefix("### "))
+        {
             if let Some((id, rest)) = parse_id(h.trim_start()) {
                 out.push(Section {
                     id,
@@ -321,6 +324,18 @@ mod tests {
         assert_eq!(ids, ["0", "2", "2.1", "2.4", "7"]);
         assert_eq!(s[2].title, "Encoding");
         assert_eq!(s[4].title, "Resolution (multi-pass)");
+    }
+
+    #[test]
+    fn parses_level_three_headings() {
+        let s = parse_spec(
+            "## §7 Resolution
+### §7.1 Bibliography (BibTeX)
+",
+        );
+        let ids: Vec<&str> = s.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["7", "7.1"]);
+        assert_eq!(s[1].title, "Bibliography (BibTeX)");
     }
 
     #[test]

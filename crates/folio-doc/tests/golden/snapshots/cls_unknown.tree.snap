@@ -1,0 +1,19 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+Space
+Text "An"
+Space
+Text "unknown"
+Space
+Text "class"
+Space
+Text "falls"
+Space
+Text "back"
+Space
+Text "to"
+Space
+Text "article."
+Space

@@ -1,0 +1,84 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages caption,float,graphicx,subcaption
+Space
+Float Figure [H]:
+  Space
+  Par(Centering)
+  Image { path: "grad-rgb.png", opts: [("width", "0.4\\textwidth")] }
+  HFill(2)
+  Image { path: "photo.jpg", opts: [("width", "0.4\\textwidth")] }
+  Space
+  Anchor("@a1")
+  Caption "Figure 1" "A PNG and a JPEG."
+  Label("fig:a")
+  Space
+Space
+Float Figure [htbp]:
+  Space
+  Par(Centering)
+  Box Par { width: LengthExpr(""), pos: 'b', minipage: true }:
+    Par(Centering)
+    Image { path: "figure.pdf", opts: [("width", "\\linewidth")] }
+    Anchor("@a2")
+    Caption "(a)" "PDF"
+    Label("fig:pdf")
+    Space
+  Space
+  Box Par { width: LengthExpr(""), pos: 'b', minipage: true }:
+    Par(Centering)
+    Image { path: "gray.png", opts: [("width", "\\linewidth"), ("angle", "30")] }
+    Anchor("@a3")
+    Caption "(b)" "Rotated gray"
+    Space
+  Space
+  Box Par { width: LengthExpr(""), pos: 'b', minipage: true }:
+    Par(Centering)
+    Image { path: "alpha-rgba.png", opts: [("height", "2cm")] }
+    Image { path: "palette.png", opts: [("height", "2cm")] }
+    Space
+    Anchor("@a4")
+    Caption "(c)" "Alpha + palette"
+    Space
+  Space
+  Anchor("@a5")
+  Caption "Figure 2" "Subfigures: is vector."
+  Label("fig:b")
+  Space
+Space
+Text "Figures"
+Tie
+Ref { kind: Ref, keys: ["fig:a"], text: None }
+Space
+Text "and"
+Tie
+Ref { kind: Ref, keys: ["fig:b"], text: None }
+Text "."
+Space
+Box Scale(2000, 2000):
+  Text "Scaled"
+Text ","
+Space
+Box Rotate(LengthExpr("90")):
+  Text "Rotated"
+Text ","
+Space
+Box Scale(-1000, 1000):
+  Text "Reflected"
+Text ","
+Space
+Box Adjust(AdjustSpec { width: Some(LengthExpr("3cm")), height: None, max_width: None, max_height: None, scale: None, center: false, total: false }):
+  Text "Resized"
+  Space
+  Text "text"
+Text "."
+Space
+Image { path: "figure.pdf", opts: [("page", "1"), ("trim", "10 10 10 10"), ("clip", ""), ("scale", "0.5")] }
+Space
+label fig:a = 1 (figure)
+label fig:b = 2 (figure)
+label fig:pdf = 2a (subfigure)
+toc Figures 1 "1" "A PNG and a JPEG."
+toc Figures 1 "2" "Subfigures: is vector."

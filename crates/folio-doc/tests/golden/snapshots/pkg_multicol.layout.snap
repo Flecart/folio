@@ -1,0 +1,8 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 3 text 500139ef6c549d19
+  first "Column text that is long enough to be split over two balanced columns in a"
+  last  "1"
+diag Warning W0301 x1

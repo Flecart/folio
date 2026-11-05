@@ -1,0 +1,62 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 273
+---
+class article 11pt ["11pt", "twocolumn", "a4paper"]
+Space
+TitleBlock(TitleData { title: Some([Text("Article")]), authors: [[Text("A."), Space, Text("Author")]], date: Some([]), thanks: [] })
+Abstract:
+  Text "Short"
+  Space
+  Text "abstract."
+Space
+Heading 1 Some("1") "One"
+Label("s1")
+Space
+Text "Text"
+Space
+Text "with"
+Space
+Logo(LaTeX)
+Group:
+Space
+Text "and"
+Space
+Logo(TeX)
+Group:
+Space
+Text "logos,"
+Space
+Text "see"
+Space
+Text "section"
+Tie
+Ref { kind: Ref, keys: ["s1"], text: None }
+Text "."
+Space
+Heading 2 Some("1.1") "Two"
+Space
+Text "More"
+Space
+Text "text"
+Footnote 1:
+  Text "A"
+  Space
+  Text "note."
+Text "."
+Space
+Heading 4 None "Para"
+Space
+Text "Run-in."
+Space
+Heading 1 Some("A") "Extra"
+Space
+Text "Page"
+Space
+PageVar(Page)
+Text "."
+Space
+label s1 = 1 (section)
+toc Contents 1 "1" "One"
+toc Contents 2 "1.1" "Two"
+toc Contents 1 "A" "Extra"

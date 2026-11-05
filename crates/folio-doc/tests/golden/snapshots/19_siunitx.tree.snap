@@ -1,0 +1,109 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages booktabs,siunitx
+Space
+Group:
+  Text "12"
+  Kern(LengthExpr("0.16667em"))
+  Text "345.6789"
+Text ","
+Space
+Group:
+  Text "1.23"
+  Kern(LengthExpr("0.22222em"))
+  Symbol { font: "cmsy", code: 2 }
+  Kern(LengthExpr("0.22222em"))
+  Text "10"
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Symbol { font: "cmsy", code: 0 }
+      Text "7"
+    Kern(LengthExpr("0.5pt"))
+Text ","
+Space
+Group:
+  Text "3.14"
+  Kern(LengthExpr("0.22222em"))
+  Symbol { font: "cmsy", code: 6 }
+  Kern(LengthExpr("0.22222em"))
+  Text "0.01"
+Text ","
+Space
+Group:
+  Text "9.81"
+  Kern(LengthExpr("0.16667em"))
+  Text "m"
+  Text "/"
+  Text "s"
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Text "2"
+    Kern(LengthExpr("0.5pt"))
+Text ","
+Space
+Group:
+  Text "300"
+  Kern(LengthExpr("0.16667em"))
+  Text "K"
+Text ","
+Space
+Group:
+  Text "kg"
+  Kern(LengthExpr("0.16667em"))
+  Text "m"
+  Text "/"
+  Text "s"
+Text ","
+Space
+Group:
+  Text "10"
+  Kern(LengthExpr("0.16667em"))
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Symbol { font: "cmsy", code: 14 }
+    Kern(LengthExpr("0.5pt"))
+  Text "C"
+  Space
+  Text "to"
+  Space
+  Text "20"
+  Kern(LengthExpr("0.16667em"))
+  Group:
+    Box Raise(LengthExpr("0.363em")):
+      Font(Size(Script))
+      Symbol { font: "cmsy", code: 14 }
+    Kern(LengthExpr("0.5pt"))
+  Text "C"
+Text ","
+Space
+Group:
+  Text "1"
+  Text ","
+  Space
+  Text "2"
+  Space
+  Text "and"
+  Space
+  Text "3"
+Text ","
+Space
+Group:
+  Text "1"
+  Kern(LengthExpr("0.22222em"))
+  Text "+"
+  Kern(LengthExpr("0.22222em"))
+  Text "2i"
+Text "."
+Space
+Tabular Tabular cols=2 rows=5
+  Row ["Value", "Small"] rules=1
+  Row ["1.5", "1.2e-3"] rules=1
+  Row ["123.45", "4.567e2"] rules=0
+  Row ["12.3", "1e0"] rules=0
+  Row [] rules=1
+Space

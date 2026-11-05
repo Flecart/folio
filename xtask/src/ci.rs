@@ -7,6 +7,11 @@ use std::time::Instant;
 
 use crate::util::{self, cargo, Result};
 
+/// Set for the test gate: TeX-Live-dependent tests fail instead of skipping (R5).
+const TEXLIVE_ENV: &str = "FOLIO_REQUIRE_TEXLIVE";
+/// `--fail-under` for the spec-coverage gate.
+const SPEC_COVERAGE_MIN: &str = "93%";
+
 struct Gate {
     name: &'static str,
     cmd: Command,
@@ -137,8 +142,10 @@ pub fn ci(args: &[String]) -> Result<()> {
         cmd: clippy,
     });
 
+    // R5: a test whose TeX Live input is missing fails here instead of skipping
+    // (folio-testkit). Install TeX Live basics + cm-super to run ci locally.
     let mut test = cargo();
-    test.args(["test", "--workspace"]);
+    test.env(TEXLIVE_ENV, "1").args(["test", "--workspace"]);
     gates.push(Gate {
         name: "test",
         cmd: test,
@@ -162,10 +169,11 @@ pub fn ci(args: &[String]) -> Result<()> {
         cmd: fuzz,
     });
 
-    // Report-only for now: most sections have no tests yet. Raise to `--fail-under` once
-    // P1 lands (coordinator decision).
-    let cov = || crate::spec_coverage::main(&[]);
-    run_gates(gates, &[("spec-coverage", &cov)])
+    // Gate at the current coverage (42/45 sections, 93%; ROADMAP decisions log). Raise it
+    // as sections gain tests, never lower it.
+    let cov = || crate::spec_coverage::main(&["--fail-under".into(), SPEC_COVERAGE_MIN.into()]);
+    let deny = crate::deny::gate;
+    run_gates(gates, &[("spec-coverage", &cov), ("deny", &deny)])
 }
 
 /// Map staged paths to workspace package names. `None` means "everything" (a root

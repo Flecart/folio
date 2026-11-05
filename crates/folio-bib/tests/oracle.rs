@@ -103,14 +103,21 @@ fn s7_1_oracle_agreement() {
     let mut failures = Vec::new();
     for case in cases() {
         let Some(bst_path) = loc.find_style(&case.style) else {
-            eprintln!("skip {}: style {} not installed", case.name, case.style);
+            folio_testkit::skip(&format!("{}.bst (oracle case {})", case.style, case.name));
             skipped += 1;
             continue;
         };
         // Cases built from private data (e.g. the user's paper bibs) are kept
         // out of git; skip them when their inputs are absent.
-        if case.bibs.iter().any(|b| !dir().join("bibs").join(b).exists()) {
-            eprintln!("skip {}: bib inputs not present (private, gitignored)", case.name);
+        if case
+            .bibs
+            .iter()
+            .any(|b| !dir().join("bibs").join(b).exists())
+        {
+            eprintln!(
+                "skip {}: bib inputs not present (private, gitignored)",
+                case.name
+            );
             skipped += 1;
             continue;
         }

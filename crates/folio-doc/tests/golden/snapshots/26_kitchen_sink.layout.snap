@@ -1,0 +1,11 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 20 text 7708e0a25e675e71
+  first "On the Kitchen Sink"
+  last  "1"
+page 2 lines 11 text eaa136eadd14a801
+  first "(a)"
+  last  "2"
+diag Warning W0001 x2

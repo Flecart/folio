@@ -1,0 +1,175 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages fontenc,inputenc,lmodern,textcomp
+Space
+Text "UTF-8:"
+Space
+Text "àéîõü"
+Space
+Text "ÀÉÎÕÜ"
+Space
+Text "ç"
+Space
+Text "ñ"
+Space
+Text "ß"
+Space
+Text "æ"
+Space
+Text "œ"
+Space
+Text "ø"
+Space
+Text "å"
+Space
+Text "Ł"
+Space
+Text "ł"
+Space
+Text "ž"
+Space
+Text "š"
+Space
+Text "č"
+Space
+Text "«guillemets»"
+Space
+Text "„quotes“"
+Space
+Text "—"
+Space
+Text "–"
+Space
+Text "…"
+Space
+Text "€"
+Space
+Text "£"
+Space
+Text "©"
+Space
+Text "®"
+Space
+Text "°"
+Space
+Text "±."
+Space
+Group:
+  Font(Series(Bold))
+  Text "Bold"
+Text ","
+Space
+Group:
+  Font(Shape(Italic))
+  Text "italic"
+  ItalicCorr
+Text ","
+Space
+Group:
+  Font(Shape(Slanted))
+  Text "slanted"
+  ItalicCorr
+Text ","
+Space
+Group:
+  Font(Shape(SmallCaps))
+  Text "Small"
+  Space
+  Text "Caps"
+Text ","
+Space
+Group:
+  Font(Family(Mono))
+  Text "typewriter"
+Text ","
+Space
+Group:
+  Font(Family(Sans))
+  Text "sans"
+  Space
+  Text "serif"
+Text ","
+Space
+Group:
+  Font(Series(Bold))
+  Font(Shape(Italic))
+  Text "bold"
+  Space
+  Text "italic"
+Text ","
+Space
+Group:
+  Font(Family(Sans))
+  Font(Series(Bold))
+  Text "bold"
+  Space
+  Text "sans"
+Text "."
+Space
+Env Center:
+  Space
+  Group:
+    Font(Size(Tiny))
+    Text "tiny"
+  Space
+  Group:
+    Font(Size(Script))
+    Text "scriptsize"
+  Space
+  Group:
+    Font(Size(Footnote))
+    Text "footnotesize"
+  Space
+  Group:
+    Font(Size(Small))
+    Text "small"
+  Space
+  Group:
+    Font(Size(Normal))
+    Text "normal"
+  Space
+  Group:
+    Font(Size(Large1))
+    Text "large"
+  Space
+  Group:
+    Font(Size(Large2))
+    Text "Large"
+  Space
+  Group:
+    Font(Size(Large3))
+    Text "LARGE"
+  Space
+  Group:
+    Font(Size(Huge1))
+    Text "huge"
+  Space
+  Group:
+    Font(Size(Huge2))
+    Text "Huge"
+  Space
+Space
+Text "Hyphenation"
+Space
+Text "in"
+Space
+Text "T1:"
+Space
+Text "Donaudampfschifffahrtsgesellschaftskapitän"
+Space
+Text "supercalifragilisticexpialidocious"
+Space
+Text "antidisestablishmentarianism."
+Space
+Text "°℃"
+ControlSpace
+Text "µ"
+ControlSpace
+Text "™"
+ControlSpace
+Text "½"
+ControlSpace
+Text "•."
+Space

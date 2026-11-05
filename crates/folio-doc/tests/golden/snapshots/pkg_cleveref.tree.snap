@@ -1,0 +1,25 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages amsmath,cleveref
+Space
+Heading 1 Some("1") "S"
+Label("s")
+DisplayMath equation [Some("1")]
+Space
+Ref { kind: Cref, keys: ["s"], text: None }
+Text ","
+Space
+Ref { kind: CrefCap, keys: ["e"], text: None }
+Text ","
+Space
+Ref { kind: Cref, keys: ["s", "e"], text: None }
+Text ","
+Space
+Ref { kind: CPageRef, keys: ["s"], text: None }
+Text "."
+Space
+label e = 1 (equation)
+label s = 1 (section)
+toc Contents 1 "1" "S"

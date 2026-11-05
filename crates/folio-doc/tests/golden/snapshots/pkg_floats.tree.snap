@@ -1,0 +1,63 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages afterpage,algorithm,caption,float,placeins,subcaption,wrapfig
+Space
+Float Figure [H]:
+  Par(Centering)
+  Box Par { width: LengthExpr(""), pos: 'c', minipage: true }:
+    Text "A"
+    Anchor("@a1")
+    Caption "(a)" "Left"
+    Label("sa")
+  Space
+  Box Par { width: LengthExpr(""), pos: 'c', minipage: true }:
+    Text "B"
+    Anchor("@a2")
+    Caption "(b)" "Right"
+  Space
+  Anchor("@a3")
+  Caption "Figure 1" "Both"
+  Label("fb")
+Space
+Wrap(WrapFloat { kind: Figure, lines: None, side: 'r', overhang: None, width: LengthExpr("3cm"), body: [Text("W"), Anchor("@a4"), Caption(Caption { label: "Figure 2", text: [Text("Wrapped")], sub: false, kind: Figure })] })
+Space
+Text "Text"
+Space
+Text "flows"
+Space
+Text "around"
+Space
+Text "the"
+Space
+Text "wrapped"
+Space
+Text "figure."
+Space
+Text "Figure"
+Tie
+Ref { kind: Ref, keys: ["fb"], text: None }
+Space
+Text "and"
+Tie
+Ref { kind: Ref, keys: ["sa"], text: None }
+Text "."
+Space
+Group:
+  Anchor("@a5")
+  Caption "Figure 3" "Algo"
+  Text "Step."
+Space
+Anchor("@a6")
+Caption "Table 1" "Free caption"
+Space
+Group:
+  ClearPage { double: false }
+Space
+label fb = 1 (figure)
+label sa = 1a (subfigure)
+toc Figures 1 "1" "Both"
+toc Figures 1 "2" "Wrapped"
+toc Figures 1 "3" "Algo"
+toc Tables 1 "1" "Free caption"

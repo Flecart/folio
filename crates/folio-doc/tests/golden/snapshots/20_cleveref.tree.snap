@@ -1,0 +1,74 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages amsmath,amsthm,cleveref,hyperref
+Space
+Heading 1 Some("1") "One"
+Label("s1")
+Space
+DisplayMath equation [Some("1")]
+Space
+DisplayMath equation [Some("2")]
+Space
+Anchor("@a4")
+Theorem "Theorem 1":
+  Label("t1")
+  Text "True."
+Space
+Float Table [h]:
+  Par(Centering)
+  Tabular Tabular cols=1 rows=1
+    Row ["x"] rules=0
+  Anchor("@a5")
+  Caption "Table 1" "T"
+  Label("tb1")
+Space
+Float Figure [h]:
+  Par(Centering)
+  Rule { raise: None, width: LengthExpr("1cm"), height: LengthExpr("1cm") }
+  Anchor("@a6")
+  Caption "Figure 1" "F"
+  Label("f1")
+Space
+Heading 1 Some("2") "Two"
+Label("s2")
+Space
+Ref { kind: Cref, keys: ["s1"], text: None }
+Text ","
+Space
+Ref { kind: Cref, keys: ["e1", "e2"], text: None }
+Text ","
+Space
+Ref { kind: CrefCap, keys: ["t1"], text: None }
+Text ","
+Space
+Ref { kind: Cref, keys: ["tb1", "f1"], text: None }
+Text ","
+Space
+Ref { kind: CrefRange, keys: ["e1", "e2"], text: None }
+Text ","
+Space
+Ref { kind: CPageRef, keys: ["t1"], text: None }
+Text ","
+Space
+Ref { kind: NameCref, keys: ["t1"], text: None }
+Text ","
+Space
+Ref { kind: LabelCref, keys: ["e1"], text: None }
+Text ","
+Space
+Ref { kind: Cref, keys: ["s1", "s2"], text: None }
+Text "."
+Space
+label e1 = 1 (equation)
+label e2 = 2 (equation)
+label f1 = 1 (figure)
+label s1 = 1 (section)
+label s2 = 2 (section)
+label t1 = 1 (theorem)
+label tb1 = 1 (table)
+toc Contents 1 "1" "One"
+toc Tables 1 "1" "T"
+toc Figures 1 "1" "F"
+toc Contents 1 "2" "Two"

@@ -19,6 +19,9 @@
 \substack                      m @math @alignarg=1
 \boldsymbol \pmb               m @math
 \operatorname                  s m @math
+\operatornamewithlimits        m @math
+\mspace \boxed                 m @math
+\hdots                         - @ord
 \DeclareMathOperator           - @def=mathop
 \xrightarrow \xleftarrow       o m @math
 \overleftrightarrow \underleftarrow \underrightarrow \underleftrightarrow  m @math

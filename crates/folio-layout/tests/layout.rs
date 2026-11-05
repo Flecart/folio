@@ -23,7 +23,7 @@ fn env() -> Option<&'static Env> {
     })
     .as_ref()
     .or_else(|| {
-        eprintln!("cmr10.tfm or hyphen.tex not found: skipping");
+        folio_testkit::skip("cmr10.tfm or hyphen.tex");
         None
     })
 }
@@ -89,6 +89,7 @@ fn s6_4_at_size_scaling() {
     let kpse = KpseResolver::new("pdflatex");
     let mut fonts = FontStore::new();
     let Ok(id) = fonts.load(&kpse, "cmbx12", FontSize::At(Scaled::from_decimal(14, "4"))) else {
+        folio_testkit::skip("cmbx12.tfm");
         return;
     };
     let f = fonts.get(id);

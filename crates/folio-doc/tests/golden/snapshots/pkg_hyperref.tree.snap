@@ -1,0 +1,28 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages bookmark,hyperref,nameref,url
+Space
+Heading 1 Some("1") "Target"
+Label("t")
+Space
+Link https://example.org:
+  Text "link"
+Text ","
+Space
+Link https://example.org/x_y:
+  Url("https://example.org/x_y")
+Text ","
+Space
+Ref { kind: NameRef, keys: ["t"], text: None }
+Text ","
+Space
+Ref { kind: AutoRef, keys: ["t"], text: None }
+Text ","
+Space
+Ref { kind: Ref, keys: ["t"], text: Some([Text("text")]) }
+Text "."
+Space
+label t = 1 (section)
+toc Contents 1 "1" "Target"

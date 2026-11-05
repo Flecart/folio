@@ -86,6 +86,11 @@ Gaps, by priority:
 - 2026-11-05: The plain-TeX corpus docs (01, 02) are out of scope (SPEC §0). They are still graded, as a
   fallback-mode check from P6 on, and excluded from the P3–P5 targets.
 - 2026-11-05: The spec-coverage gate stays report-only until P1 lands; then `--fail-under` is added to ci.
+- 2026-11-05: **Spec-coverage gate is on** (maintainability R5): `cargo xtask ci` runs `spec-coverage --fail-under 93%`,
+  the coverage at the time (42/45 sections; untested §0, §5.2, §9.2; `### §7.1` headings now count as sections).
+  Raise the threshold as sections gain tests; never lower it. The same change made the test gate run with
+  `FOLIO_REQUIRE_TEXLIVE=1` (missing TeX Live inputs fail instead of skipping, via `folio-testkit`) and added a
+  cargo-deny licence/bans/sources gate (`deny.toml`, skipped if cargo-deny is absent).
 
 - 2026-11-05: **Every milestone report includes speed and peak-RSS numbers against pdflatex** (user request),
   measured with `cargo xtask conform` / `bench`. Report per document and overall, and quote

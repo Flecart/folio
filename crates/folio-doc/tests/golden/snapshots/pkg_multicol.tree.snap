@@ -1,0 +1,55 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages multicol
+Space
+MultiCols:
+  Space
+  Text "Column"
+  Space
+  Text "text"
+  Space
+  Text "that"
+  Space
+  Text "is"
+  Space
+  Text "long"
+  Space
+  Text "enough"
+  Space
+  Text "to"
+  Space
+  Text "be"
+  Space
+  Text "split"
+  Space
+  Text "over"
+  Space
+  Text "two"
+  Space
+  Text "balanced"
+  Space
+  Text "columns"
+  Space
+  Text "in"
+  Space
+  Text "a"
+  Space
+  Text "multicols"
+  Space
+  Text "environment,"
+  Space
+  Text "with"
+  Space
+  Text "more"
+  Space
+  Text "words"
+  Space
+  Text "here"
+  Space
+  Text "and"
+  Space
+  Text "there."
+  Space
+Space

@@ -1,0 +1,9 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 10 text 4f3be3721fbc0246
+  first "1 Math"
+  last  "1"
+diag Warning W0001 x2
+diag Warning W0301 x2

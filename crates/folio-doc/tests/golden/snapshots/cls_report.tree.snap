@@ -1,0 +1,49 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class report 10pt []
+Space
+ListOf(Contents)
+Heading 0 Some("1") "First"
+Label("c1")
+Space
+Text "Chapter"
+Space
+Text "text."
+Space
+Heading 1 Some("1.1") "Sec"
+Space
+Float Figure [h]:
+  Par(Centering)
+  Text "X"
+  Anchor("@a3")
+  Caption "Figure 1.1" "Fig"
+  Label("f")
+Space
+Text "See"
+Space
+Text "figure"
+Tie
+Ref { kind: Ref, keys: ["f"], text: None }
+Space
+Text "in"
+Space
+Text "chapter"
+Tie
+Ref { kind: Ref, keys: ["c1"], text: None }
+Text "."
+Space
+Heading 0 None "Unnumbered"
+Space
+Text "Text."
+Space
+Heading 0 Some("A") "App"
+Space
+Text "Appendix."
+Space
+label c1 = 1 (chapter)
+label f = 1.1 (figure)
+toc Contents 0 "1" "First"
+toc Contents 1 "1.1" "Sec"
+toc Figures 1 "1.1" "Fig"
+toc Contents 0 "A" "App"

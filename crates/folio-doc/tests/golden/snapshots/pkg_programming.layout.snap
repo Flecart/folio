@@ -1,0 +1,8 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text cd226a1beae85979
+  first "small abab x. Page page of 1."
+  last  "1"
+diag Warning W0307 x1

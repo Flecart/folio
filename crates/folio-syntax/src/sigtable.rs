@@ -11,7 +11,8 @@
 //! # Signature files
 //!
 //! Each `signatures/*.sig` file declares the commands and environments of one package (or
-//! the kernel). They are compiled in with `include_str!` ([`SIG_FILES`]) and parsed when a
+//! the kernel). They are compiled in with `include_str!` (the package manifest,
+//! [`crate::manifest::PACKAGES`]) and parsed when a
 //! table is built; `\usepackage{name}` loads `name`'s file. One entry per line; `#` at the
 //! start of a line or after whitespace begins a comment:
 //!
@@ -522,376 +523,6 @@ impl Layer {
     }
 }
 
-/// A signature file shipped with folio.
-#[derive(Clone, Copy, Debug)]
-pub struct SigFile {
-    /// Package (or class) name.
-    pub name: &'static str,
-    /// Other packages it loads.
-    pub requires: &'static [&'static str],
-    /// The file content.
-    pub text: &'static str,
-}
-
-/// All built-in signature files. `kernel` is always loaded.
-pub const SIG_FILES: &[SigFile] = &[
-    SigFile {
-        name: "kernel",
-        requires: &[],
-        text: include_str!("../signatures/kernel.sig"),
-    },
-    SigFile {
-        name: "article",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "report",
-        requires: &[],
-        text: include_str!("../signatures/report.sig"),
-    },
-    SigFile {
-        name: "book",
-        requires: &["report"],
-        text: include_str!("../signatures/book.sig"),
-    },
-    SigFile {
-        name: "amsmath",
-        requires: &["amstext"],
-        text: include_str!("../signatures/amsmath.sig"),
-    },
-    SigFile {
-        name: "amstext",
-        requires: &[],
-        text: include_str!("../signatures/amstext.sig"),
-    },
-    SigFile {
-        name: "amssymb",
-        requires: &["amsfonts"],
-        text: include_str!("../signatures/amssymb.sig"),
-    },
-    SigFile {
-        name: "amsfonts",
-        requires: &[],
-        text: include_str!("../signatures/amsfonts.sig"),
-    },
-    SigFile {
-        name: "amsthm",
-        requires: &[],
-        text: include_str!("../signatures/amsthm.sig"),
-    },
-    SigFile {
-        name: "mathtools",
-        requires: &["amsmath"],
-        text: include_str!("../signatures/mathtools.sig"),
-    },
-    SigFile {
-        name: "graphicx",
-        requires: &[],
-        text: include_str!("../signatures/graphicx.sig"),
-    },
-    SigFile {
-        name: "graphics",
-        requires: &[],
-        text: include_str!("../signatures/graphicx.sig"),
-    },
-    SigFile {
-        name: "hyperref",
-        requires: &["url"],
-        text: include_str!("../signatures/hyperref.sig"),
-    },
-    SigFile {
-        name: "url",
-        requires: &[],
-        text: include_str!("../signatures/url.sig"),
-    },
-    SigFile {
-        name: "tcolorbox",
-        requires: &[],
-        text: include_str!("../signatures/tcolorbox.sig"),
-    },
-    SigFile {
-        name: "adjustbox",
-        requires: &[],
-        text: include_str!("../signatures/adjustbox.sig"),
-    },
-    SigFile {
-        name: "wrapfig",
-        requires: &[],
-        text: include_str!("../signatures/wrapfig.sig"),
-    },
-    SigFile {
-        name: "subfigure",
-        requires: &[],
-        text: include_str!("../signatures/subfigure.sig"),
-    },
-    SigFile {
-        name: "algorithm",
-        requires: &["float"],
-        text: include_str!("../signatures/algorithm.sig"),
-    },
-    SigFile {
-        name: "comment",
-        requires: &[],
-        text: include_str!("../signatures/comment.sig"),
-    },
-    SigFile {
-        name: "nicefrac",
-        requires: &[],
-        text: include_str!("../signatures/nicefrac.sig"),
-    },
-    SigFile {
-        name: "tikz",
-        requires: &[],
-        text: include_str!("../signatures/tikz.sig"),
-    },
-    SigFile {
-        name: "xcolor",
-        requires: &[],
-        text: include_str!("../signatures/xcolor.sig"),
-    },
-    SigFile {
-        name: "color",
-        requires: &[],
-        text: include_str!("../signatures/xcolor.sig"),
-    },
-    SigFile {
-        name: "colortbl",
-        requires: &[],
-        text: include_str!("../signatures/xcolor.sig"),
-    },
-    SigFile {
-        name: "geometry",
-        requires: &[],
-        text: include_str!("../signatures/geometry.sig"),
-    },
-    SigFile {
-        name: "booktabs",
-        requires: &[],
-        text: include_str!("../signatures/booktabs.sig"),
-    },
-    SigFile {
-        name: "array",
-        requires: &[],
-        text: include_str!("../signatures/array.sig"),
-    },
-    SigFile {
-        name: "tabularx",
-        requires: &["array"],
-        text: include_str!("../signatures/tabularx.sig"),
-    },
-    SigFile {
-        name: "longtable",
-        requires: &[],
-        text: include_str!("../signatures/longtable.sig"),
-    },
-    SigFile {
-        name: "multirow",
-        requires: &[],
-        text: include_str!("../signatures/multirow.sig"),
-    },
-    SigFile {
-        name: "enumitem",
-        requires: &[],
-        text: include_str!("../signatures/enumitem.sig"),
-    },
-    SigFile {
-        name: "caption",
-        requires: &[],
-        text: include_str!("../signatures/caption.sig"),
-    },
-    SigFile {
-        name: "subcaption",
-        requires: &["caption"],
-        text: include_str!("../signatures/subcaption.sig"),
-    },
-    SigFile {
-        name: "float",
-        requires: &[],
-        text: include_str!("../signatures/float.sig"),
-    },
-    SigFile {
-        name: "fancyhdr",
-        requires: &[],
-        text: include_str!("../signatures/fancyhdr.sig"),
-    },
-    SigFile {
-        name: "titlesec",
-        requires: &[],
-        text: include_str!("../signatures/titlesec.sig"),
-    },
-    SigFile {
-        name: "setspace",
-        requires: &[],
-        text: include_str!("../signatures/setspace.sig"),
-    },
-    SigFile {
-        name: "natbib",
-        requires: &[],
-        text: include_str!("../signatures/natbib.sig"),
-    },
-    SigFile {
-        name: "cleveref",
-        requires: &[],
-        text: include_str!("../signatures/cleveref.sig"),
-    },
-    SigFile {
-        name: "siunitx",
-        requires: &[],
-        text: include_str!("../signatures/siunitx.sig"),
-    },
-    SigFile {
-        name: "footmisc",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "parskip",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "inputenc",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "fontenc",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "lmodern",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "textcomp",
-        requires: &[],
-        text: include_str!("../signatures/textcomp.sig"),
-    },
-    SigFile {
-        name: "babel",
-        requires: &[],
-        text: include_str!("../signatures/babel.sig"),
-    },
-    SigFile {
-        name: "listings",
-        requires: &[],
-        text: include_str!("../signatures/listings.sig"),
-    },
-    SigFile {
-        name: "microtype",
-        requires: &[],
-        text: include_str!("../signatures/microtype.sig"),
-    },
-    SigFile {
-        name: "verbatim",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "comment",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "xparse",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "ifthen",
-        requires: &[],
-        text: include_str!("../signatures/ifthen.sig"),
-    },
-    SigFile {
-        name: "multicol",
-        requires: &[],
-        text: include_str!("../signatures/multicol.sig"),
-    },
-    SigFile {
-        name: "makeidx",
-        requires: &[],
-        text: include_str!("../signatures/makeidx.sig"),
-    },
-    SigFile {
-        name: "lastpage",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "pifont",
-        requires: &[],
-        text: include_str!("../signatures/pifont.sig"),
-    },
-    SigFile {
-        name: "bbm",
-        requires: &[],
-        text: include_str!("../signatures/bbm.sig"),
-    },
-    SigFile {
-        name: "times",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "mathptmx",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "mathptm",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "helvet",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "courier",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "palatino",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "mathpazo",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "newcent",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "bookman",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "charter",
-        requires: &[],
-        text: "",
-    },
-    SigFile {
-        name: "avant",
-        requires: &[],
-        text: "",
-    },
-];
-
-/// Looks up a built-in signature file by package name.
-pub fn sig_file(name: &str) -> Option<&'static SigFile> {
-    SIG_FILES.iter().find(|f| f.name == name)
-}
-
 /// An error in a signature file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SigFileError {
@@ -1144,22 +775,24 @@ impl SignatureTable {
     }
 
     /// Loads a built-in package/class signature file (and what it requires) into the
-    /// base layer. Returns `false` if there is no such built-in package.
+    /// base layer. Returns `false` if the manifest has no native entry for `name`.
     pub fn load_package(&mut self, name: &str) -> bool {
         if self.loaded.iter().any(|n| &**n == name) {
             return true;
         }
-        let Some(file) = sig_file(name) else {
+        let Some(spec) = crate::manifest::lookup(name).filter(|p| p.is_native()) else {
             return false;
         };
         self.loaded.push(name.into());
-        for req in file.requires {
+        for req in spec.requires {
             self.load_package(req);
         }
         // Built-in files are checked by a unit test; a broken one is skipped, not fatal.
-        if let Ok(entries) = parse_sig_file(file.name, file.text) {
-            for (ns, n, e) in entries {
-                self.base.map_mut(ns).insert(n, Some(Arc::new(e)));
+        if let Some(sig) = spec.sig {
+            if let Ok(entries) = parse_sig_file(spec.name, sig.text) {
+                for (ns, n, e) in entries {
+                    self.base.map_mut(ns).insert(n, Some(Arc::new(e)));
+                }
             }
         }
         true
@@ -1247,12 +880,11 @@ mod tests {
 
     #[test]
     fn s3_2_builtin_signature_files_parse() {
-        for f in SIG_FILES {
-            if let Err(e) = parse_sig_file(f.name, f.text) {
-                panic!("{e}");
-            }
-            for r in f.requires {
-                assert!(sig_file(r).is_some(), "{} requires unknown {}", f.name, r);
+        for p in crate::manifest::PACKAGES {
+            if let Some(sig) = p.sig {
+                if let Err(e) = parse_sig_file(p.name, sig.text) {
+                    panic!("{e}");
+                }
             }
         }
     }

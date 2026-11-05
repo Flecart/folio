@@ -45,6 +45,8 @@ struct Options {
     timeout: Duration,
     refresh_oracle: bool,
     record: Option<bool>,
+    /// Allow recording from a dirty tree; the history line gets `"dirty": true`.
+    allow_dirty: bool,
     deny_regressions: bool,
     /// Run the oracle as the candidate too: validates the harness (expect all A).
     self_test: bool,
@@ -70,6 +72,7 @@ fn parse_args(args: &[String]) -> Result<Options> {
         timeout: Duration::from_secs(300),
         refresh_oracle: false,
         record: None,
+        allow_dirty: false,
         deny_regressions: false,
         self_test: false,
         perf_runs: 3,
@@ -100,6 +103,7 @@ fn parse_args(args: &[String]) -> Result<Options> {
             "--refresh-oracle" => o.refresh_oracle = true,
             "--record" => o.record = Some(true),
             "--no-record" => o.record = Some(false),
+            "--allow-dirty" => o.allow_dirty = true,
             "--deny-regressions" => o.deny_regressions = true,
             "--self-test" => o.self_test = true,
             "--perf-runs" => {
@@ -910,6 +914,15 @@ fn diff_history(prev: &Value, results: &[DocResult]) -> usize {
 pub fn main(args: &[String]) -> Result<()> {
     let opts = parse_args(args)?;
     let root = util::root();
+    // A record must be reproducible from its `git` rev (ADR-0004): refuse an explicit
+    // --record on uncommitted changes up front, before the slow run.
+    if opts.record == Some(true) && !opts.allow_dirty && util::tree_dirty() {
+        return Err(
+            "conform: --record on a dirty tree (commit first, or pass --allow-dirty to record \
+             a line flagged \"dirty\": true)"
+                .into(),
+        );
+    }
     for tool in ["pdftotext", "mutool"] {
         if !opts.perf_only && util::which(tool).is_none() && (tool != "mutool" || opts.visual) {
             return Err(format!(
@@ -1008,7 +1021,14 @@ pub fn main(args: &[String]) -> Result<()> {
         && (ctx.opts.visual || ctx.opts.perf_only)
         && !ctx.opts.self_test
         && ctx.opts.cand == root.join("target/release/folio");
-    let record = ctx.opts.record.unwrap_or(full);
+    let dirty = util::tree_dirty();
+    let mut record = ctx.opts.record.unwrap_or(full);
+    if record && dirty && !ctx.opts.allow_dirty {
+        // Only reachable for an implicit (full-run) record: explicit --record was
+        // refused before the run.
+        println!("history: tree is dirty, not recording (commit first, or --allow-dirty)");
+        record = false;
+    }
     let hist = root.join("tests/conformance/history.jsonl");
     // Compare grades with the last line that has them (perf-only lines don't).
     let prev: Option<Value> = std::fs::read_to_string(&hist).ok().and_then(|t| {
@@ -1025,6 +1045,7 @@ pub fn main(args: &[String]) -> Result<()> {
         let mut line = json!({
             "ts": util::iso8601(util::unix_now()),
             "git": util::git_rev(),
+            "slimtex": util::slimtex_rev(),
             "oracle": match &ctx.oracle { Oracle::Slimtex(_) => "slimtex", Oracle::TexLive => "pdflatex" },
             "candidate": util::rel(&ctx.opts.cand),
             "candidate_present": ctx.cand_ok,
@@ -1032,6 +1053,9 @@ pub fn main(args: &[String]) -> Result<()> {
             "docs": docs.len(),
             "wall_secs": (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0,
         });
+        if dirty {
+            line["dirty"] = Value::Bool(true);
+        }
         if ctx.opts.perf_only {
             line["perf_only"] = Value::Bool(true);
         } else {
@@ -1057,7 +1081,7 @@ pub fn main(args: &[String]) -> Result<()> {
             .map_err(|e| format!("{}: {e}", hist.display()))?;
         writeln!(f, "{line}").map_err(|e| e.to_string())?;
         println!("history: appended to {}", util::rel(&hist));
-    } else {
+    } else if !(dirty && ctx.opts.record.unwrap_or(full)) {
         println!("history: not recorded (--no-record, subset, self-test or custom --cand; --record forces)");
     }
     if ctx.opts.deny_regressions && regressions > 0 {

@@ -1,0 +1,263 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class book 10pt []
+packages makeidx
+Space
+ClearPage { double: true }
+PageNumbering("roman")
+TitleBlock(TitleData { title: Some([Text("The"), Space, Text("Book")]), authors: [[Text("Corpus")]], date: Some([]), thanks: [] })
+ListOf(Contents)
+Heading 0 None "Preface"
+Text "Books"
+Space
+Text "have"
+Space
+Text "front"
+Space
+Text "matter,"
+Space
+Text "main"
+Space
+Text "matter"
+Space
+Text "and"
+Space
+Text "back"
+Space
+Text "matter,"
+Space
+Text "with"
+Space
+Text "different"
+Space
+Text "page"
+Space
+Text "numbering"
+Space
+Text "in"
+Space
+Text "each."
+Space
+Anchor("@a2")
+Space
+ClearPage { double: true }
+PageNumbering("arabic")
+Heading -1 Some("I") "First part"
+Space
+Heading 0 Some("1") "Alpha"
+Text "Books"
+Space
+Text "have"
+Space
+Text "front"
+Space
+Text "matter,"
+Space
+Text "main"
+Space
+Text "matter"
+Space
+Text "and"
+Space
+Text "back"
+Space
+Text "matter,"
+Space
+Text "with"
+Space
+Text "different"
+Space
+Text "page"
+Space
+Text "numbering"
+Space
+Text "in"
+Space
+Text "each."
+Space
+Anchor("@a5")
+Anchor("@a6")
+Text "Books"
+Space
+Text "have"
+Space
+Text "front"
+Space
+Text "matter,"
+Space
+Text "main"
+Space
+Text "matter"
+Space
+Text "and"
+Space
+Text "back"
+Space
+Text "matter,"
+Space
+Text "with"
+Space
+Text "different"
+Space
+Text "page"
+Space
+Text "numbering"
+Space
+Text "in"
+Space
+Text "each."
+Space
+Heading 1 Some("1.1") "Sub"
+Text "Books"
+Space
+Text "have"
+Space
+Text "front"
+Space
+Text "matter,"
+Space
+Text "main"
+Space
+Text "matter"
+Space
+Text "and"
+Space
+Text "back"
+Space
+Text "matter,"
+Space
+Text "with"
+Space
+Text "different"
+Space
+Text "page"
+Space
+Text "numbering"
+Space
+Text "in"
+Space
+Text "each."
+Space
+Anchor("@a8")
+Anchor("@a9")
+Space
+Heading 0 Some("2") "Beta"
+Text "Books"
+Space
+Text "have"
+Space
+Text "front"
+Space
+Text "matter,"
+Space
+Text "main"
+Space
+Text "matter"
+Space
+Text "and"
+Space
+Text "back"
+Space
+Text "matter,"
+Space
+Text "with"
+Space
+Text "different"
+Space
+Text "page"
+Space
+Text "numbering"
+Space
+Text "in"
+Space
+Text "each."
+Space
+Anchor("@a11")
+Anchor("@a12")
+Footnote 1:
+  Text "Note"
+  Space
+  Text "in"
+  Space
+  Text "a"
+  Space
+  Text "book."
+Space
+Heading -1 Some("II") "Second part"
+Space
+Heading 0 Some("3") "Gamma"
+Text "Books"
+Space
+Text "have"
+Space
+Text "front"
+Space
+Text "matter,"
+Space
+Text "main"
+Space
+Text "matter"
+Space
+Text "and"
+Space
+Text "back"
+Space
+Text "matter,"
+Space
+Text "with"
+Space
+Text "different"
+Space
+Text "page"
+Space
+Text "numbering"
+Space
+Text "in"
+Space
+Text "each."
+Space
+Anchor("@a15")
+Anchor("@a16")
+Space
+ClearPage { double: true }
+Heading 0 None "Afterword"
+Text "Books"
+Space
+Text "have"
+Space
+Text "front"
+Space
+Text "matter,"
+Space
+Text "main"
+Space
+Text "matter"
+Space
+Text "and"
+Space
+Text "back"
+Space
+Text "matter,"
+Space
+Text "with"
+Space
+Text "different"
+Space
+Text "page"
+Space
+Text "numbering"
+Space
+Text "in"
+Space
+Text "each."
+Space
+Index
+toc Contents 0 "" "Preface"
+toc Contents -1 "I" "First part"
+toc Contents 0 "1" "Alpha"
+toc Contents 1 "1.1" "Sub"
+toc Contents 0 "2" "Beta"
+toc Contents -1 "II" "Second part"
+toc Contents 0 "3" "Gamma"
+toc Contents 0 "" "Afterword"

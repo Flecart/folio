@@ -35,6 +35,7 @@ fn s6_4_virtual_font_embeds_base_font() {
     let kpse = KpseResolver::new("pdflatex");
     let mut fonts = FontStore::new();
     let Ok(f) = fonts.load(&kpse, "ptmr8t", FontSize::At(Scaled::pt(10))) else {
+        folio_testkit::skip("ptmr8t.tfm (PSNFSS Times)");
         return;
     };
     let pdf = write_pdf(
@@ -60,9 +61,12 @@ fn s6_4_bitmap_font_is_type3() {
     let kpse = KpseResolver::new("pdflatex");
     let mut fonts = FontStore::new();
     let Ok(f) = fonts.load(&kpse, "bbm10", FontSize::At(Scaled::pt(10))) else {
+        folio_testkit::skip("bbm10.tfm");
         return;
     };
+    // An existing PK file only: tests never run mktexpk (ADR-0005).
     if kpse.kpse().find_pk("bbm10", 600).is_none() {
+        folio_testkit::skip("bbm10 600dpi PK file (run `mktexpk bbm10` once)");
         return;
     }
     let pdf = write_pdf(

@@ -1,0 +1,9 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 13ae8d416f18cde3
+  first "An unknown class falls back to article."
+  last  "1"
+diag Warning W0003 x1
+diag Warning W0302 x1

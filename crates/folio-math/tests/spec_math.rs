@@ -8,11 +8,7 @@ use folio_layout::dump::dump_box;
 use folio_layout::{BoxNode, GlueKind, Node, Scaled};
 
 fn env() -> Option<common::Env> {
-    let e = common::env(10);
-    if e.is_none() {
-        eprintln!("math fonts not found: skipping");
-    }
-    e
+    folio_testkit::require(common::env(10), "CM/AMS math TFM files")
 }
 
 fn t(env: &common::Env, src: &str) -> BoxNode {

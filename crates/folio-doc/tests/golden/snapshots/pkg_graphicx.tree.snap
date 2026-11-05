@@ -1,0 +1,26 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages adjustbox,graphics,graphicx
+Space
+Image { path: "../../../../tests/corpus/fixtures/gray.png", opts: [("width", "2cm")] }
+Space
+Box Scale(2000, 2000):
+  Text "big"
+Space
+Box Rotate(LengthExpr("90")):
+  Text "up"
+Space
+Box Adjust(AdjustSpec { width: Some(LengthExpr("3cm")), height: None, max_width: None, max_height: None, scale: None, center: false, total: false }):
+  Text "wide"
+Space
+Box Scale(-1000, 1000):
+  Text "mirror"
+Space
+Box Adjust(AdjustSpec { width: Some(LengthExpr("2cm")), height: None, max_width: None, max_height: None, scale: None, center: false, total: false }):
+  Text "adjusted"
+Space
+Box Adjust(AdjustSpec { width: None, height: None, max_width: None, max_height: None, scale: None, center: true, total: false }):
+  Text "inside"
+Space

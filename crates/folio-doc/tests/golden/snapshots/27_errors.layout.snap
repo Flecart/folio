@@ -1,0 +1,13 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 6 text 052a0023c2d63f0d
+  first "Undefined control sequence: . Missing dollar: x^2 here. Overfull: to"
+  last  "1"
+diag Error E0101 x1
+diag Error E0103 x1
+diag Error E0110 x1
+diag Warning W0001 x3
+diag Warning W0304 x1
+diag Warning W0305 x1

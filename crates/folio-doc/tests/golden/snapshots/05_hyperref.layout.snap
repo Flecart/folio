@@ -1,0 +1,10 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 17 text 93b63e83a2b645b1
+  first "Contents"
+  last  "1"
+page 2 lines 3 text 6c47f509bddeb258
+  first "3 Second page"
+  last  "2"

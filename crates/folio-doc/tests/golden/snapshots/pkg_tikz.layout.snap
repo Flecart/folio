@@ -1,0 +1,8 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text cc856870b4dfcb03
+  first "Before after."
+  last  "1"
+diag Warning W0301 x1

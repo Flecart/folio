@@ -1,0 +1,15 @@
+\documentclass{article}
+\usepackage{caption,subcaption,float,placeins,afterpage,wrapfig,algorithm}
+\captionsetup{font=small,labelfont=bf}
+\begin{document}
+\begin{figure}[H]\centering
+\begin{subfigure}{0.4\linewidth}A\caption{Left}\label{sa}\end{subfigure}
+\begin{subfigure}{0.4\linewidth}B\caption{Right}\end{subfigure}
+\caption{Both}\label{fb}\end{figure}
+\FloatBarrier
+\begin{wrapfigure}{r}{3cm}W\caption{Wrapped}\end{wrapfigure}
+Text flows around the wrapped figure. Figure~\ref{fb} and~\ref{sa}.
+\begin{algorithm}\caption{Algo}Step.\end{algorithm}
+\captionof{table}{Free caption}
+\afterpage{\clearpage}
+\end{document}

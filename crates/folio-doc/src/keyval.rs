@@ -317,7 +317,8 @@ mod tests {
                 for c in i.key.chars() {
                     match c {
                         '{' => depth += 1,
-                        '}' => depth -= 1,
+                        // a stray `}` does not go below level 0, as in the parser
+                        '}' => depth = (depth - 1).max(0),
                         ',' => prop_assert!(depth > 0, "unbraced comma in key {:?}", i.key),
                         _ => {}
                     }

@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 3 text dfdf01bfea412eec
+  first "Red, custom blue, mix, dvipsnames, svgnames, nested inner outer."
+  last  "1"

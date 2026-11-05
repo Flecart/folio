@@ -1,0 +1,20 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages comment,listings,verbatim
+Space
+Verbatim { text: "\nint main(void) { return 0; }\n", listing: true, inline: false }
+Space
+Text "Inline"
+Space
+Verbatim { text: "x = 1", listing: false, inline: true }
+Space
+Text "and"
+Space
+Verbatim { text: "raw", listing: false, inline: true }
+Text "."
+Space
+Verbatim { text: "\n  verbatim   text\n", listing: false, inline: false }
+Space
+Space

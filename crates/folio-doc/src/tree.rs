@@ -168,6 +168,39 @@ pub enum RefKind {
     LabelCref,
     /// `\nameref`: the title
     NameRef,
+    /// `\subref` (subcaption): the sub-float's own label, `b` for figure 1b
+    SubRef,
+}
+
+/// A logo typeset with its kerns and lowered letters (`\TeX`, `\LaTeX`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Logo {
+    /// `\TeX`
+    TeX,
+    /// `\LaTeX` (and `\LaTeXe`)
+    LaTeX,
+}
+
+impl Logo {
+    /// The logo as plain text.
+    pub fn plain(self) -> &'static str {
+        match self {
+            Logo::TeX => "TeX",
+            Logo::LaTeX => "LaTeX",
+        }
+    }
+}
+
+/// A page-dependent value of a running head or foot, filled in when the page is
+/// composed (`\thepage`, `\leftmark`, `\rightmark`, SPEC §6.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PageVar {
+    /// `\thepage`
+    Page,
+    /// `\leftmark`
+    LeftMark,
+    /// `\rightmark`
+    RightMark,
 }
 
 /// Horizontal glue or vertical space given as a length expression, evaluated at
@@ -491,6 +524,14 @@ pub enum BoxKind {
         /// `minipage` (has its own footnotes, `\parindent` 0)
         minipage: bool,
     },
+    /// `\centerline`/`\leftline`/`\rightline` (`c`, `l`, `r`): `\par\hbox to\hsize{..}`,
+    /// a box in vertical mode and not a paragraph (SPEC §5.7).
+    Line(char),
+    /// `\vbox{..}` (`top`: `\vtop`): a vertical box of the current `\hsize` (SPEC §5.7).
+    VBox {
+        /// `\vtop`: the baseline is that of the first box.
+        top: bool,
+    },
     /// `\scalebox`/`\resizebox` (horizontal and vertical factors ×1000).
     Scale(i32, i32),
     /// `\rotatebox{deg}` (degrees anticlockwise, SPEC §6.1)
@@ -586,6 +627,10 @@ pub enum Node {
     // ---- inline (§5.2)
     /// Text (Unicode; ligatures and encoding are applied at layout).
     Text(String),
+    /// A logo (`\TeX`, `\LaTeX`).
+    Logo(Logo),
+    /// A page-dependent value of a running head (`\thepage`, `\leftmark`).
+    PageVar(PageVar),
     /// Interword space.
     Space,
     /// `~`
@@ -1085,6 +1130,7 @@ fn plain_into(nodes: &[Node], s: &mut String) {
     for n in nodes {
         match n {
             Node::Text(t) => s.push_str(t),
+            Node::Logo(l) => s.push_str(l.plain()),
             Node::Space | Node::Tie | Node::ControlSpace => {
                 if !s.ends_with(' ') {
                     s.push(' ');

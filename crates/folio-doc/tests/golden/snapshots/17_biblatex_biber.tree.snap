@@ -1,0 +1,23 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages babel,biblatex,csquotes,fontenc,inputenc
+Space
+Cite { cmd: "textcite", keys: ["knuth1984"], notes: (None, None) }
+Space
+Text "and"
+Space
+Cite { cmd: "parencite", keys: ["lamport1994"], notes: (None, None) }
+Text ";"
+Space
+Cite { cmd: "autocite", keys: ["knuth1986"], notes: (None, Some([Text("42")])) }
+Text ";"
+Space
+Cite { cmd: "cite", keys: ["plass1981", "thanh2000"], notes: (None, None) }
+Text "."
+Space
+Cite { cmd: "fullcite", keys: ["ctan"], notes: (None, None) }
+Text "."
+Space
+Bibliography([])

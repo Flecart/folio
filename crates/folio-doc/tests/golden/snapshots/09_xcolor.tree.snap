@@ -1,0 +1,80 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages xcolor
+Space
+Group:
+  Color(Text(Rgb(65536, 0, 0)))
+  Text "Red"
+Text ","
+Space
+Group:
+  Color(Text(Rgb(5140, 15420, 51401)))
+  Text "custom"
+  Space
+  Text "blue"
+Text ","
+Space
+Group:
+  Color(Text(Rgb(26214, 0, 39322)))
+  Text "mix"
+Text ","
+Space
+Group:
+  Color(Text(Rgb(8651, 35717, 8651)))
+  Text "dvipsnames"
+Text ","
+Space
+Group:
+  Color(Text(Rgb(65536, 25559, 18350)))
+  Text "svgnames"
+Text ","
+Space
+Group:
+  Color(Text(Cmyk(32768, 0, 0, 32768)))
+  Space
+  Text "nested"
+  Space
+  Group:
+    Color(Text(Rgb(65536, 32768, 0)))
+    Space
+    Text "inner"
+  Space
+  Text "outer"
+Text "."
+Space
+Box Color { frame: None, bg: Some(Cmyk(0, 0, 65536, 0)) }:
+  Text "boxed"
+Space
+Box Color { frame: Some(Rgb(65536, 0, 0)), bg: Some(Gray(39322)) }:
+  Text "framed"
+Text "."
+Space
+Color(Page(Some(Gray(65536))))
+Space
+Tabular Tabular cols=2 rows=5
+  Row ["Name", "Value"] rules=0
+  Row ["a", "1"] rules=1
+  Row ["b", "2"] rules=0
+  Row ["c", "3"] rules=0
+  Row [] rules=1
+Space
+Color(Text(Rgb(32768, 0, 32768)))
+Text "Remaining"
+Space
+Text "text"
+Space
+Text "in"
+Space
+Text "violet"
+Space
+Text "with"
+Space
+Text "a"
+Space
+Text "rule"
+Space
+Rule { raise: None, width: LengthExpr("2cm"), height: LengthExpr("1pt") }
+Text "."
+Space

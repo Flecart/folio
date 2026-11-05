@@ -45,7 +45,7 @@ impl Package for Lmodern {
 
 /// PSNFSS font packages (SPEC §5.3): they set `\rmdefault`, `\sfdefault`,
 /// `\ttdefault` (the families of the text font commands).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Psnfss {
     name: &'static str,
     rm: Option<&'static str>,
@@ -132,106 +132,22 @@ impl Default for PackageRegistry {
 }
 
 impl PackageRegistry {
-    /// All built-in modules (§9.1 phase 1, plus no-op modules for packages whose
-    /// effect is typographic fine-tuning).
+    /// A module for every manifest package with
+    /// [`module`](folio_syntax::manifest::PackageSpec::module) (§9.1 phase 1, plus no-op
+    /// modules for packages whose commands are built in or whose effect is typographic
+    /// fine-tuning).
     pub fn new() -> PackageRegistry {
-        let mut modules: BTreeMap<&'static str, Box<dyn Package>> = BTreeMap::new();
-        for name in [
-            "amsmath",
-            "amssymb",
-            "amsthm",
-            "amsfonts",
-            "amstext",
-            "amsbsy",
-            "amsopn",
-            "graphicx",
-            "graphics",
-            "geometry",
-            "xcolor",
-            "color",
-            "colortbl",
-            "inputenc",
-            "fontenc",
-            "babel",
-            "enumitem",
-            "booktabs",
-            "array",
-            "tabularx",
-            "multirow",
-            "longtable",
-            "caption",
-            "subcaption",
-            "subfig",
-            "float",
-            "url",
-            "footmisc",
-            "setspace",
-            "natbib",
-            "cleveref",
-            "siunitx",
-            "textcomp",
-            "makeidx",
-            "multicol",
-            "listings",
-            "lastpage",
-            "mathtools",
-            "ifthen",
-            "xparse",
-            "calc",
-            "etoolbox",
-            "titlesec",
-            "microtype",
-            "csquotes",
-            "upgreek",
-            "bm",
-            "verbatim",
-            "xspace",
-            "dcolumn",
-            "fixltx2e",
-            "latexsym",
-            "amscd",
-            "ragged2e",
-            "afterpage",
-            "placeins",
-            "wrapfig",
-            "nameref",
-            "bookmark",
-            "keyval",
-            "kvoptions",
-            "fontawesome",
-            "eurosym",
-            // P5e: boxes, floats, tables
-            "tcolorbox",
-            "adjustbox",
-            "subfigure",
-            "algorithm",
-            "comment",
-            "nicefrac",
-            "tikz",
-        ] {
-            modules.insert(name, Box::new(Builtin(name)));
-        }
-        modules.insert("lmodern", Box::new(Lmodern));
-        for (name, rm, sf, tt) in [
-            ("times", Some("ptm"), Some("phv"), Some("pcr")),
-            ("mathptmx", Some("ptm"), None, None),
-            ("mathptm", Some("ptm"), None, None),
-            ("helvet", None, Some("phv"), None),
-            ("courier", None, None, Some("pcr")),
-            ("palatino", Some("ppl"), Some("phv"), Some("pcr")),
-            ("mathpazo", Some("ppl"), None, None),
-            ("newcent", Some("pnc"), Some("pag"), Some("pcr")),
-            ("bookman", Some("pbk"), Some("pag"), Some("pcr")),
-            ("charter", Some("bch"), None, None),
-            ("avant", None, Some("pag"), None),
-            ("pifont", None, None, None),
-            ("bbm", None, None, None),
-        ] {
-            modules.insert(name, Box::new(Psnfss { name, rm, sf, tt }));
-        }
-        modules.insert("hyperref", Box::new(Hyperref));
-        modules.insert("parskip", Box::new(Parskip));
-        modules.insert("fancyhdr", Box::new(Fancyhdr));
+        use folio_syntax::manifest::{Kind, PACKAGES};
+        let modules = PACKAGES
+            .iter()
+            .filter(|p| p.kind == Kind::Package && p.module)
+            .map(|p| {
+                (
+                    p.name,
+                    special_module(p.name).unwrap_or_else(|| Box::new(Builtin(p.name))),
+                )
+            })
+            .collect();
         PackageRegistry { modules }
     }
 
@@ -252,60 +168,52 @@ impl PackageRegistry {
     }
 }
 
-// ------------------------------------------------------------------ class-author subset
+const fn psnfss(
+    name: &'static str,
+    rm: Option<&'static str>,
+    sf: Option<&'static str>,
+    tt: Option<&'static str>,
+) -> Psnfss {
+    Psnfss { name, rm, sf, tt }
+}
 
-/// Packages that are never executed even though they have no native module: their
-/// effect is either not wanted (line numbers) or their code is far outside the
-/// class-author subset (SPEC §5.8).
-const NEVER_EXECUTE: &[&str] = &[
-    "lineno",
-    "environ",
-    "expl3",
-    "l3keys2e",
-    "xparse",
-    "pgf",
-    "pgfcore",
-    "pgfkeys",
-    "pgfrcs",
-    "pgfsys",
-    "xkeyval",
-    "kvsetkeys",
-    "kvdefinekeys",
-    "ltxcmds",
-    "infwarerr",
-    "pdftexcmds",
-    "iftex",
-    "ifpdf",
-    "ifxetex",
-    "ifluatex",
-    "atbegshi",
-    "everyshi",
-    "eso-pic",
-    "fontawesome5",
-    "tikz",
-    "pgfplots",
-    "luatex85",
-    "scrlfile",
-    "fix-cm",
-    "biblatex",
-    "logreq",
-    "blx-compat",
-    "biblatex2",
-    "fontspec",
-    "unicode-math",
-    "polyglossia",
-    "luacode",
-    "minted",
-    "fvextra",
-    "fancyvrb",
-    "hyperxmp",
-    "tikzpagenodes",
-    "forest",
-    "tcolorbox",
-    "listingsutf8",
-    "pdfpages",
-    "standalone",
+/// The PSNFSS font packages with their `\rmdefault`, `\sfdefault`, `\ttdefault`.
+const PSNFSS: &[Psnfss] = &[
+    psnfss("times", Some("ptm"), Some("phv"), Some("pcr")),
+    psnfss("mathptmx", Some("ptm"), None, None),
+    psnfss("mathptm", Some("ptm"), None, None),
+    psnfss("helvet", None, Some("phv"), None),
+    psnfss("courier", None, None, Some("pcr")),
+    psnfss("palatino", Some("ppl"), Some("phv"), Some("pcr")),
+    psnfss("mathpazo", Some("ppl"), None, None),
+    psnfss("newcent", Some("pnc"), Some("pag"), Some("pcr")),
+    psnfss("bookman", Some("pbk"), Some("pag"), Some("pcr")),
+    psnfss("charter", Some("bch"), None, None),
+    psnfss("avant", None, Some("pag"), None),
 ];
+
+type Ctor = fn() -> Box<dyn Package>;
+
+/// The modules that do more than exist (their names are checked against the manifest).
+const SPECIAL_MODULES: &[(&str, Ctor)] = &[
+    ("lmodern", || Box::new(Lmodern)),
+    ("hyperref", || Box::new(Hyperref)),
+    ("parskip", || Box::new(Parskip)),
+    ("fancyhdr", || Box::new(Fancyhdr)),
+];
+
+/// The module of a package with load-time behaviour; `None` for a [`Builtin`].
+fn special_module(name: &str) -> Option<Box<dyn Package>> {
+    if let Some(p) = PSNFSS.iter().find(|p| p.name == name) {
+        return Some(Box::new(p.clone()));
+    }
+    SPECIAL_MODULES
+        .iter()
+        .find(|m| m.0 == name)
+        .map(|m| (m.1)())
+}
+
+// ------------------------------------------------------------------ class-author subset
 
 /// Which files the loader may execute (§5.8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -360,15 +268,11 @@ pub struct SplicedPackage {
     pub local: bool,
 }
 
-/// `true` if `name` is handled natively: a package module or a signature file.
-pub fn is_native(registry: &PackageRegistry, name: &str) -> bool {
-    registry.has(name)
-        || folio_syntax::sigtable::sig_file(name).is_some()
-        || NEVER_EXECUTE.contains(&name)
-        || matches!(
-            name,
-            "article" | "report" | "book" | "amsart" | "beamer" | "memoir"
-        )
+/// `true` if the §5.8 loader must not execute `name`: it is native (a package module,
+/// class support or a signature file) or never executed
+/// ([`folio_syntax::manifest::execute_policy`]).
+pub fn is_native(name: &str) -> bool {
+    folio_syntax::manifest::execute_policy(name) == folio_syntax::manifest::Execute::Never
 }
 
 /// Splices the package and class files that have no native module into the source,
@@ -396,19 +300,9 @@ pub fn splice_packages(
     } else {
         find
     };
-    let registry = PackageRegistry::new();
     let mut done = Vec::new();
     let mut budget = 8usize << 20;
-    let out = splice_rec(
-        text,
-        base_dir,
-        find,
-        &registry,
-        &mut done,
-        0,
-        false,
-        &mut budget,
-    );
+    let out = splice_rec(text, base_dir, find, &mut done, 0, false, &mut budget);
     (out, done)
 }
 
@@ -496,7 +390,6 @@ fn splice_rec(
     text: &str,
     base: &std::path::Path,
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
-    registry: &PackageRegistry,
     done: &mut Vec<SplicedPackage>,
     depth: u32,
     in_class: bool,
@@ -566,7 +459,7 @@ fn splice_rec(
         let mut spliced = String::new();
         for name in &u.names {
             let stem = name.rsplit('/').next().unwrap_or(name).to_string();
-            if is_native(registry, &stem) {
+            if is_native(&stem) {
                 native.push(name.clone());
                 continue;
             }
@@ -607,7 +500,7 @@ fn splice_rec(
                 native.push(name.clone());
                 continue;
             }
-            let inner = splice_rec(body, base, find, registry, done, depth + 1, u.class, budget);
+            let inner = splice_rec(body, base, find, done, depth + 1, u.class, budget);
             spliced.push_str(&format!("\\FolioPackage{{{stem}}}{{{}}}%\n", u.opts.trim()));
             spliced.push_str(&inner);
             spliced.push_str(&format!("\n\\FolioEndPackage{{{stem}}}"));
@@ -973,6 +866,34 @@ mod tests {
         let r = PackageRegistry::new();
         assert!(r.has("geometry") && r.has("hyperref") && r.has("enumitem"));
         assert!(!r.has("pgfplots"));
+    }
+
+    #[test]
+    fn s5_8_registry_matches_the_manifest() {
+        use folio_syntax::manifest::{lookup, Kind, PACKAGES};
+        let r = PackageRegistry::new();
+        for p in PACKAGES {
+            assert_eq!(
+                r.has(p.name),
+                p.kind == Kind::Package && p.module,
+                "{}",
+                p.name
+            );
+        }
+        for name in SPECIAL_MODULES
+            .iter()
+            .map(|m| m.0)
+            .chain(PSNFSS.iter().map(|p| p.name))
+        {
+            assert!(
+                lookup(name).is_some_and(|p| p.module),
+                "{name} needs a manifest module"
+            );
+            assert!(special_module(name).is_some(), "{name}");
+        }
+        // native names are never executed by the class-author loader
+        assert!(is_native("tcolorbox") && is_native("lineno") && is_native("memoir"));
+        assert!(!is_native("neurips_2026"));
     }
 
     #[test]

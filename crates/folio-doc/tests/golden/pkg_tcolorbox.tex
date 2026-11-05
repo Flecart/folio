@@ -1,0 +1,8 @@
+\documentclass{article}
+\usepackage{tcolorbox}
+\newtcolorbox{note}[1][]{colback=blue!5,title=Note,#1}
+\begin{document}
+\begin{tcolorbox}[colframe=red]Plain box.\end{tcolorbox}
+\begin{note}Defined box.\end{note}
+\tcbox{inline}
+\end{document}

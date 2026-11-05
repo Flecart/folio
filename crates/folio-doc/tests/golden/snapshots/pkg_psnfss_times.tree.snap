@@ -1,0 +1,23 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages courier,helvet,mathptmx,times
+Space
+Text "Roman"
+Space
+Text "text,"
+Space
+Group:
+  Font(Family(Sans))
+  Text "sans"
+Text ","
+Space
+Group:
+  Font(Family(Mono))
+  Text "typewriter"
+Text ","
+Space
+Math display=false nodes=3
+Text "."
+Space

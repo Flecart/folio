@@ -1,0 +1,14 @@
+[package]
+name = "folio-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Test-only helpers for folio: skipping (or, in CI, failing) tests whose TeX Live inputs are missing"
+
+[lints]
+workspace = true
+
+# Dev-dependency of the other crates only. No dependencies on purpose.
+[dependencies]

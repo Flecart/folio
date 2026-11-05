@@ -1,0 +1,15 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages subfig,subfigure
+Space
+Float Figure []:
+  Group:
+    Text "A"
+  Group:
+    Text "B"
+  Anchor("@a1")
+  Caption "Figure 1" "Old style"
+Space
+toc Figures 1 "1" "Old style"

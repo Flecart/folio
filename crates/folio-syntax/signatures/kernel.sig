@@ -120,7 +120,8 @@
 \smallskip \medskip \bigskip \smallbreak \medbreak \bigbreak \goodbreak
 \quad \qquad \enspace \enskip \thinspace \negthinspace \space \nobreakspace
 \, \; \: \! \> \  \/ \- \@
-\strut \mbox \fbox             m @targ=all
+\mbox \fbox                    m @targ=all
+\strut                         -
 \makebox \framebox             o o m @targ=all
 \parbox                        o o o m m @targ=all
 \raisebox                      m o o m @targ=all
@@ -274,6 +275,10 @@
 \mathop \mathbin \mathrel \mathopen \mathclose \mathpunct \mathord \mathinner  m @math
 \big \Big \bigg \Bigg \bigl \Bigl \biggl \Biggl \bigr \Bigr \biggr \Biggr \bigm \Bigm \biggm \Biggm  m @math
 \mathstrut \nonumber \notag    -
+\sqrtsign                      m @math
+\nonscript \m@th               - @math
+\mathellipsis                  - @ord
+\llap \rlap                    m
 \pmod                          m @math
 \bmod
 \mathchoice                    m m m m @math
@@ -285,6 +290,7 @@
 \aleph \hbar \imath \jmath \ell \wp \Re \Im \partial \infty \prime \emptyset \nabla \top \bot \angle \triangle \forall \exists \neg \lnot \flat \natural \sharp \clubsuit \diamondsuit \heartsuit \spadesuit \surd \backslash \| \mho \Box \Diamond \cdotp \ldotp \colon \vdots \ddots  - @ord
 # large operators
 \sum \prod \coprod \int \oint \bigcap \bigcup \bigsqcup \bigvee \bigwedge \bigodot \bigotimes \bigoplus \biguplus \smallint  - @op
+\intop \ointop                 - @op
 \arccos \arcsin \arctan \arg \cos \cosh \cot \coth \csc \deg \det \dim \exp \gcd \hom \inf \ker \lg \lim \liminf \limsup \ln \log \max \min \Pr \sec \sin \sinh \sup \tan \tanh  - @op
 # binary operators
 \pm \mp \times \div \cdot \ast \star \circ \bullet \cap \cup \uplus \sqcap \sqcup \vee \wedge \land \lor \setminus \wr \diamond \bigtriangleup \bigtriangledown \triangleleft \triangleright \lhd \rhd \unlhd \unrhd \oplus \ominus \otimes \oslash \odot \bigcirc \dagger \ddagger \amalg  - @bin

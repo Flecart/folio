@@ -1,0 +1,395 @@
+//! The package manifest (SPEC §5.8, ADR-0008 item 1): the single source of a package's
+//! or class's identity.
+//!
+//! Every package and class folio knows by name has exactly one [`PackageSpec`] in
+//! [`PACKAGES`]: its kind, its signature file, what it requires, whether folio-doc has a
+//! native module for it, and whether the class-author loader may execute its `.sty`.
+//! Every consumer derives from this table:
+//!
+//! - the signature table loads [`PackageSpec::sig`] (and [`PackageSpec::requires`]) on
+//!   `\usepackage` and reports W0003 for a name that is not [`PackageSpec::is_native`];
+//! - folio-doc's `PackageRegistry` has a module for exactly the entries with
+//!   [`PackageSpec::module`];
+//! - the §5.8 splicer executes a package file only if [`execute_policy`] is
+//!   [`Execute::IfFound`], which is the policy of every name *not* listed here.
+//!
+//! The consistency tests at the end of this file check the table.
+
+/// What a manifest entry names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The LaTeX kernel (always loaded).
+    Kernel,
+    /// A document class (`\documentclass`).
+    Class,
+    /// A package (`\usepackage`).
+    Package,
+}
+
+/// Whether the class-author loader (§5.8) may execute the package's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Execute {
+    /// Never executed: folio implements it natively, or its code is unwanted or far
+    /// outside the class-author subset (then it is ignored with W0003).
+    Never,
+    /// Executed when its file is found (the policy of every unlisted name).
+    IfFound,
+}
+
+/// A built-in signature file (`signatures/<file>.sig`).
+#[derive(Clone, Copy, Debug)]
+pub struct Sig {
+    /// The file stem (`graphicx` for `graphics` too).
+    pub file: &'static str,
+    /// The file content.
+    pub text: &'static str,
+}
+
+/// One package or class.
+#[derive(Clone, Copy, Debug)]
+pub struct PackageSpec {
+    /// The name (`geometry`, `report`).
+    pub name: &'static str,
+    /// Package, class or kernel.
+    pub kind: Kind,
+    /// The signature file its commands are declared in, if any.
+    pub sig: Option<Sig>,
+    /// Packages whose signatures it loads too.
+    pub requires: &'static [&'static str],
+    /// folio-doc implements it (a package module, or class support).
+    pub module: bool,
+    /// The §5.8 loader policy.
+    pub execute: Execute,
+}
+
+impl PackageSpec {
+    /// `true` if folio handles it natively: it has a module or a signature file.
+    pub const fn is_native(&self) -> bool {
+        self.module || self.sig.is_some()
+    }
+}
+
+macro_rules! sig {
+    ($file:literal) => {
+        Some(Sig {
+            file: $file,
+            text: include_str!(concat!("../signatures/", $file, ".sig")),
+        })
+    };
+}
+
+/// A package with a native module and no signature file.
+const fn module(name: &'static str) -> PackageSpec {
+    PackageSpec {
+        name,
+        kind: Kind::Package,
+        sig: None,
+        requires: &[],
+        module: true,
+        execute: Execute::Never,
+    }
+}
+
+/// A package with a native module and a signature file.
+const fn native(
+    name: &'static str,
+    sig: Option<Sig>,
+    requires: &'static [&'static str],
+) -> PackageSpec {
+    PackageSpec {
+        name,
+        kind: Kind::Package,
+        sig,
+        requires,
+        module: true,
+        execute: Execute::Never,
+    }
+}
+
+/// A class.
+const fn class(
+    name: &'static str,
+    sig: Option<Sig>,
+    requires: &'static [&'static str],
+    module: bool,
+) -> PackageSpec {
+    PackageSpec {
+        name,
+        kind: Kind::Class,
+        sig,
+        requires,
+        module,
+        execute: Execute::Never,
+    }
+}
+
+/// A package without a module that is never executed (it is ignored with W0003).
+const fn ignored(name: &'static str) -> PackageSpec {
+    PackageSpec {
+        name,
+        kind: Kind::Package,
+        sig: None,
+        requires: &[],
+        module: false,
+        execute: Execute::Never,
+    }
+}
+
+/// Every package and class folio knows. Names are unique.
+pub const PACKAGES: &[PackageSpec] = &[
+    PackageSpec {
+        name: "kernel",
+        kind: Kind::Kernel,
+        sig: sig!("kernel"),
+        requires: &[],
+        module: false,
+        execute: Execute::Never,
+    },
+    // ---- classes
+    class("article", None, &[], true),
+    class("report", sig!("report"), &[], true),
+    class("book", sig!("book"), &["report"], true),
+    class("amsart", None, &[], true),
+    // no class support (built as article, DOC_UNKNOWN_CLASS) and never executed
+    class("beamer", None, &[], false),
+    class("memoir", None, &[], false),
+    // ---- AMS
+    native("amsmath", sig!("amsmath"), &["amstext"]),
+    native("amstext", sig!("amstext"), &[]),
+    native("amssymb", sig!("amssymb"), &["amsfonts"]),
+    native("amsfonts", sig!("amsfonts"), &[]),
+    native("amsthm", sig!("amsthm"), &[]),
+    native("mathtools", sig!("mathtools"), &["amsmath"]),
+    module("amsbsy"),
+    module("amsopn"),
+    module("amscd"),
+    // ---- graphics, colour, boxes
+    native("graphicx", sig!("graphicx"), &[]),
+    native("graphics", sig!("graphicx"), &[]),
+    native("xcolor", sig!("xcolor"), &[]),
+    native("color", sig!("xcolor"), &[]),
+    native("colortbl", sig!("xcolor"), &[]),
+    native("tcolorbox", sig!("tcolorbox"), &[]),
+    native("adjustbox", sig!("adjustbox"), &[]),
+    native("tikz", sig!("tikz"), &[]),
+    // ---- links
+    native("hyperref", sig!("hyperref"), &["url"]),
+    native("url", sig!("url"), &[]),
+    module("nameref"),
+    module("bookmark"),
+    // ---- floats
+    native("wrapfig", sig!("wrapfig"), &[]),
+    native("subfigure", sig!("subfigure"), &[]),
+    native("algorithm", sig!("algorithm"), &["float"]),
+    native("caption", sig!("caption"), &[]),
+    native("subcaption", sig!("subcaption"), &["caption"]),
+    native("float", sig!("float"), &[]),
+    module("subfig"),
+    module("afterpage"),
+    module("placeins"),
+    // ---- tables
+    native("booktabs", sig!("booktabs"), &[]),
+    native("array", sig!("array"), &[]),
+    native("tabularx", sig!("tabularx"), &["array"]),
+    native("longtable", sig!("longtable"), &[]),
+    native("multirow", sig!("multirow"), &[]),
+    module("dcolumn"),
+    // ---- lists, page style, sectioning, spacing
+    native("enumitem", sig!("enumitem"), &[]),
+    native("geometry", sig!("geometry"), &[]),
+    native("fancyhdr", sig!("fancyhdr"), &[]),
+    native("titlesec", sig!("titlesec"), &[]),
+    native("setspace", sig!("setspace"), &[]),
+    native("multicol", sig!("multicol"), &[]),
+    module("footmisc"),
+    module("parskip"),
+    module("ragged2e"),
+    module("lastpage"),
+    // ---- references, bibliography, index, units
+    native("natbib", sig!("natbib"), &[]),
+    native("cleveref", sig!("cleveref"), &[]),
+    native("siunitx", sig!("siunitx"), &[]),
+    native("makeidx", sig!("makeidx"), &[]),
+    native("nicefrac", sig!("nicefrac"), &[]),
+    // ---- verbatim and code
+    native("listings", sig!("listings"), &[]),
+    native("comment", sig!("comment"), &[]),
+    module("verbatim"),
+    // ---- programming
+    native("ifthen", sig!("ifthen"), &[]),
+    module("xparse"),
+    module("calc"),
+    module("etoolbox"),
+    module("keyval"),
+    module("kvoptions"),
+    module("xspace"),
+    module("fixltx2e"),
+    // ---- fonts and encodings
+    native("textcomp", sig!("textcomp"), &[]),
+    native("babel", sig!("babel"), &[]),
+    native("microtype", sig!("microtype"), &[]),
+    native("pifont", sig!("pifont"), &[]),
+    native("bbm", sig!("bbm"), &[]),
+    module("inputenc"),
+    module("fontenc"),
+    module("lmodern"),
+    module("csquotes"),
+    module("upgreek"),
+    module("bm"),
+    module("latexsym"),
+    module("fontawesome"),
+    module("eurosym"),
+    module("times"),
+    module("mathptmx"),
+    module("mathptm"),
+    module("helvet"),
+    module("courier"),
+    module("palatino"),
+    module("mathpazo"),
+    module("newcent"),
+    module("bookman"),
+    module("charter"),
+    module("avant"),
+    // ---- never executed: unwanted (line numbers) or far outside the subset (§5.8)
+    ignored("lineno"),
+    ignored("environ"),
+    ignored("expl3"),
+    ignored("l3keys2e"),
+    ignored("pgf"),
+    ignored("pgfcore"),
+    ignored("pgfkeys"),
+    ignored("pgfrcs"),
+    ignored("pgfsys"),
+    ignored("xkeyval"),
+    ignored("kvsetkeys"),
+    ignored("kvdefinekeys"),
+    ignored("ltxcmds"),
+    ignored("infwarerr"),
+    ignored("pdftexcmds"),
+    ignored("iftex"),
+    ignored("ifpdf"),
+    ignored("ifxetex"),
+    ignored("ifluatex"),
+    ignored("atbegshi"),
+    ignored("everyshi"),
+    ignored("eso-pic"),
+    ignored("fontawesome5"),
+    ignored("pgfplots"),
+    ignored("luatex85"),
+    ignored("scrlfile"),
+    ignored("fix-cm"),
+    ignored("biblatex"),
+    ignored("logreq"),
+    ignored("blx-compat"),
+    ignored("biblatex2"),
+    ignored("fontspec"),
+    ignored("unicode-math"),
+    ignored("polyglossia"),
+    ignored("luacode"),
+    ignored("minted"),
+    ignored("fvextra"),
+    ignored("fancyvrb"),
+    ignored("hyperxmp"),
+    ignored("tikzpagenodes"),
+    ignored("forest"),
+    ignored("listingsutf8"),
+    ignored("pdfpages"),
+    ignored("standalone"),
+];
+
+/// The manifest entry for `name`.
+pub fn lookup(name: &str) -> Option<&'static PackageSpec> {
+    PACKAGES.iter().find(|p| p.name == name)
+}
+
+/// The §5.8 loader policy for `name`: [`Execute::IfFound`] for unlisted names.
+pub fn execute_policy(name: &str) -> Execute {
+    lookup(name).map_or(Execute::IfFound, |p| p.execute)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s5_8_manifest_names_are_unique() {
+        for (i, p) in PACKAGES.iter().enumerate() {
+            assert!(
+                PACKAGES[..i].iter().all(|q| q.name != p.name),
+                "`{}` is listed twice",
+                p.name
+            );
+        }
+    }
+
+    #[test]
+    fn s5_8_native_packages_are_never_executed() {
+        for p in PACKAGES {
+            // a native package is never executed; a listed non-native one is listed
+            // only to be ignored (unlisted names are executed)
+            assert_eq!(p.execute, Execute::Never, "`{}`", p.name);
+            if p.kind == Kind::Package && !p.is_native() {
+                assert!(!p.module && p.sig.is_none(), "`{}`", p.name);
+            }
+        }
+        assert_eq!(execute_policy("some-local-package"), Execute::IfFound);
+    }
+
+    #[test]
+    fn s5_8_requires_name_native_packages() {
+        for p in PACKAGES {
+            for r in p.requires {
+                let q = lookup(r).unwrap_or_else(|| panic!("{} requires unknown {r}", p.name));
+                assert!(q.is_native(), "{} requires non-native {r}", p.name);
+            }
+        }
+    }
+
+    #[test]
+    fn s5_8_every_sig_file_is_referenced() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("signatures");
+        let mut files: Vec<String> = std::fs::read_dir(dir)
+            .expect("signatures dir")
+            .filter_map(|e| {
+                let p = e.ok()?.path();
+                if p.extension()? != "sig" {
+                    return None;
+                }
+                Some(p.file_stem()?.to_string_lossy().into_owned())
+            })
+            .collect();
+        files.sort();
+        for f in &files {
+            assert!(
+                PACKAGES.iter().any(|p| p.sig.is_some_and(|s| s.file == f)),
+                "signatures/{f}.sig is not referenced by the manifest"
+            );
+        }
+        for p in PACKAGES {
+            if let Some(s) = p.sig {
+                assert!(
+                    files.contains(&s.file.to_string()),
+                    "{}: no {}.sig",
+                    p.name,
+                    s.file
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn s5_8_classes_and_kernel() {
+        let k: Vec<&str> = PACKAGES
+            .iter()
+            .filter(|p| p.kind == Kind::Kernel)
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(k, ["kernel"]);
+        for c in ["article", "report", "book", "amsart"] {
+            assert!(
+                lookup(c).is_some_and(|p| p.kind == Kind::Class && p.module),
+                "{c}"
+            );
+        }
+    }
+}

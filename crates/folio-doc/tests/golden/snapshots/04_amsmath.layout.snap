@@ -1,0 +1,10 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 18 text 68a4a69fa828467f
+  first "1 Alignments"
+  last  "1"
+page 2 lines 6 text 992b0905a7e15c9b
+  first "Theorem 2.2 (Pythagoras). For a right triangle, a2 + b2 = c2."
+  last  "2"

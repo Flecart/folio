@@ -1,0 +1,23 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 273
+---
+class amsart 10pt []
+Space
+TitleBlock(TitleData { title: Some([Text("An"), Space, Text("amsart")]), authors: [[Text("B."), Space, Text("Author")]], date: None, thanks: [] })
+Heading 1 Some("1") "Intro"
+Space
+Text "Text"
+Space
+Logo(LaTeX)
+Text "."
+Space
+DisplayMath equation [Some("1")]
+Space
+Text "By"
+Space
+Ref { kind: EqRef, keys: ["e"], text: None }
+Text "."
+Space
+label e = 1 (equation)
+toc Contents 1 "1" "Intro"

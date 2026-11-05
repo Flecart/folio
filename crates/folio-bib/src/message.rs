@@ -83,8 +83,9 @@ impl fmt::Display for Message {
 
 /// Diagnostic codes of the bibliography stage (`E07xx` errors, `W07xx` warnings).
 ///
-/// These are local to `folio-bib`; the document layer registers them in
-/// `folio-diag`'s code table when it wires the stage in.
+/// These are local to `folio-bib`; each one is also registered in `folio-diag`'s code
+/// table (checked by `tests/codes.rs`). The document layer reports an unregistered code
+/// as internal error `E0901` instead of dropping it.
 pub mod codes {
     /// `.bib` syntax error; the rest of the entry or command is skipped.
     pub const BIB_SYNTAX: &str = "E0701";

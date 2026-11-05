@@ -1040,7 +1040,7 @@ fn s6_5_oracle_agreement() {
         match common::env(size) {
             Some(e) => envs.push((size, e)),
             None => {
-                eprintln!("math fonts not found: skipping the oracle test");
+                folio_testkit::skip("CM/AMS math TFM files");
                 return;
             }
         }
@@ -1290,8 +1290,7 @@ fn s6_5_display_oracle_agreement() {
             }
         }
     }
-    let Some(env) = common::env(10) else {
-        eprintln!("math fonts not found: skipping");
+    let Some(env) = folio_testkit::require(common::env(10), "CM/AMS math TFM files") else {
         return;
     };
     let mut report = String::new();

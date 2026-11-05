@@ -1,0 +1,22 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages array,booktabs,dcolumn,longtable,multirow,tabularx
+Space
+Tabular Tabular cols=3 rows=4
+  Row ["A", "B", "C"] rules=1
+  Row ["m", "1", "2"] rules=1
+  Row ["", "span"] rules=0
+  Row [] rules=1
+ParBreak
+Tabular Wide cols=2 rows=2
+  Row ["a", "a long paragraph cell that wraps across lines in X"] rules=0
+  Row [] rules=0
+ParBreak
+Tabular Long cols=2 rows=3
+  Row ["h1", "h2"] rules=0
+  Row ["x", "y"] rules=0
+  Row [] rules=0
+Space
+toc Tables 1 "1" "Long"

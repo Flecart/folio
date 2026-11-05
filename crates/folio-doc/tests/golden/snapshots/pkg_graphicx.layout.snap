@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 7a6f01181131c0eb
+  first "big up wide mirror adjusted inside"
+  last  "1"

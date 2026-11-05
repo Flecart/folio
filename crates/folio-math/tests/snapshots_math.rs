@@ -15,8 +15,8 @@ macro_rules! box_snapshot {
     ($name:ident, $src:expr, $display:expr) => {
         #[test]
         fn $name() {
-            let Some(dump) = snap($src, $display) else {
-                eprintln!("math fonts not found: skipping");
+            let Some(dump) = folio_testkit::require(snap($src, $display), "CM/AMS math TFM files")
+            else {
                 return;
             };
             insta::assert_snapshot!(dump);

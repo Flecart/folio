@@ -1,0 +1,15 @@
+\documentclass{article}
+\usepackage{amsmath,amstext,amsbsy,amsopn,amssymb,amsfonts,amsthm,amscd,mathtools}
+\usepackage{upgreek,bm,latexsym,nicefrac}
+\newtheorem{theorem}{Theorem}[section]
+\theoremstyle{definition}\newtheorem{defn}[theorem]{Definition}
+\DeclareMathOperator{\tr}{tr}
+\begin{document}
+\section{Math}
+\begin{theorem}\label{t}$\tr A = \sum_i a_{ii}$ and $\mathbb{R}$, $\bm{x}$, $\upalpha$.\end{theorem}
+\begin{defn}A \nicefrac{1}{2} thing, $\text{text}$.\end{defn}
+\begin{proof}Trivial.\end{proof}
+\begin{align}a &= b \label{a1}\\ c &= d\notag\end{align}
+\begin{gather*}x\\y\end{gather*}
+Theorem~\ref{t}, \eqref{a1}.
+\end{document}

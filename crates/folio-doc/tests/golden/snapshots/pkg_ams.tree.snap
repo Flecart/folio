@@ -1,0 +1,53 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages amsbsy,amscd,amsfonts,amsmath,amsopn,amssymb,amstext,amsthm,bm,latexsym,mathtools,nicefrac,upgreek
+Space
+Heading 1 Some("1") "Math"
+Space
+Anchor("@a2")
+Theorem "Theorem 1.1":
+  Label("t")
+  Math display=false nodes=5
+  Space
+  Text "and"
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text ","
+  Space
+  Math display=false nodes=1
+  Text "."
+Space
+Anchor("@a3")
+Theorem "Definition 1.2":
+  Text "A"
+  Space
+  NiceFrac { num: [Text("1")], den: [Text("2")] }
+  Space
+  Text "thing,"
+  Space
+  Math display=false nodes=1
+  Text "."
+Space
+Theorem "Proof":
+  Text "Trivial."
+Space
+DisplayMath align [Some("1"), None]
+Space
+DisplayMath gather* [None, None]
+Space
+Text "Theorem"
+Tie
+Ref { kind: Ref, keys: ["t"], text: None }
+Text ","
+Space
+Ref { kind: EqRef, keys: ["a1"], text: None }
+Text "."
+Space
+label a1 = 1 (equation)
+label t = 1.1 (theorem)
+toc Contents 1 "1" "Math"

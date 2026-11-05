@@ -1,0 +1,16 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 4 iterations 2 converged true
+page 1 lines 39 text 736a7b42e4c75900
+  first "2 SECOND 1"
+  last  "Page 1 of 4"
+page 2 lines 32 text bf3ef180e976c82e
+  first "2 2 SECOND"
+  last  "Page 2 of 4"
+page 3 lines 15 text c33c2f4eb6545cbf
+  first "3 WIDE 3"
+  last  "Page 3 of 4"
+page 4 lines 13 text 7c855bb87876c066
+  first "4 Third"
+  last  "4"

@@ -1,0 +1,48 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 18 iterations 2 converged true
+page 1 lines 2 text 1567cdb5711e5905
+  first "The Book"
+  last  "Corpus"
+page 2 lines 1 text 08b73b07b55c50d7
+  first "ii"
+page 3 lines 10 text b2b0367fac24f83c
+  first "Contents"
+  last  "iii"
+page 4 lines 1 text d8e8ea6592043218
+  first "iv CONTENTS"
+page 5 lines 4 text 1841a35d4d0141b9
+  first "Preface"
+  last  "v"
+page 6 lines 1 text be2af3f675f56c60
+  first "vi PREFACE"
+page 7 lines 3 text 2e5c2e42ed8d7965
+  first "Part I"
+  last  "1"
+page 8 lines 0 text cbf29ce484222325
+page 9 lines 9 text 1d86d214dcbfe80a
+  first "Chapter 1"
+  last  "3"
+page 10 lines 1 text 0db181766b6c0f39
+  first "4 CHAPTER 1. ALPHA"
+page 11 lines 6 text fe986f8dfb565562
+  first "Chapter 2"
+  last  "5"
+page 12 lines 1 text f48a0ee40d1371ae
+  first "6 CHAPTER 2. BETA"
+page 13 lines 3 text fdce06fc465ace4a
+  first "Part II"
+  last  "7"
+page 14 lines 0 text cbf29ce484222325
+page 15 lines 5 text b941332078acb2a1
+  first "Chapter 3"
+  last  "9"
+page 16 lines 1 text 481d9b3b6bce7b5f
+  first "10 CHAPTER 3. GAMMA"
+page 17 lines 4 text 304aeaf71667e7b5
+  first "Afterword"
+  last  "11"
+page 18 lines 10 text 0ad47d39e8a995d6
+  first "Index"
+  last  "12"

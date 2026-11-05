@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 8 text a15d3ef7ea02c70c
+  first "UTF-8: ^^e0^^e9^^ee^^f5^^fc ^^c0^^c9^^ce^^d5^^dc ^^e7 ^^f1 ^^ff ^^e6 ^^f7 ^^f8 ^^e5 ^^8a ^^aa ^^ba ^^b2 ^^a3 ^^13guillemets^^14 ^^12quotes^^10 ^^16 ^^15 ..."
+  last  "1"

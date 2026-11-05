@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 998e6277844a69f5
+  first "Charter is the last roman default; avant garde sans."
+  last  "1"

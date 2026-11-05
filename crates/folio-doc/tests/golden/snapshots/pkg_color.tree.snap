@@ -1,0 +1,29 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages color,colortbl,xcolor
+Space
+Group:
+  Color(Text(Rgb(65536, 0, 0)))
+  Text "red"
+Space
+Group:
+  Color(Text(Rgb(2571, 30841, 51401)))
+  Space
+  Text "mine"
+Space
+Box Color { frame: None, bg: Some(Cmyk(0, 0, 65536, 0)) }:
+  Text "box"
+Space
+Box Color { frame: Some(Rgb(65536, 0, 0)), bg: Some(Rgb(52429, 52429, 65536)) }:
+  Text "frame"
+Space
+Group:
+  Color(Text(Rgb(0, 32768, 0)))
+  Text "mix"
+Space
+Tabular Tabular cols=2 rows=2
+  Row ["a", "b"] rules=0
+  Row ["c", "d"] rules=0
+Space

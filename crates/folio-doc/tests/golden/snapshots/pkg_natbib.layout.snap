@@ -1,0 +1,8 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 275
+---
+pages 1 iterations 2 converged true
+page 1 lines 5 text 6c52cf14e1253ca9
+  first "Knuth [1] and [1, 2]."
+  last  "1"

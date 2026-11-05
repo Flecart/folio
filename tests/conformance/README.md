@@ -135,6 +135,14 @@ candidate, not `--self-test`) appends one JSON line to `tests/conformance/histor
          "docs":{"04_amsmath":{"ref_s":1.187,"ref_rss_kb":69760,"cand_s":0.004,"cand_rss_kb":1920,"cand_valid":false},...}}}
 ```
 
+Every line also carries `"slimtex"`: the slimtex commit resolved from `Cargo.lock`
+(ADR-0004), or `path:<sha>[-dirty]` when the local `[patch]` override is active.
+
+Records must be reproducible, so recording needs a clean folio tree (`history.jsonl`
+itself is ignored by the check). An explicit `--record` on a dirty tree is refused before
+the run; an implicit full-run record is skipped with a notice. `--allow-dirty` records
+anyway and adds `"dirty":true` to the line.
+
 A `--perf-only` full run is recorded too, with `"perf_only":true` and no grades. The
 grade diff always compares against the last line that has grades.
 

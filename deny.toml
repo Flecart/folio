@@ -1,0 +1,54 @@
+# cargo-deny configuration (maintainability item R5). Run through `cargo xtask deny`
+# (also part of `cargo xtask ci`); the gate is skipped with a notice when cargo-deny is
+# not installed (`cargo +stable install --locked cargo-deny`).
+#
+# Only the offline checks run in ci: licenses, bans, sources. `cargo deny check
+# advisories` needs the RustSec database from the network; run it by hand.
+
+[graph]
+all-features = true
+
+[licenses]
+# folio is GPL-2.0-or-later (ADR-0003). Every licence below can be combined with it:
+# - permissive (MIT, BSD, ISC, Zlib, 0BSD, Unlicense, Unicode-3.0);
+# - Apache-2.0 is compatible with GPLv3 only. folio is "or later", so a binary that
+#   links Apache-2.0-only code is distributable under GPLv3. Today every Apache-2.0-only
+#   crate is a dev-dependency (insta, similar, ciborium via criterion), which is not
+#   distributed at all. Revisit if folio ever moves to GPL-2.0-only.
+# - LGPL-2.1-or-later and GPL-2.0-or-later (slimtex, folio itself; see the note below).
+# Licences that are NOT allowed: GPL-2.0-only-incompatible copyleft (e.g. GPL-3.0-only
+# would force GPLv3, AGPL, SSPL), and anything non-free.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "Unlicense",
+    "Unicode-3.0",
+    # cargo-deny takes the bare GNU id; it matches `-only` and `-or-later` alike. Check
+    # by hand that a new GPL dependency is `-or-later`: GPL-2.0-only code cannot be
+    # combined with the Apache-2.0 crates above.
+    "LGPL-2.1",
+    "GPL-2.0",
+]
+confidence-threshold = 0.9
+# The allowlist is policy, not inventory: entries may be unused today.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "allow"
+# folio's own crates are unpublished and depend on each other (and on slimtex) by path
+# or git without a version; cargo-deny counts those as wildcards. Registry dependencies
+# all carry a version requirement in the manifests.
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# slimtex (ADR-0004). Replace with the Forgejo URL once slimtex is pushed there.
+allow-git = ["file:///home/flecart/slimtex"]

@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+Space
+Text "x"
+Space

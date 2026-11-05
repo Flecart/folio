@@ -21,7 +21,7 @@ fn ptmr8t_vf() -> Option<&'static Vec<u8>> {
 fn s6_4_ptmr8t_is_virtual_over_ptmr8r() {
     let kpse = KpseResolver::new("pdflatex");
     if kpse.find("ptmr8t.tfm", FileKind::Tfm).is_none() {
-        eprintln!("ptmr8t not installed; skipped");
+        folio_testkit::skip("ptmr8t.tfm (PSNFSS Times)");
         return;
     }
     let mut fonts = FontStore::new();

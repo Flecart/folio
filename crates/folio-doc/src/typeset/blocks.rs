@@ -35,6 +35,8 @@ impl Engine<'_> {
     pub(crate) fn node(&mut self, n: &Node) {
         match n {
             Node::Text(t) => self.text(t),
+            Node::Logo(l) => self.logo(*l == crate::tree::Logo::LaTeX),
+            Node::PageVar(v) => self.page_var_in_body(*v),
             Node::Space => self.space(),
             Node::Tie => {
                 let f = self.font();
@@ -275,6 +277,9 @@ impl Engine<'_> {
                         self.vpush(LNode::Penalty(10_000));
                     }
                     self.addvspace_or_skip(g);
+                    // LaTeX's \@vspace: `\vskip #1 \vskip\z@skip`, so that a following
+                    // \addvspace does not absorb it
+                    self.vskip(Glue::ZERO);
                 }
             }
             Node::VFill => {

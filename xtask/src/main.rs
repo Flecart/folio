@@ -16,6 +16,7 @@
 mod bench;
 mod ci;
 mod conform;
+mod deny;
 mod fuzz;
 mod hooks;
 mod spec_coverage;
@@ -27,15 +28,17 @@ const USAGE: &str = "\
 cargo xtask <command> [options]
 
 Commands:
-  ci                     all quality gates: fmt, clippy, test, doc, spec-coverage
+  ci                     all quality gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1),
+                         doc, spec-coverage (--fail-under), deny
   pre-commit             fast gates on the crates touched by staged files (used by the hook)
   spec-coverage          table of SPEC.md sections with/without tests
         [--fail-under N%] [-v|--verbose]
   conform [DOCS..]       conformance suite (SPEC §9.2) against the oracle
         [--oracle BIN] [--cand BIN] [--no-build] [-j N] [--no-stress] [--no-visual]
         [--text-threshold R] [--ssim S] [--timeout SECS] [--refresh-oracle]
-        [--record|--no-record] [--self-test] [--deny-regressions] [-v|--verbose]
+        [--record|--no-record] [--allow-dirty] [--self-test] [--deny-regressions] [-v|--verbose]
         [--perf-runs N (default 3, 0 = off)] [--perf-only]
+  deny                   cargo-deny licences/bans/sources (deny.toml); skipped if absent
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
   bench [ARGS..]         run criterion benches, store + diff a summary
@@ -55,6 +58,7 @@ fn main() -> ExitCode {
         "pre-commit" => ci::pre_commit(&args),
         "spec-coverage" => spec_coverage::main(&args),
         "conform" => conform::main(&args),
+        "deny" => deny::main(&args),
         "fuzz" => fuzz::main(&args),
         "bench" => bench::main(&args),
         "install-hooks" => hooks::install(),
