@@ -40,10 +40,10 @@ folio --timings --trace-files doc.tex   # per-stage times; every data file looke
 | Crate | Owns | Start reading at |
 |---|---|---|
 | `folio-syntax` | lexer, parser, AST, macro expander, command signatures, **package manifest** | `src/manifest.rs` (every known package/class), `signatures/*.sig` (argument signatures), `src/expand/` (`cond.rs`, `kernel.rs`, `package.rs` for the class-author `.sty` subset, SPEC §5.8) |
-| `folio-doc` | document model, builder, packages/classes, NFSS fonts, counters/refs, bibliography wiring, the **typesetter**, the fixpoint | `src/build.rs` (commands → tree; big `match`, see ADR-0008), `src/packages.rs`, `src/class.rs`, `src/typeset/{mod,blocks,inline,pages,table,boxes}.rs`, `src/resolve.rs` (§7 fixpoint) |
+| `folio-doc` | document model, builder, packages/classes, NFSS fonts, counters/refs, bibliography wiring, the **typesetter**, the fixpoint | `src/build.rs` (commands → tree; big `match`, see ADR-0008), `src/packages.rs`, `src/class.rs`, `src/typeset/{mod,blocks,inline,pages,table,boxes}.rs`, `src/resolve.rs` (§7 fixpoint), `src/paths.rs` (document-file search: project root, then main dir), `src/origin.rs` (parsed byte → file:line, for SyncTeX) |
 | `folio-layout` | the **IR** (nodes, whatsits), TFM/VF fonts, Knuth–Plass line breaking, hyphenation, microtype, the page builder | `src/node.rs` (IR contract doc), `src/linebreak.rs`, `src/page.rs`, `src/output.rs` |
 | `folio-math` | TeX Appendix G math layout, math fonts, mathcodes, amsmath displays | `src/engine.rs` (rules 1–22), `src/build.rs` (AST → noads), `tests/oracle/` (pdflatex `\showbox` oracle) |
-| `folio-pdf` | the PDF writer: content streams, colour stack, images, links, outlines | `src/content.rs`, `src/images.rs`, `src/color.rs` |
+| `folio-pdf` | the PDF writer: content streams, colour stack, images, links, outlines, SyncTeX records | `src/content.rs`, `src/images.rs`, `src/color.rs`, `src/synctex.rs` (§9.4) |
 | `folio-fonts` | font programs: map/enc, Type 1 subsetting, ToUnicode, PK → Type 3 (replaces slimtex-fonts, alpha.2) | `src/lib.rs` |
 | `folio-bib` | in-process BibTeX 0.99d: `.bib` parser, `.bst` interpreter (byte-identical `.bbl`) | `src/interp.rs`, `tests/oracle/` |
 | `folio-data` | data-file lookup: the folio data tree, then an installed TeX Live, with tracing | `src/lib.rs` (SPEC §8.1, ADR-0010) |

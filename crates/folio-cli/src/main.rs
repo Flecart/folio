@@ -9,6 +9,7 @@
 //!                           construct are compiled with slimtex instead
 //!   --color=auto|always|never
 //!   --hermetic              no state outside the build: no font-map cache, no mktexpk
+//!   --synctex               also write <output stem>.synctex.gz (SPEC §9.4; also -synctex=1)
 //!   --data-dir DIR          the folio data tree (default: $FOLIO_DATA,
 //!                           <exe>/../share/folio/texmf, /usr/share/folio/texmf)
 //!   --no-system-texmf       don't fall back to an installed TeX Live for data files
@@ -59,6 +60,8 @@ struct Args {
     /// `--trace-files`.
     trace: TraceTo,
     version: bool,
+    /// `--synctex`: also write `<output>.synctex.gz` (SPEC §9.4).
+    synctex: bool,
 }
 
 /// Where `--trace-files` writes.
@@ -116,7 +119,7 @@ fn data_config(a: &DataArgs) -> Result<Data, String> {
 }
 
 const USAGE: &str = "usage: folio [-o FILE] [--quiet] [--timings] [--fallback=auto|never] \
-                     [--color=auto|always|never] [--hermetic] [--data-dir DIR] \
+                     [--color=auto|always|never] [--hermetic] [--synctex] [--data-dir DIR] \
                      [--no-system-texmf] [--trace-files[=FILE]] <doc>.tex
        folio doctor [--data-dir DIR] [--no-system-texmf]
 
@@ -141,6 +144,7 @@ fn parse_args() -> Result<Args, String> {
         .filter(|v| !v.is_empty())
         .map_or(TraceTo::Off, |v| TraceTo::File(PathBuf::from(v)));
     let mut version = false;
+    let mut synctex = false;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--output" => {
@@ -149,6 +153,8 @@ fn parse_args() -> Result<Args, String> {
             "-q" | "--quiet" => quiet = true,
             "--timings" => timings = true,
             "--hermetic" => hermetic = true,
+            // pdflatex spells it -synctex=1
+            "--synctex" | "-synctex=1" | "--synctex=1" => synctex = true,
             "-h" | "--help" => return Err(String::new()),
             "--version" | "-V" => version = true,
             "--data-dir" => {
@@ -209,6 +215,7 @@ fn parse_args() -> Result<Args, String> {
         data,
         trace,
         version,
+        synctex,
     })
 }
 
@@ -321,6 +328,37 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path, plain: bool) -> Result<
             .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
     }
     Ok(())
+}
+
+/// `<output stem>.synctex.gz` next to the PDF (SPEC §9.4). Input files are named as
+/// pdflatex names them: relative paths start with `./`.
+fn write_synctex(
+    output: &Path,
+    pages: &[folio_pdf::synctex::SyncPage],
+    origins: &folio_doc::OriginMap,
+) -> std::io::Result<()> {
+    let inputs: Vec<String> = origins
+        .files()
+        .iter()
+        .map(|f| {
+            let p = f.path.to_string_lossy();
+            let mut rel: &str = &p;
+            while let Some(r) = rel.strip_prefix("./") {
+                rel = r;
+            }
+            if f.path.is_absolute() {
+                rel.to_string()
+            } else {
+                format!("./{rel}")
+            }
+        })
+        .collect();
+    let resolve = |s: u32| origins.resolve(s).map(|(file, line)| (file + 1, line));
+    let text = folio_pdf::synctex::synctex_text(pages, &inputs, &resolve);
+    std::fs::write(
+        output.with_extension("synctex.gz"),
+        folio_pdf::synctex::gzip(text.as_bytes()),
+    )
 }
 
 /// `TEXINPUTS` for a fallback run in `dir`: `<root>:.:` plus any `TEXINPUTS` already
@@ -610,9 +648,12 @@ fn run(args: &Args) -> u8 {
     // document files: the project root (working directory), then the main file's
     // directory (SPEC §5.8 "Document files"); \input/\include are spliced in before parsing
     let base_dir = folio_doc::SearchDirs::for_main_file(&args.input);
+    // where each byte of the parsed text came from, for SyncTeX (SPEC §9.4)
+    let mut origins = folio_doc::OriginMap::default();
     let bytes = match std::str::from_utf8(&bytes) {
-        Ok(t) if t.contains("\\input") || t.contains("\\include") => {
-            let (t, missing) = folio_doc::inline_inputs(t, &base_dir);
+        Ok(t) => {
+            let (t, missing) =
+                folio_doc::inline_inputs_mapped(t, &args.input, &base_dir, &mut origins);
             for m in missing {
                 sink.emit(Diagnostic::new(
                     codes::DOC_INPUT,
@@ -653,6 +694,7 @@ fn run(args: &Args) -> u8 {
     for (mi, mode) in modes.iter().enumerate() {
         let mut s2 = pre.clone();
         let mut sm2 = SourceMap::new();
+        let mut stage = folio_doc::origin::Stage::default();
         let text = match std::str::from_utf8(&bytes) {
             Ok(t) => {
                 let k = kpse.clone();
@@ -660,7 +702,9 @@ fn run(args: &Args) -> u8 {
                     use folio_layout::FileResolver;
                     k.find(f, folio_layout::FileKind::Tex)
                 };
-                let (t, spliced) = folio_doc::packages::splice_packages(t, &base_dir, &find, *mode);
+                let (t, spliced) = folio_doc::packages::splice_packages_mapped(
+                    t, &base_dir, &find, *mode, &mut stage,
+                );
                 (t.into_bytes(), spliced)
             }
             Err(_) => (bytes.clone(), Vec::new()),
@@ -690,12 +734,13 @@ fn run(args: &Args) -> u8 {
             pre_note(&mut sink, &names);
             continue;
         }
-        attempt = Some((sm2, file, ex, s2));
+        attempt = Some((sm2, file, ex, s2, stage));
         break;
     }
-    let Some((sm2, file, ex, s2)) = attempt else {
+    let Some((sm2, file, ex, s2, stage)) = attempt else {
         return 2;
     };
+    origins.push_stage(stage);
     let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
     let sm = sm2;
     sink = s2;
@@ -761,7 +806,10 @@ fn run(args: &Args) -> u8 {
     }
     let doc = folio_doc::build(
         &ex.ast,
-        folio_doc::BuildOptions { today: today() },
+        folio_doc::BuildOptions {
+            today: today(),
+            sync: args.synctex,
+        },
         &mut sink,
     );
     // SPEC §7.1: the bibliography stage runs in process, and the document is built
@@ -772,6 +820,11 @@ fn run(args: &Args) -> u8 {
             let mut text = sm.file(file).text().to_string();
             let (a, b) = (bbl.span.0 as usize, bbl.span.1 as usize);
             if a <= b && b <= text.len() && text.is_char_boundary(a) && text.is_char_boundary(b) {
+                origins.push_stage(folio_doc::origin::Stage::replace(
+                    text.len(),
+                    a..b,
+                    bbl.text.len(),
+                ));
                 text.replace_range(a..b, &bbl.text);
             }
             let mut s3 = pre.clone();
@@ -796,7 +849,10 @@ fn run(args: &Args) -> u8 {
             );
             let doc3 = folio_doc::build(
                 &ex3.ast,
-                folio_doc::BuildOptions { today: today() },
+                folio_doc::BuildOptions {
+                    today: today(),
+                    sync: args.synctex,
+                },
                 &mut s3,
             );
             sink = s3;
@@ -821,10 +877,18 @@ fn run(args: &Args) -> u8 {
         font_map_cache: !args.hermetic,
         ..folio_pdf::PdfOptions::from_env()
     };
-    let pdf = folio_doc::write_pdf_with(&doc, &r, &kpse, pdf_opts);
+    let pdf = folio_doc::write_pdf_synced(&doc, &r, &kpse, pdf_opts);
     tm.lap("pdf");
     match pdf {
-        Ok(bytes) => {
+        Ok((bytes, sync)) => {
+            if args.synctex {
+                if let Err(e) = write_synctex(&output, &sync, &origins) {
+                    sink.emit(Diagnostic::new(
+                        codes::FILE_TOO_LARGE,
+                        format!("cannot write the SyncTeX file: {e}"),
+                    ));
+                }
+            }
             if let Err(e) = std::fs::write(&output, bytes) {
                 sink.emit(
                     Diagnostic::new(

@@ -17,6 +17,7 @@ mod fonts;
 mod images;
 mod md5;
 mod objects;
+pub mod synctex;
 
 pub use fonts::FontFiles;
 
@@ -294,7 +295,6 @@ fn pdf_date(epoch: i64) -> String {
 }
 
 /// Writes `pages` as a PDF file and returns its bytes.
-#[allow(clippy::similar_names, clippy::too_many_lines)]
 pub fn write_pdf(
     pages: &[PageBox],
     fonts: &FontStore,
@@ -302,6 +302,20 @@ pub fn write_pdf(
     files: &dyn FontFiles,
     opts: &PdfOptions,
 ) -> Result<Vec<u8>, PdfError> {
+    write_pdf_synced(pages, fonts, images, files, opts).map(|(pdf, _)| pdf)
+}
+
+/// [`write_pdf`], also returning the `SyncTeX` boxes of every page (SPEC §9.4).
+#[allow(clippy::similar_names, clippy::too_many_lines)]
+pub fn write_pdf_synced(
+    pages: &[PageBox],
+    fonts: &FontStore,
+    images: &ImageStore,
+    files: &dyn FontFiles,
+    opts: &PdfOptions,
+) -> Result<(Vec<u8>, Vec<synctex::SyncPage>), PdfError> {
+    let mut sync_pages = Vec::with_capacity(pages.len());
+    let mut sync_last = None;
     let mut objs = Objects::new(opts.compress_level.clamp(0, 9), opts.object_streams);
     let catalog = objs.alloc();
     let pages_obj = objs.alloc();
@@ -321,6 +335,7 @@ pub fn write_pdf(
         // the colour stack lives across pages (SPEC §6.6)
         colors.begin_page();
         w.colors = std::mem::take(&mut colors);
+        w.sync_last = sync_last;
         w.forms = images
             .infos
             .iter()
@@ -328,6 +343,12 @@ pub fn write_pdf(
             .collect();
         w.vlist(&page.content, i64::from(page.x.0), i64::from(page.y.0));
         colors = std::mem::take(&mut w.colors);
+        sync_last = w.sync_last;
+        sync_pages.push(synctex::SyncPage {
+            width: i64::from(page.width.0),
+            height: i64::from(page.height.0),
+            boxes: std::mem::take(&mut w.sync),
+        });
         let imgs: Vec<usize> = w
             .images
             .iter()
@@ -475,7 +496,7 @@ pub fn write_pdf(
     inf.push_str(" >>");
     objs.add(info, inf);
     let id = objs.digest();
-    Ok(objs.assemble(catalog, info, id))
+    Ok((objs.assemble(catalog, info, id), sync_pages))
 }
 
 /// One link annotation (SPEC §8): `#name` targets go to the named anchor (a

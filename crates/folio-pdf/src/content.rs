@@ -88,6 +88,12 @@ pub(crate) struct PageWriter<'a, 'f> {
     /// Named destinations on this page (`Whatsit::Dest`): name, h, v (sp from
     /// the top-left corner).
     pub dests: Vec<(String, i64, i64)>,
+    /// `SyncTeX` boxes of this page (SPEC §9.4).
+    pub sync: Vec<crate::synctex::SyncBox>,
+    /// The last `Whatsit::Source` seen; carried from page to page by the caller.
+    pub sync_last: Option<u32>,
+    /// For each hlist being written, its index in `sync` (if it has one).
+    sync_open: Vec<Option<usize>>,
 }
 
 impl<'a, 'f> PageWriter<'a, 'f> {
@@ -116,7 +122,42 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             colors: crate::color::ColorStack::default(),
             forms: Vec::new(),
             dests: Vec::new(),
+            sync: Vec::new(),
+            sync_last: None,
+            sync_open: Vec::new(),
         }
+    }
+
+    /// The `SyncTeX` box of an hlist that holds glyphs, tagged with its first source
+    /// point or, for the continuation lines of a paragraph, the last one before it.
+    fn sync_box(&mut self, b: &BoxNode, left: i64, base: i64) -> Option<usize> {
+        let mut first = None;
+        let mut text = false;
+        for n in &b.list {
+            match n {
+                Node::Glyph(_) | Node::Ligature(_) => text = true,
+                Node::Whatsit(w) => {
+                    if let Whatsit::Source(s) = **w {
+                        first.get_or_insert(s);
+                    }
+                }
+                _ => {}
+            }
+            if text && first.is_some() {
+                break;
+            }
+        }
+        let source = first.or(self.sync_last).filter(|_| text)?;
+        self.sync.push(crate::synctex::SyncBox {
+            h: left,
+            v: base,
+            width: i64::from(b.width.0),
+            height: i64::from(b.height.0),
+            depth: i64::from(b.depth.0),
+            source,
+            points: Vec::new(),
+        });
+        Some(self.sync.len() - 1)
     }
 
     pub fn finish(mut self) -> String {
@@ -337,9 +378,12 @@ impl<'a, 'f> PageWriter<'a, 'f> {
 
     /// `hlist_out`: the box's reference point is at (h, v).
     pub fn hlist(&mut self, b: &BoxNode, left: i64, base: i64) {
+        let open = self.sync_box(b, left, base);
+        self.sync_open.push(open);
         let mut cur_h = left;
         let mut glue = GlueCursor::new(b.glue_set);
         self.hitems(&b.list, b, &mut cur_h, base, &mut glue);
+        self.sync_open.pop();
     }
 
     fn hitems(
@@ -512,6 +556,14 @@ impl<'a, 'f> PageWriter<'a, 'f> {
                 self.colors.restore();
             }
             Whatsit::Color(op) => self.colors.apply(*op),
+            Whatsit::Source(s) => {
+                self.sync_last = Some(*s);
+                if let Some(Some(i)) = self.sync_open.last() {
+                    self.sync[*i]
+                        .points
+                        .push(crate::synctex::SyncPoint { h, v, source: *s });
+                }
+            }
         }
     }
 

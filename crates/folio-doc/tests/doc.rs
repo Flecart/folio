@@ -141,6 +141,49 @@ fn s9_pipeline_writes_a_pdf() {
     assert!(pdf.starts_with(b"%PDF"));
 }
 
+/// SPEC §9.4: `SyncTeX` points change nothing in the output, and every line of text gets a
+/// box tagged with the source byte of its first word.
+#[test]
+fn s9_4_synctex_points_leave_the_pdf_unchanged() {
+    let src = "\\documentclass{article}\\begin{document}\\section{Intro}\nFirst line of text\nsecond line with a \\emph{word}.\n\nNew paragraph\\footnote{note}.\\end{document}";
+    let pdf_and_sync = |sync: bool| {
+        let mut sm = SourceMap::new();
+        let f = sm.add_file("t.tex", src).unwrap();
+        let (ast, _) = folio_syntax::parse(&sm, f);
+        let mut sink = DiagSink::new();
+        let ex = folio_syntax::expand(&ast, &mut sink);
+        let opts = folio_doc::BuildOptions {
+            sync,
+            ..folio_doc::BuildOptions::default()
+        };
+        let doc = folio_doc::build(&ex.ast, opts, &mut sink);
+        let k = kpse();
+        let r = folio_doc::fixpoint(&doc, &ex.ast, &k, &folio_doc::LayoutOptions::default());
+        let pdf_opts = folio_pdf::PdfOptions {
+            creation_date: Some(0),
+            ..folio_pdf::PdfOptions::default()
+        };
+        folio_doc::write_pdf_synced(&doc, &r, &k, pdf_opts).unwrap()
+    };
+    let (off, sync_off) = pdf_and_sync(false);
+    let (on, sync_on) = pdf_and_sync(true);
+    assert_eq!(off, on, "the PDF must not depend on --synctex");
+    assert!(sync_off.iter().all(|p| p.boxes.is_empty()));
+    let boxes: Vec<_> = sync_on.iter().flat_map(|p| &p.boxes).collect();
+    let starts: Vec<u32> = boxes.iter().map(|b| b.source).collect();
+    let at = |w: &str| u32::try_from(src.find(w).unwrap()).unwrap();
+    // the heading, then the paragraph line by line (the first word of a paragraph that
+    // follows a heading has no preceding space and inherits the heading's point)
+    for w in ["Intro", "second", "New"] {
+        assert!(
+            boxes
+                .iter()
+                .any(|b| b.points.iter().any(|p| p.source == at(w))),
+            "no point for `{w}`: {starts:?}"
+        );
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 48, .. ProptestConfig::default() })]
     /// SPEC §1, ENGINEERING: random small documents never panic the pipeline.

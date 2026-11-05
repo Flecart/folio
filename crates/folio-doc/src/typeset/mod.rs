@@ -233,6 +233,8 @@ pub struct Engine<'a> {
     langs: BTreeMap<String, u8>,
     pub(crate) images: folio_pdf::ImageStore,
     image_cache: BTreeMap<String, Option<(folio_layout::ImageId, Scaled, Scaled)>>,
+    /// A `SyncTeX` point (`Node::Sync`) waiting for the text it precedes (SPEC §9.4).
+    pub(crate) sync_pending: Option<u32>,
     pub(crate) diags: Vec<Diagnostic>,
     warned: std::collections::BTreeSet<String>,
     stack: Vec<State>,
@@ -347,6 +349,7 @@ impl<'a> Engine<'a> {
             langs: BTreeMap::new(),
             images: folio_pdf::ImageStore::new(),
             image_cache: BTreeMap::new(),
+            sync_pending: None,
             diags: Vec::new(),
             warned: std::collections::BTreeSet::new(),
             stack: vec![State {

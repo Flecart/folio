@@ -345,6 +345,10 @@ impl Engine<'_> {
 
     /// Text in the current font (encoding, ligatures, accents).
     pub(crate) fn text(&mut self, s: &str) {
+        if let Some(off) = self.sync_pending.take().filter(|_| !s.is_empty()) {
+            // in the paragraph the text starts, right before its first glyph
+            self.push_node(LNode::Whatsit(Box::new(folio_layout::Whatsit::Source(off))));
+        }
         let font = self.font();
         let enc = self.enc;
         for ch in s.chars() {

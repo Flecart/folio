@@ -712,6 +712,9 @@ pub enum Node {
     Url(String),
     /// `\hypertarget` / anchors: a named destination.
     Anchor(String),
+    /// A `SyncTeX` point (SPEC §9.4): the following text starts at this byte of the
+    /// parsed source. Only with `BuildOptions::sync`; it produces no output.
+    Sync(u32),
     /// A colour declaration (xcolor/colortbl, SPEC §5.9).
     Color(ColorDecl),
     /// An image (`\includegraphics`).

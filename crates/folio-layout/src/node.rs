@@ -21,6 +21,7 @@
 //! | `Whatsit::Marker` | document layer (an opaque [`MarkerId`] into its own table: page style, numbering, float and wrap instructions, leaders) | the creating document layer only (page builder, post-passes); ignored by layout and output |
 //! | `Whatsit::Save`/`SetMatrix`/`Restore` | document layer (graphicx, adjustbox) | PDF `q`/`cm`/`Q` |
 //! | `Whatsit::Color` | document layer (xcolor, colortbl, hyperref `colorlinks`) | PDF colour stack (SPEC §6.6) |
+//! | `Whatsit::Source` | document layer (`--synctex`: before words, a byte of the parsed source) | `SyncTeX` records of the PDF writer (SPEC §9.4); ignored by layout |
 //!
 //! Pairing invariants (the document layer guarantees them; the PDF writer
 //! tolerates violations without panicking):
@@ -335,6 +336,10 @@ pub enum Whatsit {
     },
     /// pdfTeX's `\pdfrestore` (PDF `Q`).
     Restore,
+    /// A `SyncTeX` point (SPEC §9.4): the material that follows comes from this byte of
+    /// the parsed source. Zero-width and ignored by layout; the PDF writer records its
+    /// position and that of the enclosing line.
+    Source(u32),
     /// An operation on the colour stack (SPEC §6.6), like pdfTeX's
     /// `\pdfcolorstack 0 push/pop/set`.
     Color(ColorOp),

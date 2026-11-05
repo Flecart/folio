@@ -95,6 +95,7 @@ fn run(path: &Path) -> (String, Option<String>) {
     }
     let opts = || folio_doc::BuildOptions {
         today: (2026, 1, 2),
+        ..folio_doc::BuildOptions::default()
     };
     let mut doc = folio_doc::build(&ex.ast, opts(), &mut sink);
     let mut ex = ex;

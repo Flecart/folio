@@ -117,6 +117,7 @@ impl Engine<'_> {
             }
             Node::Url(u) => self.url(u),
             Node::Anchor(a) => self.anchor(a),
+            Node::Sync(off) => self.sync_pending = Some(*off),
             Node::Label(k) => self.anchor(&format!("L:{k}")),
             Node::Image { path, opts } => self.image_node(path, opts),
             Node::HSpace { len, .. } => {

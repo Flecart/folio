@@ -234,6 +234,7 @@ fn every_whatsit() -> Vec<Whatsit> {
         Whatsit::Color(ColorOp::Set(Color::Gray(0))),
         Whatsit::Color(ColorOp::Pop),
         Whatsit::Marker(MarkerId(7)),
+        Whatsit::Source(42),
     ];
     for w in &all {
         match w {
@@ -245,7 +246,8 @@ fn every_whatsit() -> Vec<Whatsit> {
             | Whatsit::SetMatrix { .. }
             | Whatsit::Restore
             | Whatsit::Color(_)
-            | Whatsit::Marker(_) => {}
+            | Whatsit::Marker(_)
+            | Whatsit::Source(_) => {}
         }
     }
     all
@@ -264,7 +266,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
     let Some((kpse, fonts, rm)) = setup() else {
         return;
     };
-    assert_eq!(every_whatsit().len(), 11);
+    assert_eq!(every_whatsit().len(), 12);
     let par = ParParams::default();
     let mut v = VListBuilder::new();
     let red = Color::Rgb(65_536, 0, 0);

@@ -1140,6 +1140,28 @@ scope by §0) also takes the fallback. `auto` is the CLI's default (`--fallback=
 `FOLIO_FALLBACK=never` disables it); the fallback reruns slimtex while its log asks for a
 rerun (at most 4 runs) and writes the PDF where folio would have.
 
+**§9.4 SyncTeX.** With `--synctex` (pdflatex's `-synctex=1` is accepted too) the CLI also
+writes `<output stem>.synctex.gz` next to the PDF, in the format pdfTeX writes, so editors
+and viewers (the `synctex` tool) map PDF positions to source lines and back. It never
+changes the PDF: the output is byte-identical with and without it.
+- *Origins.* Each rewrite of the source before parsing (§5.8 `\input` splicing, the package
+  splice, the §7.1 `.bbl`) records which runs of its output are verbatim copies of its
+  input; the chain maps a byte of the parsed text to a document file and line. Package
+  text and the rewritten `\usepackage`s map to nothing; the `.bbl` text maps to its
+  `\bibliography` command. Input files are named as opened, relative paths with `./`.
+- *Points.* The builder records a sync point (tree `Sync`, layout `Whatsit::Source`) before
+  each word that follows a space, a paragraph break or a heading, and at the start of
+  each heading title: the byte of the word, or of the outermost macro call that produced
+  it. Points are never inserted elsewhere (a stage may inspect a node's neighbours or a
+  list's shape). They are zero-width, ignored by line breaking, hyphenation, protrusion
+  and packing, and only present with `--synctex`.
+- *Records.* Every placed hlist that holds glyphs is an hbox record `(` with its reference
+  point, width, height and depth (sp, from the page's top-left corner), tagged with the
+  first point in it, else the last point before it (continuation lines); each point in it
+  is a `g` record. Each page is a `{n` … `}n` section holding one page-sized vbox `[`.
+  Boxes whose source maps to nothing are left out.
+- The §9.3 fallback writes no SyncTeX file.
+
 ---
 
 ## §10 Diagnostics

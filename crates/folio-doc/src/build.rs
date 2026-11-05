@@ -30,12 +30,16 @@ mod color;
 pub struct BuildOptions {
     /// The date `\today` prints, as (year, month, day).
     pub today: (i32, u32, u32),
+    /// Record `SyncTeX` points ([`Node::Sync`], SPEC §9.4) before words that follow a
+    /// space or start a paragraph.
+    pub sync: bool,
 }
 
 impl Default for BuildOptions {
     fn default() -> Self {
         BuildOptions {
             today: (1970, 1, 1),
+            sync: false,
         }
     }
 }
@@ -722,6 +726,23 @@ impl Builder<'_> {
             }
             NodeKind::Text(t) => {
                 let t = ast.str(*t).to_string();
+                // a word after a space, a paragraph break or a heading. Not right after
+                // other nodes: stages look at a node's successor (italic correction after
+                // `\\emph{..}` checks for `.`), nor at the start of a list, whose shape
+                // they match on (`[Node::Text(..)]`)
+                if self.opts.sync
+                    && matches!(
+                        out.last(),
+                        Some(Node::Space | Node::ParBreak | Node::Heading { .. })
+                    )
+                {
+                    let off = self.sync_offset(id);
+                    if let Some(Node::Sync(prev)) = out.last_mut() {
+                        *prev = off;
+                    } else {
+                        out.push(Node::Sync(off));
+                    }
+                }
                 self.push_text(out, &t);
             }
             NodeKind::Space => out.push(Node::Space),
@@ -2152,6 +2173,18 @@ impl Builder<'_> {
         let mark = short
             .as_ref()
             .map_or_else(|| plain.clone(), |s| crate::tree::plain_text(s));
+        let mut title = title;
+        if self.opts.sync {
+            // the title as a whole starts at its first node (the TOC entry has none)
+            if let Some(&first) = c
+                .args
+                .get(2)
+                .and_then(|a| a.nodes())
+                .and_then(|n| n.first())
+            {
+                title.insert(0, Node::Sync(self.sync_offset(first)));
+            }
+        }
         out.push(Node::Heading {
             level,
             number,
@@ -2160,6 +2193,12 @@ impl Builder<'_> {
             anchor,
             appendix: self.appendix,
         });
+    }
+
+    /// The source byte of a node for `SyncTeX`: the call site of macro-generated material.
+    fn sync_offset(&self, id: NodeId) -> u32 {
+        let n = self.ast.node(id);
+        n.origin.unwrap_or(n.span).start
     }
 
     fn caption(&mut self, c: &Command, out: &mut Vec<Node>) {
