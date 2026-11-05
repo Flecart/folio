@@ -4,8 +4,20 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Folio layout IR (boxes and glue), TFM fonts, Knuth-Plass line breaking, Liang hyphenation and the page builder (SPEC §6)"
 
 [lints]
 workspace = true
 
 [dependencies]
+slimtex-kpse.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true
+criterion = { version = "0.5", default-features = false }
+folio-pdf.workspace = true
+
+[[bench]]
+name = "linebreak"
+harness = false

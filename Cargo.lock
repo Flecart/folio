@@ -243,11 +243,18 @@ dependencies = [
  "proptest",
  "slimtex-fonts",
  "slimtex-images",
+ "slimtex-kpse",
 ]
 
 [[package]]
 name = "folio-syntax"
 version = "0.1.0"
+dependencies = [
+ "criterion",
+ "folio-diag",
+ "insta",
+ "proptest",
+]
 
 [[package]]
 name = "getrandom"

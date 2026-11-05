@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4853132990a4b4e5c63e709d57034fd1202ea183cb9e7007f7da59c674f3fcc0 # shrinks to glues = [Glue { width: 0.0pt, stretch: 0.0pt, shrink: 3.24646pt, stretch_order: Normal, shrink_order: Normal }, Glue { width: 0.0pt, stretch: 0.0pt, shrink: 2.2349pt, stretch_order: Normal, shrink_order: Normal }, Glue { width: 0.0pt, stretch: 0.0pt, shrink: 0.92198pt, stretch_order: Normal, shrink_order: Normal }], extra = -419650

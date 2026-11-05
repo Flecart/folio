@@ -1,0 +1,8 @@
+---
+source: crates/folio-layout/tests/layout.rs
+expression: "lines.join(\"\\n\")"
+---
+difficult
+dif-
+fi-
+cult

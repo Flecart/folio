@@ -207,28 +207,98 @@ The parts of TeX that are well designed are kept as specified algorithms.
 
 **§6.1 Boxes and glue.** Same model as TeX: hbox/vbox, glue with stretch/shrink orders,
 kerns, penalties, rules. Arithmetic is in **fixed-point scaled points (1/65536 pt)**, so
-results are deterministic across platforms.
+results are deterministic across platforms. Normative details:
+- Dimensions are converted from units with TeX's rules (TeX: The Program §102, §458);
+  `xn_over_d`, `badness` and `print_scaled` are TeX's integer functions.
+- `hpack`/`vpack` compute natural size, stretch and shrink per order and set the glue as
+  in TeX §649–§667 and §668–§678, including the `\maxdepth` limit of vboxes and the
+  reports: underfull/loose (badness > `\hbadness`), tight, and overfull (excess > `\hfuzz`,
+  or any excess if `\hbadness` < 100). Packing never fails; reports are values.
+- The glue ratio is an **exact rational** (excess / total stretch or shrink), not TeX's
+  floating-point `glue_set` (D-008). A glue item's set width is rounded half away from
+  zero; output positions use cumulative totals, so the glue of a box adds up to exactly
+  the excess.
+- A discretionary owns its replacement text (TeX keeps it in the main list after the
+  node); unbroken, it contributes the replacement's width.
+- Text becomes glyphs through the font's lig/kern program with left and right boundary
+  characters (TeX's `reconstitute`, §905–§911), one run per font. After a ligature or
+  character whose last input character is the font's `\hyphenchar`, an empty
+  discretionary is appended (paragraphs only). Interword glue follows §1041–§1044:
+  `\spaceskip`/`\xspaceskip` or the font glue, with the space factor scaling stretch by
+  `sf/1000` and shrink by `1000/sf`, plus the extra space when `sf ≥ 2000`. Space factor
+  codes are LaTeX's: 999 for capitals, 3000 `.?!`, 2000 `:`, 1500 `;`, 1250 `,`, 0 for
+  `)'` and `]`; `\frenchspacing` sets the punctuation to 1000.
 
 **§6.2 Line breaking.** Knuth–Plass total-fit, with TeX's badness, demerits, `\tolerance`,
 `\pretolerance`, `\emergencystretch`, looseness, and Liang hyphenation using the TeX
-pattern files (hyph-*.tex) for the active babel language. microtype-style protrusion and
-expansion are a phase-2 feature (§9.1).
+pattern files for the active babel language. microtype-style protrusion and
+expansion are a phase-2 feature (§9.1). Normative details:
+- The algorithm is TeX §813–§890: up to three passes (pretolerance without
+  hyphenation; tolerance with hyphenation; then `\emergencystretch` added to the
+  background stretch), legal breakpoints at glue after a non-discardable, at explicit
+  kerns and math-off followed by glue, at penalties < 10000 and at discretionaries
+  (`\hyphenpenalty`, or `\exhyphenpenalty` when the pre-break text is empty);
+  fitness classes very loose/loose/decent/tight with `\adjdemerits`;
+  `\doublehyphendemerits`, `\finalhyphendemerits`, `\linepenalty`; the final-pass
+  rule that keeps the last active node (overfull lines rather than no breaks);
+  `\looseness`; `\parshape`, `\hangindent`/`\hangafter`, `\leftskip`/`\rightskip`;
+  `\parfillskip` after a forbidden break, replacing a final glue.
+- Ties between equal total demerits are resolved as in TeX (later candidates in the
+  active list win when recording a break; the first minimal node wins at the end). An
+  implementation MAY use prefix sums instead of TeX's delta nodes; results are identical.
+- Infinite shrinkability in a paragraph is made finite (and reported).
+- Hyphenation (§891–§918) applies to words that follow a glue node: letters by
+  `\lccode`, same font, at most 63 letters, at least `\lefthyphenmin`+`\righthyphenmin`
+  letters, uppercase-initial words only with `\uchyph > 0`, nothing after the word but
+  characters, ligatures, implicit kerns, glue, penalties, inserts, marks or whatsits.
+  Exceptions (`\hyphenation`) override patterns; the minima apply to both. Hyphenated
+  words are rebuilt with TeX's reconstitution, so ligatures and kerns are correct in the
+  pre-break, post-break and replacement texts (e.g. `dif-fi-cult`).
+- Patterns and exceptions are read from the `\patterns{}`/`\hyphenation{}` groups of
+  the TeX files. For `english` (language 0) the file is Knuth's `hyphen.tex`, which is
+  what pdflatex's `language.dat` loads; other languages use `hyph-<lang>.tex`.
+- After breaking, lines are justified with `hpack` to their width and shifted by their
+  indent; inserts and marks in a line migrate to the vertical list after it. Between
+  lines go `\interlinepenalty` + `\clubpenalty` (after the first) + `\widowpenalty`
+  (before the last) + `\brokenpenalty` (after a hyphenated line), and interline glue
+  per TeX §679 (`\baselineskip`, or `\lineskip` below `\lineskiplimit`).
+- Validation (ADR-0001): on the P2 demo corpus (198 paragraphs, `article` 10pt, cmr10,
+  hsize 345/200/150/100pt) the breaks are identical to pdflatex's in 100% of paragraphs.
 
 **§6.3 Page building.** Specified *independently* of TeX's output routine:
 1. Main-column material is broken with TeX's page-cost formula
-   (badness + penalty + insert costs).
+   (badness + penalty + insert costs), TeX §980–§1028: material is discarded at the
+   top of a page until the first box, `\topskip` glue is inserted before it,
+   `\maxdepth` limits the page depth, breakpoints are penalties < 10000, glue after a
+   non-discardable and kerns followed by glue; cost `b + p + insert_penalties` for
+   `b < 10000`, 100000 for `b = 10000`, `p` for forced breaks, and the best (least, later
+   wins ties) break is taken when the cost becomes infinite or a break is forced. The
+   break penalty becomes `\outputpenalty` and is replaced by 10000. There is no
+   `\output` routine: the page box, its insertion boxes and its marks are returned to
+   the document layer, which composes the page as LaTeX's `\@makecol` and
+   `\@outputpage` do (text block of `\textheight`, footnotes after `\skip\footins`
+   and `\footnoterule`, `\raggedbottom` by `\vskip 0pt plus .0001fil`, head box of
+   `\headheight`, foot at `\footskip`). The end of the document is
+   `\vfil\penalty-10000`.
 2. Floats use LaTeX's placement rules, made explicit and deterministic:
    the `htbp!H` specifiers, `\topfraction`, `\bottomfraction`, `\textfraction`,
    `\floatpagefraction`, the counters `topnumber`, `bottomnumber` and `totalnumber`, and
-   float order preserved per kind. The algorithm is spelled out in `spec/floats.md` (TODO);
-   until then the behaviour is whatever the reference implementation does, plus tests.
-3. Footnotes are inserts with `\skip\footins` and the rule, split across pages as TeX does.
+   float order preserved per kind. The algorithm is spelled out in `spec/floats.md`
+   (draft); until it is implemented (P3) the behaviour is whatever the reference
+   implementation does, plus tests. The page builder exposes `\pagegoal`, `\pagetotal`
+   and a way to reserve space on the current page for the float placer.
+3. Footnotes are inserts with `\skip\footins`, `\count\footins` = 1000 and
+   `\dimen\footins` = 8in, placed and split across pages as TeX does (§1008–§1010 with
+   `vert_break`, §1018–§1021 with `\splittopskip` via `prune_page_top`). Held-over
+   insertions go back to the front of the contribution list (LaTeX's `\@reinserts`).
 4. Marks give running heads (fancyhdr semantics: first, last and top marks per page).
 5. Two-column mode and `multicols` balancing.
 
 **§6.4 Fonts.** Phase 1 uses TFM metrics with Type 1 embedding (CM, Latin Modern,
 cm-super, the standard 35 via the PSNFSS map entries). The existing kpse and fonts crates
-do this. Phase 2 adds OpenType via `fontspec`.
+do this. Phase 2 adds OpenType via `fontspec`. TFM files are validated with the checks of
+TeX's `read_font_info` (§560–§575) and scaled with TeX's `store_scaled` arithmetic; a
+malformed TFM is an error, never a crash. Fonts are found with kpathsea rules.
 
 **§6.5 Math layout** follows TeX's Appendix G rules (TeXbook ch. 17–18 and App. G), using
 the font parameters (`\fontdimen` of the symbol and extension fonts). This is a
@@ -256,7 +326,25 @@ family). biblatex uses the `.bbl` biber produces, if present (phase 2: native).
 PDF 1.5+ with object streams, compressed. It includes fonts (subset), images
 (PNG/JPEG/PDF via the images crate), links and bookmarks (hyperref), document info, and
 PDF/A later. Output is deterministic: `SOURCE_DATE_EPOCH` is honoured, and there are no
-timestamps unless requested.
+timestamps unless requested. Normative details:
+- Structure: header `%PDF-1.5`, indirect objects, non-stream objects packed into object
+  streams of at most 100 objects, a cross-reference stream (`/W [1 4 2]`), Flate
+  compression with the zlib-identical deflate of `slimtex-images` (level 9 by default;
+  level 0 disables compression and object streams).
+- `/ID` is the MD5 of the objects' content, so identical input gives identical bytes.
+  `/CreationDate`/`/ModDate` are written only when a date is given; `SOURCE_DATE_EPOCH`
+  (seconds, UTC) supplies it. The writer itself reads no environment.
+- Pages are traversed as TeX's `hlist_out`/`vlist_out` (§619–§640); glue is positioned by
+  cumulative totals. Text is written with `Tm` per line and `TJ` arrays whose numbers are
+  the difference, in 1/1000 em with one decimal, between TeX's position and the PDF pen
+  (computed from the `/Widths` values actually written), so no drift accumulates.
+  Coordinates are in bp with at most 4 decimals.
+- Fonts are embedded by `slimtex-fonts` exactly as pdfTeX does (map file `pdftex.map`,
+  Type 1 subsets with subset tags, `/Widths`, font descriptors, and `ToUnicode` maps from
+  `glyphtounicode.tex`). Fonts without a map entry (bitmap/PK fonts) are an error in P2.
+- Images are referenced by `Image` nodes and written as XObjects by `slimtex-images`.
+- Links (`LinkStart`/`LinkEnd` whatsits → URI annotations) and bookmarks (outline
+  entries with page destinations) are minimal stubs until P5.
 
 ---
 

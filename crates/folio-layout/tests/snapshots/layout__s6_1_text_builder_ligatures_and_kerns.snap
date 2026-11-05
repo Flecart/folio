@@ -1,0 +1,23 @@
+---
+source: crates/folio-layout/tests/layout.rs
+expression: "dump_list(&list, &e.fonts)"
+---
+\cmr10 \ (ligature ``)
+\cmr10 A
+\kern-1.11113
+\cmr10 V
+\kern-0.83334
+\cmr10 o
+\cmr10 i
+\cmr10 d
+\glue 3.33333 plus 1.66666pt minus 1.11111pt
+\cmr10 o
+\cmr10 ^^N (ligature ffi)
+\cmr10 c
+\cmr10 e
+\glue 3.33333 plus 1.66666pt minus 1.11111pt
+\cmr10 ^^M (ligature fl)
+\cmr10 u
+\cmr10 ^^K (ligature ff)
+\cmr10 .
+\cmr10 " (ligature '')

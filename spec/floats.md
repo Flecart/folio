@@ -1,0 +1,231 @@
+# Float placement — draft specification (SPEC §6.3 item 2)
+
+Status: **draft** (P2), to be implemented in P3. It is derived from the LaTeX kernel
+(`latex.ltx` 2023: `\@xfloat`, `\end@float`, `\@specialoutput`, `\@addtocurcol`,
+`\@addtotoporbot`, `\@addtobot`, `\@flcheckspace`, `\@startcolumn`, `\@addtonextcol`,
+`\@tryfcolumn`, `\@makefcolumn`, `\@doclearpage`, `\@makecol`, `\@cflt`, `\@cflb`) and
+restates its behaviour as explicit, deterministic steps over explicit state. Where LaTeX's
+behaviour depends on how the output routine happened to be triggered, the rule below
+names the observable condition instead. Two-column floats (`figure*`) are §F.9.
+
+## F.1 Parameters
+
+| Name | LaTeX | article default |
+|---|---|---|
+| `topnumber` | `\c@topnumber` | 2 |
+| `bottomnumber` | `\c@bottomnumber` | 1 |
+| `totalnumber` | `\c@totalnumber` | 3 |
+| `topfraction` | `\topfraction` | 0.7 |
+| `bottomfraction` | `\bottomfraction` | 0.3 |
+| `textfraction` | `\textfraction` | 0.2 |
+| `floatpagefraction` | `\floatpagefraction` | 0.5 |
+| `floatsep` | `\floatsep` | 12pt plus 2pt minus 2pt |
+| `textfloatsep` | `\textfloatsep` | 20pt plus 2pt minus 4pt |
+| `intextsep` | `\intextsep` | 12pt plus 2pt minus 2pt |
+| `fptop`, `fpsep`, `fpbot` | `\@fptop`, `\@fpsep`, `\@fpbot` | 0pt plus 1fil, 8pt plus 2fil, 0pt plus 1fil |
+| `colht` | `\@colht` | `\textheight` |
+
+Fractions are applied to `colht` with TeX's dimension arithmetic (`0.7\@colht`).
+
+## F.2 Floats
+
+A float `F` has: a **kind** `k` (figure, table, ...; each kind has a distinct number),
+a box with height `ht(F)` (the box is clipped to `\textheight` with a warning if taller,
+`\@largefloatcheck`), and a **placement set** parsed from its specifier, default
+`fps@k` (`tbp` for article figures and tables):
+
+- `h`, `t`, `b`, `p` set the corresponding flags; any other letter is an error and
+  sets `p`;
+- `!` sets `bang` (TeX: clears bit 16);
+- an empty specifier or `!` alone gets the default letters added (with a warning).
+
+Derived: `only_p = (flags = {p})`. Order of letters is irrelevant.
+
+`H` (from the `float` package) is not a float: the box is placed in the text like a
+`minipage` and never enters this algorithm.
+
+## F.3 State
+
+All state is explicit and owned by the page builder:
+
+```
+colroom      : Dimen          -- room left for text in the current column
+toproom, botroom : Dimen      -- remaining room for top / bottom floats
+topnum, botnum, colnum : Int  -- remaining float counts
+textfloatsheight : Dimen      -- total height of `h` floats placed on this page
+toplist, midlist, botlist : [Float]   -- floats placed on the current page
+deferlist    : [Float]        -- floats waiting, in order of appearance
+```
+
+`placement_reset()` (`\@floatplacement`, run at the start of every column/page):
+
+```
+topnum  := topnumber;    toproom := topfraction × colht
+botnum  := bottomnumber; botroom := bottomfraction × colht
+colnum  := totalnumber;  fpmin   := floatpagefraction × colht
+textfloatsheight := 0
+```
+
+`blocked(F, L)` (`\@bitor`): true iff list `L` contains a float of the same kind as `F`.
+This rule preserves order within a kind: a float never overtakes an earlier float of its
+kind.
+
+`relax(F)` (`\@flsetnum`/`\@flsettextmin`): if `F.bang` then any counter that is 0 is
+treated as 1 for `F`, and `textmin = 0`; otherwise `textmin = textfraction × colht`.
+
+## F.4 A float in the text (`\end@float` → `\@addtocurcol`)
+
+When the end of a float environment is reached in vertical or horizontal mode, the
+float is appended to the *pending* list, and the page builder is run with the current
+page as it stands (TeX forces this with `\penalty-10004`). Let `pageht` be the height
+plus depth of the material on the current page so far, plus the height, depth and
+`\skip\footins` of any footnotes on it. Then `add_to_current(F)`:
+
+```
+if only_p(F): defer(F); return
+textmin := relax(F).textmin + textfloatsheight
+reqroom := max(pageht, textmin) + ht(F)
+if colroom <= reqroom or colnum' = 0 or blocked(F, deferlist): defer(F); return
+                                                  -- colnum' = relax(F) applied
+if blocked(F, botlist):  try_bottom(F) else:
+  if F.h:
+     reqroom' := reqroom + intextsep
+     if colroom > reqroom':
+        place_here(F); return
+  try_top_or_bottom(F)
+if not placed: defer(F)
+```
+
+`defer(F)` appends `F` to `deferlist`. If `F` has `h` but not `t` it gets `t` added
+(`\@resethfps`: "`h` float specifier changed to `ht`", with warning).
+
+`place_here(F)` (an `h` float): `colnum -= 1`; `textfloatsheight += ht(F) + 2×intextsep`;
+`F` joins `midlist`; in the vertical list, at the float's position, insert:
+`\addpenalty\interlinepenalty` (or `\nobreak` if a heading precedes), `\vskip\intextsep`,
+the box, `\penalty\interlinepenalty`, `\vskip\intextsep` (minus `\parskip` if the float
+ended in vertical mode).
+
+`try_top_or_bottom(F)` (`\@addtotoporbot`):
+
+```
+if F.t and topnum' > 0:
+   if check_space(F, toproom, toplist) and not blocked(F, midlist ++ botlist):
+      update(topnum, toproom, toplist, F); return placed
+try_bottom(F)
+```
+
+`try_bottom(F)` (`\@addtobot`):
+
+```
+if F.b and botnum' > 0 and check_space(F, botroom, botlist):
+   maxdepth := 0         -- the last text line may not hang into the bottom floats
+   update(botnum, botroom, botlist, F); return placed
+```
+
+`check_space(F, room, list)` (`\@flcheckspace`), with `reqroom` from above:
+
+```
+reqroom += (list empty ? textfloatsep : floatsep)
+return colroom > reqroom and (room > ht(F) or F.bang)
+```
+
+`update(num, room, list, F)` (`\@flupdates`):
+
+```
+sep := (list empty ? textfloatsep : floatsep)     -- natural widths
+num -= 1; colnum -= 1
+room -= ht(F) + sep; colroom -= ht(F) + sep
+list := list ++ [F]
+```
+
+After a top or bottom placement the page builder continues with `\vsize = colroom`
+(the text goal of the current page shrinks; see the `reserve` hook of the page builder).
+If `colroom < 1.5\baselineskip` and `colroom < \textheight`, the page holds only floats:
+warning "Text page contains only floats" and the column is emptied (§F.7).
+
+## F.5 Starting a column (`\@startcolumn`)
+
+At the start of every page (after the previous one has been output):
+
+```
+colroom := colht; placement_reset()
+if try_float_page(deferlist): output it, repeat §F.5
+else:
+   pending := deferlist; deferlist := []
+   for F in pending (in order): add_to_next(F)
+```
+
+`add_to_next(F)` (`\@addtonextcol`) is `add_to_current` with three differences:
+`reqroom := ht(F) + textmin` (no text on the page yet), `h` placement is not tried, and
+`blocked(F, deferlist)` refers to the floats re-deferred so far in this loop.
+
+## F.6 Float pages (`\@tryfcolumn`)
+
+`try_float_page(L)` tries to build a page of floats only, from the deferred list `L`:
+
+```
+failed := []
+for each F in L, in order:
+   if not F.p or blocked(F, failed) or ht(F) > colht: failed += [F]; continue
+   page := [F]; h := ht(F); fail := []
+   for each G after F in L:
+      if not G.p or blocked(G, failed ++ fail) or h + fpsep + ht(G) > colht:
+           fail += [G]
+      else page += [G]; h := h + fpsep + ht(G)
+   if h > fpmin:                         -- strictly greater
+       L := failed ++ fail (in their original order); return page
+   failed += [F]
+return none
+```
+
+The float page box is `\vbox to colht {fptop, F1, fpsep, F2, ..., Fn, fpbot}` (each `fpsep`
+between floats; `fptop - fpsep` before the first one as LaTeX writes it).
+
+`make_float_page(L)` (`\@makefcolumn`) is the same with `fpmin = -∞` and the `p` test
+disabled: any deferred float may go on the page.
+
+## F.7 Clearing (`\clearpage`, `\@doclearpage`, end of document)
+
+```
+if footnotes pending: output the current page (with \vfil), then clear again
+else:
+   deferlist := toplist ++ botlist ++ deferlist; toplist := botlist := []
+   colroom := colht
+   while L := make_float_page(deferlist) produces a page: output it
+   if deferlist nonempty: clear again
+```
+
+So at a `\clearpage` every deferred float is output, on float pages, in order.
+
+## F.8 Composing the page (`\@makecol`, `\@cflt`, `\@cflb`)
+
+The text column (with footnotes, §6.3 item 3) becomes:
+
+```
+top floats:    F1 floatsep F2 ... Fk  (−floatsep) \topfigrule textfloatsep
+text column
+bottom floats: textfloatsep \botfigrule F1 floatsep ... Fm (−floatsep)
+```
+
+in a `\vbox to colht` with `\@texttop`/`\@textbottom` (§6.3 item 1); `midlist` floats
+are already in the text. Placed floats leave the state; their numbers were assigned when
+the float environment was read (§5.4), so numbering never depends on placement.
+
+## F.9 Two-column floats (`figure*`, `table*`)
+
+They use only `t` and `p` (`\@dbltopnum` = `dbltopnumber`, `\dbltopfraction`,
+`\dblfloatpagefraction`, `\dblfloatsep`, `\dbltextfloatsep`) and are placed at the top
+of the *next* page at the earliest; the algorithm is §F.5/§F.6 with these parameters,
+applied when a page (both columns) starts.
+
+## F.10 Determinism notes (choices made explicit)
+
+1. LaTeX evaluates `pageht` inside an output routine triggered by `\penalty-10004`.
+   Folio defines it as the page total plus depth at the float's position in the
+   contribution list, which is the same value without the output-routine round trip.
+2. Comparisons are strict exactly where LaTeX's `\ifdim` tests are (`colroom > reqroom`,
+   `room > ht(F)`, `h > fpmin`).
+3. Dimensions are the boxes' natural heights; glue in separators counts with its natural
+   width (`\@flupdates` uses `\advance` on skips, which drops stretch and shrink).
+4. "Float(s) lost" (a float in a box or a pending list at the end) is an error with the
+   float's source span (§10), never a silent drop.

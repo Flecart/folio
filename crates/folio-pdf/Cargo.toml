@@ -4,8 +4,22 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Folio PDF writer: object streams, xref streams, Type 1 font embedding, content streams (SPEC §8)"
 
 [lints]
 workspace = true
 
 [dependencies]
+folio-layout.workspace = true
+slimtex-fonts.workspace = true
+slimtex-images.workspace = true
+slimtex-kpse.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true
+criterion = { version = "0.5", default-features = false }
+
+[[bench]]
+name = "pdfwrite"
+harness = false
