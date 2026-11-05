@@ -40,12 +40,12 @@ fn all(doc: &folio_doc::Document) -> Vec<&Node> {
 fn s5_8_newtcolorbox_substitutes_parameters_into_options() {
     let (doc, sink) = build(
         r"\documentclass{article}\usepackage{tcolorbox}
-\newtcolorbox{storybox}[2][]{
+\newtcolorbox{notebox}[2][]{
   colback=gray!5!white, % comment
   colframe=black!75!white,
   fonttitle=\bfseries, title={#2}, arc=3mm, boxrule=0.5mm, #1}
 \begin{document}
-\begin{storybox}[left=1mm]{War (1094)}Body.\end{storybox}
+\begin{notebox}[left=1mm]{Example (42)}Body.\end{notebox}
 \begin{tcolorbox}[colback=white,title=\textbf{T},bogus key=1]x\end{tcolorbox}
 \end{document}",
     );
@@ -64,7 +64,7 @@ fn s5_8_newtcolorbox_substitutes_parameters_into_options() {
     assert_eq!(b.boxrule.0, "0.5mm");
     assert_eq!(b.pad[0].0, "1mm"); // from #1
     let title = folio_doc::tree::plain_text(b.title.as_ref().unwrap());
-    assert_eq!(title, "War (1094)");
+    assert_eq!(title, "Example (42)");
     assert_eq!(boxes[1].colback, "white");
     // unknown keys warn once
     assert!(sink
