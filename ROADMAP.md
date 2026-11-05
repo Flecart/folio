@@ -77,6 +77,7 @@ Gaps, by priority:
   without Rust?
 
 ## Decisions log
+- 2026-11-05: **Distribution without TeX Live** (user: "tex live is bloated"). folio ships as a .deb or tarball with its own curated, licence-checked data tree: fonts, .fd/.bst/.sty and patterns. It is chosen by tracing what folio actually opens. An installed TeX Live is used only as an optional fallback for the long tail. The slimtex fallback engine is unavailable in the bundle. Design: ADR-0010; build: `cargo xtask dist`.
 - 2026-11-05: proptest is pinned to 1.7.0 to keep MSRV 1.86.
 - 2026-11-05: **CLI contract** (the conformance harness depends on it): `folio <doc>.tex` writes `<doc>.pdf`
   next to the input. Exit codes are 0 ok / 1 errors / 2 fatal (SPEC §10). Diagnostics are rustc-style
