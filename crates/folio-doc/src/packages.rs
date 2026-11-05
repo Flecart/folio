@@ -220,7 +220,7 @@ fn special_module(name: &str) -> Option<Box<dyn Package>> {
 pub enum SpliceMode {
     /// Local files and kpathsea files without a native module.
     All,
-    /// Only files next to the document.
+    /// Only files in the document directories (`SearchDirs`).
     LocalOnly,
     /// None: every package without a module is ignored.
     None,
@@ -264,7 +264,7 @@ pub struct SplicedPackage {
     pub name: String,
     /// Where the file was found.
     pub path: std::path::PathBuf,
-    /// Found next to the document (not through kpathsea).
+    /// Found in the document directories (not through kpathsea).
     pub local: bool,
 }
 
@@ -278,7 +278,7 @@ pub fn is_native(name: &str) -> bool {
 /// Splices the package and class files that have no native module into the source,
 /// at their `\usepackage`/`\RequirePackage`/`\documentclass` (SPEC §5.8).
 ///
-/// Each such file is looked up next to the document (`base_dir`), then with `find`
+/// Each such file is looked up in the document's directories (`dirs`), then with `find`
 /// (kpathsea), as `<name>.sty` (`.cls` for a class), and inserted as
 /// `\FolioPackage{name}{options}%` + line end + its text + `\FolioEndPackage{name}`.
 /// The `\usepackage` keeps only the native names. A package is spliced at most once;
@@ -287,7 +287,7 @@ pub fn is_native(name: &str) -> bool {
 /// `\documentclass`. Scanning stops at `\begin{document}`.
 pub fn splice_packages(
     text: &str,
-    base_dir: &std::path::Path,
+    dirs: &crate::SearchDirs,
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
     mode: SpliceMode,
 ) -> (String, Vec<SplicedPackage>) {
@@ -302,7 +302,7 @@ pub fn splice_packages(
     };
     let mut done = Vec::new();
     let mut budget = 8usize << 20;
-    let out = splice_rec(text, base_dir, find, &mut done, 0, false, &mut budget);
+    let out = splice_rec(text, dirs, find, &mut done, 0, false, &mut budget);
     (out, done)
 }
 
@@ -388,7 +388,7 @@ fn package_text(t: &str) -> &str {
 #[allow(clippy::too_many_arguments)]
 fn splice_rec(
     text: &str,
-    base: &std::path::Path,
+    dirs: &crate::SearchDirs,
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
     done: &mut Vec<SplicedPackage>,
     depth: u32,
@@ -468,8 +468,7 @@ fn splice_rec(
             }
             let ext = if u.class { "cls" } else { "sty" };
             let file = format!("{name}.{ext}");
-            let local = base.join(&file);
-            let (path, is_local) = if local.is_file() {
+            let (path, is_local) = if let Some(local) = dirs.find(&[&file]) {
                 (Some(local), true)
             } else {
                 (find(&file), false)
@@ -500,7 +499,7 @@ fn splice_rec(
                 native.push(name.clone());
                 continue;
             }
-            let inner = splice_rec(body, base, find, done, depth + 1, u.class, budget);
+            let inner = splice_rec(body, dirs, find, done, depth + 1, u.class, budget);
             spliced.push_str(&format!("\\FolioPackage{{{stem}}}{{{}}}%\n", u.opts.trim()));
             spliced.push_str(&inner);
             spliced.push_str(&format!("\n\\FolioEndPackage{{{stem}}}"));
@@ -910,7 +909,7 @@ mod tests {
         let none = |_: &str| None;
         let (t, done) = splice_packages(
             "\\documentclass{article}\\usepackage[opt]{amsmath,mine,bad}\\usepackage{mine}\\begin{document}\\usepackage{x}",
-            &dir,
+            &crate::SearchDirs::single(&dir),
             &none,
             SpliceMode::All,
         );
@@ -925,7 +924,12 @@ mod tests {
             ["mine", "inner"]
         );
         assert!(t.ends_with("\\begin{document}\\usepackage{x}"));
-        let (t2, _) = splice_packages("\\usepackage{mine}", &dir, &none, SpliceMode::None);
+        let (t2, _) = splice_packages(
+            "\\usepackage{mine}",
+            &crate::SearchDirs::single(&dir),
+            &none,
+            SpliceMode::None,
+        );
         assert_eq!(t2, "\\usepackage{mine}");
     }
 }

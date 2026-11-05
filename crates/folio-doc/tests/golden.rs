@@ -29,7 +29,7 @@ fn root() -> PathBuf {
 /// retries, expansion, build, the in-process bibliography stage, the fixpoint), with a
 /// fixed `\today`. Returns `(tree, layout)` snapshots.
 fn run(path: &Path) -> (String, Option<String>) {
-    let base = path.parent().unwrap().to_path_buf();
+    let base = folio_doc::SearchDirs::single(path.parent().unwrap());
     let raw = std::fs::read_to_string(path).unwrap();
     let mut pre = DiagSink::new();
     let (text, missing) = folio_doc::inline_inputs(&raw, &base);
@@ -41,9 +41,8 @@ fn run(path: &Path) -> (String, Option<String>) {
         let k = kpse.clone();
         let dir = base.clone();
         folio_syntax::FileOracle(Some(Arc::new(move |f: &str| {
-            [f.to_string(), format!("{f}.tex")]
-                .iter()
-                .any(|n| dir.join(n).is_file() || k.find(n, FileKind::Tex).is_some())
+            let names = [f.to_string(), format!("{f}.tex")];
+            dir.find(&names).is_some() || names.iter().any(|n| k.find(n, FileKind::Tex).is_some())
         })))
     };
     let expand = |text: &str, sink: &mut DiagSink| {
@@ -111,7 +110,7 @@ fn run(path: &Path) -> (String, Option<String>) {
         doc = folio_doc::build(&ex.ast, opts(), &mut s3);
         sink = s3;
     }
-    let lopts = folio_doc::LayoutOptions { base_dir: base };
+    let lopts = folio_doc::LayoutOptions { dirs: base };
     let r = folio_doc::fixpoint(&doc, &ex.ast, &*kpse, &lopts);
     sink.extend(r.laid.diags.iter().cloned());
     let out = layout_summary(&r, &sink);

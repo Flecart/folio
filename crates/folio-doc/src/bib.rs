@@ -22,7 +22,7 @@ pub struct BblSplice {
 }
 
 fn find(
-    base: &Path,
+    dirs: &crate::SearchDirs,
     name: &str,
     ext: &str,
     kpse: impl Fn(&str) -> Option<PathBuf>,
@@ -32,24 +32,20 @@ fn find(
     } else {
         format!("{name}.{ext}")
     };
-    let local = base.join(&file);
-    if local.is_file() {
-        return Some(local);
-    }
-    kpse(name)
+    dirs.find(&[&file]).or_else(|| kpse(name))
 }
 
-/// Runs the bibliography stage for `doc` (files are looked up next to the main file,
-/// then through kpathsea). `None` if the document has no `\bibliography`.
-pub fn prepare(doc: &Document, base_dir: &Path) -> Option<BblSplice> {
-    prepare_with(doc, base_dir, &folio_bib::Locator::new())
+/// Runs the bibliography stage for `doc` (files are looked up in `dirs`, then through
+/// kpathsea). `None` if the document has no `\bibliography`.
+pub fn prepare(doc: &Document, dirs: &crate::SearchDirs) -> Option<BblSplice> {
+    prepare_with(doc, dirs, &folio_bib::Locator::new())
 }
 
 /// [`prepare`] with styles and databases found by `loc` (e.g. in the folio data
 /// tree, SPEC §8.1).
 pub fn prepare_with(
     doc: &Document,
-    base_dir: &Path,
+    dirs: &crate::SearchDirs,
     loc: &folio_bib::Locator,
 ) -> Option<BblSplice> {
     let req = &doc.settings.bib;
@@ -66,7 +62,7 @@ pub fn prepare_with(
             diags,
         });
     };
-    let Some(bst_path) = find(base_dir, &style, "bst", |n| loc.find_style(n)) else {
+    let Some(bst_path) = find(dirs, &style, "bst", |n| loc.find_style(n)) else {
         diags.push(Diagnostic::new(
             codes::BIB_NO_STYLE,
             format!("bibliography style `{style}` not found; the bibliography is left out"),
@@ -80,7 +76,7 @@ pub fn prepare_with(
     let bst = std::fs::read(&bst_path).unwrap_or_default();
     let mut bibs = Vec::new();
     for f in &req.files {
-        match find(base_dir, f, "bib", |n| loc.find_database(n)) {
+        match find(dirs, f, "bib", |n| loc.find_database(n)) {
             Some(p) => {
                 let bytes = std::fs::read(&p).unwrap_or_default();
                 bibs.push(folio_bib::BibFile::parse_bytes(&format!("{f}.bib"), &bytes));

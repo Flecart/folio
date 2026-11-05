@@ -271,11 +271,16 @@ fn slimtex_path() -> Option<PathBuf> {
 }
 
 /// Compiles with slimtex (SPEC §9.3 fallback): reruns while LaTeX asks for it.
+///
+/// slimtex runs in the main file's directory; when that is not the working directory
+/// (the project root), the root is put first on `TEXINPUTS`, so TeX finds the same
+/// files as folio (SPEC §5.8 "Document files").
 fn run_fallback(exe: &Path, input: &Path, output: &Path, plain: bool) -> Result<(), String> {
     let dir = input
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    let texinputs = fallback_texinputs(dir, std::env::var_os("TEXINPUTS"));
     let file = input.file_name().ok_or("bad input path")?;
     let stem = input
         .file_stem()
@@ -284,7 +289,11 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path, plain: bool) -> Result<
         .into_owned();
     let fmt = if plain { "pdftex" } else { "pdflatex" };
     for run in 0..4 {
-        let st = std::process::Command::new(exe)
+        let mut cmd = std::process::Command::new(exe);
+        if let Some(t) = &texinputs {
+            cmd.env("TEXINPUTS", t);
+        }
+        let st = cmd
             .current_dir(dir)
             .arg(format!("-fmt={fmt}"))
             .arg(format!("-progname={fmt}"))
@@ -312,6 +321,24 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path, plain: bool) -> Result<
             .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
     }
     Ok(())
+}
+
+/// `TEXINPUTS` for a fallback run in `dir`: `<root>:.:` plus any `TEXINPUTS` already
+/// set (an empty entry keeps kpathsea's default path). `None` when `dir` is the root.
+fn fallback_texinputs(
+    dir: &Path,
+    current: Option<std::ffi::OsString>,
+) -> Option<std::ffi::OsString> {
+    let root = std::env::current_dir().ok()?;
+    if dir.canonicalize().ok()? == root.canonicalize().ok()? {
+        return None;
+    }
+    let mut t = root.into_os_string();
+    t.push(":.:");
+    if let Some(c) = current.filter(|c| !c.is_empty()) {
+        t.push(c);
+    }
+    Some(t)
 }
 
 /// `folio 0.1.0-alpha.1 (alpha) commit 1a2b3c4d5e6f`: the version, its pre-release
@@ -580,13 +607,9 @@ fn run(args: &Args) -> u8 {
         }
     };
     let name = args.input.to_string_lossy().into_owned();
-    // \input/\include are spliced in before parsing (SPEC §5.8)
-    let base_dir = args
-        .input
-        .parent()
-        .map(Path::to_path_buf)
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| PathBuf::from("."));
+    // document files: the project root (working directory), then the main file's
+    // directory (SPEC §5.8 "Document files"); \input/\include are spliced in before parsing
+    let base_dir = folio_doc::SearchDirs::for_main_file(&args.input);
     let bytes = match std::str::from_utf8(&bytes) {
         Ok(t) if t.contains("\\input") || t.contains("\\include") => {
             let (t, missing) = folio_doc::inline_inputs(t, &base_dir);
@@ -613,9 +636,11 @@ fn run(args: &Args) -> u8 {
         let dir = base_dir.clone();
         folio_syntax::FileOracle(Some(std::sync::Arc::new(move |f: &str| {
             use folio_layout::FileResolver;
-            [f.to_string(), format!("{f}.tex")]
-                .iter()
-                .any(|n| dir.join(n).is_file() || k.find(n, folio_layout::FileKind::Tex).is_some())
+            let names = [f.to_string(), format!("{f}.tex")];
+            dir.find(&names).is_some()
+                || names
+                    .iter()
+                    .any(|n| k.find(n, folio_layout::FileKind::Tex).is_some())
         })))
     };
     let pre = sink.clone();
@@ -786,13 +811,9 @@ fn run(args: &Args) -> u8 {
     } else {
         kpse.with_mktexpk()
     };
-    let base_dir = args
-        .input
-        .parent()
-        .map(Path::to_path_buf)
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| PathBuf::from("."));
-    let opts = folio_doc::LayoutOptions { base_dir };
+    let opts = folio_doc::LayoutOptions {
+        dirs: folio_doc::SearchDirs::for_main_file(&args.input),
+    };
     let r = folio_doc::fixpoint(&doc, &ex.ast, &kpse, &opts);
     sink.extend(r.laid.diags.iter().cloned());
     tm.lap("layout");

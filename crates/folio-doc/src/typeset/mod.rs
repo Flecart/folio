@@ -41,8 +41,9 @@ pub type PageRefs = BTreeMap<String, String>;
 /// Options of a layout run.
 #[derive(Clone, Debug, Default)]
 pub struct LayoutOptions {
-    /// Directory of the main file (images are looked up relative to it).
-    pub base_dir: std::path::PathBuf,
+    /// Where images are looked up (SPEC §5.8 "Document files"), each directory also
+    /// with every `\graphicspath` entry.
+    pub dirs: crate::SearchDirs,
 }
 
 /// The group-scoped typesetting state.
@@ -1244,15 +1245,17 @@ impl<'a> Engine<'a> {
     }
 }
 
-/// Image lookup (relative to the document, `\graphicspath`, default extensions).
+/// Image lookup (the document directories, then `\graphicspath`, default extensions).
 impl Engine<'_> {
     pub(crate) fn image(&mut self, path: &str) -> Option<(folio_layout::ImageId, Scaled, Scaled)> {
         if let Some(r) = self.image_cache.get(path) {
             return *r;
         }
-        let mut dirs: Vec<std::path::PathBuf> = vec![self.opts.base_dir.clone()];
+        // as graphicx: the name itself first, then each `\graphicspath` entry
+        let bases = self.opts.dirs.dirs();
+        let mut dirs: Vec<std::path::PathBuf> = bases.to_vec();
         for g in &self.doc.settings.graphics_path {
-            dirs.push(self.opts.base_dir.join(g));
+            dirs.extend(bases.iter().map(|b| b.join(g)));
         }
         let exts = ["", ".pdf", ".png", ".jpg", ".jpeg", ".PDF", ".PNG", ".JPG"];
         let mut found = None;

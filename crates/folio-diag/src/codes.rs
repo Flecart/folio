@@ -276,7 +276,7 @@ codes! {
          series or family, as LaTeX's font substitution does (SPEC §5.3).");
     /// §5.8: an `\\input` file was not found.
     DOC_INPUT = ("W0311", Warning, "input file not found",
-        "`\\input`/`\\include` names a file that was not found next to the main file; \
+        "`\\input`/`\\include` names a file that was not found in the project root or next to the main file; \
          it is skipped.");
     /// §6.1: an overfull box.
     DOC_OVERFULL = ("W0309", Warning, "overfull box",

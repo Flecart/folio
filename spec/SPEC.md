@@ -302,7 +302,7 @@ Details:
 - `\@ifpackageloaded{p}{T}{F}` (`\@ifclassloaded`) is true once `\usepackage`,
   `\RequirePackage` or `\documentclass` of `p` has been expanded, including packages
   executed in the class-author subset (§5.8). `\IfFileExists{f}{T}{F}` asks the file
-  oracle of the expansion options (the CLI: the document's directory, then kpathsea,
+  oracle of the expansion options (the CLI: the document directories of §5.8, then kpathsea,
   trying `f` and `f.tex`); without an oracle every file is missing.
 - `\@ifnextchar c{T}{F}` looks at the next item of the expanded sequence, skipping
   spaces: T if it is text starting with `c` (or, for `[`, a left-over optional argument),
@@ -526,7 +526,7 @@ Details (P3):
 - **Class-author subset (P5c, D-025).** A `.sty` (`.cls` for `\documentclass`) with no native
   module — no `Package` module, no signature file, not on the loader's never-execute list
   (line numbers, `environ`, expl3/pgf/key-value internals, biblatex, ...) — is looked up
-  next to the document, then through kpathsea, and spliced into the source at its
+  in the document directories (§5.8), then through kpathsea, and spliced into the source at its
   `\usepackage`/`\RequirePackage`/`\documentclass`, after `\input` splicing, as
   `\FolioPackage{name}{options}%` + line end + the file's text (up to a `\endinput` at
   the start of a line) + `\FolioEndPackage{name}`. Its own `\RequirePackage`s are spliced
@@ -637,8 +637,17 @@ Details (P3):
     script size, `/` and `b`; `tikz` loads with `\usetikzlibrary` as a no-op and
     pictures are left out (`W0301`, phase 3); `algorithm` is a float package (no
     algorithmic).
+- **Document files (D-028).** A relative name in `\input`, `\include`, `\usepackage`
+  (a local `.sty`/`.cls`), `\bibliography`, `\bibliographystyle`, `\includegraphics` and
+  `\IfFileExists` is looked up in the *document directories*, in order: the project root
+  (the working directory, as pdflatex and Overleaf resolve names), then the main file's
+  directory when that differs. A name found in both resolves to the root. Within a
+  directory the forms are tried in the order each command gives (`f`, then `f.tex` for
+  `\input`); `\graphicspath` entries are tried after the name itself, each relative to
+  every document directory. Only then is kpathsea asked. The §9.3 fallback runs slimtex in
+  the main file's directory with the root first on `TEXINPUTS`, so it finds the same files.
 - `\input{f}`, `\input f` and `\include{f}` are spliced into the source before parsing,
-  recursively, relative to the main file's directory (trying `f` and `f.tex`), so that
+  recursively, from the document directories (trying `f` and `f.tex`), so that
   definitions and scopes run across files as in LaTeX; `\include` adds `\clearpage` before
   and after. A missing file is warning `W0311`. Diagnostics in included files point into
   the combined text.
@@ -980,7 +989,7 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   document is built once to collect the request (keys, style, databases and the byte
   range of `\bibliography`); `folio_doc::bib::prepare` runs the style and the source is
   built again with the `.bbl` text in place of the `\bibliography` command (style and
-  databases are looked up next to the main file, then through kpathsea). Before
+  databases are looked up in the document directories of §5.8, then through kpathsea). Before
   parsing, the styles' `\expandafter\ifx\csname urlstyle\endcsname ..\fi` setup (§9.3)
   becomes `\providecommand{\doi}[1]{doi: #1}` and `\penalty0` becomes `\allowbreak`.
   `thebibliography` splits its body at `\bibitem`; an item's label is its number, or

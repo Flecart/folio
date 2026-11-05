@@ -62,11 +62,13 @@ pub mod math;
 pub mod microtype;
 pub mod nfss;
 pub mod packages;
+pub mod paths;
 pub mod resolve;
 pub mod tree;
 pub mod typeset;
 
 pub use build::{build, BuildOptions};
+pub use paths::SearchDirs;
 pub use resolve::{fixpoint, Resolved};
 pub use tree::Document;
 pub use typeset::LayoutOptions;
@@ -100,20 +102,20 @@ pub fn write_pdf_with(
 }
 
 /// Splices `\input{file}`, `\input file` and `\include{file}` (with its `\clearpage`s)
-/// into the source, recursively, resolving names relative to `base_dir` and trying a
-/// `.tex` extension. Commented-out uses are ignored. Returns the text and the names
+/// into the source, recursively, looking names up in `dirs` (each directory in turn, the
+/// name as given and with `.tex`). Commented-out uses are ignored. Returns the text and the names
 /// that were not found (those uses are dropped).
 ///
 /// This is a source-level operation done before parsing (SPEC §5.8), so that macro
 /// definitions and scopes run across files as in LaTeX. Diagnostics in included
 /// files point into the combined text.
-pub fn inline_inputs(text: &str, base_dir: &std::path::Path) -> (String, Vec<String>) {
+pub fn inline_inputs(text: &str, dirs: &SearchDirs) -> (String, Vec<String>) {
     let mut missing = Vec::new();
-    let out = inline_rec(text, base_dir, 0, &mut missing);
+    let out = inline_rec(text, dirs, 0, &mut missing);
     (out, missing)
 }
 
-fn inline_rec(text: &str, base: &std::path::Path, depth: u32, missing: &mut Vec<String>) -> String {
+fn inline_rec(text: &str, dirs: &SearchDirs, depth: u32, missing: &mut Vec<String>) -> String {
     if depth > 16 || !(text.contains("\\input") || text.contains("\\include")) {
         return text.to_string();
     }
@@ -173,10 +175,8 @@ fn inline_rec(text: &str, base: &std::path::Path, depth: u32, missing: &mut Vec<
                     (trimmed[..e].to_string(), skipped + e)
                 };
                 if !name.is_empty() {
-                    let cands = [base.join(&name), base.join(format!("{name}.tex"))];
-                    let found = cands
-                        .iter()
-                        .find(|p| p.is_file())
+                    let found = dirs
+                        .find(&[name.clone(), format!("{name}.tex")])
                         .and_then(|p| std::fs::read(p).ok());
                     match found {
                         Some(bytes) => {
@@ -184,7 +184,7 @@ fn inline_rec(text: &str, base: &std::path::Path, depth: u32, missing: &mut Vec<
                             if clear {
                                 out.push_str("\\clearpage ");
                             }
-                            out.push_str(&inline_rec(&t, base, depth + 1, missing));
+                            out.push_str(&inline_rec(&t, dirs, depth + 1, missing));
                             out.push(if clear { ' ' } else { '\n' });
                             if clear {
                                 out.push_str("\\clearpage ");
@@ -223,11 +223,34 @@ mod input_tests {
         std::fs::write(dir.join("sub/b.tex"), "BBB").expect("write");
         let (t, missing) = super::inline_inputs(
             "x \\input{sub/a} % \\input{nope}\n\\input{gone} \\% y",
-            &dir,
+            &crate::SearchDirs::single(&dir),
         );
         assert!(t.contains("AAA BBB"), "{t}");
         assert!(t.contains("% \\input{nope}"));
         assert_eq!(missing, vec!["gone".to_string()]);
         assert!(t.ends_with("\\% y"));
+    }
+
+    /// A main file in a subfolder: root-relative names (as on Overleaf) and names next to
+    /// the main file both resolve, the root first (SPEC §5.8 "Document files").
+    #[test]
+    fn s5_8_input_searches_root_then_main_dir() {
+        let root = std::env::temp_dir().join(format!("folio-input-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("paper")).expect("tmp dir");
+        std::fs::create_dir_all(root.join("body")).expect("tmp dir");
+        std::fs::write(root.join("body/intro.tex"), "INTRO \\input{body/more}").expect("write");
+        std::fs::write(root.join("body/more.tex"), "MORE").expect("write");
+        std::fs::write(root.join("paper/checklist.tex"), "CHECK").expect("write");
+        std::fs::write(root.join("both.tex"), "ROOT").expect("write");
+        std::fs::write(root.join("paper/both.tex"), "SUB").expect("write");
+        let dirs = crate::SearchDirs::new([root.clone(), root.join("paper")]);
+        let (t, missing) = super::inline_inputs(
+            "\\input{body/intro} \\input{checklist} \\input{both}",
+            &dirs,
+        );
+        assert!(missing.is_empty(), "{missing:?}");
+        assert!(t.contains("INTRO MORE") && t.contains("CHECK"), "{t}");
+        assert!(t.contains("ROOT") && !t.contains("SUB"), "{t}");
     }
 }
