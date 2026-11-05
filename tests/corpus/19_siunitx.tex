@@ -1,0 +1,14 @@
+%! runs=1
+\documentclass{article}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\sisetup{per-mode=symbol, separate-uncertainty}
+\begin{document}
+\num{12345.6789}, \num{1.23e-7}, \num{3.14+-0.01}, \SI{9.81}{\metre\per\second\squared},
+\qty{300}{\kelvin}, \unit{\kilo\gram\metre\per\second}, \qtyrange{10}{20}{\celsius},
+\numlist{1;2;3}, \ang{45;30;15}, \complexnum{1+2i}.
+\begin{tabular}{S[table-format=3.2]S[table-format=1.3e1]}\toprule
+{Value} & {Small}\\\midrule
+1.5 & 1.2e-3\\ 123.45 & 4.567e2\\ 12.3 & 1e0\\\bottomrule
+\end{tabular}
+\end{document}

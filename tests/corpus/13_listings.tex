@@ -1,0 +1,32 @@
+%! runs=1
+\documentclass{article}
+\usepackage{listings}
+\usepackage{xcolor}
+\lstset{basicstyle=\ttfamily\small, numbers=left, numberstyle=\tiny, frame=single,
+  keywordstyle=\color{blue}\bfseries, commentstyle=\color{gray}\itshape,
+  stringstyle=\color{red!70!black}, breaklines=true, showstringspaces=false}
+\begin{document}
+\begin{lstlisting}[language=C, caption={Hello in C}]
+#include <stdio.h>
+/* a block comment */
+int main(int argc, char **argv) {
+    for (int i = 0; i < argc; i++)
+        printf("arg %d: %s\n", i, argv[i]); // line comment
+    return 0;
+}
+\end{lstlisting}
+\begin{lstlisting}[language=Python]
+def fib(n: int) -> int:
+    """Return the n-th Fibonacci number."""
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b   # tuple swap
+    return a
+print([fib(i) for i in range(20)])
+\end{lstlisting}
+Inline: \lstinline[language=Java]|public static void main(String[] args)|.
+\begin{lstlisting}[language={[LaTeX]TeX}, numbers=none]
+\documentclass{article} % comment
+\begin{document} Hello $x^2$ \end{document}
+\end{lstlisting}
+\end{document}

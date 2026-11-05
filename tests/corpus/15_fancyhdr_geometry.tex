@@ -1,0 +1,19 @@
+%! runs=2
+\documentclass[twoside]{article}
+\usepackage[a5paper,margin=2cm,headheight=14pt,bindingoffset=5mm]{geometry}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE,RO]{\thepage}
+\fancyhead[RE,LO]{\leftmark}
+\fancyfoot[C]{Page \thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}\renewcommand{\footrulewidth}{0.4pt}
+\newcommand\filler{Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. }
+\begin{document}
+\section{First}\filler\filler\filler\filler\filler\filler\filler\filler
+\section{Second}\filler\filler\filler\filler\filler\filler\filler\filler\filler\filler
+\newgeometry{margin=1cm}\section{Wide}\filler\filler\filler\filler\restoregeometry
+\section{Third}\filler\filler\filler
+\thispagestyle{plain}
+\end{document}

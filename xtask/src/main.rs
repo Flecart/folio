@@ -1,0 +1,73 @@
+//! `cargo xtask`: folio's repository automation.
+//!
+//! Every quality gate from `ENGINEERING.md` is a subcommand here, so CI, the pre-commit
+//! hook and humans all run exactly the same thing. Run `cargo xtask help` for usage.
+
+// Numeric code (SSIM, Myers, calendar maths) reads best with the textbook's short names.
+#![allow(clippy::many_single_char_names, clippy::similar_names)]
+// Counts and pixel sums here are far below 2^52, and the conformance driver and the CLI
+// option struct are naturally long/flag-heavy; splitting them would not make them clearer.
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::too_many_lines,
+    clippy::struct_excessive_bools
+)]
+
+mod bench;
+mod ci;
+mod conform;
+mod fuzz;
+mod hooks;
+mod spec_coverage;
+mod util;
+
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+cargo xtask <command> [options]
+
+Commands:
+  ci                     all quality gates: fmt, clippy, test, doc, spec-coverage
+  pre-commit             fast gates on the crates touched by staged files (used by the hook)
+  spec-coverage          table of SPEC.md sections with/without tests
+        [--fail-under N%] [-v|--verbose]
+  conform [DOCS..]       conformance suite (SPEC §9.2) against the oracle
+        [--oracle BIN] [--cand BIN] [--no-build] [-j N] [--no-stress] [--no-visual]
+        [--text-threshold R] [--ssim S] [--timeout SECS] [--refresh-oracle]
+        [--record|--no-record] [--self-test] [--deny-regressions] [-v|--verbose]
+  fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
+        [--list] [--time SECS]   (extra args are passed to libFuzzer)
+  bench [ARGS..]         run criterion benches, store + diff a summary
+  install-hooks          git config core.hooksPath .githooks
+  help                   this text
+";
+
+fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        eprint!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    let cmd = args.remove(0);
+    let result = match cmd.as_str() {
+        "ci" => ci::ci(&args),
+        "pre-commit" => ci::pre_commit(&args),
+        "spec-coverage" => spec_coverage::main(&args),
+        "conform" => conform::main(&args),
+        "fuzz" => fuzz::main(&args),
+        "bench" => bench::main(&args),
+        "install-hooks" => hooks::install(),
+        "help" | "-h" | "--help" => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        other => Err(format!("unknown command `{other}`\n\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xtask: error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

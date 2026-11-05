@@ -1,0 +1,1082 @@
+//! `cargo xtask conform`: the SPEC §9.2 conformance suite.
+//!
+//! For every `tests/corpus/*.tex` the oracle (slimtex, byte-identical to pdflatex, or
+//! pdflatex itself) and the candidate (`target/release/folio`) are run in separate work
+//! dirs; their PDFs are reduced with `pdftotext` and `mutool draw`, and the five checks
+//! in [`metrics`] grade the document A/B/C/F. Design notes: tests/conformance/README.md.
+
+mod metrics;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::util::{self, Exit, Fnv, Result};
+
+/// Bump when the cached oracle artefacts change shape or the extraction changes.
+const CACHE_VERSION: &str = "conform-cache-v1";
+const DPI: u32 = 72;
+/// SPEC §9.2: per-page line counts within ±1.
+const LINE_TOLERANCE: usize = 1;
+/// Text ratios below this are reported as "<floor" instead of computed exactly.
+const TEXT_FLOOR: f64 = 0.80;
+
+// ------------------------------------------------------------------- configuration
+
+#[derive(Debug, Clone)]
+struct Options {
+    filters: Vec<String>,
+    oracle: Option<PathBuf>,
+    cand: PathBuf,
+    build: bool,
+    jobs: usize,
+    stress: bool,
+    visual: bool,
+    text_threshold: f64,
+    ssim_threshold: f64,
+    timeout: Duration,
+    refresh_oracle: bool,
+    record: Option<bool>,
+    deny_regressions: bool,
+    /// Run the oracle as the candidate too: validates the harness (expect all A).
+    self_test: bool,
+    verbose: bool,
+}
+
+fn parse_args(args: &[String]) -> Result<Options> {
+    let root = util::root();
+    let mut o = Options {
+        filters: Vec::new(),
+        oracle: None,
+        cand: root.join("target/release/folio"),
+        build: true,
+        jobs: std::thread::available_parallelism().map_or(4, |n| n.get().min(8)),
+        stress: true,
+        visual: true,
+        text_threshold: 0.98,
+        ssim_threshold: 0.95,
+        timeout: Duration::from_secs(300),
+        refresh_oracle: false,
+        record: None,
+        deny_regressions: false,
+        self_test: false,
+        verbose: false,
+    };
+    let mut it = args.iter();
+    let val = |name: &str, it: &mut std::slice::Iter<String>| -> Result<String> {
+        it.next()
+            .cloned()
+            .ok_or_else(|| format!("{name} needs a value"))
+    };
+    let num = |s: String| s.parse::<f64>().map_err(|_| format!("bad number `{s}`"));
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--oracle" => o.oracle = Some(PathBuf::from(val(a, &mut it)?)),
+            "--cand" => o.cand = PathBuf::from(val(a, &mut it)?),
+            "--no-build" => o.build = false,
+            "-j" | "--jobs" => {
+                o.jobs = val(a, &mut it)?.parse().map_err(|_| "bad -j value")?;
+                o.jobs = o.jobs.max(1);
+            }
+            "--no-stress" => o.stress = false,
+            "--no-visual" => o.visual = false,
+            "--text-threshold" => o.text_threshold = num(val(a, &mut it)?)?,
+            "--ssim" => o.ssim_threshold = num(val(a, &mut it)?)?,
+            "--timeout" => o.timeout = Duration::from_secs_f64(num(val(a, &mut it)?)?),
+            "--refresh-oracle" => o.refresh_oracle = true,
+            "--record" => o.record = Some(true),
+            "--no-record" => o.record = Some(false),
+            "--deny-regressions" => o.deny_regressions = true,
+            "--self-test" => o.self_test = true,
+            "-v" | "--verbose" => o.verbose = true,
+            s if s.starts_with('-') => return Err(format!("conform: unknown option `{s}`")),
+            s => o.filters.push(s.to_string()),
+        }
+    }
+    if o.cand.is_relative() {
+        o.cand = root.join(&o.cand);
+    }
+    Ok(o)
+}
+
+/// The `%! key=value ...` header on the first line of a corpus document
+/// (same format as slimtex's tests/compare.py).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DocCfg {
+    fmt: String,
+    runs: u32,
+    bib: Option<String>,
+    index: Option<String>,
+    expect_fail: bool,
+    stress: bool,
+}
+
+fn parse_header(src: &str) -> DocCfg {
+    let mut c = DocCfg {
+        fmt: "pdflatex".into(),
+        runs: 1,
+        bib: None,
+        index: None,
+        expect_fail: false,
+        stress: false,
+    };
+    if let Some(h) = src.lines().next().and_then(|l| l.strip_prefix("%!")) {
+        for kv in h.split_whitespace() {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, "1"));
+            let flag = !matches!(v, "0" | "");
+            match k {
+                "fmt" => c.fmt = v.into(),
+                "runs" => c.runs = v.parse().unwrap_or(1).max(1),
+                "bib" => c.bib = Some(v.into()),
+                "index" => c.index = Some(v.into()),
+                "expect_fail" => c.expect_fail = flag,
+                "stress" => c.stress = flag,
+                _ => {}
+            }
+        }
+    }
+    c
+}
+
+#[derive(Debug, Clone)]
+struct Doc {
+    name: String,
+    path: PathBuf,
+    cfg: DocCfg,
+}
+
+fn list_docs(corpus: &Path, o: &Options) -> Result<Vec<Doc>> {
+    let mut docs = Vec::new();
+    let rd = std::fs::read_dir(corpus).map_err(|e| format!("{}: {e}", corpus.display()))?;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x == "tex") {
+            let name = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let src = std::fs::read(&p).map_err(|e| e.to_string())?;
+            let cfg = parse_header(&String::from_utf8_lossy(&src));
+            docs.push(Doc { name, path: p, cfg });
+        }
+    }
+    docs.sort_by(|a, b| a.name.cmp(&b.name));
+    if !o.filters.is_empty() {
+        let sel: Vec<Doc> = docs
+            .iter()
+            .filter(|d| {
+                o.filters
+                    .iter()
+                    .any(|f| d.name.starts_with(f.trim_end_matches(".tex")))
+            })
+            .cloned()
+            .collect();
+        if sel.is_empty() {
+            return Err(format!("no corpus document matches {:?}", o.filters));
+        }
+        return Ok(sel);
+    }
+    if !o.stress {
+        docs.retain(|d| !d.cfg.stress);
+    }
+    Ok(docs)
+}
+
+// ------------------------------------------------------------------------- engines
+
+#[derive(Debug, Clone)]
+enum Oracle {
+    /// slimtex: one binary, format chosen with `-fmt`.
+    Slimtex(PathBuf),
+    /// TeX Live: `pdflatex`, or `pdftex` for `fmt=pdftex` documents.
+    TexLive,
+}
+
+impl Oracle {
+    fn resolve(explicit: Option<&Path>) -> Result<Oracle> {
+        if let Some(p) = explicit {
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            return Ok(
+                if name.starts_with("pdflatex") || name.starts_with("pdftex") {
+                    Oracle::TexLive
+                } else {
+                    Oracle::Slimtex(p.to_path_buf())
+                },
+            );
+        }
+        let slim = util::root().join("../slimtex/target/release/slimtex");
+        if slim.is_file() {
+            return Ok(Oracle::Slimtex(slim.canonicalize().unwrap_or(slim)));
+        }
+        if util::which("pdflatex").is_some() {
+            return Ok(Oracle::TexLive);
+        }
+        Err("no oracle: build ../slimtex (cargo build --release) or install pdflatex".into())
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            Oracle::Slimtex(p) => p.display().to_string(),
+            Oracle::TexLive => "pdflatex/pdftex".into(),
+        }
+    }
+
+    /// Identity for the cache key: path, size and mtime of the binary.
+    fn identity(&self) -> String {
+        let bin = match self {
+            Oracle::Slimtex(p) => p.clone(),
+            Oracle::TexLive => util::which("pdflatex").unwrap_or_default(),
+        };
+        let meta = std::fs::metadata(&bin).ok();
+        let mtime = meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        format!("{}:{}:{mtime}", bin.display(), meta.map_or(0, |m| m.len()))
+    }
+
+    fn command(&self, cfg: &DocCfg) -> Command {
+        let mut cmd = match self {
+            Oracle::Slimtex(p) => Command::new(p),
+            Oracle::TexLive => Command::new(if cfg.fmt == "pdftex" {
+                "pdftex"
+            } else {
+                "pdflatex"
+            }),
+        };
+        cmd.arg(format!("-fmt={}", cfg.fmt))
+            .arg(format!("-progname={}", cfg.fmt))
+            .arg("-interaction=nonstopmode");
+        cmd
+    }
+}
+
+/// Deterministic environment for every engine run (matches slimtex's compare.py).
+fn det_env(cmd: &mut Command, wd: &Path) {
+    cmd.current_dir(wd)
+        .env("SOURCE_DATE_EPOCH", "0")
+        .env("FORCE_SOURCE_DATE", "1")
+        .env("TZ", "UTC")
+        .env("LC_ALL", "C.UTF-8")
+        .env("LANG", "C.UTF-8");
+    for k in [
+        "TEXINPUTS",
+        "BIBINPUTS",
+        "BSTINPUTS",
+        "TEXMFOUTPUT",
+        "openout_any",
+    ] {
+        cmd.env_remove(k);
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let dst = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &dst)?;
+        } else {
+            std::fs::copy(e.path(), dst)?;
+        }
+    }
+    Ok(())
+}
+
+fn prepare_workdir(wd: &Path, doc: &Doc, corpus: &Path) -> Result<()> {
+    if wd.exists() {
+        std::fs::remove_dir_all(wd).map_err(|e| format!("{}: {e}", wd.display()))?;
+    }
+    std::fs::create_dir_all(wd).map_err(|e| e.to_string())?;
+    std::fs::copy(&doc.path, wd.join(format!("{}.tex", doc.name))).map_err(|e| e.to_string())?;
+    let fixtures = corpus.join("fixtures");
+    if fixtures.is_dir() {
+        copy_dir(&fixtures, &wd.join("fixtures")).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Run the oracle's full build (runs + bibtex/biber/makeindex after the first run).
+fn run_oracle(oracle: &Oracle, doc: &Doc, wd: &Path, timeout: Duration) -> (Exit, f64) {
+    let t = Instant::now();
+    let tex = format!("{}.tex", doc.name);
+    let mut exit = Exit::SpawnError("not run".into());
+    for i in 0..doc.cfg.runs {
+        let mut cmd = oracle.command(&doc.cfg);
+        cmd.arg(&tex);
+        det_env(&mut cmd, wd);
+        exit = util::run_with_timeout(
+            &mut cmd,
+            &wd.join(format!("oracle-run{}.out", i + 1)),
+            timeout,
+        );
+        if matches!(exit, Exit::Timeout | Exit::SpawnError(_)) {
+            break;
+        }
+        if i == 0 && doc.cfg.runs > 1 {
+            let mut aux: Vec<(Vec<&str>, String)> = Vec::new();
+            match doc.cfg.bib.as_deref() {
+                Some("bibtex") => aux.push((vec!["bibtex", &doc.name], ".aux".into())),
+                Some("biber") => aux.push((vec!["biber", "--quiet", &doc.name], ".bcf".into())),
+                _ => {}
+            }
+            if doc.cfg.index.as_deref() == Some("makeindex") {
+                aux.push((vec!["makeindex", "-q", &doc.name], ".idx".into()));
+            }
+            for (argv, needs) in aux {
+                if wd.join(format!("{}{needs}", doc.name)).exists() {
+                    let mut cmd = Command::new(argv[0]);
+                    cmd.args(&argv[1..]);
+                    det_env(&mut cmd, wd);
+                    let _ = util::run_with_timeout(
+                        &mut cmd,
+                        &wd.join(format!("{}.out", argv[0])),
+                        timeout,
+                    );
+                }
+            }
+        }
+    }
+    (exit, t.elapsed().as_secs_f64())
+}
+
+/// Diagnostics counted from the candidate's stderr/stdout: rustc-style lines
+/// `error[E0001]: …`, `error: …`, `warning…`, `fatal…` (SPEC §10).
+fn count_diagnostics(log: &str) -> (usize, usize) {
+    let mut errors = 0;
+    let mut warnings = 0;
+    for l in log.lines() {
+        let l = l.trim_start().to_ascii_lowercase();
+        let is = |w: &str| l.strip_prefix(w).is_some_and(|r| r.starts_with([':', '[']));
+        if is("error") || is("fatal") {
+            errors += 1;
+        } else if is("warning") {
+            warnings += 1;
+        }
+    }
+    (errors, warnings)
+}
+
+// ---------------------------------------------------------------------- extraction
+
+/// What the metrics need from one PDF.
+#[derive(Debug, Default)]
+struct Extract {
+    raw: String,
+    layout: String,
+    pages: Vec<PathBuf>,
+}
+
+fn pdftotext(pdf: &Path, layout: bool) -> Result<String> {
+    let mut cmd = Command::new("pdftotext");
+    if layout {
+        cmd.arg("-layout");
+    }
+    cmd.args(["-enc", "UTF-8"]).arg(pdf).arg("-");
+    util::capture(&mut cmd).ok_or_else(|| format!("pdftotext failed on {}", pdf.display()))
+}
+
+fn extract(pdf: &Path, dir: &Path, visual: bool) -> Result<Extract> {
+    let raw = pdftotext(pdf, false)?;
+    let layout = pdftotext(pdf, true)?;
+    let mut pages = Vec::new();
+    if visual {
+        let pdir = dir.join("pages");
+        let _ = std::fs::remove_dir_all(&pdir);
+        std::fs::create_dir_all(&pdir).map_err(|e| e.to_string())?;
+        let ok = Command::new("mutool")
+            .args(["draw", "-q", "-r", &DPI.to_string(), "-c", "gray", "-o"])
+            .arg(pdir.join("p%04d.pgm"))
+            .arg(pdf)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return Err(format!("mutool draw failed on {}", pdf.display()));
+        }
+        pages = util::walk(&pdir, &|p| p.extension().is_some_and(|e| e == "pgm"));
+    }
+    Ok(Extract { raw, layout, pages })
+}
+
+/// Oracle artefacts, cached under `target/conform/oracle/<doc>-<key>/`.
+#[derive(Debug)]
+struct OracleOut {
+    exit: String,
+    secs: f64,
+    cached: bool,
+    ex: Option<Extract>,
+}
+
+fn oracle_key(doc: &Doc, corpus: &Path, oracle: &Oracle, visual: bool) -> String {
+    let mut h = Fnv::default();
+    h.update(CACHE_VERSION.as_bytes())
+        .update(oracle.identity().as_bytes())
+        .update(&std::fs::read(&doc.path).unwrap_or_default())
+        .update(&[u8::from(visual)]);
+    for f in util::walk(&corpus.join("fixtures"), &|_| true) {
+        h.update(util::rel(&f).as_bytes())
+            .update(&std::fs::read(&f).unwrap_or_default());
+    }
+    h.hex()
+}
+
+fn oracle_outputs(doc: &Doc, ctx: &Ctx) -> Result<OracleOut> {
+    let key = oracle_key(doc, &ctx.corpus, &ctx.oracle, ctx.opts.visual);
+    let base = ctx.out.join("oracle");
+    let dir = base.join(format!("{}-{key}", doc.name));
+    let meta_path = dir.join("meta.json");
+    if !ctx.opts.refresh_oracle {
+        if let Some(meta) = std::fs::read_to_string(&meta_path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        {
+            let ex = if meta["pdf"].as_bool() == Some(true) {
+                Some(Extract {
+                    raw: std::fs::read_to_string(dir.join("raw.txt")).unwrap_or_default(),
+                    layout: std::fs::read_to_string(dir.join("layout.txt")).unwrap_or_default(),
+                    pages: util::walk(&dir.join("pages"), &|p| {
+                        p.extension().is_some_and(|e| e == "pgm")
+                    }),
+                })
+            } else {
+                None
+            };
+            return Ok(OracleOut {
+                exit: meta["exit"].as_str().unwrap_or("?").to_string(),
+                secs: meta["secs"].as_f64().unwrap_or(0.0),
+                cached: true,
+                ex,
+            });
+        }
+    }
+    // Drop stale cache entries for this document.
+    if let Ok(rd) = std::fs::read_dir(&base) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.rsplit_once('-').is_some_and(|(stem, _)| stem == doc.name) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+    let wd = ctx.out.join("work").join(&doc.name).join("oracle");
+    prepare_workdir(&wd, doc, &ctx.corpus)?;
+    let (exit, secs) = run_oracle(&ctx.oracle, doc, &wd, ctx.opts.timeout);
+    let pdf = wd.join(format!("{}.pdf", doc.name));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let ex = if pdf.is_file() {
+        let ex = extract(&pdf, &dir, ctx.opts.visual)?;
+        std::fs::write(dir.join("raw.txt"), &ex.raw).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("layout.txt"), &ex.layout).map_err(|e| e.to_string())?;
+        std::fs::copy(&pdf, dir.join("oracle.pdf")).map_err(|e| e.to_string())?;
+        Some(ex)
+    } else {
+        None
+    };
+    let meta = json!({ "exit": exit.describe(), "secs": secs, "pdf": ex.is_some(), "key": key });
+    // meta.json is written last: its presence marks a complete cache entry.
+    std::fs::write(&meta_path, meta.to_string()).map_err(|e| e.to_string())?;
+    Ok(OracleOut {
+        exit: exit.describe(),
+        secs,
+        cached: false,
+        ex,
+    })
+}
+
+// ------------------------------------------------------------------------- grading
+
+#[derive(Debug, Clone)]
+struct Check {
+    pass: bool,
+    /// Short cell for the table.
+    cell: String,
+    detail: Value,
+}
+
+impl Check {
+    fn na(cell: &str) -> Check {
+        Check {
+            pass: false,
+            cell: cell.into(),
+            detail: Value::Null,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct DocResult {
+    name: String,
+    /// `A`, `B`, `C`, `F`, or `-` when the oracle itself produced no PDF (ungradable).
+    grade: char,
+    checks: [(&'static str, Check); 5],
+    oracle_secs: f64,
+    oracle_cached: bool,
+    cand_secs: f64,
+    note: Option<String>,
+}
+
+fn grade(c: &[(&str, Check); 5]) -> char {
+    let p: Vec<bool> = c.iter().map(|x| x.1.pass).collect();
+    let (compiles, text, layout, visual, structure) = (p[0], p[1], p[2], p[3], p[4]);
+    if compiles && text && layout && visual && structure {
+        'A'
+    } else if compiles && text && structure {
+        'B'
+    } else if compiles {
+        'C'
+    } else {
+        'F'
+    }
+}
+
+struct Ctx {
+    corpus: PathBuf,
+    out: PathBuf,
+    oracle: Oracle,
+    cand_ok: bool,
+    opts: Options,
+}
+
+fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
+    let mut note = None;
+    let oracle = match oracle_outputs(doc, ctx) {
+        Ok(o) => o,
+        Err(e) => OracleOut {
+            exit: format!("harness error: {e}"),
+            secs: 0.0,
+            cached: false,
+            ex: None,
+        },
+    };
+
+    // Candidate.
+    let wd = ctx.out.join("work").join(&doc.name).join("cand");
+    let t = Instant::now();
+    let (exit, log) = if !ctx.cand_ok {
+        (
+            Exit::SpawnError("candidate binary missing".into()),
+            String::new(),
+        )
+    } else if let Err(e) = prepare_workdir(&wd, doc, &ctx.corpus) {
+        (Exit::SpawnError(e), String::new())
+    } else if ctx.opts.self_test {
+        let (exit, _) = run_oracle(&ctx.oracle, doc, &wd, ctx.opts.timeout);
+        // TeX reports errors as `! …` lines, not SPEC §10 diagnostics; map the exit code.
+        let log = if exit.code() == Some(0) {
+            String::new()
+        } else {
+            "error: oracle failed\n".into()
+        };
+        (exit, log)
+    } else {
+        let mut cmd = Command::new(&ctx.opts.cand);
+        cmd.arg(format!("{}.tex", doc.name));
+        det_env(&mut cmd, &wd);
+        let logp = wd.join("cand.out");
+        let exit = util::run_with_timeout(&mut cmd, &logp, ctx.opts.timeout);
+        (exit, std::fs::read_to_string(&logp).unwrap_or_default())
+    };
+    let cand_secs = t.elapsed().as_secs_f64();
+    let (errors, warnings) = count_diagnostics(&log);
+    let pdf = wd.join(format!("{}.pdf", doc.name));
+    let has_pdf = ctx.cand_ok && pdf.is_file();
+
+    // compiles: SPEC §10 exit 0 and no error diagnostics, and a PDF exists. For
+    // `expect_fail` documents the expected behaviour is error recovery: errors reported
+    // (exit 1, ≥ 1 error) and a PDF still written.
+    let compiles_pass = if doc.cfg.expect_fail {
+        has_pdf && exit.code() == Some(1) && errors > 0
+    } else {
+        has_pdf && exit.code() == Some(0) && errors == 0
+    };
+    let compiles = Check {
+        pass: compiles_pass,
+        cell: if compiles_pass {
+            "ok".into()
+        } else if !ctx.cand_ok {
+            "no-bin".into()
+        } else if !has_pdf {
+            format!("{}/nopdf", exit.describe())
+        } else {
+            format!("x{}/e{errors}", exit.describe())
+        },
+        detail: json!({ "exit": exit.describe(), "errors": errors, "warnings": warnings, "pdf": has_pdf }),
+    };
+
+    let cand_ex = if has_pdf {
+        match extract(&pdf, &wd, ctx.opts.visual) {
+            Ok(e) => Some(e),
+            Err(e) => {
+                note = Some(e);
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let Some(oex) = oracle.ex.as_ref() else {
+        let mut checks = [
+            ("compiles", compiles),
+            ("text", Check::na("-")),
+            ("layout", Check::na("-")),
+            ("visual", Check::na("-")),
+            ("structure", Check::na("-")),
+        ];
+        checks[0].1.pass = false;
+        return DocResult {
+            name: doc.name.clone(),
+            grade: '-',
+            checks,
+            oracle_secs: oracle.secs,
+            oracle_cached: oracle.cached,
+            cand_secs,
+            note: Some(format!("oracle produced no PDF (exit {})", oracle.exit)),
+        };
+    };
+    let Some(cex) = cand_ex else {
+        let checks = [
+            ("compiles", compiles),
+            ("text", Check::na("-")),
+            ("layout", Check::na("-")),
+            ("visual", Check::na("-")),
+            ("structure", Check::na("-")),
+        ];
+        return DocResult {
+            name: doc.name.clone(),
+            grade: grade(&checks),
+            checks,
+            oracle_secs: oracle.secs,
+            oracle_cached: oracle.cached,
+            cand_secs,
+            note,
+        };
+    };
+
+    // text
+    let (ratio, exact) = metrics::text_ratio(
+        &metrics::words(&oex.raw),
+        &metrics::words(&cex.raw),
+        TEXT_FLOOR,
+    );
+    let text = Check {
+        pass: exact && ratio >= ctx.opts.text_threshold,
+        cell: if exact {
+            format!("{ratio:.3}")
+        } else {
+            format!("<{TEXT_FLOOR:.2}")
+        },
+        detail: json!({ "ratio": if exact { Some(ratio) } else { None }, "threshold": ctx.opts.text_threshold }),
+    };
+
+    // layout
+    let ol = metrics::page_line_counts(&oex.layout);
+    let cl = metrics::page_line_counts(&cex.layout);
+    let lres = metrics::layout_check(&ol, &cl, LINE_TOLERANCE);
+    let layout = Check {
+        pass: lres.is_ok(),
+        cell: lres.clone().err().unwrap_or_else(|| "ok".into()),
+        detail: json!({ "oracle_lines": ol, "cand_lines": cl }),
+    };
+
+    // visual
+    let visual = if ctx.opts.visual {
+        let mut scores = Vec::new();
+        let n = oex.pages.len().max(cex.pages.len());
+        for i in 0..n {
+            let s = match (oex.pages.get(i), cex.pages.get(i)) {
+                (Some(a), Some(b)) => {
+                    let ga = std::fs::read(a).ok().and_then(|d| metrics::parse_pgm(&d));
+                    let gb = std::fs::read(b).ok().and_then(|d| metrics::parse_pgm(&d));
+                    match (ga, gb) {
+                        (Some(a), Some(b)) => metrics::ssim(&a, &b),
+                        _ => 0.0,
+                    }
+                }
+                _ => 0.0, // missing page
+            };
+            scores.push(s);
+        }
+        let min = scores.iter().copied().fold(f64::INFINITY, f64::min);
+        let pass = !scores.is_empty()
+            && oex.pages.len() == cex.pages.len()
+            && min >= ctx.opts.ssim_threshold;
+        Check {
+            pass,
+            cell: if scores.is_empty() {
+                "-".into()
+            } else {
+                format!("{min:.3}")
+            },
+            detail: json!({ "ssim": scores, "threshold": ctx.opts.ssim_threshold, "dpi": DPI }),
+        }
+    } else {
+        Check::na("skip")
+    };
+
+    // structure
+    let os = metrics::structure_items(&oex.raw, &oex.layout);
+    let cs = metrics::structure_items(&cex.raw, &cex.layout);
+    let (missing, extra) = metrics::multiset_diff(&os, &cs);
+    let structure = Check {
+        pass: missing.is_empty() && extra.is_empty(),
+        cell: if missing.is_empty() && extra.is_empty() {
+            format!("ok/{}", os.len())
+        } else {
+            format!("-{}+{}", missing.len(), extra.len())
+        },
+        detail: json!({
+            "items": os.len(),
+            "missing": missing.iter().take(20).collect::<Vec<_>>(),
+            "extra": extra.iter().take(20).collect::<Vec<_>>(),
+        }),
+    };
+
+    let checks = [
+        ("compiles", compiles),
+        ("text", text),
+        ("layout", layout),
+        ("visual", visual),
+        ("structure", structure),
+    ];
+    DocResult {
+        name: doc.name.clone(),
+        grade: grade(&checks),
+        checks,
+        oracle_secs: oracle.secs,
+        oracle_cached: oracle.cached,
+        cand_secs,
+        note,
+    }
+}
+
+// -------------------------------------------------------------------- reporting
+
+fn table(results: &[DocResult]) -> String {
+    let w = results
+        .iter()
+        .map(|r| r.name.len())
+        .max()
+        .unwrap_or(3)
+        .max(3);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "{:<w$}  G  {:<12} {:<7} {:<16} {:<7} {:<10} {:>8} {:>7}",
+        "doc", "compiles", "text", "layout", "visual", "structure", "oracle s", "cand s"
+    );
+    let _ = writeln!(s, "{}", "-".repeat(w + 76));
+    for r in results {
+        let c = &r.checks;
+        let _ = writeln!(
+            s,
+            "{:<w$}  {}  {:<12} {:<7} {:<16} {:<7} {:<10} {:>7.2}{} {:>7.2}{}",
+            r.name,
+            r.grade,
+            c[0].1.cell,
+            c[1].1.cell,
+            c[2].1.cell,
+            c[3].1.cell,
+            c[4].1.cell,
+            r.oracle_secs,
+            if r.oracle_cached { "c" } else { " " },
+            r.cand_secs,
+            r.note
+                .as_ref()
+                .map_or(String::new(), |n| format!("  ({n})")),
+        );
+    }
+    s
+}
+
+fn level_counts(results: &[DocResult]) -> BTreeMap<String, usize> {
+    let mut m: BTreeMap<String, usize> = ["A", "B", "C", "F", "-"]
+        .iter()
+        .map(|k| ((*k).to_string(), 0))
+        .collect();
+    for r in results {
+        *m.entry(r.grade.to_string()).or_default() += 1;
+    }
+    m
+}
+
+fn rank(g: &str) -> i32 {
+    match g {
+        "A" => 3,
+        "B" => 2,
+        "C" => 1,
+        "F" => 0,
+        _ => -1,
+    }
+}
+
+/// Print newly passing / regressed docs relative to the last history record.
+/// Returns the number of regressions.
+fn diff_history(prev: &Value, results: &[DocResult]) -> usize {
+    let empty = serde_json::Map::new();
+    let pg = prev["grades"].as_object().unwrap_or(&empty);
+    let mut better = Vec::new();
+    let mut worse = Vec::new();
+    for r in results {
+        let now = r.grade.to_string();
+        if let Some(before) = pg.get(&r.name).and_then(Value::as_str) {
+            match rank(&now).cmp(&rank(before)) {
+                std::cmp::Ordering::Greater => better.push(format!("{} {before}→{now}", r.name)),
+                std::cmp::Ordering::Less => worse.push(format!("{} {before}→{now}", r.name)),
+                std::cmp::Ordering::Equal => {}
+            }
+        } else {
+            better.push(format!("{} new→{now}", r.name));
+        }
+    }
+    println!(
+        "\nvs previous run ({}, {}):",
+        prev["ts"].as_str().unwrap_or("?"),
+        prev["git"].as_str().unwrap_or("no git rev")
+    );
+    if better.is_empty() && worse.is_empty() {
+        println!("  no grade changes");
+    }
+    for b in &better {
+        println!("  + {b}");
+    }
+    for w in &worse {
+        println!("  - REGRESSED {w}");
+    }
+    worse.len()
+}
+
+pub fn main(args: &[String]) -> Result<()> {
+    let opts = parse_args(args)?;
+    let root = util::root();
+    for tool in ["pdftotext", "mutool"] {
+        if util::which(tool).is_none() && (tool != "mutool" || opts.visual) {
+            return Err(format!(
+                "required tool `{tool}` not found (poppler-utils / mupdf-tools)"
+            ));
+        }
+    }
+    let oracle = Oracle::resolve(opts.oracle.as_deref())?;
+
+    if opts.build && !opts.self_test {
+        let mut b = util::cargo();
+        b.args(["build", "--release", "-p", "folio-cli"]);
+        if let Err(e) = util::run(&mut b) {
+            eprintln!("conform: warning: {e}; using whatever candidate binary exists");
+        }
+    }
+    let cand_ok = opts.self_test || opts.cand.is_file();
+    if !cand_ok {
+        eprintln!(
+            "conform: warning: candidate {} not found; every document grades F",
+            opts.cand.display()
+        );
+    }
+
+    let corpus = root.join("tests/corpus");
+    let docs = list_docs(&corpus, &opts)?;
+    let out = root.join("target/conform");
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    eprintln!(
+        "conform: oracle={} cand={} docs={} jobs={}",
+        oracle.describe(),
+        if opts.self_test {
+            "oracle (self-test)".to_string()
+        } else {
+            util::rel(&opts.cand)
+        },
+        docs.len(),
+        opts.jobs
+    );
+
+    let ctx = Ctx {
+        corpus,
+        out: out.clone(),
+        oracle,
+        cand_ok,
+        opts,
+    };
+    let t0 = Instant::now();
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<Option<DocResult>>> = Mutex::new(vec![None; docs.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..ctx.opts.jobs.min(docs.len()) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(doc) = docs.get(i) else { break };
+                let r = process(doc, &ctx);
+                eprintln!("  {} {}", r.grade, r.name);
+                if let Ok(mut v) = results.lock() {
+                    v[i] = Some(r);
+                }
+            });
+        }
+    });
+    let results: Vec<DocResult> = results
+        .into_inner()
+        .map_err(|_| "worker panicked")?
+        .into_iter()
+        .flatten()
+        .collect();
+    let wall = t0.elapsed().as_secs_f64();
+
+    print!("{}", table(&results));
+    let levels = level_counts(&results);
+    let graded = results.iter().filter(|r| r.grade != '-').count().max(1);
+    let at_least = |min: i32| {
+        results
+            .iter()
+            .filter(|r| rank(&r.grade.to_string()) >= min)
+            .count()
+    };
+    let pct = |n: usize| 100.0 * n as f64 / graded as f64;
+    println!(
+        "\nlevels: A {} | ≥B {} ({:.0}%) | ≥C {} ({:.0}%) | F {} | ungradable {}   [A {:.0}%]   ({wall:.1}s)",
+        levels["A"],
+        at_least(2),
+        pct(at_least(2)),
+        at_least(1),
+        pct(at_least(1)),
+        levels["F"],
+        levels["-"],
+        pct(levels["A"]),
+    );
+    if ctx.opts.verbose {
+        for r in &results {
+            println!("\n=== {} ({})", r.name, r.grade);
+            for (k, c) in &r.checks {
+                println!(
+                    "  {k:<10} {:<5} {}",
+                    if c.pass { "pass" } else { "FAIL" },
+                    c.detail
+                );
+            }
+        }
+    }
+
+    // Full report (overwritten every run).
+    let report = json!({
+        "ts": util::iso8601(util::unix_now()),
+        "oracle": ctx.oracle.describe(),
+        "candidate": util::rel(&ctx.opts.cand),
+        "thresholds": { "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold, "lines": LINE_TOLERANCE, "dpi": DPI },
+        "docs": results.iter().map(|r| json!({
+            "doc": r.name,
+            "grade": r.grade.to_string(),
+            "checks": r.checks.iter().map(|(k, c)| ((*k).to_string(), json!({"pass": c.pass, "cell": c.cell, "detail": c.detail}))).collect::<serde_json::Map<_, _>>(),
+            "oracle_secs": r.oracle_secs, "oracle_cached": r.oracle_cached, "cand_secs": r.cand_secs, "note": r.note,
+        })).collect::<Vec<_>>(),
+    });
+    let report_path = out.join("report.json");
+    std::fs::write(
+        &report_path,
+        serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    println!("report: {}", util::rel(&report_path));
+
+    // History: one line per full-corpus run (subset runs only with --record).
+    let full = ctx.opts.filters.is_empty()
+        && ctx.opts.stress
+        && ctx.opts.visual
+        && !ctx.opts.self_test
+        && ctx.opts.cand == root.join("target/release/folio");
+    let record = ctx.opts.record.unwrap_or(full);
+    let hist = root.join("tests/conformance/history.jsonl");
+    let prev: Option<Value> = std::fs::read_to_string(&hist).ok().and_then(|t| {
+        t.lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .and_then(|l| serde_json::from_str(l).ok())
+    });
+    let regressions = prev.as_ref().map_or(0, |p| diff_history(p, &results));
+    if record {
+        let line = json!({
+            "ts": util::iso8601(util::unix_now()),
+            "git": util::git_rev(),
+            "oracle": match &ctx.oracle { Oracle::Slimtex(_) => "slimtex", Oracle::TexLive => "pdflatex" },
+            "candidate": util::rel(&ctx.opts.cand),
+            "candidate_present": ctx.cand_ok,
+            "subset": !full,
+            "docs": results.len(),
+            "levels": levels,
+            "thresholds": { "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold },
+            "wall_secs": (wall * 10.0).round() / 10.0,
+            "grades": results.iter().map(|r| (r.name.clone(), Value::from(r.grade.to_string()))).collect::<serde_json::Map<_, _>>(),
+        });
+        if let Some(dir) = hist.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&hist)
+            .map_err(|e| format!("{}: {e}", hist.display()))?;
+        writeln!(f, "{line}").map_err(|e| e.to_string())?;
+        println!("history: appended to {}", util::rel(&hist));
+    } else {
+        println!("history: not recorded (--no-record, subset, self-test or custom --cand; --record forces)");
+    }
+    if ctx.opts.deny_regressions && regressions > 0 {
+        return Err(format!("{regressions} document(s) regressed"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_parsing() {
+        let c = parse_header("%! fmt=pdftex runs=3 bib=bibtex expect_fail=1\n\\relax");
+        assert_eq!(c.fmt, "pdftex");
+        assert_eq!(c.runs, 3);
+        assert_eq!(c.bib.as_deref(), Some("bibtex"));
+        assert!(c.expect_fail && !c.stress);
+        assert_eq!(parse_header("\\documentclass{article}").runs, 1);
+    }
+
+    #[test]
+    fn diagnostics_counting() {
+        let log =
+            "error[E0003]: unknown\n  warning: x\nwarning[W1]: y\nfatal: z\nerrors are fine\n";
+        assert_eq!(count_diagnostics(log), (2, 2));
+    }
+
+    #[test]
+    fn grading_levels() {
+        let mk = |p: [bool; 5]| {
+            let c = |b: bool| Check {
+                pass: b,
+                cell: String::new(),
+                detail: Value::Null,
+            };
+            [
+                ("compiles", c(p[0])),
+                ("text", c(p[1])),
+                ("layout", c(p[2])),
+                ("visual", c(p[3])),
+                ("structure", c(p[4])),
+            ]
+        };
+        assert_eq!(grade(&mk([true; 5])), 'A');
+        assert_eq!(grade(&mk([true, true, false, false, true])), 'B');
+        assert_eq!(grade(&mk([true, true, true, true, false])), 'C');
+        assert_eq!(grade(&mk([false, true, true, true, true])), 'F');
+    }
+}

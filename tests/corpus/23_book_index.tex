@@ -1,0 +1,21 @@
+%! runs=3 index=makeindex
+\documentclass{book}
+\usepackage{makeidx}
+\makeindex
+\newcommand\txt{Books have front matter, main matter and back matter, with different page numbering in each. }
+\begin{document}
+\frontmatter
+\title{The Book}\author{Corpus}\date{}\maketitle
+\tableofcontents
+\chapter{Preface}\txt\index{preface}
+\mainmatter
+\part{First part}
+\chapter{Alpha}\txt\index{alpha}\index{greek!alpha}\txt
+\section{Sub}\txt\index{alpha!sub}\index{beta|textbf}
+\chapter{Beta}\txt\index{beta}\index{greek!beta}\footnote{Note in a book.}
+\part{Second part}
+\chapter{Gamma}\txt\index{gamma@$\gamma$}\index{alpha|see{greek}}
+\backmatter
+\chapter{Afterword}\txt
+\printindex
+\end{document}

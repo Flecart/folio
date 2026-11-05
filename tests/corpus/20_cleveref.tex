@@ -1,0 +1,17 @@
+%! runs=2
+\documentclass{article}
+\usepackage{amsmath,amsthm}
+\usepackage{hyperref}
+\usepackage[capitalise,nameinlink]{cleveref}
+\newtheorem{theorem}{Theorem}
+\begin{document}
+\section{One}\label{s1}
+\begin{equation}a=b\label{e1}\end{equation}
+\begin{equation}c=d\label{e2}\end{equation}
+\begin{theorem}\label{t1}True.\end{theorem}
+\begin{table}[h]\centering\begin{tabular}{c}x\end{tabular}\caption{T}\label{tb1}\end{table}
+\begin{figure}[h]\centering\rule{1cm}{1cm}\caption{F}\label{f1}\end{figure}
+\section{Two}\label{s2}
+\cref{s1}, \cref{e1,e2}, \Cref{t1}, \cref{tb1,f1}, \crefrange{e1}{e2}, \cpageref{t1},
+\namecref{t1}, \labelcref{e1}, \cref{s1,s2}.
+\end{document}

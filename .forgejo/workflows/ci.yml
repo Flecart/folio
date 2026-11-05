@@ -1,0 +1,73 @@
+# Forgejo Actions (GitHub Actions syntax). Runs the same gates as the pre-commit hook and
+# `cargo xtask ci` locally. Needs a Forgejo runner with a Docker-capable label; adjust
+# `runs-on` to your runner's labels (`forgejo-runner` registers `docker` by default).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *" # nightly: also runs the conformance job
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  gates:
+    runs-on: docker
+    container:
+      image: rust:1.86-bookworm
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      # Workspace deps reference ../slimtex/crates/* (kpse, fonts, images). Uncomment once a
+      # crate depends on them and slimtex is reachable from the runner:
+      # - uses: https://data.forgejo.org/actions/checkout@v4
+      #   with: { repository: flecart/slimtex, path: ../slimtex }
+      - name: toolchain
+        # rust-toolchain.toml pins 1.86.0 + rustfmt + clippy; rustup installs it on first use.
+        run: rustup show active-toolchain
+      - uses: https://data.forgejo.org/actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-
+      - name: cargo xtask ci
+        run: cargo xtask ci
+
+  conformance:
+    # Slow and needs TeX Live + poppler + mupdf: nightly and on demand only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: gates
+    runs-on: docker
+    container:
+      image: rust:1.86-bookworm
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+      - name: tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends texlive-full poppler-utils mupdf-tools biber
+      - uses: https://data.forgejo.org/actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: conform-${{ hashFiles('Cargo.lock', 'tests/corpus/**') }}
+          restore-keys: conform-
+      - name: cargo xtask conform
+        # Oracle falls back to pdflatex when ../slimtex is absent; Debian bookworm ships
+        # TeX Live 2022, not slimtex's 2023 pdfTeX, so grades can differ slightly from local
+        # runs and --deny-regressions is not used here. --no-record: history.jsonl is
+        # committed by developers, not by the runner.
+        run: cargo xtask conform --no-record
+      - uses: https://data.forgejo.org/actions/upload-artifact@v3 # v4 is not supported by Forgejo
+        if: always()
+        with:
+          name: conformance-report
+          path: target/conform/report.json

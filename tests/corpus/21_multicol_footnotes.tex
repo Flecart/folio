@@ -1,0 +1,16 @@
+%! runs=1
+\documentclass{article}
+\usepackage{multicol}
+\newcommand\txt{The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump. }
+\begin{document}
+\begin{multicols}{3}[\section{Three columns}]
+\txt\txt\footnote{A footnote inside multicols.}\txt\txt\txt\txt\columnbreak
+\txt\txt\txt\footnote{Second footnote, which is somewhat longer so that it wraps onto another line.}\txt\txt
+\end{multicols}
+\begin{multicols*}{2}\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\end{multicols*}
+Main text\footnote{Main footnote.}\footnote[7]{Numbered seven.}.
+\begin{minipage}{0.5\textwidth}Minipage\footnote{Minipage note.}\end{minipage}
+\marginpar{Margin note}Text with a margin paragraph.
+\twocolumn
+\section{Twocolumn}\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt\txt
+\end{document}

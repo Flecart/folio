@@ -1,0 +1,19 @@
+%! runs=1
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[protrusion=true,expansion=true,tracking=true,kerning=true,spacing=true,
+  stretch=30,shrink=30,step=2]{microtype}
+\newcommand\para{Typography is the art and technique of arranging type to make written
+language legible, readable and appealing when displayed. The arrangement of type involves
+selecting typefaces, point sizes, line lengths, line-spacing, and letter-spacing, and
+adjusting the space between pairs of letters. ``Quoted'' text, hyphen-ated words, and
+punctuation---dashes, commas, full stops.\par}
+\begin{document}
+\para\para
+\begin{minipage}{6cm}\para\end{minipage}
+\textls[200]{LETTERSPACED CAPITALS} and \textls*{normal}.
+{\microtypesetup{protrusion=false}\para}
+\begin{center}\begin{minipage}{4cm}\raggedright\para\end{minipage}\end{center}
+{\sffamily\para}{\ttfamily\para}
+\end{document}

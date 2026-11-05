@@ -1,0 +1,40 @@
+%! runs=3 bib=bibtex
+% A realistic paper preamble combining many packages at once.
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{graphicx,xcolor,booktabs,siunitx,enumitem}
+\usepackage{microtype}
+\usepackage{caption,subcaption}
+\usepackage{tikz}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\graphicspath{{fixtures/}}
+\newtheorem{theorem}{Theorem}
+\title{On the Kitchen Sink}\author{A.~Author \and B.~Author}\date{January 1, 1970}
+\hypersetup{pdftitle={On the Kitchen Sink}}
+\begin{document}
+\maketitle
+\begin{abstract}We combine many packages~\cite{knuth1984,lamport1994,knuth1986} and check that they interact.\end{abstract}
+\section{Introduction}\label{sec:intro}
+As shown in \cref{fig:k,tab:k,eq:k}, results hold~\citep{plass1981}. Values: \SI{3.0e8}{\metre\per\second}.
+\begin{equation}\label{eq:k}
+  \mathcal{L}(\theta)=\sum_{i=1}^N \log p_\theta(x_i) \coloneqq \ell(\theta)
+\end{equation}
+\begin{theorem}\label{thm:k}Every package loads.\end{theorem}
+\begin{figure}[t]\centering
+  \begin{subfigure}{0.45\linewidth}\includegraphics[width=\linewidth]{figure.pdf}\caption{PDF}\end{subfigure}
+  \begin{subfigure}{0.45\linewidth}\centering\tikz\draw[fill=teal!30](0,0)circle(1);\caption{TikZ}\end{subfigure}
+  \caption{Figures}\label{fig:k}
+\end{figure}
+\begin{table}[t]\centering\caption{Results}\label{tab:k}
+\begin{tabular}{lS[table-format=2.3]}\toprule Method & {Score}\\\midrule A & 12.345\\ B & 9.8\\\bottomrule\end{tabular}
+\end{table}
+\begin{itemize}[nosep]\item One \item Two\end{itemize}
+\bibliographystyle{plainnat}\bibliography{fixtures/refs}
+\end{document}

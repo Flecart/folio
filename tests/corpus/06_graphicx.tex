@@ -1,0 +1,33 @@
+%! runs=2
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\graphicspath{{fixtures/}}
+\begin{document}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.4\textwidth]{grad-rgb.png}\hfill
+  \includegraphics[width=0.4\textwidth]{photo.jpg}
+  \caption{A PNG and a JPEG.}\label{fig:a}
+\end{figure}
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.3\textwidth}\centering
+    \includegraphics[width=\linewidth]{figure.pdf}\caption{PDF}\label{fig:pdf}
+  \end{subfigure}
+  \begin{subfigure}[b]{0.3\textwidth}\centering
+    \includegraphics[width=\linewidth,angle=30]{gray.png}\caption{Rotated gray}
+  \end{subfigure}
+  \begin{subfigure}[b]{0.3\textwidth}\centering
+    \includegraphics[height=2cm]{alpha-rgba.png}\includegraphics[height=2cm]{palette.png}
+    \caption{Alpha + palette}
+  \end{subfigure}
+  \caption{Subfigures: \subref{fig:pdf} is vector.}\label{fig:b}
+\end{figure}
+Figures~\ref{fig:a} and~\ref{fig:b}.
+\scalebox{2}{Scaled}, \rotatebox{90}{Rotated}, \reflectbox{Reflected},
+\resizebox{3cm}{!}{Resized text}.
+\includegraphics[page=1,trim=10 10 10 10,clip,scale=0.5]{figure.pdf}
+\end{document}

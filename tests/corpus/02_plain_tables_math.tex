@@ -1,0 +1,26 @@
+%! fmt=pdftex runs=1
+% Plain TeX: \halign, \valign-free tables, display math, macros, outlines.
+\pdfoutline goto num 1 count 0 {Section one}
+\def\section#1{\bigskip\noindent{\bf #1}\par\nobreak\medskip}
+\section{1. Tables}
+\halign{\strut#\hfil\quad&\hfil#\quad&\hfil#\cr
+\noalign{\hrule}
+Item&Qty&Price\cr\noalign{\hrule}
+Apples&12&3.40\cr Pears&7&2.10\cr Plums&103&17.95\cr
+\noalign{\hrule}}
+\section{2. Mathematics}
+$$\eqalign{f(x)&=\sum_{n=0}^\infty {x^n\over n!}\cr
+  g(x)&=\prod_{k=1}^{N}\left(1-{x^2\over k^2\pi^2}\right)\cr}$$
+$$\pmatrix{a&b\cr c&d\cr}\pmatrix{x\cr y\cr}=\pmatrix{ax+by\cr cx+dy\cr}
+  \eqno(1)$$
+\section{3. Counting}
+\newcount\n \n=0
+\loop\ifnum\n<40 \advance\n by1 \the\n\ \repeat
+\par
+\section{4. Boxes}
+\setbox0=\hbox{Boxed text}\hbox to\hsize{\hss\vrule\vbox{\hrule\kern3pt
+  \hbox{\kern3pt\copy0\kern3pt}\kern3pt\hrule}\vrule\hss}
+Width of box: \the\wd0.
+\vfill\eject
+Second page, to check \pdfpagewidth=\the\pdfpagewidth\ and page breaking.
+\bye

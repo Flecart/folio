@@ -1,0 +1,11 @@
+%! runs=3 bib=bibtex
+\documentclass{article}
+\usepackage[round,authoryear]{natbib}
+\usepackage{url}
+\begin{document}
+\citet{knuth1984} introduced literate programming; see also \citep{lamport1994,knuth1986}.
+Line breaking: \citep[p.~1120]{plass1981}. Microtypography \citep{thanh2000}.
+\citeauthor{knuth1986} in \citeyear{knuth1986}. \nocite{ctan}
+\bibliographystyle{plainnat}
+\bibliography{fixtures/refs}
+\end{document}

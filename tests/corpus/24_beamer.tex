@@ -1,0 +1,34 @@
+%! runs=2
+\documentclass{beamer}
+\usetheme{Madrid}
+\usecolortheme{beaver}
+\title{Beamer Test}\author{slimtex}\date{1970}
+\begin{document}
+\begin{frame}\titlepage\end{frame}
+\begin{frame}{Outline}\tableofcontents\end{frame}
+\section{Lists}
+\begin{frame}{Overlays}
+\begin{itemize}
+\item<1-> First
+\item<2-> Second \alert<2>{alert}
+\item<3-> Third
+\end{itemize}
+\only<3>{Only on slide three.}
+\end{frame}
+\section{Blocks}
+\begin{frame}{Blocks and columns}
+\begin{columns}
+\column{0.5\textwidth}
+\begin{block}{Block}Content\end{block}
+\begin{alertblock}{Alert}Danger\end{alertblock}
+\column{0.5\textwidth}
+\begin{exampleblock}{Example}$\int_0^1 x\,dx=\frac12$\end{exampleblock}
+\begin{theorem}Theorem in beamer.\end{theorem}
+\end{columns}
+\end{frame}
+\begin{frame}[fragile]{Verbatim}
+\begin{verbatim}
+int x = 42;
+\end{verbatim}
+\end{frame}
+\end{document}

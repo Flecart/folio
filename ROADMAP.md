@@ -46,6 +46,17 @@ macro-level design is not worth reproducing exactly.
   declarative layer (signature + template), so that simple `.sty` files can be described
   without Rust?
 
+## Decisions log
+- 2026-11-05: proptest is pinned to 1.7.0 to keep MSRV 1.86.
+- 2026-11-05: **CLI contract** (the conformance harness depends on it): `folio <doc>.tex` writes `<doc>.pdf`
+  next to the input. Exit codes are 0 ok / 1 errors / 2 fatal (SPEC §10). Diagnostics are rustc-style
+  `error:`/`warning:` lines on stderr.
+- 2026-11-05: Conformance thresholds are text similarity ≥ 0.98 and SSIM ≥ 0.95 per page. SSIM is weak on mostly-white
+  pages, so Level A must also pass structure (it does by definition).
+- 2026-11-05: The plain-TeX corpus docs (01, 02) are out of scope (SPEC §0). They are still graded, as a
+  fallback-mode check from P6 on, and excluded from the P3–P5 targets.
+- 2026-11-05: The spec-coverage gate stays report-only until P1 lands; then `--fail-under` is added to ci.
+
 ## Session log
 - **2026-11-05:** ADRs 0001–0003, ENGINEERING.md (quality gates), and the workspace scaffold. Agents launched for P1 (syntax), P2 (layout+pdf) and infra (xtask, CI, conformance harness).
 - **2026-11-05:** Spec v0.1 and the deviations log (D-001..D-007) written; repo created.

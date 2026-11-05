@@ -1,0 +1,49 @@
+# cargo-fuzz crate. Deliberately NOT a member of the root workspace: it needs nightly and
+# libfuzzer-sys, which must not leak into stable `cargo xtask ci`. Run via
+# `cargo xtask fuzz <target>` (see fuzz/README.md).
+[package]
+name = "folio-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "GPL-2.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+# Off by default: the targets compile to no-ops until folio_syntax exposes the entry
+# points below. `cargo xtask fuzz` enables it. Remove the feature once wired.
+wired = []
+
+[dependencies]
+libfuzzer-sys = "0.4"
+folio-syntax = { path = "../crates/folio-syntax" }
+
+# Own (empty) workspace so the root workspace doesn't try to adopt this crate.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "lex"
+path = "fuzz_targets/lex.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pipeline"
+path = "fuzz_targets/pipeline.rs"
+test = false
+doc = false
+bench = false

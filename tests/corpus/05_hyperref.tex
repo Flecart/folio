@@ -1,0 +1,24 @@
+%! runs=2
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage[pdftitle={Hyperref test},pdfauthor={slimtex},pdfsubject={links},
+  pdfkeywords={tex,pdf},colorlinks=true,linkcolor=blue,urlcolor=magenta,
+  bookmarksnumbered=true,bookmarksopen=true,pdfpagemode=UseOutlines]{hyperref}
+\begin{document}
+\tableofcontents
+\section{Introduction}\label{sec:intro}
+See Section~\ref{sec:links} on page~\pageref{sec:links}, or \autoref{sec:links}.
+External: \url{https://www.tug.org/}, \href{https://ctan.org}{CTAN}, and
+\href{mailto:nobody@example.com}{mail}.
+Footnote\footnote{With a \hyperlink{target}{hyperlink}.} here.
+\section{Links}\label{sec:links}
+\subsection{Targets}
+\hypertarget{target}{This is the target.} \nameref{sec:intro}.
+\subsection{Math in bookmarks \texorpdfstring{$\alpha$}{alpha}}
+\begin{equation}E=mc^2\label{eq:e}\end{equation}
+Equation~\eqref{eq:e} links. \newpage
+\section{Second page}
+Back to \hyperref[sec:intro]{the intro}.
+\end{document}

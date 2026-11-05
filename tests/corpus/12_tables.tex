@@ -1,0 +1,38 @@
+%! runs=3
+\documentclass{article}
+\usepackage{booktabs,tabularx,longtable,array,multirow}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\begin{document}
+\begin{table}[ht]\centering
+\caption{Booktabs}\label{tab:b}
+\begin{tabular}{@{}lrr>{\bfseries}c@{}}\toprule
+Name & Mass & Count & Flag\\\midrule
+Alpha & 1.25 & 10 & x\\ Beta & 22.5 & 3 & y\\
+\multirow{2}{*}{Gamma} & 0.003 & 1000 & z\\
+\cmidrule(lr){2-3} & \multicolumn{2}{c}{merged} & w\\\bottomrule
+\end{tabular}
+\end{table}
+\noindent\begin{tabularx}{\textwidth}{|X|C{2cm}|X|}\hline
+A long cell with text that wraps across several lines in a flexible X column. & centred & right side with more words to wrap around nicely.\\\hline
+\end{tabularx}
+
+\begin{longtable}{rll}
+\caption{A long table}\label{tab:long}\\\toprule
+\# & Word & Square\\\midrule\endfirsthead
+\multicolumn{3}{l}{\emph{continued}}\\\toprule \# & Word & Square\\\midrule\endhead
+\midrule\multicolumn{3}{r}{\emph{continues}}\\\endfoot
+\bottomrule\endlastfoot
+\count255=0
+1 & one & 1\\ 2 & two & 4\\ 3 & three & 9\\ 4 & four & 16\\ 5 & five & 25\\
+6 & six & 36\\ 7 & seven & 49\\ 8 & eight & 64\\ 9 & nine & 81\\ 10 & ten & 100\\
+11 & eleven & 121\\ 12 & twelve & 144\\ 13 & thirteen & 169\\ 14 & fourteen & 196\\
+15 & fifteen & 225\\ 16 & sixteen & 256\\ 17 & seventeen & 289\\ 18 & eighteen & 324\\
+19 & nineteen & 361\\ 20 & twenty & 400\\ 21 & a & 441\\ 22 & b & 484\\ 23 & c & 529\\
+24 & d & 576\\ 25 & e & 625\\ 26 & f & 676\\ 27 & g & 729\\ 28 & h & 784\\ 29 & i & 841\\
+30 & j & 900\\ 31 & k & 961\\ 32 & l & 1024\\ 33 & m & 1089\\ 34 & n & 1156\\ 35 & o & 1225\\
+36 & p & 1296\\ 37 & q & 1369\\ 38 & r & 1444\\ 39 & s & 1521\\ 40 & t & 1600\\ 41 & u & 1681\\
+42 & v & 1764\\ 43 & w & 1849\\ 44 & x & 1936\\ 45 & y & 2025\\ 46 & z & 2116\\ 47 & aa & 2209\\
+48 & bb & 2304\\ 49 & cc & 2401\\ 50 & dd & 2500\\ 51 & ee & 2601\\ 52 & ff & 2704\\
+\end{longtable}
+Tables~\ref{tab:b} and~\ref{tab:long}.
+\end{document}

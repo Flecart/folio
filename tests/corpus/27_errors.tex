@@ -1,0 +1,13 @@
+%! runs=1 expect_fail=1
+% Deliberate errors and warnings: nonstopmode recovery paths must match.
+\documentclass{article}
+\begin{document}
+Undefined control sequence: \thisisnotdefined.
+Missing dollar: x^2 here.
+Overfull: \hbox to 2cm{This text is far too wide for the box it is in}
+Underfull: \hbox to 10cm{a}
+Reference to \ref{nolabel} and citation \cite{nobody}.
+\begin{itemize}\item ok\end{enumerate}
+Extra brace }
+\badness \showthe\hsize
+\end{document}

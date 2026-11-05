@@ -1,0 +1,13 @@
+%! runs=3 bib=biber
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=authoryear,maxnames=3]{biblatex}
+\addbibresource{fixtures/refs.bib}
+\begin{document}
+\textcite{knuth1984} and \parencite{lamport1994}; \autocite[42]{knuth1986};
+\cite{plass1981,thanh2000}. \fullcite{ctan}.
+\printbibliography
+\end{document}

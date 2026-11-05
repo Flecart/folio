@@ -1,0 +1,17 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Repository automation for folio: quality gates, spec coverage, conformance, fuzz, bench."
+
+[lints]
+workspace = true
+
+[dependencies]
+# JSON for tests/conformance/history.jsonl, the conformance report and criterion's
+# estimates.json. Hand-rolling a JSON reader is not worth it; serde_json is the
+# de-facto standard and has no transitive deps beyond serde/itoa/ryu/memchr.
+serde_json = "1"

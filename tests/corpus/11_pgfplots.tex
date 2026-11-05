@@ -1,0 +1,25 @@
+%! runs=1
+\documentclass{article}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[xlabel=$x$, ylabel={$f(x)$}, legend pos=north west, grid=major, width=10cm]
+  \addplot[blue, domain=-3:3, samples=60] {x^2};
+  \addplot[red, domain=-3:3, samples=60] {exp(x)/4};
+  \addplot[only marks, mark=*] coordinates {(-2,1) (0,2) (1,0.5) (2,3)};
+  \legend{$x^2$, $e^x/4$, data}
+\end{axis}
+\end{tikzpicture}
+
+\begin{tikzpicture}
+\begin{axis}[ybar, symbolic x coords={a,b,c,d}, xtick=data, nodes near coords, width=8cm]
+  \addplot coordinates {(a,3) (b,7) (c,4) (d,5)};
+\end{axis}
+\end{tikzpicture}
+\begin{tikzpicture}
+\begin{axis}[view={45}{30}, width=8cm]
+  \addplot3[surf, domain=-2:2, samples=15] {exp(-x^2-y^2)};
+\end{axis}
+\end{tikzpicture}
+\end{document}

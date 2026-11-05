@@ -1,0 +1,21 @@
+%! runs=3
+\documentclass[a4paper,12pt]{report}
+\usepackage{graphicx}
+\newcommand\txt{This chapter contains text that refers to things defined elsewhere in the document, so two or more runs are needed to resolve every cross reference correctly. }
+\begin{document}
+\title{A Report}\author{The slimtex Corpus}\date{1 January 1970}
+\maketitle
+\begin{abstract}\txt\end{abstract}
+\tableofcontents\listoffigures\listoftables
+\chapter{Introduction}\label{ch:intro}
+\txt See Chapter~\ref{ch:later} on page~\pageref{ch:later}.
+\section{Background}\label{sec:bg}\txt\txt
+\subsection{Detail}\txt
+\subsubsection{Deeper}\txt
+\paragraph{Para}\txt
+\begin{figure}[ht]\centering\fbox{figure}\caption{A figure}\label{fig:1}\end{figure}
+\chapter{Later}\label{ch:later}
+\txt Figure~\ref{fig:1}, Table~\ref{tab:1}, Section~\ref{sec:bg}.
+\begin{table}[ht]\centering\begin{tabular}{ll}a&b\end{tabular}\caption{A table}\label{tab:1}\end{table}
+\appendix\chapter{Extra}\txt
+\end{document}

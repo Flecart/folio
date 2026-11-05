@@ -1,0 +1,13 @@
+[alias]
+# `cargo xtask <cmd>`: repo automation (see CONTRIBUTING.md).
+xtask = "run --quiet --package xtask --"
+
+# The conformance harness does SSIM and word diffs over ~200 pages; unoptimised that is
+# ~3x slower. Only xtask itself is affected.
+[profile.dev.package.xtask]
+opt-level = 3
+
+# MSRV-aware dependency resolution (cargo ≥ 1.84): new lockfile entries pick versions
+# that support rust-version = 1.86 instead of failing later (e.g. proptest 1.12 needs 1.88).
+[resolver]
+incompatible-rust-versions = "fallback"

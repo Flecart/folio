@@ -1,0 +1,21 @@
+%! runs=1
+\documentclass{article}
+\usepackage[table,dvipsnames,svgnames]{xcolor}
+\definecolor{myblue}{RGB}{20,60,200}
+\definecolor{mygray}{gray}{0.6}
+\colorlet{mix}{red!40!blue}
+\begin{document}
+\textcolor{red}{Red}, \textcolor{myblue}{custom blue}, \textcolor{mix}{mix},
+\textcolor{ForestGreen}{dvipsnames}, \textcolor{Tomato}{svgnames},
+{\color{cyan!50!black} nested {\color{orange} inner} outer}.
+\colorbox{yellow}{boxed} \fcolorbox{red}{mygray}{framed}.
+\pagecolor{white}
+\begin{tabular}{|l|r|}
+\rowcolor{gray!30} Name & Value \\ \hline
+\cellcolor{green!20} a & 1 \\
+\rowcolors{1}{white}{blue!10}
+b & 2 \\
+c & \cellcolor{red!25}3 \\ \hline
+\end{tabular}
+\color{violet}Remaining text in violet with a rule \rule{2cm}{1pt}.
+\end{document}

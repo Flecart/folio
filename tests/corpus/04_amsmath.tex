@@ -1,0 +1,56 @@
+%! runs=2
+\documentclass[11pt]{article}
+\usepackage{amsmath,amssymb,amsthm}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}\newtheorem*{remark}{Remark}
+\DeclareMathOperator{\tr}{tr}
+\begin{document}
+\section{Alignments}
+\begin{align}
+  (a+b)^2 &= a^2 + 2ab + b^2 \label{eq:sq}\\
+  (a-b)^2 &= a^2 - 2ab + b^2 \notag\\
+  a^2-b^2 &= (a+b)(a-b)
+\end{align}
+By \eqref{eq:sq} and \eqref{eq:euler} we obtain the result.
+\begin{gather}
+  e^{i\pi}+1=0 \label{eq:euler}\\
+  \zeta(s)=\sum_{n=1}^{\infty}\frac{1}{n^s}=\prod_{p\in\mathbb{P}}\frac{1}{1-p^{-s}}
+\end{gather}
+\begin{multline}
+  \int_{-\infty}^{\infty}\int_{-\infty}^{\infty} e^{-(x^2+y^2)}\,dx\,dy
+  = \int_0^{2\pi}\int_0^\infty e^{-r^2} r\,dr\,d\theta \\
+  = 2\pi\cdot\frac12 = \pi.
+\end{multline}
+\begin{equation}
+  f(x)=\begin{cases} x^2 & \text{if } x\ge 0,\\ -x & \text{otherwise.}\end{cases}
+\end{equation}
+\begin{alignat}{2}
+  x &= y+z &\quad& \text{(given)}\\
+  \tr(AB) &= \tr(BA) && \text{(cyclic)}
+\end{alignat}
+\begin{equation}
+  \begin{pmatrix}1&2&3\\4&5&6\\7&8&9\end{pmatrix}
+  \begin{bmatrix}x_1\\x_2\\x_3\end{bmatrix}=
+  \begin{vmatrix}a&b\\c&d\end{vmatrix},\quad
+  \left\lVert \sum_{i=1}^n \alpha_i v_i \right\rVert_2 \leqslant \sum_i|\alpha_i|\,\|v_i\|
+\end{equation}
+\begin{subequations}
+\begin{align}
+  \nabla\cdot\mathbf{E} &= \frac{\rho}{\varepsilon_0}\\
+  \nabla\times\mathbf{B} &= \mu_0\mathbf{J}+\mu_0\varepsilon_0\frac{\partial\mathbf{E}}{\partial t}
+\end{align}
+\end{subequations}
+\section{Theorems}
+\begin{definition}A set $S\subseteq\mathbb{R}$ is \emph{open} if $\forall x\in S\ \exists\varepsilon>0$.\end{definition}
+\begin{theorem}[Pythagoras]\label{thm:p}For a right triangle, $a^2+b^2=c^2$.\end{theorem}
+\begin{proof}Trivial; see Theorem~\ref{thm:p}. Also $\mathfrak{g}\cong\mathcal{L}(\mathbb{H})$ maybe.\qedhere\end{proof}
+\begin{lemma}$\varnothing\subsetneq\{1\}\nsubseteq\mathbb{N}_0$, $\lesssim$, $\gtrapprox$, $\curlyvee$, $\boxtimes$.\end{lemma}
+\begin{remark}Inline: $\binom{n}{k}=\frac{n!}{k!(n-k)!}$, $\dfrac12$, $\tfrac34$, $\sqrt[3]{x}$, $\overset{\text{def}}{=}$, $\underbrace{a+\dots+a}_{n}$.\end{remark}
+\begin{equation*}
+  \lim_{n\to\infty}\Bigl(1+\frac1n\Bigr)^n=e,\qquad
+  \oint_{\partial\Omega}\omega=\int_\Omega d\omega,\qquad
+  \xrightarrow[\text{below}]{\text{above}}
+\end{equation*}
+\end{document}
