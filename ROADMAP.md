@@ -93,6 +93,10 @@ Gaps, by priority:
   ~/slimtex/bench/BASELINE.md).
 
 ## Session log
+- **2026-11-05:** P3 committed (8adf973).
+  - Corpus: A 10, ≥B 13/28; geomean 10.8x faster than pdflatex; geomean RSS ratio 0.22.
+  - Paper: 65 pages natively vs 49 in the reference; the layout stage takes 0.36 s and the pdf stage 8.9 s (images).
+  - Launched P5b (fonts: VF/Times/Type1), P5c (expander gaps, class-author subset for local .sty), P5d (image fast path, colour IR, xcolor/colortbl, hyperref) and P5e (tcolorbox, adjustbox, wrapfig, subfigure, caption, amsthm, tables, float order). P5a (bib) is still running.
 - **2026-11-05:** The user gave a real NeurIPS paper as the target (see "Paper target"). Snapshot of P3 committed as 85e14fd. P5a (folio-bib .bst interpreter) launched. P3 was told to prioritise font fallback, T1, nested \\input and greedy unknown environments.
 - **2026-11-05:** P4a committed (714ccc0): folio-math matches pdflatex on 203/203 formulas and 29/29 displays to the sp, at 8.7 µs per formula. Follow-ups: fix the folio-syntax .sig files (`\genfrac` takes 6 args, `\sideset` takes 3, and `\\` should split rows in `\substack`); fleqn; leqno shifting in align; `\shoveleft`/`\shoveright`. P4b (tables) is still open.
 - **2026-11-05:** P1 committed (111 tests; corpus parses; 25 ms for the stress doc) and P2 committed (100% line-break agreement, 198/198 paragraphs). Conformance harness with speed and RSS. Launched P3 (folio-doc + folio-cli) and P4a (folio-math, Appendix G) in parallel.
