@@ -74,6 +74,16 @@ pub fn prepare_job(
     Some(s.splice)
 }
 
+/// The style a class uses when the document gives no `\bibliographystyle` (SPEC §7.1):
+/// revtex4-2 writes `\bibstyle{apsrev4-2}` (`aipnum4-2` with the `aip` option).
+fn class_default_style(doc: &Document) -> Option<String> {
+    if doc.settings.class_style.module != Some("revtex4-2") {
+        return None;
+    }
+    let aip = doc.class.options.iter().any(|o| o == "aip");
+    Some(if aip { "aipnum4-2" } else { "apsrev4-2" }.into())
+}
+
 /// A bibliography run: the splice, and whether the style and every database were found.
 struct Run {
     splice: BblSplice,
@@ -84,7 +94,7 @@ fn prepare_run(doc: &Document, dirs: &crate::SearchDirs, loc: &folio_bib::Locato
     let req = &doc.settings.bib;
     let span = req.span?;
     let mut diags = Vec::new();
-    let Some(style) = req.style.clone() else {
+    let Some(style) = req.style.clone().or_else(|| class_default_style(doc)) else {
         diags.push(Diagnostic::new(
             codes::BIB_NO_STYLE,
             "no \\bibliographystyle; the bibliography is left out",

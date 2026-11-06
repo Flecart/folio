@@ -876,6 +876,18 @@ impl Engine<'_> {
         if linked {
             self.link_close(super::links::LinkKind::Internal);
         }
+        self.footnote_insert(mark, body, minipage, linked.then_some(dest.as_str()));
+    }
+
+    /// The text of a footnote as an insertion (`\footnotetext`), without the mark in the
+    /// text; `dest`: its hyperref anchor.
+    pub(crate) fn footnote_insert(
+        &mut self,
+        mark: &str,
+        body: &[Node],
+        minipage: bool,
+        dest: Option<&str>,
+    ) {
         let size = self.doc.class.size;
         let width = if minipage {
             self.line_width()
@@ -926,8 +938,8 @@ impl Engine<'_> {
             height: Some(fsep),
             depth: Some(Scaled::ZERO),
         }));
-        if linked {
-            self.anchor(&dest);
+        if let Some(d) = dest {
+            self.anchor(d);
         }
         self.push_node(mb.into_hlist());
         self.nodes(&inner[2..]);

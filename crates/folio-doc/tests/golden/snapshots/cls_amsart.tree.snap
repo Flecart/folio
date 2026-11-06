@@ -1,10 +1,30 @@
 ---
 source: crates/folio-doc/tests/golden.rs
-assertion_line: 273
 ---
 class amsart 10pt []
 Space
-TitleBlock(TitleData { title: Some([Text("An"), Space, Text("amsart")]), authors: [[Text("B."), Space, Text("Author")]], date: None, thanks: [] })
+Mark { left: Some("B. AUTHOR"), right: "AN AMSART" }
+PageStyle { style: "plain", this_page: true }
+ParBreak
+VSpace { len: LengthExpr("30pt"), star: true }
+Env Center:
+  Font(Series(Bold))
+  SetLength { name: "baselineskip", value: LengthExpr("14pt"), add: false }
+  Text "AN"
+  Space
+  Text "AMSART"
+VSkip { len: LengthExpr("8pt"), add: false }
+Group:
+  Par(Centering)
+  NoIndent
+  Font(Size(Footnote))
+  Group:
+    Text "B."
+    Space
+    Text "AUTHOR"
+  ParBreak
+VSkip { len: LengthExpr("22pt"), add: false }
+NoIndent
 Heading 1 Some("1") "Intro"
 Space
 Text "Text"

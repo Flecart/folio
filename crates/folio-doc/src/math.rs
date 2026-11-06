@@ -950,7 +950,11 @@ impl Engine<'_> {
             display_width: self.line_width(),
             display_indent: self.left_margin(),
             pre_display_size,
-            tag_side: folio_math::TagSide::Right,
+            tag_side: if self.doc.leqno() {
+                folio_math::TagSide::Left
+            } else {
+                folio_math::TagSide::Right
+            },
         };
         let base = m.name.trim_end_matches('*');
         let kind = folio_math::AlignKind::from_env(base);

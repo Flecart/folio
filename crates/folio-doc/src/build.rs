@@ -85,6 +85,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) list_defaults: ListDefaults,
     pub(crate) new_lists: BTreeMap<String, (ListKind, u8)>,
     pub(crate) list_depth: [u8; 4],
+    /// Converting the argument of `\title` or `\author` (where `\thanks` marks a note).
+    pub(crate) in_title_arg: bool,
     pub(crate) column_types: BTreeMap<char, (usize, Vec<NodeId>)>,
     pub(crate) in_float: Option<FloatKind>,
     pub(crate) float_pending_labels: Vec<(String, Span)>,
@@ -134,6 +136,7 @@ impl<'a> Builder<'a> {
             list_defaults: ListDefaults::default(),
             new_lists: BTreeMap::new(),
             list_depth: [0; 4],
+            in_title_arg: false,
             column_types: BTreeMap::new(),
             in_float: None,
             float_pending_labels: Vec::new(),
@@ -181,6 +184,8 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
                 b.begin_document();
                 let mut out = Vec::new();
                 b.list(&e.body, &mut out);
+                // amsart's \enddoc@text: the address block
+                crate::packages::amsart::end_document(&mut b, &mut out);
                 body = out;
             }
         }
@@ -571,6 +576,17 @@ impl Builder<'_> {
         }
     }
 
+    /// The text of a running-head mark: the argument typeset as plain text, so that
+    /// `\MakeLowercase{\textit{et al.}}` gives `et al.` (SPEC §5.6).
+    fn mark_text(&mut self, a: Option<&Arg>) -> String {
+        let raw = self.arg_text(a).unwrap_or_default();
+        if !raw.contains('\\') {
+            return raw;
+        }
+        let nodes = self.conv_arg(a);
+        crate::tree::plain_text(&nodes)
+    }
+
     pub(crate) fn arg_text(&self, a: Option<&Arg>) -> Option<String> {
         match &a?.value {
             ArgValue::Nodes(n) => Some(
@@ -621,6 +637,16 @@ impl Builder<'_> {
 
     /// The body of a float of `kind` (its captions numbered in the float's counter).
     pub(crate) fn float_body(&mut self, kind: FloatKind, e: &Environment) -> Vec<Node> {
+        self.float_body_with(kind, e, Builder::list)
+    }
+
+    /// [`Self::float_body`] with the body converted by `conv` (algorithm2e's lines).
+    pub(crate) fn float_body_with(
+        &mut self,
+        kind: FloatKind,
+        e: &Environment,
+        conv: impl FnOnce(&mut Self, &[NodeId], &mut Vec<Node>),
+    ) -> Vec<Node> {
         let saved = (
             self.in_float.replace(kind),
             std::mem::take(&mut self.float_pending_labels),
@@ -630,7 +656,7 @@ impl Builder<'_> {
         let saved_sub = std::mem::replace(&mut self.sub_counter, 0);
         let saved_mc = std::mem::replace(&mut self.pkg.boxes.main_caption, false);
         let mut body = Vec::new();
-        self.list(&e.body, &mut body);
+        conv(self, &e.body, &mut body);
         self.sub_counter = saved_sub;
         self.pkg.boxes.main_caption = saved_mc;
         for (key, _) in std::mem::take(&mut self.float_pending_labels) {
@@ -1278,7 +1304,11 @@ impl Builder<'_> {
                     self.load_package(p, o, span);
                 }
             }
-            "title" => self.title.title = Some(self.conv_arg(a(1))),
+            "title" => {
+                let saved = std::mem::replace(&mut self.in_title_arg, true);
+                self.title.title = Some(self.conv_arg(a(1)));
+                self.in_title_arg = saved;
+            }
             // ---- ICML's style (SPEC §5.7)
             // ---- native class modules (SPEC §5.7): title-block data
             "author" => {
@@ -1296,6 +1326,7 @@ impl Builder<'_> {
                     }
                 }
                 authors.push(cur);
+                let saved = std::mem::replace(&mut self.in_title_arg, true);
                 self.title.authors = authors
                     .into_iter()
                     .map(|ids| {
@@ -1304,14 +1335,41 @@ impl Builder<'_> {
                         o
                     })
                     .collect();
+                self.in_title_arg = saved;
             }
             "date" => self.title.date = Some(self.conv_arg(a(0))),
             "thanks" => {
                 let t = self.conv_arg(a(0));
-                self.title.thanks.push(t);
+                if self.in_title_arg
+                    && self.settings.class_style.title == crate::classes::TitleKind::Article
+                    && self.class.name != "amsart"
+                    && self.settings.class_style.module.is_none()
+                {
+                    // the standard classes: a footnote marked \fnsymbol (*, †, ..) where
+                    // the \thanks stands, in the author line (SPEC §5.7)
+                    self.title.thanks.push(Vec::new());
+                    let n = self.title.thanks.len();
+                    out.push(Node::Footnote {
+                        mark: fnsymbol(n),
+                        body: t,
+                        minipage: false,
+                    });
+                } else {
+                    self.title.thanks.push(t);
+                }
             }
             "maketitle" => {
                 out.push(Node::TitleBlock(Box::new(self.title.clone())));
+                if self.settings.class_style.title == crate::classes::TitleKind::Ieee {
+                    // IEEEtran: the \thanks are unmarked notes at the foot of the page
+                    for t in self.title.thanks.iter().filter(|t| !t.is_empty()) {
+                        out.push(Node::Footnote {
+                            mark: String::new(),
+                            body: t.clone(),
+                            minipage: false,
+                        });
+                    }
+                }
             }
             "newtheorem" => {
                 let star = matches!(a(0).map(|x| &x.value), Some(ArgValue::Bool(true)));
@@ -1643,17 +1701,20 @@ impl Builder<'_> {
             "raggedleft" | "flushright" => out.push(Node::Par(ParDecl::RaggedLeft)),
             "endcenter" | "endflushleft" | "endflushright" | "extracolsep" => {}
             "markboth" => {
-                let l = self.arg_text(a(0)).unwrap_or_default();
-                let r = self.arg_text(a(1)).unwrap_or_default();
+                let l = self.mark_text(a(0));
+                let r = self.mark_text(a(1));
                 out.push(Node::Mark {
                     left: Some(l),
                     right: r,
                 });
             }
-            "markright" => out.push(Node::Mark {
-                left: None,
-                right: self.arg_text(a(0)).unwrap_or_default(),
-            }),
+            "markright" => {
+                let r = self.mark_text(a(0));
+                out.push(Node::Mark {
+                    left: None,
+                    right: r,
+                });
+            }
             // ---- boxes
             "mbox" | "hbox" | "text" => {
                 let body = self.conv_arg(a(0));
@@ -2041,7 +2102,7 @@ impl Builder<'_> {
                     self.settings.size_overrides.insert(i, (a, b));
                 }
             }
-            for (lvl, st) in crate::packages::bookclass::section_styles(&f.family) {
+            for (lvl, st) in crate::packages::bookclass::section_styles(&f.family, f.base) {
                 self.settings.section_styles.insert(lvl, st);
             }
             if matches!(f.family, ClassFamily::Koma(_)) {
@@ -2050,9 +2111,11 @@ impl Builder<'_> {
                     .lengths
                     .push(("parindent".into(), LengthExpr("1em".into()), false));
             } else if f.family == ClassFamily::Ams {
+                // amsbook 18pt, amsart's \normalparindent 12pt
+                let p = if f.base == "amsart" { "12pt" } else { "18pt" };
                 self.settings
                     .lengths
-                    .push(("parindent".into(), LengthExpr("18pt".into()), false));
+                    .push(("parindent".into(), LengthExpr(p.into()), false));
             }
         }
         if let Some(m) = module {
@@ -3545,12 +3608,19 @@ impl Builder<'_> {
     }
 }
 
+/// LaTeX's `\fnsymbol`: `*`, `†`, `‡`, `§`, `¶`, `‖`, then doubled.
+fn fnsymbol(n: usize) -> String {
+    const S: [&str; 9] = ["*", "†", "‡", "§", "¶", "‖", "**", "††", "‡‡"];
+    S.get(n.wrapping_sub(1))
+        .map_or_else(|| n.to_string(), |s| (*s).to_string())
+}
+
 fn a_off(args: &[Arg]) -> usize {
-    // \counterwithin* has a star argument first
-    usize::from(matches!(
-        args.first().map(|a| a.shape),
-        Some(ArgShape::Star)
-    ))
+    // \counterwithin* has a star argument first, amsmath's \numberwithin[format] an
+    // optional one
+    args.iter()
+        .take_while(|a| matches!(a.shape, ArgShape::Star | ArgShape::Bracket))
+        .count()
 }
 
 #[derive(Clone, Debug)]

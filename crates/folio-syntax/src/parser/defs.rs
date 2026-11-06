@@ -589,14 +589,17 @@ impl Parser<'_> {
         let mut e = Entry::command(sig, Origin::User(span));
         // An argument whose parameter is only ever used in math (in both the text and the
         // math parse of the body) is parsed in math mode, and vice versa; one used only in
-        // label or key-value arguments (`\ref{#1}`) is lenient (§4.2).
+        // label or key-value arguments (`\ref{#1}`), or in an alignment body, is lenient
+        // (§4.2).
         for (i, (&tm, &mm)) in t.param_modes.iter().zip(math_modes).enumerate() {
             if tm & 3 == 2 && mm & 3 == 2 {
                 e.math_args |= 1 << i;
             } else if tm & 3 == 1 && mm & 3 == 1 {
                 e.text_args |= 1 << i;
             }
-            if tm & 12 == 4 && mm & 12 == 4 {
+            // one used in an alignment body holds cells: its `&` and `\\` are the
+            // alignment's (physics' `\mqty(a & b)`)
+            if (tm & 12 == 4 && mm & 12 == 4) || (tm | mm) & 16 != 0 {
                 e.lenient_args |= 1 << i;
             }
         }

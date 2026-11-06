@@ -286,7 +286,10 @@ Details:
   (`\newcommand\t[1]{\text{#1}}`) in text mode; otherwise the argument takes the mode of
   the use site. An argument whose `#n` occurs only in label, key or code arguments
   (`\def\sec#1{Section~\ref{#1}}`, `\newcommand\figref[1]{Figure~\ref{#1}}`) is read as
-  they are: `_`, `^`, `&` and `#` there are no mode errors (`E0110`).
+  they are: `_`, `^`, `&` and `#` there are no mode errors (`E0110`). So is one whose
+  `#n` occurs in an alignment body (`\newcommand\pmqty[1]{\begin{pmatrix}#1\end{pmatrix}}`):
+  its `&` and `\\` are the alignment's, and after the substitution they split the cell
+  and the row they land in.
 - A parameterless body that is just another command with arguments, none of them given
   (`\renewcommand\cite{\citep}`, `\def\m{\mathbf}`, `\newcommand\newcite{\citet}`), makes
   the name an *alias*: a use is parsed with that command's signature and stands for it,
@@ -500,7 +503,8 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   `\baselineskip` of the size table is scaled by `f`.
 
 **§5.4 Counters.** These are native, with LaTeX's reset hierarchy (`\newcounter{x}[parent]`,
-`\counterwithin`, `\numberwithin`) and `\thex` formatting macros. Users MAY redefine them.
+`\counterwithin`, `\numberwithin` with or without amsmath's optional format) and `\thex`
+formatting macros. Users MAY redefine them.
 Counters are evaluated by the document builder in source order; their values never
 depend on layout, so every number is final before layout (only page numbers are left to
 §7). `\stepcounter` resets all descendants. A `\renewcommand\thex{..}` body is read as a
@@ -630,7 +634,8 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   footers, grade tables and point totals are accepted without output.
 - The size tables, `\textwidth`, `\textheight` (whole baselines plus `\topskip`), the
   margins (`\@settopoint`), list parameters (`\@listi`..), `\parindent`, `\footnotesep` and
-  `\skip\footins` are those of `size10/11/12.clo`. `amsart` is laid out as `article`.
+  `\skip\footins` are those of `size10/11/12.clo`. `amsart` (and `amsproc`) is laid
+  out as `article` with the AMS data below (book-class families).
   With `twocolumn` the text width is at most twice the one-column maximum, the class
   sets `\sloppy` and `\flushbottom`, `\parindent` is 1em, `\maketitle` is
   `\twocolumn[\@maketitle]` (no `\@topnum` reset) and `abstract` is `\section*{Abstract}`
@@ -644,7 +649,11 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   IEEEtran `conference` with ieeeconf.cls's page geometry) and `ieeecolor` (IEEEtran
   `journal` with ieeecolor.cls's head geometry), acmart (`sigconf`, `nonacm`: Linux Libertine/Biolinum through their `.fd`
   files, inconsolata `zi4`, T1, with microtype, natbib `numbers,sort&compress,square`,
-  hyperref `hidelinks`, caption `labelfont=bf,textfont=bf`), llncs, elsarticle
+  hyperref `hidelinks`, caption `labelfont=bf,textfont=bf`; the formats `acmsmall`
+  (6.75in by 10in paper), `acmlarge`, `manuscript` (sigconf's fonts on a 1.25 line
+  spread) and `sigplan` (10pt, two columns) have their own geometry, size table and
+  display skips, the one-column formats `\normalsize` headings; their title blocks are
+  sigconf's, D-062), llncs, elsarticle
   (`preprint`, 10pt/12pt) and revtex4-2 (`aps,prl,twocolumn`, laid out as a two-column
   article with revtex's parameters; `reprint` is two-column too, `preprint` one; the
   options `amsmath`, `amssymb`, `amsfonts` load those packages, manifest
@@ -668,7 +677,16 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     `\institute` lines in `\small`), elsarticle (`frontmatter`: `\Large` title, authors,
     `\address` lines in `\footnotesize\itshape`, the abstract between two rules, the
     `pprintTitle` page style with *Preprint submitted to Elsevier* and the date), revtex
-    (bold title, authors with italic affiliations, the abstract narrowed by 55.75pt); in
+    (bold title, authors with italic affiliations, the abstract narrowed by 55.75pt;
+    revtex loads graphicx and, without `\bibliographystyle`, uses `apsrev4-2`, `aipnum4-2`
+    with the `aip` option, and `aip,jmp` is one column; `\onecolumngrid`/`\twocolumngrid` are accepted, the material
+    stays in the column); elsarticle's `graphicalabstract` and `highlights` are pages of
+    their own before the title page (`\Large` *Graphical Abstract*/*Highlights*, the
+    title, the body; the highlights an `itemize`), its key-value `\affiliation`
+    (`organization=`, `city=`, ..) prints the values joined by `, `, and `\journal{J}`
+    names the footer's *Preprint submitted to J*; IEEEtran's `\IEEEmembership{..}` is
+    italic, `\IEEEPARstart{T}{his}` prints *THIS* (no drop cap, D-063) and its `\thanks`
+    are unmarked footnotes of the first page; in
     two columns the block is the `\@topnewpage` box. `\author` may be given once per
     author (acmart, revtex, elsarticle); acmart's metadata commands (`\ccsdesc`,
     `\settopmatter`, `\acmConference`, ..), `\email`, `\orcid` and the like are
@@ -755,10 +773,34 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     `\deffootnote`, title-page fields (`\subtitle`, `\publishers`, ..) and the other
     layout commands are accepted without effect.
   - *amsbook*: 10pt, letterpaper, `twoside`, `openright`; a centred 30pc by 50.5pc
-    block, `\headheight` 8pt, `\headsep` 14pt, `\footskip` 18pt, `\parindent` 18pt;
-    centred bold sections, run-in bold subsections and italic subsubsections.
+    block (head included: `\textheight` 584pt), `\headheight` 8pt, `\headsep` 14pt,
+    `\footskip` 18pt, `\parindent` 18pt; centred bold sections, run-in bold subsections
+    and italic subsubsections.
+  - *amsart*, *amsproc* (`packages/amsart.rs`; they load amsmath and amsthm): amsbook's
+    block with `\footskip` 12pt, one-sided, `\parindent` 12pt, equation numbers on the
+    left (`leqno` unless `reqno`); centred small-caps sections (`1. Introduction`, the next
+    paragraph indented), run-in bold subsections and italic subsubsections ending with a
+    period (`\@addpunct.`) and `.5em` before the text. The front matter is amsart.cls's:
+    one `\author` per author; `\maketitle` sets the title bold, uppercased (not its
+    formulas) and centred on a 14pt `\baselineskip` after a 30pt `\vspace*`, the authors
+    in `\footnotesize` capitals joined as `A, B, and C`, the `\dedicatory` in
+    `\footnotesize\itshape`, then the abstract (an `abstract` before `\maketitle` is kept
+    for it): `\small`, 3pc margins, a run-in small-caps *Abstract.*; the date
+    (*Date:* .., only when given), `\subjclass[ed]` (*ed Mathematics Subject
+    Classification.*), `\keywords` (*Key words and phrases.*) and the `\thanks` are
+    unmarked footnotes of the first page; the page style is `myheadings` with the
+    uppercased authors and short title (`\title[short]`) as marks, the first page
+    `plain`. The `\address`, `\curraddr` (*Current address*), `\email` (*Email
+    address*, typewriter) and `\urladdr` (*URL*) are set at the end of the document in
+    `\footnotesize`, each address after a `\bigskip` in small capitals with `\\` read as
+    `, `. Empty arguments print nothing (`\@ifnotempty`).
   A class built on these with its own `.cls` (kaobook on `scrbook`) runs its file in
   the class-author subset on top of the module, when it is inside the subset.
+- `\thanks` in the `\title` or `\author` of the standard classes is a footnote marked
+  `\fnsymbol` (`*`, `†`, `‡`, ..) where it stands; the notes in the author line go to
+  the foot of the page (`\@maketitle`'s `\footnotemark`/`\footnotetext`). `\markboth`
+  and `\markright` marks are their arguments as plain text (`\MakeLowercase{\textit{et
+  al.}}` gives `et al.`); `myheadings` keeps them (its `\sectionmark` is empty).
 - `\maketitle` (a title page for report/book; without `\date` it prints `\today`, the
   build date: `SOURCE_DATE_EPOCH` under `FORCE_SOURCE_DATE=1`, else the current day), `abstract`, `\tableofcontents`,
   `\listoffigures`, `\listoftables` (`\l@section`, `\@dottedtocline` with aligned dot
@@ -1187,6 +1229,39 @@ Details (P3):
     `\algrestore{n}` continue the numbering. Not modelled: `\algdef` and the block
     definers (`W0001`), `\algrenewtext`, the empty `\nointerlineskip` line a `noend`
     end leaves (folio omits it: a following line is up to a depth higher).
+    `algorithm2e` (`packages/algorithmic/algorithm2e.{tex,rs}`) has no `algorithmic`
+    environment: the body of its `algorithm` float is the pseudocode. Its keywords and
+    blocks are folio's TeX over the same primitives plus `\FolioAlgStop` (ends a line
+    without `;`) and `\FolioAlgBlank`: `\KwIn`/`\KwOut`/`\KwData`/`\KwResult` (an
+    unnumbered line starting **Input:**..), `\KwTo`, `\Return`/`\KwRet`, `\If`/`\uIf`/
+    `\eIf`/`\ElseIf`/`\Else`/`\lIf`.., `\For`/`\ForEach`/`\ForAll`/`\While`/`\Repeat`
+    and their one-line `\l..` forms, `\Switch`/`\Case`/`\Other`, `\Begin`, styles
+    `\KwSty` (bold), `\FuncSty`, `\ArgSty`, `\DataSty`, `\CommentSty` (typewriter). A
+    statement starts a numbered line wherever material follows a line end; `\;` ends it
+    with `;` (none after `\DontPrintSemicolon`), `\\` and `\KwIn`.. without; `\tcp{c}`
+    is `// c`, `\tcc{c}` `/* c */`, and a starred one ends the line with `;` and the
+    comment flush right. Blocks close with an **end** line, except with `vlined` or
+    `noend` (`\SetAlgoVlined`, `\SetAlgoNoEnd`; `\SetAlgoLined` restores them); the
+    block rules of `lined`/`vlined` are not drawn (D-060). Lines are numbered with
+    `linesnumbered` (`\LinesNumbered`): bold `\footnotesize` numbers in the
+    `\parindent` margin, 0.7em before the text; a block indents its lines (all of them)
+    by 1em; `\BlankLine` is `\vskip 1ex`. `ruled`/`algoruled` set the caption between
+    rules as algorithm.sty's `ruled` with **Algorithm n:**; the other styles keep the
+    ordinary caption. The `\Set..` style and layout commands are accepted without
+    effect; the `\SetKw..` definers, whose names are built with `\csname`, define
+    nothing (`W0001` at the use).
+  - **Physics notation.** `physics` and `braket` are folio's TeX
+    (`packages/physics/*.tex`, defined with `\NewDocumentCommand`, D-061): physics'
+    `\qty` (`(..)`, `[..]`, `|..|`, `{..}`), `\pqty`/`\bqty`/`\Bqty`/`\vqty`,
+    `\abs`, `\norm`, `\eval`, `\order`, `\comm`/`\acomm`/`\pb`, `\vb` (`\mathbf`,
+    starred `\boldsymbol`), `\va`, `\vu`, `\vdot`, `\cross`, `\grad`/`\div`/`\curl`
+    (bold `\nabla`), `\laplacian`, `\Tr`/`\tr`/`\rank`/`\erf`/`\Res`/`\Re`/`\Im`,
+    `\qq{text}` and the `\qand`.. spacers, `\dd`, `\dv`, `\pdv` (with the order and
+    the mixed form), `\fdv`, `\var`, `\bra`/`\ket`/`\braket`/`\ketbra`/`\expval`/
+    `\mel` and their long names, `\mqty` and `\pmqty`.. matrices; delimiters grow
+    (`\left..\right`) unless starred. braket's `\bra`, `\ket`, `\braket{a|b}`, `\set`
+    and the growing `\Bra`, `\Ket`, `\Braket`, `\Set`. `inconsolata` sets `\ttdefault`
+    to `zi4`; `upquote` is accepted.
 - **Document files (D-028).** A relative name in `\input`, `\include`, `\usepackage`
   (a local `.sty`/`.cls`), `\bibliography`, `\bibliographystyle`, `\includegraphics` and
   `\IfFileExists` is looked up in the *document directories*, in order: the project root

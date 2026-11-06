@@ -779,7 +779,8 @@ impl Engine<'_> {
         let ps = self.doc.settings.page_style.clone();
         let is_book = self.doc.class.has_chapters();
         let both_level = if is_book { 0 } else { 1 };
-        if matches!(ps.as_str(), "headings" | "fancy" | "myheadings") && level <= both_level + 1 {
+        // (`myheadings` keeps the marks the document set: its \sectionmark is empty)
+        if matches!(ps.as_str(), "headings" | "fancy") && level <= both_level + 1 {
             let koma = self.doc.class.family.koma().is_some();
             let num = number
                 .map(|n| {
@@ -841,13 +842,21 @@ impl Engine<'_> {
                 self.push_node(LNode::glue(Glue::fixed(q)));
             }
             self.nodes(title);
+            if style.run_in_punct
+                && !crate::tree::plain_text(title)
+                    .trim_end()
+                    .ends_with(['.', '?', '!', ':'])
+            {
+                self.text(".");
+            }
             let em = self.em();
             if let Some(c) = self.ctx.pop() {
                 if let Some(p) = c.par {
                     items = p.items;
                 }
             }
-            items.push(HItem::Node(LNode::glue(Glue::fixed(em))));
+            let space = em.xn_over_d(style.run_in_space.unwrap_or(1000), 1000);
+            items.push(HItem::Node(LNode::glue(Glue::fixed(space))));
             self.pop_state();
             if let Some(c) = self.ctx.last_mut() {
                 c.runin = Some(items);
@@ -1566,19 +1575,36 @@ impl Engine<'_> {
         }));
         self.push_state();
         self.font_decl(FontDecl::Size(Size::Large1));
-        // authors: tabular[t]{c} boxes side by side
+        // authors: tabular[t]{c} boxes side by side; a \thanks note leaves the box (the
+        // mark stays, the text goes to the foot of the page, as \@maketitle's
+        // \footnotemark/\footnotetext)
         self.noindent();
+        let mut notes = Vec::new();
         for (i, a) in t.authors.iter().enumerate() {
             if i > 0 {
                 let em = self.em();
                 self.push_node(LNode::glue(Glue::new(em, Scaled::ZERO, Scaled::ZERO)));
             }
-            let b = self.hbox_of(a);
+            let a: Vec<Node> = a
+                .iter()
+                .map(|n| match n {
+                    Node::Footnote { mark, body, .. } => {
+                        notes.push((mark.clone(), body.clone()));
+                        Node::FootnoteMark(mark.clone())
+                    }
+                    other => other.clone(),
+                })
+                .collect();
+            let b = self.hbox_of(&a);
             let tab = self
                 .register("tabcolsep")
                 .map_or(Scaled::pt(6), |g| g.width);
             let row = hbox_nat(vec![LNode::kern(tab), b.into_hlist(), LNode::kern(tab)]);
             self.push_node(row.into_hlist());
+        }
+        for (mark, body) in &notes {
+            self.footnotes += 1;
+            self.footnote_insert(mark, body, false, None);
         }
         self.par_end();
         self.pop_state();

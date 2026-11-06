@@ -1289,6 +1289,21 @@ pub struct Settings {
     pub beamer: Option<Box<crate::packages::beamer::BeamerDoc>>,
 }
 
+impl Document {
+    /// Equation numbers on the left (SPEC §6.2): the `leqno` class or amsmath option, and
+    /// amsart's default (`reqno` turns it off).
+    pub fn leqno(&self) -> bool {
+        let o = &self.class.options;
+        let has = |k: &str| o.iter().any(|x| x == k);
+        let ams = self
+            .settings
+            .packages
+            .get("amsmath")
+            .is_some_and(|v| v.iter().any(|x| x == "leqno"));
+        has("leqno") || ams || (self.class.name == "amsart" && !has("reqno"))
+    }
+}
+
 /// What the document asks of the bibliography stage (SPEC §7.1): the `\citation`s,
 /// `\bibstyle` and `\bibdata` BibTeX would read from the `.aux`.
 #[derive(Clone, Debug, Default, PartialEq)]

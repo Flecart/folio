@@ -1,0 +1,188 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages algorithm2e,xspace
+Space
+Text "See"
+Space
+Text "Algorithm"
+Tie
+Ref { kind: Ref, keys: ["alg:s"], text: None }
+Space
+Text "and"
+Space
+Text "line"
+Tie
+Ref { kind: Ref, keys: ["ln:keep"], text: None }
+Text "."
+Space
+Float Algorithm [t]:
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.8pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
+  ParBreak
+  NoIndent
+  Group:
+    Font(Series(Bold))
+    Text "Algorithm 1:"
+  Space
+  Text "Search"
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Anchor("@a1")
+  Label("alg:s")
+  ParBreak
+  Group:
+    List Itemize inline=false
+      Item ""
+        Group:
+          Font(Series(Bold))
+          Text "Input:"
+          ItalicCorr
+        Space
+        Text "a"
+        Space
+        Text "list"
+        Space
+        Math display=false nodes=1
+        Space
+        Text "of"
+        Space
+        Math display=false nodes=1
+        Space
+        Text "items"
+      Item ""
+        Group:
+          Font(Series(Bold))
+          Text "Output:"
+          ItalicCorr
+        Space
+        Text "the"
+        Space
+        Text "best"
+        Space
+        Text "item"
+        VSkip { len: LengthExpr("1ex"), add: false }
+      Item "1"
+        Text "Set"
+        Space
+        Math display=false nodes=3
+        Text ";"
+      Item "2"
+        Group:
+          Font(Series(Bold))
+          Text "for"
+          ItalicCorr
+        Space
+        Math display=false nodes=3
+        Space
+        Group:
+          Font(Series(Bold))
+          Text "to"
+          ItalicCorr
+        Space
+        Math display=false nodes=1
+        Space
+        Group:
+          Font(Series(Bold))
+          Text "do"
+          ItalicCorr
+      Item "3"
+        Group:
+          Font(Series(Bold))
+          Text "if"
+          ItalicCorr
+        Space
+        Math display=false nodes=3
+        Space
+        Group:
+          Font(Series(Bold))
+          Text "then"
+          ItalicCorr
+      Item "4"
+        Math display=false nodes=3
+        Text ";"
+        Label("ln:keep")
+      Item "5"
+        Group:
+          Font(Series(Bold))
+          Text "else"
+          ItalicCorr
+      Item "6"
+        Group:
+          Font(Series(Bold))
+          Text "if"
+          ItalicCorr
+        Space
+        Math display=false nodes=3
+        Space
+        Group:
+          Font(Series(Bold))
+          Text "then"
+          ItalicCorr
+        Space
+        Text "count"
+        Space
+        Text "a"
+        Space
+        Text "tie"
+        Text ";"
+      Item "7"
+        Text "skip"
+        Text ";"
+        HFill(2)
+        Group:
+          Font(Family(Mono))
+          Text "// "
+          Text "nothing"
+          Space
+          Text "to"
+          Space
+          Text "do"
+      Item "8"
+        Group:
+          Font(Series(Bold))
+          Text "end"
+          ItalicCorr
+      Item "9"
+        Group:
+          Font(Series(Bold))
+          Text "end"
+          ItalicCorr
+      Item "10"
+        Group:
+          Font(Series(Bold))
+          Text "while"
+          ItalicCorr
+        Space
+        Text "false"
+        Space
+        Group:
+          Font(Series(Bold))
+          Text "do"
+          ItalicCorr
+      Item "11"
+        Text "never"
+        Text ";"
+      Item "12"
+        Group:
+          Font(Series(Bold))
+          Text "end"
+          ItalicCorr
+      Item "13"
+        Group:
+          Font(Series(Bold))
+          Text "return"
+          ItalicCorr
+        Tie
+        Group:
+          Math display=false nodes=1
+        Space
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+Space
+label alg:s = 1 (algorithm)
+label ln:keep = 4 (AlgoLine)

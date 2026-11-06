@@ -1,0 +1,11 @@
+% folio's braket (SPEC §5.8): braket.sty's Dirac and set notation as math macros. The
+% bar inside \braket and \set is the document's own `|' (braket.sty scales it only in
+% the capitalised forms; folio sets those with \left..\right around the whole).
+\newcommand\bra[1]{\langle #1\vert}
+\newcommand\ket[1]{\vert #1\rangle}
+\newcommand\braket[1]{\langle #1\rangle}
+\newcommand\set[1]{\{\,#1\,\}}
+\newcommand\Bra[1]{\left\langle #1\right\vert}
+\newcommand\Ket[1]{\left\vert #1\right\rangle}
+\newcommand\Braket[1]{\left\langle #1\right\rangle}
+\newcommand\Set[1]{\left\{\,#1\,\right\}}

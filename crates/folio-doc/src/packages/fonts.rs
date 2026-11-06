@@ -1,6 +1,7 @@
 //! Font packages (SPEC §5.3): fontenc (the text encoding), lmodern and the PSNFSS
 //! packages, which set `\rmdefault`, `\sfdefault` and `\ttdefault` (the families of the
-//! text font commands).
+//! text font commands), inconsolata (`\ttdefault` zi4) and upquote (accepted without effect:
+//! verbatim quotes stay the typewriter font's).
 
 use super::{Load, Module};
 use crate::build::Builder;
@@ -26,13 +27,27 @@ const PSNFSS: &[Psnfss] = &[
     ("bookman", Some("pbk"), Some("pag"), Some("pcr")),
     ("charter", Some("bch"), None, None),
     ("avant", None, Some("pag"), None),
+    ("inconsolata", None, None, Some("zi4")),
 ];
 
 /// The module.
 pub(crate) const MODULE: Module = Module {
     packages: &[
-        "fontenc", "lmodern", "times", "mathptmx", "mathptm", "helvet", "courier", "palatino",
-        "mathpazo", "newcent", "bookman", "charter", "avant",
+        "fontenc",
+        "lmodern",
+        "times",
+        "mathptmx",
+        "mathptm",
+        "helvet",
+        "courier",
+        "palatino",
+        "mathpazo",
+        "newcent",
+        "bookman",
+        "charter",
+        "avant",
+        "inconsolata",
+        "upquote",
     ],
     load: Some(load),
     ..Module::EMPTY

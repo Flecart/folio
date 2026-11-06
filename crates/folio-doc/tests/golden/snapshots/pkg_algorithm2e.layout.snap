@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 18 text e861964c2420b791
+  first "Algorithm 1: Search"
+  last  "1"

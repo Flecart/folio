@@ -1,0 +1,31 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages braket,inconsolata,upquote
+Space
+Text "States"
+Space
+Math display=false nodes=3
+Text ","
+Space
+Math display=false nodes=3
+Text ","
+Space
+Math display=false nodes=5
+Text ","
+Space
+Math display=false nodes=9
+Text ","
+Space
+Math display=false nodes=1
+Text "."
+Space
+Group:
+  Font(Family(Mono))
+  Text "typewriter"
+  Space
+  Text "`quotes'"
+  ItalicCorr
+Text "."
+Space

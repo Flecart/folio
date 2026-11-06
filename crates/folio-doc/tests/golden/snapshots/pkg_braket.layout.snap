@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 2e9dfbe738c8f841
+  first "States haj, jbi, hajbi, f xjx > 0 g, h^^1ej i. typewriter `quotes'."
+  last  "1"

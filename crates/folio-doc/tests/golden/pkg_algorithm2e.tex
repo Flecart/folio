@@ -1,0 +1,25 @@
+\documentclass{article}
+% SPEC §5.8: algorithm2e (folio's TeX layer over the native line layout): statements
+% ended by \; as numbered lines, Input lines, blocks with end lines, one-line forms,
+% comments, \BlankLine, the ruled caption, a label on a line
+\usepackage[ruled,linesnumbered]{algorithm2e}
+\begin{document}
+See Algorithm~\ref{alg:s} and line~\ref{ln:keep}.
+\begin{algorithm}[t]
+\caption{Search}\label{alg:s}
+\KwIn{a list $L$ of $n$ items}
+\KwOut{the best item}
+\BlankLine
+Set $b \leftarrow L_1$\;
+\For{$i \leftarrow 2$ \KwTo $n$}{
+  \eIf{$L_i > b$}{
+    $b \leftarrow L_i$\;\label{ln:keep}
+  }{
+    \lIf{$L_i = b$}{count a tie}
+    skip\tcp*{nothing to do}
+  }
+}
+\While{false}{never\;}
+\Return{$b$}
+\end{algorithm}
+\end{document}

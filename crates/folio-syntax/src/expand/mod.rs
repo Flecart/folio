@@ -881,6 +881,10 @@ impl Expander<'_> {
                                 end: Some(n),
                             };
                             out.push(self.emit_node(NodeKind::Row(Box::new(row)), span, origin));
+                        } else if matches!(self.out.kind(n), NodeKind::AlignMark) {
+                            // and an `&` a cell (physics' `\mqty(a & b)`)
+                            let cell = std::mem::take(&mut seg);
+                            cells.push(self.emit_node(NodeKind::Cell(cell), cspan, origin));
                         } else {
                             seg.push(n);
                         }

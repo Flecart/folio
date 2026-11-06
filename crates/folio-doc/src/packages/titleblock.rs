@@ -1,6 +1,9 @@
 //! The title-block commands of the native conference and journal class modules
 //! (SPEC §5.7, `classes.rs`): `IEEEtran`, acmart, llncs, elsarticle and revtex. They fill
-//! the title data the class's `ClassStyle` typesets (`typeset/titles.rs`).
+//! the title data the class's `ClassStyle` typesets (`typeset/titles.rs`); also
+//! elsarticle's `graphicalabstract`/`highlights` pages and key-value `\affiliation`,
+//! `\journal`, `IEEEtran`'s `\IEEEPARstart` and `\IEEEmembership`. amsart's front matter
+//! is `amsart.rs`.
 
 use super::{Call, EnvCall, Module};
 use crate::build::Builder;
@@ -37,6 +40,7 @@ pub(crate) const MODULE: Module = Module {
             address_line,
         ),
         (&["IEEEauthorblockN", "IEEEauthorblockA"], ieee_author_block),
+        (&["IEEEPARstart"], ieee_parstart),
         (&["keywords"], keywords),
         (
             &[
@@ -78,6 +82,8 @@ pub(crate) const MODULE: Module = Module {
                 "pacs",
                 "preprint",
                 "noaffiliation",
+                "onecolumngrid",
+                "twocolumngrid",
                 "IEEEoverridecommandlockouts",
                 "IEEEpeerreviewmaketitle",
                 "IEEEmembership",
@@ -94,6 +100,7 @@ pub(crate) const MODULE: Module = Module {
         (&["IEEEkeywords", "keyword"], keywords_env),
         (&["CCSXML"], ccsxml),
         (&["frontmatter"], frontmatter),
+        (&["highlights", "graphicalabstract"], els_page),
     ],
     ..Module::EMPTY
 };
@@ -107,7 +114,10 @@ fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
         .iter()
         .rev()
         .find(|x| matches!(x.value, ArgValue::Nodes(_)));
-    let nodes = b.conv_arg(arg);
+    let nodes = match b.arg_src(arg).and_then(|s| els_keyval_address(&s)) {
+        Some(text) => super::api::words(&text),
+        None => b.conv_arg(arg),
+    };
     let who = if name == "institute" {
         usize::MAX
     } else {
@@ -115,6 +125,53 @@ fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
     };
     b.title.affils.push((who, nodes));
     true
+}
+
+/// elsarticle's key-value `\affiliation{organization={..}, city={..}, ..}`: the values
+/// joined by `, ` (as elsarticle's `\@affiliation` prints them); `None` for plain text.
+fn els_keyval_address(src: &str) -> Option<String> {
+    const KEYS: &[&str] = &[
+        "organization",
+        "addressline",
+        "city",
+        "postcode",
+        "state",
+        "country",
+    ];
+    let t = src.trim();
+    if !KEYS.iter().any(|k| t.starts_with(k)) {
+        return None;
+    }
+    let mut vals = Vec::new();
+    let mut depth = 0i32;
+    let mut cur = String::new();
+    for ch in t.chars().chain(std::iter::once(',')) {
+        match ch {
+            // the braces around a value are not part of it
+            '{' => {
+                depth += 1;
+                if depth == 1 {
+                    continue;
+                }
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    continue;
+                }
+            }
+            ',' if depth == 0 => {
+                if let Some((_, v)) = cur.split_once('=') {
+                    vals.push(v.trim().to_string());
+                }
+                cur.clear();
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(ch);
+    }
+    Some(vals.join(", "))
 }
 
 /// acmart's address parts: one line each.
@@ -125,6 +182,19 @@ fn address_line(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bo
         space: None,
         star: false,
     });
+    true
+}
+
+/// `IEEEtran`'s `\IEEEPARstart{T}{his}`: the first word in capitals (the two-line drop
+/// cap is not modelled, D-063).
+fn ieee_parstart(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    let a = &call.cmd.args;
+    out.extend(b.conv_arg(a.first()));
+    let rest = b.conv_arg(a.get(1));
+    out.extend(rest.into_iter().map(|n| match n {
+        Node::Text(s) => Node::Text(s.to_uppercase()),
+        other => other,
+    }));
     true
 }
 
@@ -170,6 +240,22 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     if name == "inst" {
         let t = b.conv_arg(a(0));
         out.push(Node::Group(t));
+    }
+    if name == "IEEEmembership" {
+        // `, Member, IEEE` after the name: italic
+        let t = b.conv_arg(a(0));
+        out.push(Node::Group(
+            std::iter::once(Node::Font(FontDecl::Shape(Shape::Italic)))
+                .chain(t)
+                .collect(),
+        ));
+    }
+    if name == "journal" {
+        // elsarticle's footer: Preprint submitted to <journal>
+        let j = b.arg_text(a(0)).unwrap_or_default();
+        b.settings
+            .names
+            .insert("@journal".into(), j.trim().to_string());
     }
     if name == "acmSubmissionID" {
         let id = b.arg_text(a(0)).unwrap_or_default();
@@ -230,7 +316,83 @@ fn frontmatter(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) -> 
     // elsarticle: the title block is set at the end of the front matter
     let mut body = Vec::new();
     b.list(&e.body, &mut body);
+    // the graphical abstract and highlights pages come first
+    for page in std::mem::take(&mut super::api::state::<ElsPages>(b).0) {
+        out.extend(page);
+    }
     out.extend(body);
     out.push(Node::TitleBlock(Box::new(b.title.clone())));
+    true
+}
+
+/// elsarticle's `graphicalabstract` and `highlights` pages, set before the title page.
+#[derive(Default)]
+struct ElsPages(Vec<Vec<Node>>);
+
+/// elsarticle's `graphicalabstract`/`highlights`: a page of its own headed *Graphical
+/// Abstract* or *Highlights* (`\Large`) and the title; the highlights are an `itemize`.
+fn els_page(b: &mut Builder<'_>, call: &EnvCall<'_>, _out: &mut Vec<Node>) -> bool {
+    if b.settings.class_style.title != crate::classes::TitleKind::Els {
+        return false;
+    }
+    let ids = &call.env.body;
+    let highlights = call.name == "highlights";
+    let mut page = vec![
+        Node::ParBreak,
+        Node::NoIndent,
+        Node::Group(vec![
+            Node::Font(FontDecl::Size(Size::Large1)),
+            Node::Text(
+                if highlights {
+                    "Highlights"
+                } else {
+                    "Graphical Abstract"
+                }
+                .into(),
+            ),
+        ]),
+        Node::ParBreak,
+    ];
+    if let Some(t) = b.title.title.clone() {
+        page.push(Node::NoIndent);
+        page.extend(t);
+        page.push(Node::ParBreak);
+    }
+    if highlights {
+        // \item-separated lines as an itemize
+        let ast = b.ast;
+        let mut segs: Vec<Vec<folio_syntax::NodeId>> = Vec::new();
+        for &id in ids {
+            if ast.command_name(id) == Some("item") {
+                segs.push(Vec::new());
+            } else if let Some(s) = segs.last_mut() {
+                s.push(id);
+            }
+        }
+        let items = segs
+            .into_iter()
+            .map(|s| {
+                let mut body = Vec::new();
+                b.list(&s, &mut body);
+                crate::tree::Item {
+                    label: vec![Node::Text("\u{2022}".into())],
+                    explicit: true,
+                    body,
+                    indent: None,
+                }
+            })
+            .collect();
+        let total = b.list_depth[3].saturating_add(1);
+        page.push(Node::List {
+            kind: crate::tree::ListKind::Itemize,
+            depth: (1, total),
+            items,
+            opts: Box::default(),
+        });
+    } else {
+        b.list(ids, &mut page);
+    }
+    page.push(Node::ClearPage { double: false });
+    super::api::state::<ElsPages>(b).0.push(page);
     true
 }

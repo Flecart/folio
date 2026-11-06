@@ -40,6 +40,7 @@ pub use siunitx::{format_number, format_unit};
 pub use splice::{is_native, splice_packages, splice_packages_mapped, SpliceMode, SplicedPackage};
 
 mod algorithmic;
+pub(crate) mod amsart;
 pub(crate) mod beamer;
 pub(crate) mod bookclass;
 pub(crate) mod boxes;
@@ -59,6 +60,7 @@ mod lists;
 mod misc;
 mod natbib;
 mod page;
+mod physics;
 pub(crate) mod picture;
 mod tables;
 pub(crate) mod tikz;
@@ -191,6 +193,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &bookclass::MODULE,
     &icml::MODULE,
     &algorithmic::MODULE,
+    &amsart::MODULE,
     &titleblock::MODULE,
     &fonts::MODULE,
     &fancyhdr::MODULE,
@@ -209,6 +212,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &natbib::MODULE,
     &cleveref::MODULE,
     &dirtytalk::MODULE,
+    &physics::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

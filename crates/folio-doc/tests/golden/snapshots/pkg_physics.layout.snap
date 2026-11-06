@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 4 text cc7a0d553bde924a
+  first "Brackets ^^00^^01, [x], jxj, jyj, kvk, O ^^00x2^^01. Vectors F = ma, r^^1e, r ^^01 E, r ^^02 B."
+  last  "1"

@@ -72,6 +72,17 @@ pub fn lookup(name: &str, options: &[String]) -> Option<BookClass> {
                 "plain"
             },
         },
+        // amsart (and amsproc, which loads it): article-like, the AMS block and
+        // headings; its front matter is packages/amsart.rs
+        "amsart" | "amsproc" => BookClass {
+            base: "amsart",
+            family: ClassFamily::Ams,
+            size: 10,
+            paper: "letterpaper",
+            twoside: false,
+            openright: false,
+            page_style: "myheadings",
+        },
         "amsbook" => BookClass {
             base: "book",
             family: ClassFamily::Ams,
@@ -153,6 +164,7 @@ fn koma_default_div(size: u8) -> u16 {
 pub fn geometry(c: &ClassInfo) -> Option<Geometry> {
     match &c.family {
         ClassFamily::Koma(k) => Some(typearea(c, k)),
+        ClassFamily::Ams if c.name == "amsart" => Some(amsart(c)),
         ClassFamily::Ams => Some(ams(c)),
         ClassFamily::Standard | ClassFamily::Memoir => None,
     }
@@ -211,19 +223,21 @@ fn typearea(c: &ClassInfo, k: &KomaLayout) -> Geometry {
     }
 }
 
-/// `amsbook`: a 30pc by 50.5pc block, centred, `\headheight` 8pt, `\headsep` 14pt,
-/// `\footskip` 18pt.
+/// `amsbook`: a 30pc by 50.5pc block (head included: `\textheight` is 50.5pc less
+/// `\headheight` 8pt and `\headsep` 14pt, 584pt), centred, `\footskip` 18pt (pdflatex
+/// probe: `\topmargin` 22.215pt on letter paper).
 fn ams(c: &ClassInfo) -> Geometry {
     let (pw, ph) = crate::class::paper(&c.paper);
     let pc = |n: i32, d: i32| Scaled::pt(12).xn_over_d(n, d);
     let text_width = pc(30, 1);
-    let text_height = pc(505, 10);
+    let block = pc(505, 10);
     let head_height = Scaled::pt(8);
     let head_sep = Scaled::pt(14);
+    let text_height = block - head_height - head_sep;
     let foot_skip = Scaled::pt(18);
     let left = (pw - text_width).div_int(2);
-    // amsbook: \topmargin from the paper, (\paperheight - \textheight)/2 less the head
-    let top = (ph - text_height).div_int(2) - head_height - head_sep;
+    // 1in + \topmargin: the block (head included) centred on the paper
+    let top = (ph - block).div_int(2);
     Geometry {
         paper_width: pw,
         paper_height: ph,
@@ -235,6 +249,14 @@ fn ams(c: &ClassInfo) -> Geometry {
         head_height,
         head_sep,
         foot_skip,
+    }
+}
+
+/// `amsart`: amsbook's block with `\footskip` 12pt (pdflatex probe).
+fn amsart(c: &ClassInfo) -> Geometry {
+    Geometry {
+        foot_skip: Scaled::pt(12),
+        ..ams(c)
     }
 }
 
@@ -491,7 +513,9 @@ pub fn size_table(family: &ClassFamily, size: u8) -> Option<[(&'static str, &'st
 }
 
 /// The heading styles of the family (levels 1..5), applied as `\@startsection` styles.
-pub fn section_styles(family: &ClassFamily) -> Vec<(i32, SectionStyle)> {
+/// `base` is the standard class the family member is laid out as (`amsart` has its own
+/// headings).
+pub fn section_styles(family: &ClassFamily, base: &str) -> Vec<(i32, SectionStyle)> {
     let st = |f: &dyn Fn(&mut SectionStyle)| {
         let mut s = SectionStyle::default();
         f(&mut s);
@@ -520,6 +544,54 @@ pub fn section_styles(family: &ClassFamily) -> Vec<(i32, SectionStyle)> {
                 (5, mk(5, Size::Normal)),
             ]
         }
+        // amsart: centred small-caps sections, run-in bold subsections and italic
+        // subsubsections, no indentation, `-.5em` after (\linespacing 12pt)
+        ClassFamily::Ams if base == "amsart" => vec![
+            (
+                1,
+                st(&|s| {
+                    s.abs = true;
+                    s.before = (8400, 12000, 0);
+                    s.after = (6000, 0, 0);
+                    s.size = Size::Normal;
+                    s.small_caps = true;
+                    s.indent_after = true;
+                    s.centered = true;
+                    s.num_suffix = ".".into();
+                    s.num_sep = 500;
+                }),
+            ),
+            (
+                2,
+                st(&|s| {
+                    s.abs = true;
+                    s.before = (6000, 8400, 0);
+                    s.after = (5000, 0, 0);
+                    s.size = Size::Normal;
+                    s.bold = true;
+                    s.run_in = true;
+                    s.run_in_space = Some(500);
+                    s.run_in_punct = true;
+                    s.num_suffix = ".".into();
+                    s.num_sep = 500;
+                }),
+            ),
+            (
+                3,
+                st(&|s| {
+                    s.abs = true;
+                    s.before = (6000, 8400, 0);
+                    s.after = (5000, 0, 0);
+                    s.size = Size::Normal;
+                    s.italic = true;
+                    s.run_in = true;
+                    s.run_in_space = Some(500);
+                    s.run_in_punct = true;
+                    s.num_suffix = ".".into();
+                    s.num_sep = 500;
+                }),
+            ),
+        ],
         // amsbook: centred bold sections, run-in bold subsections and italic
         // subsubsections (skips in \linespacing, i.e. the normal \baselineskip 12pt)
         ClassFamily::Ams => vec![

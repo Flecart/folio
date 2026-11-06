@@ -1,0 +1,129 @@
+% folio's physics (SPEC §5.8): physics.sty's notation as math macros. A starred form
+% keeps the delimiters at their natural size (physics: auto-sized unless starred).
+\RequirePackage{amsmath}
+% ---- automatic bracketing
+\NewDocumentCommand\qty{s d() o d|| g}{\IfBooleanTF{#1}%
+  {\IfValueTF{#2}{(#2)}{\IfValueTF{#3}{[#3]}{\IfValueTF{#4}{\lvert #4\rvert}{\IfValueT{#5}{\{#5\}}}}}}%
+  {\IfValueTF{#2}{\left(#2\right)}{\IfValueTF{#3}{\left[#3\right]}{\IfValueTF{#4}{\left\lvert #4\right\rvert}{\IfValueT{#5}{\left\{#5\right\}}}}}}}
+\NewDocumentCommand\pqty{s m}{\IfBooleanTF{#1}{(#2)}{\left(#2\right)}}
+\NewDocumentCommand\bqty{s m}{\IfBooleanTF{#1}{[#2]}{\left[#2\right]}}
+\NewDocumentCommand\Bqty{s m}{\IfBooleanTF{#1}{\{#2\}}{\left\{#2\right\}}}
+\NewDocumentCommand\vqty{s m}{\IfBooleanTF{#1}{\lvert #2\rvert}{\left\lvert #2\right\rvert}}
+\NewDocumentCommand\abs{s m}{\IfBooleanTF{#1}{\lvert #2\rvert}{\left\lvert #2\right\rvert}}
+\NewDocumentCommand\absolutevalue{s m}{\IfBooleanTF{#1}{\lvert #2\rvert}{\left\lvert #2\right\rvert}}
+\NewDocumentCommand\norm{s m}{\IfBooleanTF{#1}{\lVert #2\rVert}{\left\lVert #2\right\rVert}}
+\NewDocumentCommand\eval{s d() o m}{\IfValueTF{#2}{\left(#2\right|}{\IfValueTF{#3}{\left[#3\right|}{\left.#4\right|}}}
+\NewDocumentCommand\order{s m}{\mathcal{O}\IfBooleanTF{#1}{(#2)}{\left(#2\right)}}
+\NewDocumentCommand\comm{s m m}{\left[#2,#3\right]}
+\NewDocumentCommand\commutator{s m m}{\left[#2,#3\right]}
+\NewDocumentCommand\acomm{s m m}{\left\{#2,#3\right\}}
+\NewDocumentCommand\anticommutator{s m m}{\left\{#2,#3\right\}}
+\NewDocumentCommand\pb{s m m}{\left\{#2,#3\right\}}
+\NewDocumentCommand\poissonbracket{s m m}{\left\{#2,#3\right\}}
+% ---- vector notation
+\NewDocumentCommand\vb{s m}{\IfBooleanTF{#1}{\boldsymbol{#2}}{\mathbf{#2}}}
+\NewDocumentCommand\vectorbold{s m}{\IfBooleanTF{#1}{\boldsymbol{#2}}{\mathbf{#2}}}
+\NewDocumentCommand\va{s m}{\vec{\mathrm{#2}}}
+\NewDocumentCommand\vectorarrow{s m}{\vec{\mathrm{#2}}}
+\NewDocumentCommand\vu{s m}{\hat{\mathbf{#2}}}
+\NewDocumentCommand\vectorunit{s m}{\hat{\mathbf{#2}}}
+\newcommand\vdot{\cdot}
+\newcommand\dotproduct{\cdot}
+\newcommand\cross{\times}
+\newcommand\crossproduct{\times}
+\newcommand\cp{\times}
+\newcommand\grad{\boldsymbol{\nabla}}
+\newcommand\gradient{\boldsymbol{\nabla}}
+\renewcommand\div{\boldsymbol{\nabla}\cdot}
+\newcommand\divergence{\boldsymbol{\nabla}\cdot}
+\newcommand\curl{\boldsymbol{\nabla}\times}
+\newcommand\laplacian{\nabla^2}
+% ---- operators
+\newcommand\Tr{\operatorname{Tr}}
+\newcommand\tr{\operatorname{tr}}
+\newcommand\trace{\operatorname{tr}}
+\newcommand\rank{\operatorname{rank}}
+\newcommand\erf{\operatorname{erf}}
+\newcommand\Res{\operatorname{Res}}
+\newcommand\pv{\mathcal{P}}
+\newcommand\PV{\operatorname{P.V.}}
+\renewcommand\Re{\operatorname{Re}}
+\renewcommand\Im{\operatorname{Im}}
+\newcommand\real{\operatorname{Re}}
+\newcommand\imaginary{\operatorname{Im}}
+\newcommand\sgn{\operatorname{sgn}}
+% ---- quick quad text
+\newcommand\qq[1]{\quad\text{#1}\quad}
+\newcommand\qcomma{,\quad}
+\newcommand\qand{\quad\text{and}\quad}
+\newcommand\qor{\quad\text{or}\quad}
+\newcommand\qfor{\quad\text{for}\quad}
+\newcommand\qif{\quad\text{if}\quad}
+\newcommand\qthen{\quad\text{then}\quad}
+\newcommand\qelse{\quad\text{else}\quad}
+\newcommand\qotherwise{\quad\text{otherwise}\quad}
+\newcommand\qwhere{\quad\text{where}\quad}
+\newcommand\qsince{\quad\text{since}\quad}
+\newcommand\qeven{\quad\text{even}\quad}
+\newcommand\qodd{\quad\text{odd}\quad}
+\newcommand\qinteger{\quad\text{integer}\quad}
+\newcommand\qall{\quad\text{all}\quad}
+\newcommand\qin{\quad\text{in}\quad}
+\newcommand\qassume{\quad\text{assume}\quad}
+\newcommand\qgiven{\quad\text{given}\quad}
+\newcommand\qusing{\quad\text{using}\quad}
+\newcommand\qsome{\quad\text{some}\quad}
+\newcommand\qeq{\quad=\quad}
+% ---- derivatives
+\NewDocumentCommand\dd{o g}{\mathop{}\!\mathrm{d}\IfValueT{#1}{^{#1}}\IfValueT{#2}{#2}}
+\NewDocumentCommand\differential{o g}{\mathop{}\!\mathrm{d}\IfValueT{#1}{^{#1}}\IfValueT{#2}{#2}}
+\NewDocumentCommand\dv{s o m g}{\IfValueTF{#4}%
+  {\frac{\mathrm{d}\IfValueT{#2}{^{#2}}#3}{\mathrm{d}#4\IfValueT{#2}{^{#2}}}}%
+  {\frac{\mathrm{d}\IfValueT{#2}{^{#2}}}{\mathrm{d}#3\IfValueT{#2}{^{#2}}}}}
+\NewDocumentCommand\derivative{s o m g}{\dv[#2]{#3}{#4}}
+\NewDocumentCommand\pdv{s o m g g}{\IfValueTF{#5}%
+  {\frac{\partial^{2}#3}{\partial#4\partial#5}}%
+  {\IfValueTF{#4}%
+    {\frac{\partial\IfValueT{#2}{^{#2}}#3}{\partial#4\IfValueT{#2}{^{#2}}}}%
+    {\frac{\partial\IfValueT{#2}{^{#2}}}{\partial#3\IfValueT{#2}{^{#2}}}}}}
+\NewDocumentCommand\partialderivative{s o m g g}{\pdv[#2]{#3}{#4}}
+\NewDocumentCommand\fdv{s m g}{\IfValueTF{#3}{\frac{\delta#2}{\delta#3}}{\frac{\delta}{\delta#2}}}
+\NewDocumentCommand\functionalderivative{s m g}{\fdv{#2}{#3}}
+\NewDocumentCommand\var{s m}{\delta #2}
+\NewDocumentCommand\variation{s m}{\delta #2}
+% ---- Dirac bra-ket notation
+\NewDocumentCommand\bra{s m}{\IfBooleanTF{#1}{\langle #2\rvert}{\left\langle #2\right\rvert}}
+\NewDocumentCommand\ket{s m}{\IfBooleanTF{#1}{\lvert #2\rangle}{\left\lvert #2\right\rangle}}
+\NewDocumentCommand\braket{s m g}{\IfValueTF{#3}%
+  {\left\langle #2\middle\vert #3\right\rangle}{\left\langle #2\middle\vert #2\right\rangle}}
+\NewDocumentCommand\innerproduct{s m g}{\braket{#2}{#3}}
+\NewDocumentCommand\ip{s m g}{\braket{#2}{#3}}
+\NewDocumentCommand\ketbra{s m g}{\IfValueTF{#3}%
+  {\left\lvert #2\middle\rangle\!\middle\langle #3\right\rvert}%
+  {\left\lvert #2\middle\rangle\!\middle\langle #2\right\rvert}}
+\NewDocumentCommand\outerproduct{s m g}{\ketbra{#2}{#3}}
+\NewDocumentCommand\dyad{s m g}{\ketbra{#2}{#3}}
+\NewDocumentCommand\op{s m g}{\ketbra{#2}{#3}}
+\NewDocumentCommand\expval{s m g}{\IfValueTF{#3}%
+  {\left\langle #3\middle\vert #2\middle\vert #3\right\rangle}{\left\langle #2\right\rangle}}
+\NewDocumentCommand\expectationvalue{s m g}{\expval{#2}{#3}}
+\NewDocumentCommand\ev{s m g}{\expval{#2}{#3}}
+\NewDocumentCommand\mel{s m m m}{\left\langle #2\middle\vert #3\middle\vert #4\right\rangle}
+\NewDocumentCommand\matrixelement{s m m m}{\mel{#2}{#3}{#4}}
+\NewDocumentCommand\matrixel{s m m m}{\mel{#2}{#3}{#4}}
+% ---- matrices
+\NewDocumentCommand\mqty{s d() o d|| g}{\IfValueTF{#2}{\begin{pmatrix}#2\end{pmatrix}}%
+  {\IfValueTF{#3}{\begin{bmatrix}#3\end{bmatrix}}%
+  {\IfValueTF{#4}{\begin{vmatrix}#4\end{vmatrix}}{\begin{matrix}#5\end{matrix}}}}}
+\NewDocumentCommand\matrixquantity{s d() o d|| g}{\mqty(#5)}
+\newcommand\pmqty[1]{\begin{pmatrix}#1\end{pmatrix}}
+\newcommand\bmqty[1]{\begin{bmatrix}#1\end{bmatrix}}
+\newcommand\vmqty[1]{\begin{vmatrix}#1\end{vmatrix}}
+\newcommand\Pmqty[1]{\begin{pmatrix}#1\end{pmatrix}}
+\newcommand\smqty[1]{\begin{smallmatrix}#1\end{smallmatrix}}
+\newcommand\spmqty[1]{\left(\begin{smallmatrix}#1\end{smallmatrix}\right)}
+\newcommand\sbmqty[1]{\left[\begin{smallmatrix}#1\end{smallmatrix}\right]}
+\newcommand\svmqty[1]{\left\lvert\begin{smallmatrix}#1\end{smallmatrix}\right\rvert}
+\newcommand\imat[1]{\mathbb{1}}
+\newcommand\identitymatrix[1]{\mathbb{1}}
+\newcommand\admat[1]{\begin{matrix}#1\end{matrix}}

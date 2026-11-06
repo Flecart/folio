@@ -112,6 +112,8 @@ pub fn paper(name: &str) -> (Scaled, Scaled) {
         "b5paper" | "b5" => ("176mm", "250mm"),
         "legalpaper" | "legal" => ("8.5in", "14in"),
         "executivepaper" | "executive" => ("7.25in", "10.5in"),
+        // acmart's `acmsmall` trim size
+        "acmsmallpaper" => ("6.75in", "10in"),
         _ => ("8.5in", "11in"),
     };
     (
@@ -395,6 +397,11 @@ pub struct SectionStyle {
     pub no_number: bool,
     /// The next paragraph is indented (`\@afterindenttrue`: a positive beforeskip).
     pub indent_after: bool,
+    /// A run-in title's space before the text, in thousandths of an em (`None`: 1em).
+    pub run_in_space: Option<i32>,
+    /// A run-in title ends with a period unless it ends with punctuation (the AMS
+    /// classes' `\@addpunct.`).
+    pub run_in_punct: bool,
 }
 
 /// Parses a `\@startsection` skip (`-2.0ex \@plus -0.5ex \@minus -0.2ex`, after the kernel

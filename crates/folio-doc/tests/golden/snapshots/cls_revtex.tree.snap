@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class revtex4-2 10pt ["aps", "prl", "twocolumn"]
-packages natbib
+packages graphicx,natbib
 Space
 Space
 Space

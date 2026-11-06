@@ -195,6 +195,8 @@
 \cite                          o m @targ=all @lenient
 # url's `\url` is always known: a `.bbl`'s `\providecommand{\url}` then keeps it (§5.8)
 \url                           v
+# and hyperref's `\href`: `.bbl` files of styles that load hyperref (ACL's) use it
+\href                          o v m @targ=1
 \nocite                        m @targ=all @lenient
 \bibliography \bibliographystyle  m @targ=all @lenient
 \bibitem                       o m @targ=2 @lenient

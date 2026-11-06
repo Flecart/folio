@@ -1,0 +1,189 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class amsart 10pt []
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Space
+Mark { left: Some("ADA LOVELACE AND CHARLES BABBAGE"), right: "SHORT TITLE" }
+PageStyle { style: "plain", this_page: true }
+ParBreak
+VSpace { len: LengthExpr("30pt"), star: true }
+Env Center:
+  Font(Series(Bold))
+  SetLength { name: "baselineskip", value: LengthExpr("14pt"), add: false }
+  Text "A"
+  Space
+  Text "PROCEEDINGS"
+  Space
+  Text "PAPER"
+  Footnote :
+    Group:
+      Font(Shape(Italic))
+      Text "Date"
+    Text ":"
+    Space
+    Text "January"
+    Space
+    Text "1,"
+    Space
+    Text "2026"
+    Text "."
+  Footnote :
+    Group:
+      Font(Shape(Upright))
+      Text "2010"
+    Space
+    Group:
+      Font(Shape(Italic))
+      Text "Mathematics Subject Classification."
+    Kern(LengthExpr("0.5em"))
+    Text "Primary"
+    Space
+    Text "68Q05"
+    Text "."
+  Footnote :
+    Group:
+      Font(Shape(Italic))
+      Text "Key words and phrases."
+    Kern(LengthExpr("0.5em"))
+    Text "engines,"
+    Space
+    Text "computation"
+    Text "."
+  Footnote :
+    Text "Supported"
+    Space
+    Text "by"
+    Space
+    Text "the"
+    Space
+    Text "Engine"
+    Space
+    Text "Fund."
+VSkip { len: LengthExpr("8pt"), add: false }
+Group:
+  Par(Centering)
+  NoIndent
+  Font(Size(Footnote))
+  Group:
+    Text "ADA"
+    Space
+    Text "LOVELACE"
+    Space
+    Text "AND"
+    Tie
+    Text "CHARLES"
+    Space
+    Text "BABBAGE"
+  ParBreak
+VSkip { len: LengthExpr("6pt"), add: false }
+Group:
+  Par(Centering)
+  NoIndent
+  Font(Size(Footnote))
+  Font(Shape(Italic))
+  Text "To"
+  Space
+  Text "the"
+  Space
+  Text "memory"
+  Space
+  Text "of"
+  Space
+  Text "someone"
+  ParBreak
+VSkip { len: LengthExpr("8pt"), add: false }
+Group:
+  Font(Size(Small))
+  SetLength { name: "leftmargini", value: LengthExpr("3pc"), add: false }
+  Env Quotation:
+    NoIndent
+    Group:
+      Font(Shape(SmallCaps))
+      Text "Abstract."
+    Space
+    Text "We"
+    Space
+    Text "study"
+    Space
+    Text "engines."
+    Space
+VSkip { len: LengthExpr("22pt"), add: false }
+NoIndent
+Heading 1 Some("1") "Introduction"
+Space
+Text "Text"
+Space
+Text "with"
+Space
+Text "an"
+Space
+Text "equation"
+Space
+DisplayMath equation [Some("1")]
+Space
+Heading 2 Some("1.1") "Background"
+Space
+Text "More"
+Space
+Text "text."
+Space
+ParBreak
+Group:
+  Font(Size(Footnote))
+  ParBreak
+  VSkip { len: LengthExpr("\\bigskipamount"), add: true }
+  Indent
+  Group:
+    Font(Shape(SmallCaps))
+    Text "Analytical"
+    Space
+    Text "Engines,"
+    Space
+    Text "London"
+    Text ","
+    Space
+    Space
+    Text "UK"
+  ParBreak
+  Indent
+  Group:
+    Font(Shape(Italic))
+    Text "Email address"
+  Text ":"
+  Space
+  Group:
+    Font(Family(Mono))
+    Text "ada@example.org"
+  ParBreak
+  VSkip { len: LengthExpr("\\bigskipamount"), add: true }
+  Indent
+  Group:
+    Font(Shape(SmallCaps))
+    Text "Difference"
+    Space
+    Text "Engines"
+  ParBreak
+  Indent
+  Group:
+    Font(Shape(Italic))
+    Text "Current address"
+  Text ":"
+  Space
+  Group:
+    Text "Cambridge"
+  ParBreak
+toc Contents 1 "1" "Introduction"
+toc Contents 2 "1.1" "Background"

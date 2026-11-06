@@ -1,0 +1,11 @@
+\documentclass{article}
+% SPEC §5.8: physics (folio's TeX layer over amsmath): brackets, vectors, derivatives,
+% Dirac notation, matrices from macro arguments (cells split after the substitution)
+\usepackage{physics}
+\begin{document}
+Brackets $\qty(\frac{a}{b})$, $\qty[x]$, $\abs{x}$, $\abs*{y}$, $\norm{v}$, $\order{x^2}$.
+Vectors $\vb{F} = m\vb*{a}$, $\grad\phi$, $\div\vb{E}$, $\curl\vb{B}$.
+Derivatives $\dv{f}{x}$, $\dv[2]{f}{x}$, $\pdv{f}{x}{y}$, $\dd{x}$.
+Dirac $\bra{\psi}$, $\ket{\phi}$, $\braket{\psi}{\phi}$, $\expval{A}{\psi}$, $\mel{n}{H}{m}$.
+\[ \mqty(a & b \\ c & d) \qq{and} \pmqty{1 & 0 \\ 0 & 1} \]
+\end{document}

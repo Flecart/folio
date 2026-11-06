@@ -191,7 +191,8 @@ struct TemplateFrame {
     brace_base: u32,
     nparams: u8,
     /// Per parameter: bit 0 = used in text mode, bit 1 = used in math mode, bit 2 = used
-    /// in a lenient (label, key-value) argument, bit 3 = used elsewhere.
+    /// in a lenient (label, key-value) argument, bit 3 = used elsewhere, bit 4 = used in
+    /// an alignment body (`\begin{pmatrix}#1\end{pmatrix}`).
     param_modes: [u8; 9],
     dangling: Vec<OpenInfo>,
     closers: Vec<Box<str>>,
@@ -1004,7 +1005,9 @@ impl<'s> Parser<'s> {
             if (depth as usize) <= level {
                 let frame = &mut self.template[depth as usize];
                 if let Some(m) = frame.param_modes.get_mut(number as usize - 1) {
-                    *m |= if ctx.math() { 2 } else { 1 } | if ctx.lenient() { 4 } else { 8 };
+                    *m |= if ctx.math() { 2 } else { 1 }
+                        | if ctx.lenient() { 4 } else { 8 }
+                        | if ctx.has(Ctx::ALIGN) { 16 } else { 0 };
                 }
                 let n = frame.nparams;
                 if number > n && self.silent == 0 {

@@ -1,0 +1,59 @@
+% folio's algorithm2e (SPEC §5.8): algorithm2e.sty's keywords and blocks over the native
+% line layout (packages/algorithmic/algorithm2e.rs). A statement starts a numbered line,
+% \; ends it; \FolioAlgOpen / \FolioAlgClose open and close a block, \FolioAlgEnd{text}
+% is its `end' line (none with `vlined' or `noend'), \FolioAlgItem{label} an unnumbered
+% line with a label, \FolioAlgStop ends a line without `;', \FolioAlgBlank is an empty
+% line. \tcp and \tcc are native (a starred one ends the line). The styles and
+% keywords are macros, so a document can \renewcommand them.
+\RequirePackage{xspace}
+\newcommand\KwSty[1]{\textbf{#1}}
+\newcommand\FuncSty[1]{\texttt{#1}}
+\newcommand\ArgSty[1]{\emph{#1}}
+\newcommand\DataSty[1]{\textsf{#1}}
+\newcommand\CommentSty[1]{\texttt{#1}}
+\newcommand\ProgSty[1]{\emph{#1}}
+\newcommand\BlockMarkersSty[1]{\textbf{#1}}
+\newcommand\algorithmcfname{Algorithm}
+\newcommand\algorithmautorefname{algorithm}
+\newcommand\algocf@kwin[2]{\FolioAlgItem{\KwSty{#1:}}#2\FolioAlgStop}
+\newcommand\KwIn[1]{\algocf@kwin{Input}{#1}}
+\newcommand\KwOut[1]{\algocf@kwin{Output}{#1}}
+\newcommand\KwData[1]{\algocf@kwin{Data}{#1}}
+\newcommand\KwResult[1]{\algocf@kwin{Result}{#1}}
+\newcommand\KwTo{\KwSty{to}\xspace}
+\newcommand\KwFrom{\KwSty{from}\xspace}
+\newcommand\KwRet{\KwSty{return}~}
+\newcommand\Return{\KwSty{return}~}
+\newcommand\KwEach{\KwSty{each}\xspace}
+\newcommand\KwBreak{\KwSty{break}\xspace}
+\newcommand\BlankLine{\FolioAlgBlank}
+\newcommand\algocf@head[3]{\FolioAlgLine\KwSty{#1} #2 \KwSty{#3}\FolioAlgOpen}
+\newcommand\algocf@end{\FolioAlgClose\FolioAlgEnd{\KwSty{end}}}
+\newcommand\Begin[1]{\FolioAlgLine\KwSty{begin}\FolioAlgOpen #1\algocf@end}
+\newcommand\If[2]{\algocf@head{if}{#1}{then}#2\algocf@end}
+\newcommand\uIf[2]{\algocf@head{if}{#1}{then}#2\FolioAlgClose}
+\newcommand\eIf[3]{\algocf@head{if}{#1}{then}#2\FolioAlgClose\FolioAlgLine\KwSty{else}\FolioAlgOpen #3\algocf@end}
+\newcommand\ElseIf[2]{\algocf@head{else if}{#1}{then}#2\algocf@end}
+\newcommand\uElseIf[2]{\algocf@head{else if}{#1}{then}#2\FolioAlgClose}
+\newcommand\Else[1]{\FolioAlgLine\KwSty{else}\FolioAlgOpen #1\algocf@end}
+\newcommand\uElse[1]{\FolioAlgLine\KwSty{else}\FolioAlgOpen #1\FolioAlgClose}
+\newcommand\lIf[2]{\FolioAlgLine\KwSty{if} #1 \KwSty{then} #2\;}
+\newcommand\lElseIf[2]{\FolioAlgLine\KwSty{else if} #1 \KwSty{then} #2\;}
+\newcommand\lElse[1]{\FolioAlgLine\KwSty{else} #1\;}
+\newcommand\For[2]{\algocf@head{for}{#1}{do}#2\algocf@end}
+\newcommand\lFor[2]{\FolioAlgLine\KwSty{for} #1 \KwSty{do} #2\;}
+\newcommand\ForEach[2]{\algocf@head{foreach}{#1}{do}#2\algocf@end}
+\newcommand\lForEach[2]{\FolioAlgLine\KwSty{foreach} #1 \KwSty{do} #2\;}
+\newcommand\ForAll[2]{\algocf@head{forall}{#1}{do}#2\algocf@end}
+\newcommand\lForAll[2]{\FolioAlgLine\KwSty{forall} #1 \KwSty{do} #2\;}
+\newcommand\While[2]{\algocf@head{while}{#1}{do}#2\algocf@end}
+\newcommand\lWhile[2]{\FolioAlgLine\KwSty{while} #1 \KwSty{do} #2\;}
+\newcommand\Repeat[2]{\FolioAlgLine\KwSty{repeat}\FolioAlgOpen #2\FolioAlgClose\FolioAlgLine\KwSty{until} #1\;}
+\newcommand\lRepeat[2]{\FolioAlgLine\KwSty{repeat} #2 \KwSty{until} #1\;}
+\newcommand\Switch[2]{\algocf@head{switch}{#1}{do}#2\algocf@end}
+\newcommand\Case[2]{\algocf@head{case}{#1}{do}#2\algocf@end}
+\newcommand\uCase[2]{\algocf@head{case}{#1}{do}#2\FolioAlgClose}
+\newcommand\lCase[2]{\FolioAlgLine\KwSty{case} #1 \KwSty{do} #2\;}
+\newcommand\Other[1]{\FolioAlgLine\KwSty{otherwise}\FolioAlgOpen #1\algocf@end}
+\newcommand\lOther[1]{\FolioAlgLine\KwSty{otherwise} #1\;}
+\newcommand\Fn[1]{\FuncSty{#1}}

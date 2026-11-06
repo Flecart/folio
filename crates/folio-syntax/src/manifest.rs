@@ -164,7 +164,9 @@ pub const PACKAGES: &[PackageSpec] = &[
     class("article", None, &[], true),
     class("report", sig!("report"), &[], true),
     class("book", sig!("book"), &["report"], true),
-    class("amsart", None, &[], true),
+    class("amsart", sig!("amsart"), &["amsmath", "amsthm"], true),
+    // amsproc.cls is amsart with proceedings defaults: laid out as amsart
+    class("amsproc", sig!("amsart"), &["amsmath", "amsthm"], true),
     // native conference and journal class modules (folio-doc classes.rs), never executed
     class("IEEEtran", sig!("ieeetran"), &[], true),
     // IEEE variants laid out by the IEEEtran module: ieeeconf.cls (conference
@@ -197,7 +199,7 @@ pub const PACKAGES: &[PackageSpec] = &[
         &["natbib", "graphicx"],
         true,
     ),
-    class("revtex4-2", sig!("revtex"), &["natbib"], true).option_requires(&[
+    class("revtex4-2", sig!("revtex"), &["natbib", "graphicx"], true).option_requires(&[
         ("amsmath", "amsmath"),
         ("amssymb", "amssymb"),
         ("amsfonts", "amsfonts"),
@@ -253,6 +255,10 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("algorithmicx", sig!("algorithmicx"), &["ifthen"]),
     native("algpseudocode", None, &["algorithmicx"]),
     native("algcompatible", None, &["algorithmicx"]),
+    native("algorithm2e", sig!("algorithm2e"), &["xspace"]),
+    // physics notation: TeX preludes over amsmath (folio-doc packages/physics)
+    native("physics", None, &["amsmath"]),
+    module("braket"),
     module("stfloats"),
     native("todonotes", sig!("todonotes"), &[]),
     native("caption", sig!("caption"), &[]),
@@ -345,6 +351,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("inputenc"),
     module("fontenc"),
     module("lmodern"),
+    module("inconsolata"),
+    module("upquote"),
     module("csquotes"),
     module("upgreek"),
     native("bm", sig!("bm"), &[]),

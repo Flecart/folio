@@ -378,7 +378,141 @@ fn ieeetran(o: &[String]) -> ClassModule {
 /// folio does not distinguish), `nonacm`: Libertine and Biolinum (`libertine`),
 /// inconsolata (`zi4`), newtx math, 9pt on 11pt in two columns.
 fn acmart(o: &[String]) -> ClassModule {
-    let _ = o;
+    let mut m = acmart_sigconf();
+    let format = o
+        .iter()
+        .map(String::as_str)
+        .find(|x| matches!(*x, "acmsmall" | "acmlarge" | "manuscript" | "sigplan"));
+    // the other formats' geometry and sizes (pdflatex probes, TeX Live 2023); their
+    // title blocks stay sigconf's (D-062)
+    let set = |m: &mut ClassModule, v: &[(&'static str, &str)]| {
+        for &(k, val) in v {
+            match m.lengths.iter_mut().find(|(n, _)| *n == k) {
+                Some(e) => e.1 = val.to_string(),
+                None => m.lengths.push((k, val.to_string())),
+            }
+        }
+    };
+    let ten: [(&'static str, &'static str); 10] = [
+        ("6", "7"),
+        ("7", "8"),
+        ("8", "10"),
+        ("9", "11"),
+        ("10", "12"),
+        ("10.95", "13"),
+        ("12", "14"),
+        ("14.4", "17"),
+        ("17.28", "20"),
+        ("20.74", "24"),
+    ];
+    let ten_skips: &[(&'static str, &str)] = &[
+        ("abovedisplayskip", "4.19998pt plus 4.19998pt"),
+        ("belowdisplayskip", "4.19998pt plus 4.19998pt"),
+        ("abovedisplayshortskip", "0pt plus 4.19998pt"),
+        ("belowdisplayshortskip", "2.09999pt plus 4.19998pt"),
+        ("jot", "3pt"),
+        ("topsep", "2.09999pt plus 2.09999pt"),
+        ("footnotesep", "6.72008pt"),
+        ("labelsep", "4pt"),
+    ];
+    match format {
+        Some("acmsmall" | "acmlarge") => {
+            m.size = 10;
+            m.twocolumn = false;
+            // the journal formats' headings are \normalsize (\large in sigconf)
+            for (_, s) in &mut m.sections {
+                s.size = Size::Normal;
+            }
+            m.sizes = ten;
+            set(&mut m, ten_skips);
+            if format == Some("acmsmall") {
+                m.paper = "acmsmallpaper";
+                set(
+                    &mut m,
+                    &[
+                        ("textwidth", "395.8225pt"),
+                        ("textheight", "574pt"),
+                        ("oddsidemargin", "-26.26999pt"),
+                        ("evensidemargin", "-26.26999pt"),
+                        ("topmargin", "-14.26999pt"),
+                        ("columnsep", "10pt"),
+                        ("footskip", "24pt"),
+                    ],
+                );
+            } else {
+                set(
+                    &mut m,
+                    &[
+                        ("textwidth", "452.295pt"),
+                        ("textheight", "550pt"),
+                        ("oddsidemargin", "8.73001pt"),
+                        ("evensidemargin", "8.73001pt"),
+                        ("topmargin", "5.73001pt"),
+                        ("columnsep", "10pt"),
+                        ("footskip", "24pt"),
+                    ],
+                );
+            }
+        }
+        Some("manuscript") => {
+            // sigconf's 9pt fonts on a 1.25 line spread, one column, \normalsize heads
+            m.twocolumn = false;
+            for (_, s) in &mut m.sections {
+                s.size = Size::Normal;
+            }
+            m.sizes = [
+                ("5", "7.5"),
+                ("6", "8.75"),
+                ("7", "10"),
+                ("8", "12.5"),
+                ("9", "13.75"),
+                ("10", "15"),
+                ("10.95", "16.25"),
+                ("12", "17.5"),
+                ("14.4", "21.25"),
+                ("17.28", "25"),
+            ];
+            set(
+                &mut m,
+                &[
+                    ("textwidth", "430.00462pt"),
+                    ("textheight", "560pt"),
+                    ("oddsidemargin", "1.44614pt"),
+                    ("evensidemargin", "38.30426pt"),
+                    ("topmargin", "-3.87262pt"),
+                    ("columnsep", "10pt"),
+                    ("abovedisplayskip", "4.81247pt plus 4.81247pt"),
+                    ("belowdisplayskip", "4.81247pt plus 4.81247pt"),
+                    ("abovedisplayshortskip", "0pt plus 4.81247pt"),
+                    ("belowdisplayshortskip", "2.40623pt plus 4.81247pt"),
+                    ("jot", "3.4375pt"),
+                    ("topsep", "2.40623pt plus 2.40623pt"),
+                    ("labelsep", "4pt"),
+                ],
+            );
+        }
+        Some("sigplan") => {
+            m.size = 10;
+            m.sizes = ten;
+            set(&mut m, ten_skips);
+            set(
+                &mut m,
+                &[
+                    ("textwidth", "505.89pt"),
+                    ("textheight", "646pt"),
+                    ("oddsidemargin", "-18.06749pt"),
+                    ("evensidemargin", "-18.06749pt"),
+                    ("topmargin", "-27pt"),
+                ],
+            );
+        }
+        _ => {}
+    }
+    m
+}
+
+/// acmart's `sigconf` layout (the default of [`acmart`]).
+fn acmart_sigconf() -> ClassModule {
     ClassModule {
         size: 9,
         twocolumn: true,
@@ -972,6 +1106,8 @@ fn revtex(o: &[String]) -> ClassModule {
         size: 10,
         twocolumn: !has(o, "onecolumn")
             && !has(o, "preprint")
+            // AIP's J. Math. Phys. is one column in `reprint` too (pdflatex)
+            && !has(o, "jmp")
             && (has(o, "twocolumn") || has(o, "prl") || has(o, "reprint")),
         paper: "letterpaper",
         sizes: [
@@ -1054,7 +1190,8 @@ fn revtex(o: &[String]) -> ClassModule {
             ("subsection", num(NumStyle::AlphUpper, "subsection")),
             ("table", num(NumStyle::RomanUpper, "table")),
         ],
-        packages: &["natbib[numbers,square]"],
+        // graphicx: revtex loads it at \begin{document} when the document did not
+        packages: &["natbib[numbers,square]", "graphicx"],
         caption: &[],
         page_style: "empty",
         encoding: None,

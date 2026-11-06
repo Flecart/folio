@@ -3,6 +3,8 @@
 \altaffiliation                o m
 \email                         o m
 \noaffiliation
+# one-column material in a two-column page: set in the column (not modelled)
+\onecolumngrid \twocolumngrid
 \bibinfo \bibfield             m m
 \eprint                        o m
 \Eprint                        m
