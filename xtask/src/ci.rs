@@ -172,7 +172,11 @@ pub fn ci(args: &[String]) -> Result<()> {
     // as sections gain tests, never lower it.
     let cov = || crate::spec_coverage::main(&["--fail-under".into(), SPEC_COVERAGE_MIN.into()]);
     let deny = crate::deny::gate;
-    run_gates(gates, &[("spec-coverage", &cov), ("deny", &deny)])
+    let map = || crate::codemap::main(&["--check".into()]);
+    run_gates(
+        gates,
+        &[("spec-coverage", &cov), ("codemap", &map), ("deny", &deny)],
+    )
 }
 
 /// Map staged paths to workspace package names. `None` means "everything" (a root
@@ -294,11 +298,11 @@ pub fn pre_commit(args: &[String]) -> Result<()> {
             cmd: clippy,
         });
 
-        // Fast tests: unit + integration tests, no doctests, no benches.
+        // Fast tests: unit + integration tests, no doctests, no benches. `--tests` is
+        // every target with tests (lib, bins, tests/); `--lib` would fail for a
+        // binary-only package such as xtask.
         let mut test = cargo();
-        test.arg("test")
-            .args(&pkg_args)
-            .args(["--lib", "--bins", "--tests"]);
+        test.arg("test").args(&pkg_args).arg("--tests");
         gates.push(Gate {
             name: "test (fast)",
             cmd: test,

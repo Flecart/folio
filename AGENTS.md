@@ -7,7 +7,7 @@ This file follows the AGENTS.md convention, so any coding agent reads it. Keep i
 Read these in order before changing anything substantial:
 1. `ROADMAP.md`: phases, the decisions log, and the **session log** (newest first). The session log tells you what is in flight.
 2. `spec/SPEC.md`: normative behaviour. `spec/DEVIATIONS.md` lists deliberate differences from LaTeX.
-3. `ENGINEERING.md` (quality gates), `CONTRIBUTING.md` (workflow, golden snapshots), `docs/MAINTAINABILITY.md` (refactor plan, waves 1–3).
+3. `docs/CODEMAP.md` (every source file and what it owns; start here to find where a change goes), `ENGINEERING.md` (quality gates), `CONTRIBUTING.md` (workflow, golden snapshots), `docs/MAINTAINABILITY.md` (refactor plan, waves 1–3).
 4. `docs/adr/`: architecture decisions. Don't re-litigate an accepted ADR without a new ADR.
 5. `RELEASING.md`: how releases are built and published.
 
@@ -26,7 +26,8 @@ Read these in order before changing anything substantial:
 
 ## Commands
 ```sh
-cargo xtask ci                 # all gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1), doc, fuzz check, spec-coverage, deny
+cargo xtask ci                 # all gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1), doc, fuzz check, spec-coverage, codemap, deny
+cargo xtask codemap            # regenerate docs/CODEMAP.md after changing a file header or adding a file
 cargo xtask conform --no-record  # corpus vs pdflatex: grades A/B/C/F, plus speed and RSS (use --record only on a clean tree)
 cargo xtask conform --visual --sbs DIR  # + per-page visual-difference flags (informational) and side-by-side PNGs
 cargo xtask corpus all all      # real-document corpus: sets arxiv/books/beamer/journals/templates (tests/corpus-sets/*.toml, sources cached in ~/.cache/folio/corpus/<set>) -> target/corpus/report.md; `cargo xtask arxiv <cmd>` = `corpus arxiv <cmd>`
@@ -58,6 +59,31 @@ folio --timings --trace-files doc.tex   # per-stage times; every data file looke
 | `folio-cli` | the `folio` binary: orchestration, \input/.sty/.bbl splicing, flags, and the §9.3 fallback (`--fallback=auto|never|pdflatex`: an installed `pdflatex`/`pdftex`, else W0802 and the native compile); data packs: fetch-and-recompile on pack misses, `--offline`, `folio fetch`, `folio cache` | `src/main.rs`, `src/packs.rs`, `tests/fallback.rs`, `tests/packs.rs` |
 | `folio-testkit` | test helper: skip, or fail in CI, when TeX inputs are missing | — |
 | `xtask/` | CI gates, conformance harness, dist/release, fuzz, bench | `src/ci.rs`, `src/conform/`, `src/dist/` |
+
+## Work from the docs, not by reading code
+Reading code to find out *where* a change goes is the expensive path; the docs answer it.
+1. **Find the file** in `docs/CODEMAP.md`: every source file with one line saying what it owns (files over 2000 lines are marked large: navigate those by their item docs). It is generated from the files' `//!` headers (`cargo xtask codemap`; `ci` fails when a header is missing or the map is stale).
+2. **Find the recipe** in "I want to…" below. A recipe names every file a change of that kind touches, in order.
+3. **Read only** that file's `//!` header and the items it names; `cargo doc --no-deps --open` gives the item docs.
+4. **When you learn something the docs did not tell you, fix the docs in the same change:** the file's `//!` header (then `cargo xtask codemap`), a recipe here, or SPEC.md. A header says what the file owns, its SPEC sections, its entry points, and what it does *not* own (with the file that does).
+
+### Parallel work zones
+Agents can work in parallel without conflicts when each stays in one zone. A zone owns its files outright; the shared files below take only *additive* edits.
+
+| zone | owns |
+|---|---|
+| syntax | `folio-syntax/src/{lexer,parser,expand}/` |
+| one package or class | its module under `folio-doc/src/packages/<name>` (+ its `.sig`, golden doc, spec tests) |
+| document model | `folio-doc/src/{build.rs,build/,tree.rs,counters.rs,dims.rs,nfss.rs,inputs.rs}` |
+| typesetting | `folio-doc/src/typeset/` (`blocks` headings/lists/floats, `pages` page loop, `table`, `inline`, `titles`) |
+| layout | `folio-layout` (line breaking, page builder, fonts, IR) |
+| math | `folio-math` |
+| output | `folio-pdf`, `folio-fonts` |
+| bibliography | `folio-bib`, `folio-doc/src/bib.rs` |
+| data and CLI | `folio-data`, `folio-packs`, `folio-cli`, `xtask/src/dist/` |
+| tooling | `xtask/src/{ci,conform,corpus,codemap}.rs` |
+
+Shared files, additive edits only (add your line or arm; don't reorder, reformat or rewrite others'): `packages/mod.rs` (`MODULES`, `State`), `folio-syntax/src/manifest.rs`, `folio-doc/src/tree.rs` (`Node`), `folio-diag/src/codes.rs` (take the next free code in your range), `spec/SPEC.md` (your section), `spec/DEVIATIONS.md` (next D- number; check for collisions at merge), `ROADMAP.md` (a new session-log entry at the top), `HUMAN.md`. A change to the IR (`folio-layout/src/node.rs`) or to the parser's fences needs an ADR and is never done in parallel.
 
 ### "I want to…"
 - **Support a new LaTeX package** (ADR-0008, SPEC §5.8).

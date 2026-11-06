@@ -15,6 +15,7 @@
 
 mod bench;
 mod ci;
+mod codemap;
 mod conform;
 mod corpus;
 mod deny;
@@ -31,10 +32,11 @@ cargo xtask <command> [options]
 
 Commands:
   ci                     all quality gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1),
-                         doc, spec-coverage (--fail-under), deny
+                         doc, spec-coverage (--fail-under), codemap --check, deny
   pre-commit             fast gates on the crates touched by staged files (used by the hook)
   spec-coverage          table of SPEC.md sections with/without tests
         [--fail-under N%] [-v|--verbose]
+  codemap [--check]      regenerate docs/CODEMAP.md from the files' `//!` headers
   conform [DOCS..]       conformance suite (SPEC §9.2) against the oracle; visual-difference
                          flags (GAP/SHIFT/COLOR/SHAPE/LINKS, informational) per doc
         [--oracle BIN] [--cand BIN] [--no-build] [-j N] [--no-stress] [--no-visual]
@@ -86,6 +88,7 @@ fn main() -> ExitCode {
         "ci" => ci::ci(&args),
         "pre-commit" => ci::pre_commit(&args),
         "spec-coverage" => spec_coverage::main(&args),
+        "codemap" => codemap::main(&args),
         "conform" => conform::main(&args),
         "corpus" => corpus::main(&args),
         "arxiv" => corpus::arxiv_alias(&args),
