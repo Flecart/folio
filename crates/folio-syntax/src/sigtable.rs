@@ -50,7 +50,7 @@ use crate::signature::{ArgKind, Signature};
 use folio_diag::Span;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// A small, fast, non-cryptographic hasher (`FxHash`) for the name maps.
 #[derive(Clone, Copy, Debug, Default)]
@@ -517,13 +517,35 @@ pub enum Ns {
     Env,
 }
 
+/// Names with their length in characters, sorted by it.
+type NamesByLen = Vec<(usize, Box<str>)>;
+
 #[derive(Clone, Debug, Default)]
 struct Layer {
     cmds: FxHashMap<Box<str>, Option<Arc<Entry>>>,
     envs: FxHashMap<Box<str>, Option<Arc<Entry>>>,
+    /// Per namespace, the names sorted by their length in characters, built on first
+    /// use ([`SignatureTable::base_names_near`]) and dropped by any change.
+    by_len: [OnceLock<NamesByLen>; 2],
 }
 
 impl Layer {
+    /// The names of `ns` whose length in characters is within `d` of `len`.
+    fn names_near(&self, ns: Ns, len: usize, d: usize) -> impl Iterator<Item = &str> {
+        let sorted = self.by_len[ns as usize].get_or_init(|| {
+            let mut v: Vec<(usize, Box<str>)> = self
+                .map(ns)
+                .keys()
+                .map(|k| (k.chars().count(), k.clone()))
+                .collect();
+            v.sort_unstable();
+            v
+        });
+        let lo = sorted.partition_point(|(l, _)| *l < len.saturating_sub(d));
+        let hi = sorted.partition_point(|(l, _)| *l <= len + d);
+        sorted[lo..hi].iter().map(|(_, n)| &**n)
+    }
+
     fn map(&self, ns: Ns) -> &FxHashMap<Box<str>, Option<Arc<Entry>>> {
         match ns {
             Ns::Command => &self.cmds,
@@ -531,6 +553,7 @@ impl Layer {
         }
     }
     fn map_mut(&mut self, ns: Ns) -> &mut FxHashMap<Box<str>, Option<Arc<Entry>>> {
+        self.by_len[ns as usize] = OnceLock::new();
         match ns {
             Ns::Command => &mut self.cmds,
             Ns::Env => &mut self.envs,
@@ -801,7 +824,11 @@ pub fn parse_sig_file(file: &str, text: &str) -> Result<Vec<(Ns, Box<str>, Entry
 /// The scoped signature table.
 #[derive(Clone, Debug)]
 pub struct SignatureTable {
-    base: Layer,
+    /// The built-in signatures. Shared copy-on-write: every table starts as a clone of
+    /// one cached kernel table ([`SignatureTable::kernel`]), and only a table that loads
+    /// a package or registers an environment pays for its own copy. Sub-documents
+    /// (labels, index entries) parse with a fresh kernel table each, so this is hot.
+    base: Arc<Layer>,
     loaded: Vec<Box<str>>,
     frames: Vec<Layer>,
     /// Undo records of the definitions made since the outermost open checkpoint
@@ -837,7 +864,7 @@ impl SignatureTable {
     /// A table with no entries at all (not even the kernel).
     pub fn empty() -> Self {
         SignatureTable {
-            base: Layer::default(),
+            base: Arc::default(),
             loaded: Vec::new(),
             frames: vec![Layer::default()],
             journal: Vec::new(),
@@ -847,9 +874,14 @@ impl SignatureTable {
 
     /// A table with the built-in kernel signatures loaded.
     pub fn kernel() -> Self {
-        let mut t = SignatureTable::empty();
-        t.load_package("kernel");
-        t
+        static KERNEL: OnceLock<SignatureTable> = OnceLock::new();
+        KERNEL
+            .get_or_init(|| {
+                let mut t = SignatureTable::empty();
+                t.load_package("kernel");
+                t
+            })
+            .clone()
     }
 
     /// Loads a built-in package/class signature file (and what it requires) into the
@@ -869,7 +901,9 @@ impl SignatureTable {
         if let Some(sig) = spec.sig {
             if let Ok(entries) = parse_sig_file(spec.name, sig.text) {
                 for (ns, n, e) in entries {
-                    self.base.map_mut(ns).insert(n, Some(Arc::new(e)));
+                    Arc::make_mut(&mut self.base)
+                        .map_mut(ns)
+                        .insert(n, Some(Arc::new(e)));
                 }
             }
         }
@@ -879,7 +913,9 @@ impl SignatureTable {
     /// Adds entries from signature-file text (for package modules and tests).
     pub fn load_sig_text(&mut self, name: &str, text: &str) -> Result<(), SigFileError> {
         for (ns, n, e) in parse_sig_file(name, text)? {
-            self.base.map_mut(ns).insert(n, Some(Arc::new(e)));
+            Arc::make_mut(&mut self.base)
+                .map_mut(ns)
+                .insert(n, Some(Arc::new(e)));
         }
         Ok(())
     }
@@ -888,7 +924,9 @@ impl SignatureTable {
     pub fn register_verbatim_env(&mut self, name: &str, sig: Signature) {
         let mut e = Entry::command(sig, Origin::Builtin(Arc::from("user")));
         e.verbatim = Some(VerbatimKind::Raw);
-        self.base.envs.insert(name.into(), Some(Arc::new(e)));
+        Arc::make_mut(&mut self.base)
+            .map_mut(Ns::Env)
+            .insert(name.into(), Some(Arc::new(e)));
     }
 
     /// Names of the loaded packages, in load order.
@@ -1022,6 +1060,13 @@ impl SignatureTable {
     /// Iterates over the base-layer names of one namespace (for tooling and tests).
     pub fn base_names(&self, ns: Ns) -> impl Iterator<Item = &str> {
         self.base.map(ns).keys().map(|k| &**k)
+    }
+
+    /// The base-layer names of `ns` whose length in characters is within `d` of `len`
+    /// (the candidates of a "did you mean" suggestion, from an index shared by all
+    /// tables that share the base).
+    pub fn base_names_near(&self, ns: Ns, len: usize, d: usize) -> impl Iterator<Item = &str> {
+        self.base.names_near(ns, len, d)
     }
 }
 

@@ -436,6 +436,11 @@ fn reconstitute_word(
                 if replace.len() > 127 {
                     major.append(&mut replace);
                 } else {
+                    // a discretionary lives until the page is written: drop the
+                    // spare capacity of its (short) lists
+                    pre.shrink_to_fit();
+                    post.shrink_to_fit();
+                    replace.shrink_to_fit();
                     major.push(Node::Disc(Box::new(Disc { pre, post, replace })));
                 }
                 r.hyphen_passed = j - 1;

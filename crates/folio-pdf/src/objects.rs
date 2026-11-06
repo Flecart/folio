@@ -1,10 +1,146 @@
 //! The PDF object writer: indirect objects, object streams and the
 //! cross-reference stream (PDF 1.5, SPEC §8).
 //!
-//! Streams are compressed with zlib-format Flate (`miniz_oxide`).
+//! Streams are compressed with zlib-format Flate (`miniz_oxide`). Compression is the
+//! writer's largest cost, and each stream is independent: once a document has queued
+//! [`PAR_MIN_BYTES`] of stream data, [`Objects::add_stream`] hands every stream to a
+//! pool of worker threads ([`Pool`]) and the writer goes on (laying out the next page's
+//! content) while they compress. The output does not depend on the threads: every
+//! stream is compressed alone, and the objects are kept by number.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+
+/// Below this much stream data a document's streams are compressed on the calling
+/// thread: for a short document, worker threads (and their allocator arenas) cost
+/// more than they save.
+const PAR_MIN_BYTES: usize = 256 << 10;
+/// At most this many compression workers (each holds a deflate state of its own).
+const MAX_WORKERS: usize = 8;
+
+/// zlib-compresses each item (`data` of it), on worker threads when there is enough.
+fn compress_all<T: Sync>(
+    items: &[T],
+    level: i32,
+    data: impl Fn(&T) -> &[u8] + Sync,
+) -> Vec<Vec<u8>> {
+    let total: usize = items.iter().map(|i| data(i).len()).sum();
+    if total < PAR_MIN_BYTES {
+        items
+            .iter()
+            .map(|i| zlib_compress(data(i), level))
+            .collect()
+    } else {
+        par_map(items, |i| zlib_compress(data(i), level))
+    }
+}
+
+/// A stream to compress: object number, dictionary entries, data.
+type Job = (i32, String, Vec<u8>);
+
+/// Worker threads compressing streams in the background (see the module docs).
+struct Pool {
+    jobs: Option<mpsc::Sender<Job>>,
+    done: mpsc::Receiver<Job>,
+    workers: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for Pool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pool")
+            .field("workers", &self.workers.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Pool {
+    fn new(level: i32) -> Pool {
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZero::get)
+            .saturating_sub(1)
+            .clamp(1, MAX_WORKERS);
+        let (jobs, rx) = mpsc::channel::<Job>();
+        let rx = Arc::new(Mutex::new(rx));
+        let (tx, done) = mpsc::channel::<Job>();
+        let workers = (0..threads)
+            .map(|_| {
+                let rx = Arc::clone(&rx);
+                let tx = tx.clone();
+                std::thread::spawn(move || loop {
+                    // the lock is held only while waiting for the next job
+                    let job = match rx.lock() {
+                        Ok(r) => r.recv(),
+                        Err(_) => return,
+                    };
+                    let Ok((n, dict, data)) = job else { return };
+                    let z = zlib_compress(&data, level);
+                    if tx.send((n, dict, z)).is_err() {
+                        return;
+                    }
+                })
+            })
+            .collect();
+        Pool {
+            jobs: Some(jobs),
+            done,
+            workers,
+        }
+    }
+
+    fn send(&self, job: Job) {
+        if let Some(j) = &self.jobs {
+            // the workers only stop when the sender is dropped (or a worker panicked,
+            // which `finish` re-raises)
+            let _ = j.send(job);
+        }
+    }
+
+    /// Waits for the workers; the compressed streams, in no particular order.
+    fn finish(mut self) -> Vec<Job> {
+        drop(self.jobs.take());
+        for w in std::mem::take(&mut self.workers) {
+            if let Err(e) = w.join() {
+                std::panic::resume_unwind(e);
+            }
+        }
+        self.done.try_iter().collect()
+    }
+}
+
+/// `f` over `items` on up to `available_parallelism` threads, results in item order.
+pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(items.len());
+    if threads <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let results: Mutex<Vec<Option<R>>> =
+        Mutex::new(std::iter::repeat_with(|| None).take(items.len()).collect());
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(item) = items.get(i) else { break };
+                let r = f(item);
+                // a poisoned lock means another worker panicked; that panic
+                // propagates out of the scope anyway
+                if let Ok(mut v) = results.lock() {
+                    v[i] = Some(r);
+                }
+            });
+        }
+    });
+    results
+        .into_inner()
+        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .collect()
+}
 
 /// zlib-format Flate compression of `data` at `level` (1–9).
 pub(crate) fn zlib_compress(data: &[u8], level: i32) -> Vec<u8> {
@@ -28,6 +164,10 @@ pub(crate) struct Objects {
     pub compress_level: i32,
     /// Put small objects into object streams.
     pub object_streams: bool,
+    /// Streams waiting for compression before the [`Pool`] starts.
+    pending: Vec<Job>,
+    pending_bytes: usize,
+    pool: Option<Pool>,
 }
 
 impl Objects {
@@ -37,6 +177,9 @@ impl Objects {
             objs: BTreeMap::new(),
             compress_level,
             object_streams,
+            pending: Vec::new(),
+            pending_bytes: 0,
+            pool: None,
         }
     }
 
@@ -58,29 +201,41 @@ impl Objects {
     }
 
     /// Adds a stream object with dictionary entries `dict` (without `<<>>`
-    /// and `/Length`), compressing `data` if compression is on.
+    /// and `/Length`), compressing `data` if compression is on (queued: see the
+    /// module documentation).
     pub fn add_stream(&mut self, n: i32, dict: &str, data: &[u8]) {
-        let mut body = Vec::with_capacity(data.len() / 2 + 64);
-        let (data, filter) = if self.compress_level > 0 {
-            (
-                zlib_compress(data, self.compress_level),
-                "/Filter /FlateDecode ",
-            )
-        } else {
-            (data.to_vec(), "")
-        };
-        body.extend_from_slice(
-            format!("<< {dict} {filter}/Length {} >>\nstream\n", data.len()).as_bytes(),
-        );
-        body.extend_from_slice(&data);
-        body.extend_from_slice(b"\nendstream\n");
-        self.objs.insert(
-            n,
-            Obj {
-                body,
-                compressible: false,
-            },
-        );
+        if self.compress_level == 0 {
+            self.add_encoded_stream(n, dict, data, false);
+            return;
+        }
+        let job = (n, dict.to_string(), data.to_vec());
+        if let Some(p) = &self.pool {
+            p.send(job);
+            return;
+        }
+        self.pending_bytes += data.len();
+        self.pending.push(job);
+        if self.pending_bytes >= PAR_MIN_BYTES {
+            let pool = Pool::new(self.compress_level);
+            for j in self.pending.drain(..) {
+                pool.send(j);
+            }
+            self.pool = Some(pool);
+        }
+    }
+
+    /// Compresses the queued streams (waits for the pool).
+    fn flush(&mut self) {
+        let mut done = self.pool.take().map(Pool::finish).unwrap_or_default();
+        let pending = std::mem::take(&mut self.pending);
+        self.pending_bytes = 0;
+        for (n, dict, data) in pending {
+            let z = zlib_compress(&data, self.compress_level);
+            done.push((n, dict, z));
+        }
+        for (n, dict, z) in done {
+            self.add_encoded_stream(n, &dict, &z, true);
+        }
     }
 
     /// Adds a stream object whose `data` is already encoded (`flate` says
@@ -106,6 +261,7 @@ impl Objects {
     /// Assembles the file: header, objects (small ones in object streams),
     /// cross-reference stream and trailer.
     pub fn assemble(mut self, root: i32, info: i32, id: [u8; 16]) -> Vec<u8> {
+        self.flush();
         let mut out: Vec<u8> = b"%PDF-1.5\n%\xD0\xD4\xC5\xD8\n".to_vec();
         // (type, field2, field3) per object number
         let mut xref: BTreeMap<i32, (u8, u64, u32)> = BTreeMap::new();
@@ -125,6 +281,7 @@ impl Objects {
             }
         }
         // object streams of up to 100 objects each, as pdfTeX does
+        let mut stms = Vec::new();
         for chunk in packed.chunks(100) {
             let stm = self.alloc();
             let mut index = String::new();
@@ -140,10 +297,14 @@ impl Objects {
             let first = index.len();
             let mut content = index.into_bytes();
             content.extend_from_slice(&data);
-            let z = zlib_compress(&content, self.compress_level);
-            xref.insert(stm, (1, out.len() as u64, 0));
+            stms.push((stm, chunk.len(), first, content));
+        }
+        let level = self.compress_level;
+        let zs = compress_all(&stms, level, |(_, _, _, content)| content);
+        for ((stm, count, first, _), z) in stms.iter().zip(zs) {
+            xref.insert(*stm, (1, out.len() as u64, 0));
             out.extend_from_slice(
-                format!("{stm} 0 obj\n<< /Type /ObjStm /N {} /First {first} /Filter /FlateDecode /Length {} >>\nstream\n", chunk.len(), z.len())
+                format!("{stm} 0 obj\n<< /Type /ObjStm /N {count} /First {first} /Filter /FlateDecode /Length {} >>\nstream\n", z.len())
                     .as_bytes(),
             );
             out.extend_from_slice(&z);
@@ -190,7 +351,8 @@ impl Objects {
     }
 
     /// The content of all objects, for computing a deterministic `/ID`.
-    pub fn digest(&self) -> [u8; 16] {
+    pub fn digest(&mut self) -> [u8; 16] {
+        self.flush();
         let mut m = crate::md5::Md5::new();
         for (n, o) in &self.objs {
             m.update(&n.to_be_bytes());

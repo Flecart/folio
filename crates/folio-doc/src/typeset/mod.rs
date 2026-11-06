@@ -37,6 +37,7 @@ use folio_layout::{
 };
 use folio_syntax::Ast;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub use inline::HItem;
 pub(crate) use links::{dest_names, link_borders};
@@ -62,7 +63,7 @@ pub struct State {
     /// Explicit size in sp (from `\fontsize` or scaling), overrides `size`.
     pub(crate) size_sp: Option<i32>,
     pub(crate) align: ParDecl,
-    pub(crate) lengths: BTreeMap<String, Glue>,
+    pub(crate) lengths: Lengths,
     pub(crate) lang: u8,
     pub(crate) lang_name: String,
     /// `\sloppy` (as `\@arrayparboxrestore` sets in every parbox, minipage, float and
@@ -70,6 +71,25 @@ pub struct State {
     pub(crate) sloppy: Option<Scaled>,
     /// Colour stack bookkeeping and colortbl settings (SPEC §5.9).
     pub(crate) color: color::ColorState,
+}
+
+/// The length registers of a [`State`], shared copy-on-write between a group and the
+/// groups it opens: every group clones its state, and most groups set no length, so
+/// a clone shares the map and the first write in a group copies it (`DerefMut`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Lengths(Arc<BTreeMap<String, Glue>>);
+
+impl std::ops::Deref for Lengths {
+    type Target = BTreeMap<String, Glue>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Lengths {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 /// A vertical list under construction (with `\prevdepth`).
@@ -261,6 +281,10 @@ pub struct Engine<'a> {
     pub(crate) fonts: FontStore,
     nfss: Nfss,
     font_cache: BTreeMap<(String, String, String, String, i32), Option<FontId>>,
+    /// [`Engine::font`]'s results by the state's axes: the text font is asked for on
+    /// every word, and its resolution (family names, NFSS substitution) only depends on
+    /// these and on the document's settings, which do not change while typesetting.
+    text_fonts: std::collections::HashMap<(Encoding, Family, Series, Shape, i32), FontId>,
     /// microtype (SPEC §6.2): the options if the package is loaded, the lists read,
     /// and the fonts already given their codes.
     pub(crate) mt_opts: Option<crate::microtype::MtOptions>,
@@ -390,6 +414,7 @@ impl<'a> Engine<'a> {
                     .collect(),
             ),
             font_cache: BTreeMap::new(),
+            text_fonts: std::collections::HashMap::new(),
             mt_opts: doc
                 .settings
                 .packages
@@ -413,7 +438,7 @@ impl<'a> Engine<'a> {
                 size: Size::Normal,
                 size_sp: None,
                 align: ParDecl::Justified,
-                lengths: BTreeMap::new(),
+                lengths: Lengths::default(),
                 lang: 0,
                 lang_name: "english".into(),
                 sloppy: None,
@@ -599,7 +624,7 @@ impl<'a> Engine<'a> {
             Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)),
         );
         l.insert("extrarowheight".into(), Glue::fixed(Scaled::ZERO));
-        self.stack[0].lengths = l;
+        self.stack[0].lengths = Lengths(Arc::new(l));
         if self.doc.class.twocolumn {
             // article.cls: \if@twocolumn \twocolumn \sloppy \flushbottom (SPEC §5.7)
             let em = class::font_size(size, Size::Normal);
@@ -780,19 +805,35 @@ impl<'a> Engine<'a> {
 
     /// The current text font.
     pub(crate) fn font(&mut self) -> FontId {
-        let st = self.st().clone();
-        let size = self.size_sp();
+        let st = self.st();
+        let key = (self.enc, st.family, st.series, st.shape, self.size_sp());
+        if let Some(&id) = self.text_fonts.get(&key) {
+            return id;
+        }
+        let id = self.resolve_text_font(key.1, key.2, key.3, key.4);
+        self.text_fonts.insert(key, id);
+        id
+    }
+
+    /// [`Engine::font`] uncached: NFSS, then substitution (warns once), then cmr10.
+    fn resolve_text_font(
+        &mut self,
+        family: Family,
+        series: Series,
+        shape: Shape,
+        size: i32,
+    ) -> FontId {
         let enc = if self.enc == Encoding::T1 {
             "T1"
         } else {
             "OT1"
         };
-        let fam_s = self.family_name(st.family);
+        let fam_s = self.family_name(family);
         let fam = fam_s.as_str();
-        let series = Self::series_name(st.series);
-        let shape = Self::shape_name(st.shape);
+        let series = Self::series_name(series);
+        let shape = Self::shape_name(shape);
         if let Some(id) = self.nfss_font(enc, fam, series, shape, size) {
-            self.apply_mt(id, enc, fam, series, shape, st.family != Family::Mono);
+            self.apply_mt(id, enc, fam, series, shape, family != Family::Mono);
             return id;
         }
         // NFSS substitution (as LaTeX's \@subst@...): the other shape, the other
@@ -850,19 +891,19 @@ impl<'a> Engine<'a> {
 
     /// The TS1 (textcomp) font matching the current font.
     pub(crate) fn ts1_font(&mut self) -> Option<FontId> {
-        let st = self.st().clone();
+        let (family, series, shape) = (self.st().family, self.st().series, self.st().shape);
         let size = self.size_sp();
-        let fam = self.family_name(st.family);
+        let fam = self.family_name(family);
         let fam = if fam.starts_with("cm") || fam.starts_with("lm") {
             // the TS1 families of Computer Modern / Latin Modern follow `lmodern`
             if self.doc.settings.lmodern {
-                match st.family {
+                match family {
                     Family::Roman => "lmr",
                     Family::Sans => "lmss",
                     Family::Mono => "lmtt",
                 }
             } else {
-                match st.family {
+                match family {
                     Family::Roman => "cmr",
                     Family::Sans => "cmss",
                     Family::Mono => "cmtt",
@@ -875,8 +916,8 @@ impl<'a> Engine<'a> {
         self.nfss_font(
             "TS1",
             &fam,
-            Self::series_name(st.series),
-            Self::shape_name(st.shape),
+            Self::series_name(series),
+            Self::shape_name(shape),
             size,
         )
     }

@@ -209,6 +209,24 @@ pub enum PageVar {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LengthExpr(pub String);
 
+/// A heading (`\section` etc.): [`Node::Heading`], boxed to keep [`Node`] small.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heading {
+    /// Level: -1 part, 0 chapter, 1 section, 2 subsection, 3 subsubsection,
+    /// 4 paragraph, 5 subparagraph.
+    pub level: i32,
+    /// Formatted number, `None` if unnumbered.
+    pub number: Option<String>,
+    /// Title.
+    pub title: Vec<Node>,
+    /// Mark text for running heads.
+    pub mark: String,
+    /// Anchor for the TOC page.
+    pub anchor: String,
+    /// `\chapter` in an appendix: "Appendix" instead of "Chapter".
+    pub appendix: bool,
+}
+
 /// The kind of a list (§5.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ListKind {
@@ -730,6 +748,9 @@ pub struct TitleData {
     pub keywords: Option<Vec<Node>>,
 }
 
+/// The pre- and post-note of a citation (`\cite[pre][post]{..}`).
+pub type CiteNotes = (Option<Vec<Node>>, Option<Vec<Node>>);
+
 /// One node of the document tree.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
@@ -792,8 +813,8 @@ pub enum Node {
         cmd: String,
         /// Keys.
         keys: Vec<String>,
-        /// Pre- and post-notes.
-        notes: (Option<Vec<Node>>, Option<Vec<Node>>),
+        /// Pre- and post-notes (boxed: most citations have none, and [`Node`] stays small).
+        notes: Box<CiteNotes>,
     },
     /// A footnote with its formatted mark.
     Footnote {
@@ -855,8 +876,8 @@ pub enum Node {
     },
     /// `\rule[raise]{w}{h}`.
     Rule {
-        /// Raise.
-        raise: Option<LengthExpr>,
+        /// Raise (boxed: rare, and [`Node`] stays small).
+        raise: Option<Box<LengthExpr>>,
         /// Width.
         width: LengthExpr,
         /// Height.
@@ -900,21 +921,7 @@ pub enum Node {
 
     // ---- block (§5.1)
     /// A heading (`\section` etc.).
-    Heading {
-        /// Level: -1 part, 0 chapter, 1 section, 2 subsection, 3 subsubsection,
-        /// 4 paragraph, 5 subparagraph.
-        level: i32,
-        /// Formatted number, `None` if unnumbered.
-        number: Option<String>,
-        /// Title.
-        title: Vec<Node>,
-        /// Mark text for running heads.
-        mark: String,
-        /// Anchor for the TOC page.
-        anchor: String,
-        /// `\chapter` in an appendix: "Appendix" instead of "Chapter".
-        appendix: bool,
-    },
+    Heading(Box<Heading>),
     /// `\vspace{..}` (star: kept at page tops) and `\smallskip` etc.
     VSpace {
         /// Amount.
@@ -940,8 +947,8 @@ pub enum Node {
         depth: (u8, u8),
         /// Items.
         items: Vec<Item>,
-        /// Options.
-        opts: ListOpts,
+        /// Options (boxed: [`Node`] stays small).
+        opts: Box<ListOpts>,
     },
     /// A float.
     Float {
@@ -959,7 +966,7 @@ pub enum Node {
     /// A tabular.
     Tabular(Box<Tabular>),
     /// Display math (§5.6).
-    DisplayMath(MathEnv),
+    DisplayMath(Box<MathEnv>),
     /// Verbatim text (`verbatim`, `lstlisting`).
     Verbatim {
         /// Lines.
@@ -1307,7 +1314,7 @@ impl Node {
     pub fn is_block(&self) -> bool {
         matches!(
             self,
-            Node::Heading { .. }
+            Node::Heading(_)
                 | Node::VSpace { .. }
                 | Node::VSkip { .. }
                 | Node::VFill
@@ -1421,17 +1428,13 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
     match n {
         Node::Group(c) => dump_list("Group", c, depth, out),
         Node::Inline(c) => dump_list("Inline", c, depth, out),
-        Node::Heading {
-            level,
-            number,
-            title,
-            ..
-        } => {
+        Node::Heading(h) => {
             let _ = writeln!(
                 out,
-                "{pad}Heading {level} {:?} {:?}",
-                number,
-                plain_text(title)
+                "{pad}Heading {} {:?} {:?}",
+                h.level,
+                h.number,
+                plain_text(&h.title)
             );
         }
         Node::List {

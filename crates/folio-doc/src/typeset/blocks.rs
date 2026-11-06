@@ -257,14 +257,14 @@ impl Engine<'_> {
                 }
             }
             // ---- blocks
-            Node::Heading {
-                level,
-                number,
-                title,
-                mark,
-                anchor,
-                appendix,
-            } => self.heading(*level, number.as_deref(), title, mark, anchor, *appendix),
+            Node::Heading(h) => self.heading(
+                h.level,
+                h.number.as_deref(),
+                &h.title,
+                &h.mark,
+                &h.anchor,
+                h.appendix,
+            ),
             Node::VSpace { len, star } => {
                 let g = self.glue_of(&len.0);
                 if self.cur_par().is_some() {

@@ -779,7 +779,7 @@ impl Builder<'_> {
             NodeKind::Math(m) => {
                 self.beamer_scan_math(&m.body);
                 if m.delim.is_display() {
-                    out.push(Node::DisplayMath(MathEnv {
+                    out.push(Node::DisplayMath(Box::new(MathEnv {
                         name: if m.delim == MathDelim::DoubleDollar {
                             "$$".into()
                         } else {
@@ -788,7 +788,7 @@ impl Builder<'_> {
                         body: m.body.clone(),
                         numbers: vec![None],
                         align: false,
-                    }));
+                    })));
                 } else {
                     out.push(Node::Math {
                         body: m.body.clone(),
@@ -1408,7 +1408,7 @@ impl Builder<'_> {
                 out.push(Node::Cite {
                     cmd: name.clone(),
                     keys,
-                    notes,
+                    notes: Box::new(notes),
                 });
             }
             // ---- spacing and breaking
@@ -1635,7 +1635,10 @@ impl Builder<'_> {
                 });
             }
             "rule" => {
-                let raise = self.arg_src(a(0)).filter(|s| !s.is_empty()).map(LengthExpr);
+                let raise = self
+                    .arg_src(a(0))
+                    .filter(|s| !s.is_empty())
+                    .map(|s| Box::new(LengthExpr(s)));
                 let w = self.arg_src(a(1)).unwrap_or_default();
                 let h = self.arg_src(a(2)).unwrap_or_default();
                 out.push(Node::Rule {
@@ -2051,14 +2054,14 @@ impl Builder<'_> {
         let mark = short
             .as_ref()
             .map_or_else(|| plain.clone(), |s| crate::tree::plain_text(s));
-        out.push(Node::Heading {
+        out.push(Node::Heading(Box::new(crate::tree::Heading {
             level,
             number,
             title,
             mark,
             anchor,
             appendix: self.appendix,
-        });
+        })));
     }
 
     pub(crate) fn caption(&mut self, c: &Command, out: &mut Vec<Node>) {
@@ -2461,7 +2464,7 @@ impl Builder<'_> {
                     return;
                 }
                 let m = self.math_env(&name, e);
-                out.push(Node::DisplayMath(m));
+                out.push(Node::DisplayMath(Box::new(m)));
             }
             "subequations" => {
                 self.counters.step("equation");
@@ -2709,7 +2712,7 @@ impl Builder<'_> {
             kind,
             depth: (depth, total),
             items,
-            opts,
+            opts: Box::new(opts),
         };
         match self.beamer_list_color() {
             // beamer's `\usebeamercolor[fg]{itemize/enumerate body}` puts a colour

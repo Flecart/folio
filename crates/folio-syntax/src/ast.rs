@@ -661,12 +661,58 @@ pub struct ParseStats {
     pub booleans: Vec<(String, bool)>,
 }
 
+/// The node arena: fixed-size chunks, not one vector. A long document has millions of
+/// nodes; a doubling vector would keep up to half of them as spare capacity and, while
+/// it grows, hold the old and the new buffer at once (the peak of a book's compile).
+#[derive(Clone, Debug, Default)]
+struct Arena {
+    chunks: Vec<Vec<Node>>,
+    len: usize,
+}
+
+impl Arena {
+    /// Nodes per chunk (a power of two: ids split into chunk and offset by shifts).
+    const CHUNK_BITS: u32 = 12;
+    const CHUNK: usize = 1 << Self::CHUNK_BITS;
+
+    fn push(&mut self, n: Node) -> NodeId {
+        let id = NodeId(self.len as u32);
+        match self.chunks.last_mut() {
+            Some(c) if c.len() < Self::CHUNK => c.push(n),
+            _ => {
+                let mut c = Vec::with_capacity(Self::CHUNK);
+                c.push(n);
+                self.chunks.push(c);
+            }
+        }
+        self.len += 1;
+        id
+    }
+
+    fn get(&self, id: NodeId) -> &Node {
+        let i = id.0 as usize;
+        &self.chunks[i >> Self::CHUNK_BITS][i & (Self::CHUNK - 1)]
+    }
+
+    fn get_mut(&mut self, id: NodeId) -> &mut Node {
+        let i = id.0 as usize;
+        &mut self.chunks[i >> Self::CHUNK_BITS][i & (Self::CHUNK - 1)]
+    }
+
+    /// Releases the spare capacity of the last chunk.
+    fn shrink_to_fit(&mut self) {
+        if let Some(c) = self.chunks.last_mut() {
+            c.shrink_to_fit();
+        }
+    }
+}
+
 /// An AST: the node arena, the interner and the root.
 #[derive(Clone, Debug)]
 pub struct Ast {
     /// The file this AST was parsed from.
     pub file: FileId,
-    nodes: Vec<Node>,
+    nodes: Arena,
     /// Interned strings.
     pub interner: Interner,
     /// The root ([`NodeKind::Root`]).
@@ -680,7 +726,7 @@ impl Ast {
     pub fn new(file: FileId) -> Self {
         let mut ast = Ast {
             file,
-            nodes: Vec::new(),
+            nodes: Arena::default(),
             interner: Interner::default(),
             root: NodeId(0),
             stats: ParseStats::default(),
@@ -691,20 +737,22 @@ impl Ast {
 
     /// Adds a node and returns its id.
     pub fn push(&mut self, kind: NodeKind, span: Span) -> NodeId {
-        let id = NodeId(self.nodes.len() as u32);
         self.nodes.push(Node {
             kind,
             span,
             origin: None,
-        });
-        id
+        })
+    }
+
+    /// Releases the spare capacity of the node arena (a finished AST: the expanded one
+    /// lives until the PDF is written).
+    pub fn shrink_to_fit(&mut self) {
+        self.nodes.shrink_to_fit();
     }
 
     /// Adds a node with an origin span.
     pub fn push_with_origin(&mut self, kind: NodeKind, span: Span, origin: Option<Span>) -> NodeId {
-        let id = NodeId(self.nodes.len() as u32);
-        self.nodes.push(Node { kind, span, origin });
-        id
+        self.nodes.push(Node { kind, span, origin })
     }
 
     /// The node with id `id`.
@@ -712,12 +760,12 @@ impl Ast {
     /// # Panics
     /// If `id` does not belong to this AST (a programming error).
     pub fn node(&self, id: NodeId) -> &Node {
-        &self.nodes[id.0 as usize]
+        self.nodes.get(id)
     }
 
     /// Mutable access to a node.
     pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
-        &mut self.nodes[id.0 as usize]
+        self.nodes.get_mut(id)
     }
 
     /// The kind of node `id`.
@@ -732,12 +780,12 @@ impl Ast {
 
     /// Number of nodes in the arena (including unreachable ones).
     pub fn len(&self) -> usize {
-        self.nodes.len()
+        self.nodes.len
     }
 
     /// `true` if the arena holds only the root.
     pub fn is_empty(&self) -> bool {
-        self.nodes.len() <= 1
+        self.nodes.len <= 1
     }
 
     /// Interns a string.

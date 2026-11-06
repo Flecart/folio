@@ -263,23 +263,48 @@ fn is_word_name(name: &str) -> bool {
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '@')
 }
 
-/// Edit distance, capped (for "did you mean" suggestions).
+/// Edit distance in characters, capped at `cap + 1` (for "did you mean" suggestions).
+///
+/// Hot: an unknown name is compared with every known one. One DP row, on the stack
+/// for short names, and an early exit once a whole row exceeds `cap` (row minima never
+/// decrease, so the result is `cap + 1` either way).
 fn edit_distance(a: &str, b: &str, cap: usize) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if a.len().abs_diff(b.len()) > cap {
+    const STACK: usize = 48;
+    // byte lengths are char counts for ASCII names (nearly all): reject without counting
+    if a.len().abs_diff(b.len()) > cap && a.is_ascii() && b.is_ascii() {
         return cap + 1;
     }
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut cur = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let sub = prev[j] + usize::from(ca != cb);
-            cur[j + 1] = sub.min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        prev = cur;
+    let nb = b.chars().count();
+    if a.chars().count().abs_diff(nb) > cap {
+        return cap + 1;
     }
-    prev[b.len()]
+    let mut stack = [0usize; STACK];
+    let mut heap = Vec::new();
+    let row: &mut [usize] = if nb < STACK {
+        &mut stack[..=nb]
+    } else {
+        heap.resize(nb + 1, 0);
+        &mut heap
+    };
+    for (j, v) in row.iter_mut().enumerate() {
+        *v = j;
+    }
+    for (i, ca) in a.chars().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        let mut lo = row[0];
+        for (j, cb) in b.chars().enumerate() {
+            let up = row[j + 1];
+            let v = (diag + usize::from(ca != cb)).min(up + 1).min(row[j] + 1);
+            diag = up;
+            row[j + 1] = v;
+            lo = lo.min(v);
+        }
+        if lo > cap {
+            return cap + 1;
+        }
+    }
+    row[nb].min(cap + 1)
 }
 
 impl<'s> Parser<'s> {
@@ -476,7 +501,7 @@ impl<'s> Parser<'s> {
         }
         let max = if name.len() >= 6 { 2 } else { 1 };
         let mut best: Option<(usize, &str)> = None;
-        for cand in self.table.base_names(ns) {
+        for cand in self.table.base_names_near(ns, name.chars().count(), max) {
             let d = edit_distance(name, cand, 2);
             if d <= max && best.is_none_or(|(bd, bc)| d < bd || (d == bd && cand < bc)) {
                 best = Some((d, cand));
@@ -3021,5 +3046,9 @@ mod tests {
         assert_eq!(edit_distance("section", "sectoin", 2), 2);
         assert_eq!(edit_distance("sectio", "section", 2), 1);
         assert_eq!(edit_distance("a", "abcdef", 2), 3);
+        assert_eq!(edit_distance("abcdef", "uvwxyz", 2), 3);
+        assert_eq!(edit_distance("", "ab", 2), 2);
+        let long = "x".repeat(60);
+        assert_eq!(edit_distance(&long, &format!("{long}y"), 2), 1);
     }
 }

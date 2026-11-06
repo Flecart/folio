@@ -259,7 +259,11 @@ impl Expander<'_> {
                             let sp = self.src.span(id);
                             for a in k.args.iter().rev() {
                                 if a.nodes().is_some() {
-                                    stack.push(Item::Leftover(a.clone(), e.clone(), cx2.clone()));
+                                    stack.push(Item::Leftover(
+                                        Box::new(a.clone()),
+                                        e.clone(),
+                                        cx2.clone(),
+                                    ));
                                 }
                             }
                             let s = self.sym(&name);

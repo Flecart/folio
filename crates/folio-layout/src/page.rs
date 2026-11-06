@@ -274,7 +274,7 @@ impl PageBuilder {
     }
 
     /// Ends the document like LaTeX's `\clearpage`: `\vfil\penalty-10000`
-    /// (if anything is pending) and returns all pages.
+    /// (if anything is pending) and returns the pages not taken yet.
     pub fn finish(mut self) -> Vec<Page> {
         if !self.page.is_empty() || !self.contrib.is_empty() {
             self.contrib.push_back(Node::glue(Glue::fil()));
@@ -287,9 +287,15 @@ impl PageBuilder {
         self.pages
     }
 
-    /// Pages finished so far.
+    /// Pages finished and not yet taken ([`PageBuilder::take_pages`]).
     pub fn pages(&self) -> &[Page] {
         &self.pages
+    }
+
+    /// Moves the finished pages out, so that a caller acting as `\output` ships them
+    /// without copying; [`PageBuilder::finish`] then returns only the later ones.
+    pub fn take_pages(&mut self) -> Vec<Page> {
+        std::mem::take(&mut self.pages)
     }
 
     fn freeze(&mut self, c: Contents) {

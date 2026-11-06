@@ -567,7 +567,8 @@ struct Loop<'f> {
     pb: PageBuilder,
     placer: Placer<'f>,
     out: Vec<OutPage>,
-    seen: usize,
+    /// Pages the builder fired that are not shipped yet (moved out of it, not copied).
+    fired: std::collections::VecDeque<folio_layout::Page>,
     geom: Geometry,
     reserved: Scaled,
     /// `\enlargethispage` total for the page being built.
@@ -604,7 +605,7 @@ fn page_params(e: &Engine<'_>, g: &Geometry) -> PageParams {
 
 impl Loop<'_> {
     fn pageht(&self) -> Scaled {
-        if self.pb.pages().len() > self.seen {
+        if !self.fired.is_empty() || !self.pb.pages().is_empty() {
             return Scaled::ZERO;
         }
         self.pb.page_total()
@@ -632,9 +633,11 @@ impl Loop<'_> {
     }
 
     fn fire_pending(&mut self) {
-        while self.pb.pages().len() > self.seen {
-            let page = self.pb.pages()[self.seen].clone();
-            self.seen += 1;
+        loop {
+            self.fired.extend(self.pb.take_pages());
+            let Some(page) = self.fired.pop_front() else {
+                break;
+            };
             if std::env::var_os("FOLIO_DBG_PAGES").is_some() {
                 eprintln!(
                     "DBGP col goal={} cost={} pen={} ht={} top={:?} bot={:?} colht={}",
@@ -1007,7 +1010,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 t_added: Vec::new(),
             },
             out: Vec::new(),
-            seen: 0,
+            fired: std::collections::VecDeque::new(),
             geom: geom.clone(),
             reserved: Scaled::ZERO,
             enlarge: Scaled::ZERO,
@@ -1077,17 +1080,15 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
         }
         // \clearpage at the end left pages in the builder
         let pb = std::mem::replace(&mut lp.pb, PageBuilder::new(page_params(e, &geom)));
-        let pages = pb.finish();
-        if pages.len() > lp.seen {
-            for p in pages.into_iter().skip(lp.seen) {
-                let enlarge = std::mem::take(&mut lp.enlarge);
-                lp.ship(Col::Text {
-                    page: p,
-                    top: Vec::new(),
-                    bot: Vec::new(),
-                    enlarge,
-                });
-            }
+        let rest: Vec<_> = lp.fired.drain(..).chain(pb.finish()).collect();
+        for p in rest {
+            let enlarge = std::mem::take(&mut lp.enlarge);
+            lp.ship(Col::Text {
+                page: p,
+                top: Vec::new(),
+                bot: Vec::new(),
+                enlarge,
+            });
         }
         if lp.left.is_some() {
             lp.ship(Col::Empty);
@@ -1905,10 +1906,10 @@ impl Engine<'_> {
                     // fancyhdr sets each field as \parbox[b]{..}{..\strut}
                     let bs = e.baselineskip().width;
                     let strut = || Node::Rule {
-                        raise: Some(crate::tree::LengthExpr(format!(
+                        raise: Some(Box::new(crate::tree::LengthExpr(format!(
                             "-{}sp",
                             bs.xn_over_d(3, 10).0
-                        ))),
+                        )))),
                         width: crate::tree::LengthExpr("0pt".into()),
                         height: crate::tree::LengthExpr(format!("{}sp", bs.0)),
                     };

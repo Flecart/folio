@@ -893,6 +893,9 @@ fn run(args: &Args) -> u8 {
     let (sm, doc, ex) = match folio_doc::bib::prepare_with(&doc, &base_dir, &locator) {
         Some(bbl) => {
             let mut text = sm.file(file).text().to_string();
+            // the first build only located the bibliography: free it (and its AST)
+            // before the second one, so a long document is not held twice
+            drop((sm, doc, ex));
             let (a, b) = (bbl.span.0 as usize, bbl.span.1 as usize);
             let mut bmap = folio_diag::SpliceMap::default();
             if a <= b && b <= text.len() && text.is_char_boundary(a) && text.is_char_boundary(b) {
@@ -935,6 +938,7 @@ fn run(args: &Args) -> u8 {
                 },
                 &mut s3,
             );
+            drop(ast3);
             let doc3 = folio_doc::build(
                 &ex3.ast,
                 folio_doc::BuildOptions { today: today() },

@@ -36,10 +36,11 @@ Rules for every refactor here:
 
 ## Wave 3: later, only when a real need appears
 
-- **Engine resources.** The fixpoint rebuilds `FontStore`, `Hyphenator` and `ImageStore` on every iteration. Split immutable `Resources` from per-iteration state. Ids must stay independent of iteration history: key them by name and sort when writing.
+- **Engine resources.** The fixpoint rebuilds `FontStore`, `Hyphenator` and `ImageStore` on every iteration. Split immutable `Resources` from per-iteration state. Ids must stay independent of iteration history: key them by name and sort when writing. (Profiled 2026-11-06: under 1% of a book's compile; not a performance item.)
 - **Overflow semantics of `Scaled`.** `+` wraps while `mul`/`from_unit` saturate. Add a debug-assert or a diagnostic; this belongs with D-008.
 - **Narrow the public surface.** folio-layout has about 234 public items. Narrow it only when crates are published, and add `#[non_exhaustive]` on public *error* enums at the same time.
 - **Move `\@makecol` composition** from folio-layout `output.rs` to folio-doc when a second class layout needs it.
+- **Streaming layout (memory on long books).** After the 2026-11-06 performance pass (ROADMAP session log) a book's peak RSS is still ~0.2–0.35 MB/page: the expanded AST (math in every layout iteration refers to it), the document tree, and the whole document's layout, because `Engine::run` typesets the body into one main list, then `paginate` builds all columns, then `compose` all pages, then the PDF writer runs. Flat RSS needs push-based `paginate`/`compose` stages fed while typesetting and pages handed to an incremental PDF writer (speculatively in each fixpoint iteration: a ref that differs from the previous iteration's ends it). Blocker for byte-identical output: `paginate`/`compose` read engine registers (`parskip`, `@footnoterule`, the footnote skip) at the end of the document; streaming reads them earlier. Needs an ADR deciding that semantics.
 - **Allocation.** Stop cloning every command; build.rs:800 clones commands and turns names into `String`. Handlers in A1 should key on `Sym`.
 - **Builder scoping.** `\newcolumntype`, `\theoremstyle` and `\captionsetup` are global; record this as a DEVIATIONS entry.
 - **Provenance.** Stamp generator versions into oracle data and vendor the `.bst` files the oracle uses.

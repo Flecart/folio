@@ -489,14 +489,14 @@ impl Engine<'_> {
             .get(name_key)
             .cloned()
             .unwrap_or_else(|| crate::build::default_name(name_key, "").to_string());
-        self.node(&Node::Heading {
+        self.node(&Node::Heading(Box::new(crate::tree::Heading {
             level: if book { 0 } else { 1 },
             number: None,
             title: vec![Node::Text(title)],
             mark: String::new(),
             anchor: String::new(),
             appendix: false,
-        });
+        })));
         let size = self.doc.class.size;
         let lp = class::list_params(size, 1);
         // \list: \topsep (+\partopsep in vertical mode); natbib's \bibsep = \itemsep +

@@ -154,6 +154,7 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
     let root_id = ex.out.root;
     ex.out.node_mut(root_id).kind = NodeKind::Root(root);
     ex.out.node_mut(root_id).span = ast.span(ast.root);
+    ex.out.shrink_to_fit();
     sink.extend(ex.diags);
     let mut bools: Vec<(String, bool)> = Vec::new();
     for f in &ex.frames {
@@ -269,7 +270,7 @@ impl Ctxt {
 enum Item {
     Node(NodeId, EnvRef, Ctxt),
     /// A greedy argument that a macro's signature did not consume: re-emitted as content.
-    Leftover(Arg, EnvRef, Ctxt),
+    Leftover(Box<Arg>, EnvRef, Ctxt),
     /// Synthetic text (the rest of a text node after `\@ifstar` took the `*`).
     Text(Sym, Span, Ctxt),
 }
@@ -1132,7 +1133,7 @@ impl Expander<'_> {
             pkg: cx.pkg || pkg,
         };
         for a in rest.into_iter().rev() {
-            stack.push(Item::Leftover(a, env.clone(), cx.clone()));
+            stack.push(Item::Leftover(Box::new(a), env.clone(), cx.clone()));
         }
         for (part, penv) in m.extra.iter().rev() {
             Self::push_nodes(stack, part, penv, &ncx);

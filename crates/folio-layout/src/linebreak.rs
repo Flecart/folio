@@ -1043,6 +1043,8 @@ fn post_line_break(
         if let Some(fs) = fonts.as_deref_mut() {
             line = microtype_line(line, width, mt, fs);
         }
+        // the line is kept until the page is written: no spare capacity
+        line.shrink_to_fit();
         let packed = hpack(line, PackSpec::Exactly(width), &p.pack);
         let mut hbox = packed.node;
         hbox.shift = indent;

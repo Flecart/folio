@@ -2065,14 +2065,14 @@ impl Builder<'_> {
     fn article_frametitle(&mut self, t: Vec<Node>, out: &mut Vec<Node>) {
         let plain = crate::tree::plain_text(&t);
         let anchor = self.new_anchor();
-        out.push(Node::Heading {
+        out.push(Node::Heading(Box::new(crate::tree::Heading {
             level: 4,
             number: None,
             title: t,
             mark: plain,
             anchor,
             appendix: false,
-        });
+        })));
         out.push(Node::ControlSpace);
         out.push(Node::ParBreak);
     }
@@ -3065,7 +3065,7 @@ fn nav(n: Nav, _s: Option<usize>, _ss: Option<usize>) -> Node {
 
 fn strut() -> Node {
     Node::Rule {
-        raise: Some(LengthExpr("-0.3\\baselineskip".into())),
+        raise: Some(Box::new(LengthExpr("-0.3\\baselineskip".into()))),
         width: LengthExpr("0pt".into()),
         height: LengthExpr("\\baselineskip".into()),
     }

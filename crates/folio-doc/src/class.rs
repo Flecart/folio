@@ -13,7 +13,25 @@ pub fn pt(s: &str) -> Scaled {
 }
 
 /// The size table: (font size, `\baselineskip`) for `\tiny`..`\Huge`.
+///
+/// Parsed once per base size: the typesetter asks for it on every font selection.
 pub fn size_table(base: u8) -> [(Scaled, Scaled); 10] {
+    static TABLES: std::sync::OnceLock<[[(Scaled, Scaled); 10]; 3]> = std::sync::OnceLock::new();
+    let t = TABLES.get_or_init(|| {
+        [
+            parse_size_table(10),
+            parse_size_table(11),
+            parse_size_table(12),
+        ]
+    });
+    match base {
+        11 => t[1],
+        12 => t[2],
+        _ => t[0],
+    }
+}
+
+fn parse_size_table(base: u8) -> [(Scaled, Scaled); 10] {
     let t: [(&str, &str); 10] = match base {
         11 => [
             ("6", "7"),

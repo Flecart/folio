@@ -44,6 +44,14 @@ AGENTS.md; this file is the human's queue.)
       documents; it touches the expander's single-AST design and needs an ADR. Keep the
       splice-first design, or schedule the expander change?
 
+- [ ] **Flat memory for long books: streaming layout?** (docs/MAINTAINABILITY.md wave 3,
+      "Streaming layout"). folio holds the whole document's layout until the end, so a
+      1000-page book peaks at ~200 MB (pdflatex ~71 MB; folio is already 2x faster).
+      Streaming pages to the PDF writer would make memory flat, but page building reads a
+      few settings (`\parskip`, `\footnoterule`, footnote skip) at their end-of-document
+      values today; streaming reads them where they are in effect, as LaTeX does. That is
+      a behaviour change needing an ADR. Schedule it?
+
 ## Reviews
 
 - [ ] **Licence.** `crates/folio-doc/src/microtype.rs`, the font-expansion code in

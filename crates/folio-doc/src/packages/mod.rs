@@ -2,14 +2,14 @@
 //!
 //! A package's *identity* (its name, kind, signature file, requirements and loader
 //! policy) is its row in the parse-time manifest, `folio_syntax::manifest`. Its
-//! *behaviour* is one [`Module`] here: a static table that names the manifest entries
+//! *behaviour* is one `Module` here: a static table that names the manifest entries
 //! it implements, its load hook (the `\usepackage` options), the commands and
 //! environments it handles, and catch-all hooks for the few modules whose dispatch is
 //! not by name (beamer's overlays). Layout hooks are typed document-tree nodes
 //! (`Node::Listing`, `Node::TcBox`) whose typesetting lives in the module's directory.
 //!
-//! [`MODULES`] is the explicit list of modules. The builder dispatches every command and
-//! environment through [`dispatch`], a name → handler map built once from it; kernel
+//! `MODULES` is the explicit list of modules. The builder dispatches every command and
+//! environment through `dispatch`, a name → handler map built once from it; kernel
 //! commands stay in the builder's own match (ADR-0008 item 4). A manifest package with
 //! `module: true` that no module lists is a built-in: loading it only records its
 //! options. There is no general `.sty` interpretation: a package without a module is
