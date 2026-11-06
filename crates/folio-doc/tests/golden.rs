@@ -399,6 +399,7 @@ mod packages {
         cls_exam => "cls_exam",
         pkg_tikz => "pkg_tikz",
         pkg_titlesec => "pkg_titlesec",
+        pkg_dirtytalk => "pkg_dirtytalk",
     }
 }
 

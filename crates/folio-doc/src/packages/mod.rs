@@ -27,11 +27,12 @@
 use crate::build::Builder;
 use crate::tree::Node;
 use folio_diag::Span;
-use folio_syntax::ast::{Arg, Command, Environment};
+use folio_syntax::ast::{Command, Environment};
 use folio_syntax::NodeId;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+pub(crate) mod api;
 pub(crate) mod siunitx;
 mod splice;
 
@@ -42,7 +43,9 @@ mod algorithmic;
 pub(crate) mod beamer;
 pub(crate) mod bookclass;
 pub(crate) mod boxes;
+mod cleveref;
 pub(crate) mod color;
+mod dirtytalk;
 pub(crate) mod exam;
 mod fancyhdr;
 mod fonts;
@@ -54,6 +57,7 @@ mod language;
 pub(crate) mod listings;
 mod lists;
 mod misc;
+mod natbib;
 mod page;
 pub(crate) mod picture;
 mod tables;
@@ -80,6 +84,9 @@ pub(crate) struct State {
     pub(crate) gls: glossaries::GlsState,
     /// The exam class's answers flag and question counter.
     pub(crate) exam: exam::ExamState,
+    /// The state of every other module, keyed by type ([`api::state`], ADR-0016): a new
+    /// module needs no field here.
+    pub(crate) ext: api::Ext,
 }
 
 /// A command as a handler sees it.
@@ -104,12 +111,8 @@ pub(crate) struct EnvCall<'c> {
     pub(crate) env: &'c Environment,
 }
 
-impl EnvCall<'_> {
-    /// Argument `i` (as the signature numbers them).
-    pub(crate) fn arg(&self, i: usize) -> Option<&Arg> {
-        self.env.args.get(i)
-    }
-}
+// The `Call`/`EnvCall` argument accessors (`arg`, `star`, `text`, `content`, ...) are
+// the package-author API: `api.rs`.
 
 /// A `\usepackage` (or a class's `\RequirePackage`) of one of a module's packages.
 pub(crate) struct Load<'c> {
@@ -155,6 +158,12 @@ pub(crate) struct Module {
     /// package's `\usepackage` like a package file and executed in the class-author
     /// subset (SPEC §5.8), so the commands it defines can be redefined as in LaTeX.
     pub(crate) preludes: &'static [(&'static str, &'static str)],
+    /// The text of the signature file of `packages[0]` (`signatures/<file>.sig`, the
+    /// SPEC §3.2 format), when the module owns it: the `.sig` is generated from this
+    /// (`FOLIO_REGEN_SIGS=1 cargo test -p folio-doc s5_8_module_signatures`) and a test
+    /// checks they agree (ADR-0016). Empty: the `.sig` file is maintained by hand.
+    #[cfg_attr(not(test), allow(dead_code))] // the parser reads the generated `.sig`
+    pub(crate) signatures: &'static str,
 }
 
 impl Module {
@@ -168,6 +177,7 @@ impl Module {
         any_environment: None,
         defined_environment: None,
         preludes: &[],
+        signatures: "",
     };
 }
 
@@ -195,6 +205,10 @@ pub(crate) const MODULES: &[&Module] = &[
     &glossaries::MODULE,
     &picture::MODULE,
     &exam::MODULE,
+    // on the package-author API (ADR-0016)
+    &natbib::MODULE,
+    &cleveref::MODULE,
+    &dirtytalk::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.
@@ -373,5 +387,105 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// ADR-0016: a module that owns its signatures (`Module::signatures`) agrees with the
+    /// `.sig` file the parser loads; `FOLIO_REGEN_SIGS=1` regenerates the file.
+    #[test]
+    fn s5_8_module_signatures_are_generated() {
+        let regen = std::env::var_os("FOLIO_REGEN_SIGS").is_some_and(|v| v == "1");
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../folio-syntax/signatures");
+        let mut stale = Vec::new();
+        for m in MODULES.iter().filter(|m| !m.signatures.is_empty()) {
+            let p = m.packages[0];
+            let sig = lookup(p)
+                .and_then(|s| s.sig)
+                .unwrap_or_else(|| panic!("`{p}` declares signatures but has no manifest `sig!`"));
+            if let Err(e) = folio_syntax::sigtable::parse_sig_file(sig.file, m.signatures) {
+                panic!("{p}: {e:?}");
+            }
+            if sig.text != m.signatures {
+                if regen {
+                    std::fs::write(dir.join(format!("{}.sig", sig.file)), m.signatures)
+                        .expect("write .sig");
+                } else {
+                    stale.push(sig.file);
+                }
+            }
+        }
+        assert!(
+            stale.is_empty(),
+            "signatures/{stale:?}.sig differ from their modules' `signatures`: run \
+             FOLIO_REGEN_SIGS=1 cargo test -p folio-doc s5_8_module_signatures (then rebuild)"
+        );
+    }
+
+    /// ADR-0016: every command a module handles has a signature where the parser looks
+    /// (the kernel, the module's packages' `.sig` files and what they require, or a
+    /// definition in `Module::preludes`): otherwise its arguments are parsed greedily
+    /// (§3.3) and the handler sees the wrong ones.
+    #[test]
+    fn s5_8_module_commands_have_signatures() {
+        let mut missing = Vec::new();
+        for m in MODULES {
+            let mut t = folio_syntax::SignatureTable::kernel();
+            for p in m.packages {
+                t.load_package(p);
+            }
+            for &(names, _) in m.commands {
+                for &n in names {
+                    if t.command(n).is_none()
+                        && !m.preludes.iter().any(|(_, t)| defines(t, n))
+                        && !KNOWN_UNDECLARED.contains(&n)
+                    {
+                        missing.push(format!("{:?}: \\{n}", m.packages));
+                    }
+                }
+            }
+            for &(names, _) in m.environments {
+                for &n in names {
+                    if t.environment(n).is_none() && !KNOWN_UNDECLARED.contains(&n) {
+                        missing.push(format!("{:?}: {{{n}}}", m.packages));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "no signature for: {missing:#?}");
+    }
+
+    /// Names some module handles without a signature (taken as they are; listed so a new
+    /// one is a decision, not an accident). The boxes module's pgf/tikz key commands take
+    /// one greedy `{..}` (§3.3), which is what they need; `\listofalgorithms` takes none.
+    const KNOWN_UNDECLARED: &[&str] = &[
+        "usetikzlibrary",
+        "usepgflibrary",
+        "tikzset",
+        "pgfkeys",
+        "listofalgorithms",
+        // found by this test: `algorithm.sig` declares `{algorithm}` only, so the `[h]`
+        // of `\begin{algorithm*}[h]` is not an argument (left to the algorithm module)
+        "algorithm*",
+    ];
+
+    /// `true` if TeX source `latex` defines command `name` (`\newcommand{\name}`,
+    /// `\newcommand\name`, `\def\name`, `\NewDocumentCommand\name`, ...).
+    fn defines(latex: &str, name: &str) -> bool {
+        [
+            "newcommand",
+            "renewcommand",
+            "providecommand",
+            "DeclareRobustCommand",
+            "def",
+            "NewDocumentCommand",
+            "DeclareDocumentCommand",
+        ]
+        .iter()
+        .any(|d| {
+            latex.contains(&format!("\\{d}{{\\{name}}}"))
+                || latex.contains(&format!("\\{d}\\{name}{{"))
+                || latex.contains(&format!("\\{d}\\{name}["))
+                || latex.contains(&format!("\\{d}*{{\\{name}}}"))
+        })
     }
 }

@@ -1,5 +1,7 @@
 # ADR-0008: Package dispatch through a module registry
 Status: accepted (2026-11-06), implemented. Supersedes the 2026-11-05 proposal.
+Extended by ADR-0016 (a package-author API over this registry; natbib's and cleveref's
+commands left the kernel match).
 
 **Context (the baseline, measured at e9fb7ea).** folio-doc interpreted package commands in
 one `Builder::command` match of about 112 arms (1,400 lines of `build.rs`), preceded by a

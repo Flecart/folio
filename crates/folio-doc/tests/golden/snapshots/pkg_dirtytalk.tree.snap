@@ -1,0 +1,26 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages dirtytalk
+Space
+Text "She"
+Space
+Text "said"
+Space
+Text "``"
+Text "he"
+Space
+Text "told"
+Space
+Text "me"
+Space
+Text "`"
+Text "never'"
+Space
+Text "twice''"
+Space
+Text "and"
+Space
+Text "left."
+Space

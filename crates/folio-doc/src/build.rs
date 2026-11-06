@@ -678,6 +678,95 @@ impl Builder<'_> {
         self.labels.insert(key.to_string(), info);
     }
 
+    /// `\label{key}` (SPEC §5.5): binds `key` now, or at the float's caption when the
+    /// label comes first inside a float (D-004).
+    pub(crate) fn label_node(&mut self, key: &str, span: Span) -> Node {
+        if self.in_float.is_some() && !self.float_has_caption {
+            self.float_pending_labels.push((key.to_string(), span));
+        } else {
+            self.bind_label(key);
+        }
+        Node::Label(key.to_string())
+    }
+
+    /// A footnote with content `body` and the next mark (`packages::api::footnote`).
+    pub(crate) fn footnote_node(&mut self, mark: Option<String>, body: Vec<Node>) -> Node {
+        let (ctr, mp) = self.footnote_counter();
+        let mark = mark.unwrap_or_else(|| {
+            self.counters.step(ctr);
+            self.counters.the(ctr)
+        });
+        Node::Footnote {
+            mark,
+            body,
+            minipage: mp,
+        }
+    }
+
+    /// `footnote`, or `mpfootnote` inside a minipage (and whether it is that).
+    fn footnote_counter(&self) -> (&'static str, bool) {
+        if self.in_minipage > 0 {
+            ("mpfootnote", true)
+        } else {
+            ("footnote", false)
+        }
+    }
+
+    /// `\footnote[mark]{body}`: an explicit numeric mark is not counted; the body is
+    /// not a label target (SPEC §5.4).
+    fn footnote_with(&mut self, mark_arg: Option<String>, body: Option<&Arg>) -> Node {
+        let (ctr, mp) = self.footnote_counter();
+        let mark = if let Some(n) = mark_arg.and_then(|s| s.parse::<i64>().ok()) {
+            if mp {
+                NumStyle::Alph.format(n)
+            } else {
+                n.to_string()
+            }
+        } else {
+            self.counters.step(ctr);
+            self.counters.the(ctr)
+        };
+        let saved = self.cur.clone();
+        let body = self.conv_arg(body);
+        self.cur = saved;
+        self.footnote_node(Some(mark), body)
+    }
+
+    /// The citation node of a `\cite`-like command (SPEC §7.1): braced arguments are
+    /// key lists, bracketed ones the pre- and post-notes (one note is the post-note).
+    pub(crate) fn cite_node(&mut self, name: &str, c: &Command) -> Node {
+        let mut keys = Vec::new();
+        let mut opts = Vec::new();
+        for arg in &c.args {
+            match arg.shape {
+                ArgShape::Brace => {
+                    if let Some(t) = self.arg_text(Some(arg)) {
+                        keys.extend(t.split(',').map(|k| k.trim().to_string()));
+                    }
+                }
+                ArgShape::Bracket => {
+                    if matches!(arg.value, ArgValue::Nodes(_)) {
+                        opts.push(self.conv_arg(Some(arg)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let notes = match opts.len() {
+            0 => (None, None),
+            1 => (None, opts.pop()),
+            _ => {
+                let post = opts.pop();
+                (opts.pop(), post)
+            }
+        };
+        Node::Cite {
+            cmd: name.to_string(),
+            keys,
+            notes: Box::new(notes),
+        }
+    }
+
     pub(crate) fn begin_document(&mut self) {
         self.pkg.boxes.in_body = true;
         // class-dependent counters were set at \documentclass
@@ -1353,26 +1442,15 @@ impl Builder<'_> {
             }
             "label" => {
                 let key = self.arg_text(a(0)).unwrap_or_default();
-                if self.in_float.is_some() && !self.float_has_caption {
-                    self.float_pending_labels.push((key.clone(), span));
-                } else {
-                    self.bind_label(&key);
-                }
-                out.push(Node::Label(key));
+                let n = self.label_node(&key, span);
+                out.push(n);
             }
-            "ref" | "pageref" | "eqref" | "autoref" | "cref" | "Cref" | "cpageref" | "Cpageref"
-            | "crefrange" | "Crefrange" | "namecref" | "nameCref" | "labelcref" | "nameref"
-            | "Autoref" | "vref" => {
+            // cleveref's `\cref`, `\Cref`, ...: packages/cleveref.rs
+            "ref" | "pageref" | "eqref" | "autoref" | "nameref" | "Autoref" | "vref" => {
                 let kind = match name.as_str() {
                     "pageref" => RefKind::PageRef,
                     "eqref" => RefKind::EqRef,
                     "autoref" | "Autoref" => RefKind::AutoRef,
-                    "cref" => RefKind::Cref,
-                    "Cref" => RefKind::CrefCap,
-                    "cpageref" | "Cpageref" => RefKind::CPageRef,
-                    "crefrange" | "Crefrange" => RefKind::CrefRange,
-                    "namecref" | "nameCref" => RefKind::NameCref,
-                    "labelcref" => RefKind::LabelCref,
                     "nameref" => RefKind::NameRef,
                     _ => RefKind::Ref,
                 };
@@ -1405,29 +1483,8 @@ impl Builder<'_> {
             }
             "footnote" => {
                 let mark_arg = self.arg_text(a(0)).filter(|s| !s.is_empty());
-                let (ctr, mp) = if self.in_minipage > 0 {
-                    ("mpfootnote", true)
-                } else {
-                    ("footnote", false)
-                };
-                let mark = if let Some(n) = mark_arg.and_then(|s| s.parse::<i64>().ok()) {
-                    if mp {
-                        NumStyle::Alph.format(n)
-                    } else {
-                        n.to_string()
-                    }
-                } else {
-                    self.counters.step(ctr);
-                    self.counters.the(ctr)
-                };
-                let saved = self.cur.clone();
-                let body = self.conv_arg(a(1));
-                self.cur = saved;
-                out.push(Node::Footnote {
-                    mark,
-                    body,
-                    minipage: mp,
-                });
+                let n = self.footnote_with(mark_arg, a(1));
+                out.push(n);
             }
             "footnotemark" => {
                 self.counters.step("footnote");
@@ -1454,42 +1511,14 @@ impl Builder<'_> {
                     text: None,
                 });
             }
-            "cite" | "citep" | "citet" | "citeauthor" | "citeyear" | "citealt" | "citealp"
-            | "textcite" | "parencite" | "autocite" | "fullcite" | "Citet" | "Citep"
-            | "citenum" | "citen" | "citeonline" | "nocite" => {
+            // natbib's `\citet`, `\citep`, ...: packages/natbib.rs
+            "cite" | "textcite" | "parencite" | "autocite" | "fullcite" | "citen" | "citeonline"
+            | "nocite" => {
                 if name == "nocite" {
                     return;
                 }
-                let mut keys = Vec::new();
-                let mut opts = Vec::new();
-                for arg in args {
-                    match arg.shape {
-                        ArgShape::Brace => {
-                            if let Some(t) = self.arg_text(Some(arg)) {
-                                keys.extend(t.split(',').map(|k| k.trim().to_string()));
-                            }
-                        }
-                        ArgShape::Bracket => {
-                            if matches!(arg.value, ArgValue::Nodes(_)) {
-                                opts.push(self.conv_arg(Some(arg)));
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                let notes = match opts.len() {
-                    0 => (None, None),
-                    1 => (None, opts.pop()),
-                    _ => {
-                        let post = opts.pop();
-                        (opts.pop(), post)
-                    }
-                };
-                out.push(Node::Cite {
-                    cmd: name.clone(),
-                    keys,
-                    notes: Box::new(notes),
-                });
+                let n = self.cite_node(&name, c);
+                out.push(n);
             }
             // ---- spacing and breaking
             "\\" | "newline" | "tabularnewline" | "linebreak" => {

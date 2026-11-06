@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text c387f3c42b842a78
+  first "She said ``he told me `never' twice'' and left."
+  last  "1"

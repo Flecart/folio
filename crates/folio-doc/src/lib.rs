@@ -67,6 +67,7 @@ pub mod packages;
 pub mod paths;
 pub mod resolve;
 pub mod support;
+pub mod testing;
 pub mod tree;
 pub mod typeset;
 

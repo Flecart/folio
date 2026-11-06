@@ -362,6 +362,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("bookman"),
     module("charter"),
     module("avant"),
+    // ---- packages added with `cargo xtask new-package` (ADR-0016); its rows go here
+    native("dirtytalk", sig!("dirtytalk"), &[]),
     // ---- never executed: unwanted (line numbers) or far outside the subset (§5.8)
     ignored("lineno"),
     // programming-layer libraries: loading one is silent (the code using them is

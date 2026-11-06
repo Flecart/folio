@@ -1,0 +1,1 @@
+\say  m @targ=all

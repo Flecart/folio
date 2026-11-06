@@ -22,6 +22,7 @@ mod deny;
 mod dist;
 mod fuzz;
 mod hooks;
+mod package;
 mod spec_coverage;
 mod util;
 
@@ -74,6 +75,10 @@ Commands:
         [--allow-dirty]  vendored crates, binary built from it offline in rust:1.86-bookworm,
         [--image IMAGE]  all packages -> target/release-artifacts/<debian-version>/
   install-hooks          git config core.hooksPath .githooks
+  new-package <name>     scaffold a native package (ADR-0016, docs/PACKAGES.md): module file,
+                         MODULES entry, manifest row + .sig, golden document + its test line
+  package-check <name>   the package's golden document, folio vs pdflatex: pages and word
+        [--no-build]     similarity (needs TeX Live)
   help                   this text
 ";
 
@@ -97,6 +102,8 @@ fn main() -> ExitCode {
         "bench" => bench::main(&args),
         "dist" => dist::main(&args),
         "install-hooks" => hooks::install(),
+        "new-package" => package::new_package(&args),
+        "package-check" => package::package_check(&args),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(())

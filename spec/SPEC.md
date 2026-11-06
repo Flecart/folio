@@ -818,6 +818,17 @@ Details (P3):
   commands never shadow the kernel's font, accent, symbol and spacing commands (checked by
   a test). Dispatch is **lenient**: a module's commands work whether or not the document
   loaded the package (a class or another package often loads it).
+- **Package-author API (ADR-0016, `docs/PACKAGES.md`).** Modules are written against a
+  facade (`packages/api.rs`): argument accessors by signature position, package options,
+  constructors of existing tree nodes, counters, diagnostics, per-package state keyed by
+  type, and whole-document command scans. A module may own its package's signature file
+  (`Module::signatures`; the `.sig` is generated from it and checked by a test), and every
+  command a module handles must have a signature (kernel, its packages' files, or a
+  definition in its `preludes`). Behaviour is the same whether a module uses the facade
+  or the builder directly. Modules on it: natbib's citation commands, cleveref's
+  references (moved out of the kernel, output unchanged), dirtytalk.
+- **dirtytalk.** `\say{text}` is the text in `` ``..'' ``, in `` `..' `` when nested; the
+  `left`/`right`/`leftsub`/`rightsub` options replace the quotes.
 - An unknown package, command or environment never stops page output: an unknown
   environment's body and an unknown command's last mandatory argument are typeset in the
   surrounding mode (D-007). Constructs recognised but not yet native (pgfplots axes,
