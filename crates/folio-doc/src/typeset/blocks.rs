@@ -169,6 +169,11 @@ impl Engine<'_> {
                     // \linebreak in vertical mode: ignored
                 }
             }
+            Node::PageBreak(p) => {
+                if self.cur_par().is_none() && self.is_main() {
+                    self.vpush(LNode::Penalty(*p));
+                }
+            }
             Node::Box { kind, body } => self.box_node(kind, body),
             // `\hrule` (empty width, SPEC §4.5): a rule in the vertical list
             Node::Rule {
@@ -395,6 +400,19 @@ impl Engine<'_> {
             Node::MarginNote { left, body } => self.margin_note(left.as_deref(), body),
             Node::Picture(p) => self.picture(p),
             Node::Tikz(p) => self.tikz_picture(p),
+            Node::HangIndent(l) => {
+                let hang = self.dimen_of(&l.0);
+                self.par_override = Some(ParOverride {
+                    inter_line: 0,
+                    raggedright: false,
+                    hang: Some(hang),
+                });
+            }
+            Node::IfNarrower(c) => {
+                let w = self.hbox_of(&c.probe).width;
+                let max = self.dimen_of(&c.max.0);
+                self.nodes(if w < max { &c.narrow } else { &c.wide });
+            }
             Node::ColumnBreak => {
                 if self.in_multicol > 0 {
                     // \columnbreak: \penalty-\@M (after the current line in a paragraph)

@@ -1,0 +1,34 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 273
+---
+class article 10pt []
+packages enumerate
+Space
+List Enumerate inline=false
+  Item "(i)"
+    Text "one"
+    Label("e1")
+  Item "(ii)"
+    Text "two"
+Space
+List Enumerate inline=false
+  Item "a)"
+    Text "first"
+  Item "b)"
+    Text "second"
+Space
+List Enumerate inline=false
+  Item "Step 1."
+    Text "go"
+Space
+List Enumerate inline=false
+  Item "1."
+    Text "plain"
+Space
+Text "Item"
+Tie
+Ref { kind: Ref, keys: ["e1"], text: None }
+Text "."
+Space
+label e1 = (i) (enumi)

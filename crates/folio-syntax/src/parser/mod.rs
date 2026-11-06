@@ -265,6 +265,9 @@ pub(crate) struct Parser<'s> {
     pub(crate) in_branch: u32,
     /// Arguments being parsed (a `\\begin{document}` inside one is not at the root).
     arg_depth: u32,
+    /// Arguments of user macros being parsed: a command alone in such an argument's
+    /// group may take its argument from the body (`\B{\c}{c}` with `#1{#2}`).
+    user_args: u32,
     /// Unknown `\if..` names that turned out not to be conditionals (no `\fi`): parsed
     /// as unknown commands from then on (§3.3).
     not_cond: std::collections::HashSet<Box<str>>,
@@ -372,6 +375,7 @@ impl<'s> Parser<'s> {
             in_branch: 0,
             force_sync: 0,
             arg_depth: 0,
+            user_args: 0,
             not_cond: std::collections::HashSet::new(),
             region_unclosed: None,
         }
@@ -1798,7 +1802,10 @@ impl<'s> Parser<'s> {
 
     pub(crate) fn parse_args(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
         self.arg_depth += 1;
+        let user = matches!(entry.origin, crate::sigtable::Origin::User(_));
+        self.user_args += u32::from(user);
         let args = self.parse_args_inner(entry, ctx, cmd_span);
+        self.user_args -= u32::from(user);
         self.arg_depth -= 1;
         args
     }
@@ -2125,7 +2132,12 @@ impl<'s> Parser<'s> {
         let here = self.here();
         // `\def\x{\textbf}`: at the end of a macro body the arguments come from the
         // text after the use, which is TeX's semantics, not an error
-        if !(self.at_template_top() && self.peek().kind == TokenKind::EndGroup) {
+        // In a lenient (key, label, name) argument a command alone in its group is
+        // passed on, not called (`\setsecheadstyle{\scshape\MakeUppercase}`: the class
+        // applies it to the title)
+        if !((self.at_template_top() || ctx.lenient() || self.user_args > 0)
+            && self.peek().kind == TokenKind::EndGroup)
+        {
             self.emit(
                 Diagnostic::new(codes::MISSING_ARGUMENT, "missing argument")
                     .with_primary(here, "expected `{..}` or a single token")
@@ -2546,7 +2558,9 @@ impl<'s> Parser<'s> {
         let mut end = n.end;
         if braced {
             self.brace_depth += 1;
-            let stop = self.parse_seq(ctx.inner().with(Ctx::BRACE), &mut nodes);
+            // the rest of a named command is a name too (`\cmd{\label}`, `\cmd{\x*}`):
+            // lenient, so a parameter used here makes a user macro's argument lenient
+            let stop = self.parse_seq(ctx.inner().with(Ctx::BRACE | Ctx::LENIENT), &mut nodes);
             self.brace_depth -= 1;
             end = self.close_brace(stop, self.sp(start, start + 1), &nodes);
         } else if nodes.is_empty() {
@@ -2885,11 +2899,40 @@ impl<'s> Parser<'s> {
             NodeKind::VerbatimText(tsym),
             self.sp(pos as u32, body_end as u32),
         );
+        let mut body = vec![tnode];
+        if kind == VerbatimKind::Echo {
+            // the body is written to a file that the end code reads back with `\input`
+            // (D-082): it is parsed as material too, in a contained region
+            self.reset_to(pos, st);
+            let envs = std::mem::take(&mut self.envs);
+            let braces = std::mem::replace(&mut self.brace_depth, 0);
+            let pending = self.pending_end.take();
+            self.push_fence(body_end, self.seq_depth + 1);
+            self.table.push_scope();
+            let mut parsed = Vec::new();
+            loop {
+                match self.parse_seq(Ctx::text(), &mut parsed) {
+                    Stop::Eof => break,
+                    _ => {
+                        if !self.drop_pending_end() {
+                            self.bump();
+                        }
+                    }
+                }
+            }
+            self.table.pop_scope();
+            self.pop_fence();
+            self.envs = envs;
+            self.brace_depth = braces;
+            self.pending_end = pending;
+            let span = self.sp(pos as u32, body_end as u32);
+            body.push(self.push(NodeKind::Group(parsed), span));
+        }
         self.reset_to(resume, st);
         let node = Environment {
             name: sym,
             args,
-            body: vec![tnode],
+            body,
             math: false,
             known,
             begin_span,

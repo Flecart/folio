@@ -1,0 +1,13 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages amsmath,amstext,mathpartir
+Space
+Text "Typing"
+Space
+Text "rules:"
+Space
+Group:
+  DisplayMath \[ [None]
+Space

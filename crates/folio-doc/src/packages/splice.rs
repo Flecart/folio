@@ -54,6 +54,18 @@ pub struct SplicedPackage {
     pub local: bool,
 }
 
+/// The defining code of native packages that documents ship renamed, modified copies
+/// of, and the package (SPEC §5.8, D-086).
+const NATIVE_COPIES: &[(&str, &str)] = &[("\\def\\wrapfigure{\\wrapfloat{figure}}", "wrapfig")];
+
+/// The native package a package text is a renamed copy of, if it is one.
+fn native_copy(body: &str) -> Option<&'static str> {
+    NATIVE_COPIES
+        .iter()
+        .find(|(marker, _)| body.contains(marker))
+        .map(|&(_, name)| name)
+}
+
 /// `true` if the §5.8 loader must not execute `name`: it is native (a package module,
 /// class support or a signature file) or never executed
 /// ([`folio_syntax::manifest::execute_policy`]).
@@ -442,6 +454,14 @@ fn splice_rec(
             };
             let text_of = String::from_utf8_lossy(&bytes).into_owned();
             let body = package_text(&text_of);
+            if let Some(n) = native_copy(body) {
+                // a renamed copy of a native package (diffyqs' `mywrapfig`): that
+                // package (SPEC §5.8, D-086)
+                if !native.iter().any(|x| x == n) {
+                    native.push(n.to_string());
+                }
+                continue;
+            }
             if !cx.may_execute(is_local)
                 || bytes.len() > (1 << 20)
                 || bytes.len() > *budget
@@ -632,6 +652,26 @@ mod tests {
             SpliceMode::None,
         );
         assert_eq!(t2, "\\usepackage{mine}");
+    }
+
+    #[test]
+    fn s5_8_renamed_copy_of_a_native_package_is_that_package() {
+        let dir = std::env::temp_dir().join(format!("folio-splice-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        std::fs::write(
+            dir.join("mywrapfig.sty"),
+            "\\newdimen\\WF@size\n\\def\\wrapfigure{\\wrapfloat{figure}}\n",
+        )
+        .expect("write");
+        let none = |_: &str| None;
+        let (t, done) = splice_packages(
+            "\\usepackage{mywrapfig}\\begin{document}",
+            &crate::SearchDirs::single(&dir),
+            &none,
+            SpliceMode::All,
+        );
+        assert_eq!(t, "\\usepackage{wrapfig}\\begin{document}");
+        assert!(done.is_empty());
     }
 
     #[test]

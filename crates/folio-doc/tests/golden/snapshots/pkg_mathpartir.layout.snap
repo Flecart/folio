@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 7 text c523f031fdddd1c3
+  first "Typing rules:"
+  last  "1"

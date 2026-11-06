@@ -1,6 +1,7 @@
 //! Spec tests of the book and template features: glossaries and acronym, margin notes,
 //! `picture`, breakable tcolorboxes, `\char`, two-column indexes, the contents depth at
-//! the call, `\linespread`, the exam class and class-dependent kernel environments.
+//! the call, `\linespread`, the exam class and class-dependent kernel environments,
+//! `\begingroup` groups, short enumerate labels, `\pagebreak[n]` and the index style.
 #![allow(clippy::unwrap_used)]
 
 use folio_diag::{DiagSink, SourceMap};
@@ -257,4 +258,201 @@ fn s5_7_let_clearpage_relax_keeps_heads_on_the_page() {
 \end{document}";
     let Some(p) = pages(src) else { return };
     assert_eq!(p.len(), 2, "A and B share a page, C starts the next");
+}
+
+fn codes(src: &str) -> Vec<&'static str> {
+    let (_, _, sink) = build(src);
+    sink.diagnostics().iter().map(|d| d.code.id).collect()
+}
+
+// SPEC §2.5: an environment that writes its verbatim body to a file and reads it back
+// (lshort's `example`, D-082) sets the body twice: verbatim and typeset
+#[test]
+fn s2_5_echo_environment_reads_its_body_back() {
+    let src = r"\documentclass{article}\usepackage{verbatim}
+\makeatletter\newwrite\ex@out
+\newenvironment{example}{\begingroup\immediate\openout\ex@out\jobname.exa
+\def\verbatim@processline{\immediate\write\ex@out{\the\verbatim@line}}\verbatim@start}
+{\immediate\closeout\ex@out\endgroup\par\verbatiminput{\jobname.exa}\par
+\fbox{\input{\jobname.exa}}\par}
+\makeatother
+\begin{document}
+\begin{example}
+It is \textbf{bold}.
+\end{example}
+\end{document}";
+    let Some(p) = pages(src) else { return };
+    let t = page_text(&p[0]);
+    assert!(t.contains("\\textbf{bold}"), "{t}");
+    assert!(t.contains("It is bold."), "{t}");
+    assert!(!t.contains(".exa"), "{t}");
+}
+
+// SPEC §4.5: a register after a factor is a term of the expression, not an assignment
+#[test]
+fn s4_5_register_after_factor_is_no_assignment() {
+    let src = r"\documentclass{article}\newlength{\outdent}\setlength{\outdent}{1cm}
+\begin{document}\begin{minipage}{0.5\outdent+0.46\linewidth-3mm}x\end{minipage}
+\end{document}";
+    let Some(p) = pages(src) else { return };
+    assert!(!page_text(&p[0]).contains("setlength"));
+    assert!(!codes(src).contains(&"W0301"), "{:?}", codes(src));
+}
+
+// SPEC §4.1: a \renewcommand inside a macro body runs at the use (Inkscape's pdf_tex)
+#[test]
+fn s4_1_renewcommand_in_a_body_is_no_error() {
+    let src = r"\documentclass{article}\begin{document}
+\providecommand\transparent[1]{\renewcommand\transparent[1]{}}x\end{document}";
+    assert!(!codes(src).contains(&"E0202"), "{:?}", codes(src));
+}
+
+// SPEC §2.5/§5.7: a command alone in a lenient group, and the rest of a named command
+#[test]
+fn s5_7_memoir_style_and_cmd_arguments_are_lenient() {
+    let src = r"\documentclass{memoir}\setsecheadstyle{\scshape\MakeUppercase}
+\begin{document}\cmd{\label} and \cmd{\chapter*}.\end{document}";
+    assert!(!codes(src).contains(&"E0107"), "{:?}", codes(src));
+}
+
+// SPEC §3.4: a command alone in a user macro's argument may take its argument from the
+// macro's body
+#[test]
+fn s3_4_command_alone_in_a_user_argument() {
+    let src = r"\documentclass{article}\newcommand{\B}[2]{#1{#2}}
+\begin{document}\B{\c}{c} and \B{\textbf}{x}\end{document}";
+    assert!(!codes(src).contains(&"E0107"), "{:?}", codes(src));
+}
+
+// SPEC §5.8: \nicefrac in math takes math arguments
+#[test]
+fn s5_8_nicefrac_in_math() {
+    let src = r"\documentclass{article}\usepackage{nicefrac}\begin{document}
+$\nicefrac{1}{y_n}$ and \nicefrac{1}{2}\end{document}";
+    assert!(!codes(src).contains(&"E0110"), "{:?}", codes(src));
+}
+
+// SPEC §5.8: mathpartir rules (D-083)
+#[test]
+fn s5_8_mathpartir_rules() {
+    let src = r"\documentclass{article}\usepackage{mathpartir}\begin{document}
+\begin{mathpar}\inferrule*[right=$\Pi$]{a \\ b}{c}\and\inferrule{d}{e}\end{mathpar}
+\end{document}";
+    let c = codes(src);
+    assert!(!c.iter().any(|c| c.starts_with('E')), "{c:?}");
+}
+
+// SPEC §5.8: the preamble's lengths apply after fullpage's block
+#[test]
+fn s5_8_fullpage_then_preamble_lengths() {
+    let body = "x\\par ".repeat(120);
+    let doc = |extra: &str| {
+        format!(
+            "\\documentclass{{article}}\\usepackage{{fullpage}}{extra}\\begin{{document}}{body}\\end{{document}}"
+        )
+    };
+    let (Some(a), Some(b)) = (
+        pages(&doc("")),
+        pages(&doc("\\addtolength{\\textheight}{2in}")),
+    ) else {
+        return;
+    };
+    assert!(b.len() < a.len(), "{} vs {}", a.len(), b.len());
+}
+
+// SPEC §5.3: libertine and newpxtext set the text families
+#[test]
+fn s5_3_text_font_packages() {
+    for (pkg, fam) in [
+        ("libertine", "LinuxLibertineT-TLF"),
+        ("newpxtext", "zpltlf"),
+    ] {
+        let (doc, _, _) = build(&format!(
+            "\\documentclass{{article}}\\usepackage{{{pkg}}}\\begin{{document}}x\\end{{document}}"
+        ));
+        assert_eq!(
+            doc.settings.names.get("rmdefault").map(String::as_str),
+            Some(fam)
+        );
+    }
+}
+
+// SPEC §5.3: `\begingroup..\endgroup` in one list scopes sizes and lengths like braces
+#[test]
+fn s5_3_begingroup_is_a_group() {
+    let dump = |body: &str| {
+        let (doc, _, _) = build(&format!(
+            "\\documentclass{{book}}\\begin{{document}}{body}\\end{{document}}"
+        ));
+        doc.dump()
+    };
+    let grouped = dump("\\begingroup\\footnotesize\\setlength{\\parskip}{9pt}a\\par\\endgroup b");
+    let braced = dump("{\\footnotesize\\setlength{\\parskip}{9pt}a\\par}b");
+    assert_eq!(grouped, braced);
+}
+
+// SPEC §5.4: the enumerate package's short labels (`[(i)]`), enumitem's with shortlabels
+#[test]
+fn s5_4_enumerate_short_labels() {
+    for pre in [
+        "\\usepackage{enumerate}",
+        "\\usepackage[shortlabels]{enumitem}",
+    ] {
+        let (doc, _, _) = build(&format!(
+            "\\documentclass{{article}}{pre}\\begin{{document}}\\begin{{enumerate}}[(i)]\\item a\\item b\\end{{enumerate}}\\end{{document}}"
+        ));
+        let d = doc.dump();
+        assert!(d.contains("(ii)"), "{pre}: {d}");
+    }
+    let (doc, _, _) = build(
+        "\\documentclass{article}\\usepackage{enumitem}\\begin{document}\\begin{enumerate}[nosep]\\item a\\end{enumerate}\\end{document}",
+    );
+    assert!(doc.dump().contains("1."), "a key alone stays a key");
+}
+
+// SPEC §6.3: `\pagebreak[n]` for n < 4 is a penalty, not a forced break
+#[test]
+fn s6_3_pagebreak_with_priority_is_a_penalty() {
+    let doc = |req: &str| {
+        format!("\\documentclass{{article}}\\begin{{document}}a\\par{req} b\\end{{document}}")
+    };
+    let (Some(a), Some(b)) = (pages(&doc("\\pagebreak[2]")), pages(&doc("\\pagebreak"))) else {
+        return;
+    };
+    assert_eq!((a.len(), b.len()), (1, 2));
+}
+
+// SPEC §7: the document's `.ist` sets the index's special characters (D-084)
+#[test]
+fn s7_index_style_actual_character() {
+    let st =
+        folio_doc::IndexStyle::parse("% memman.ist\nactual '?' % ? instead of @\nquote '\\\\'\n");
+    assert_eq!((st.actual, st.quote, st.level), ('?', '\\', '!'));
+    let mut sm = SourceMap::new();
+    let f = sm
+        .add_file(
+            "t.tex",
+            "\\documentclass{article}\\usepackage{makeidx}\\makeindex\\begin{document}x\\index{key?Shown}\\index{a@b}\\end{document}",
+        )
+        .unwrap();
+    let (ast, _) = folio_syntax::parse(&sm, f);
+    let mut sink = DiagSink::new();
+    let ex = folio_syntax::expand(&ast, &mut sink);
+    let opts = folio_doc::BuildOptions {
+        index_style: st,
+        ..Default::default()
+    };
+    let doc = folio_doc::build(&ex.ast, opts, &mut sink);
+    let sorts: Vec<&str> = doc.index.iter().map(|e| e.levels[0].0.as_str()).collect();
+    assert_eq!(sorts, ["key", "a@b"]);
+}
+
+// SPEC §4.5: a character-code parameter assignment prints nothing
+#[test]
+fn s4_5_endlinechar_assignment_prints_nothing() {
+    let (doc, _, _) = build(
+        "\\documentclass{book}\\begin{document}\\begingroup\\endlinechar=-1 x\\endgroup\\end{document}",
+    );
+    let d = doc.dump();
+    assert!(!d.contains("=-1") && d.contains('x'), "{d}");
 }

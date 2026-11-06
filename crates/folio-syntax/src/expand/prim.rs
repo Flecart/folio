@@ -408,7 +408,12 @@ impl Expander<'_> {
                 out.push(self.length_assignment(AssignOp::AddToLength, target, value, span, cx));
                 true
             }
-            _ if self.is_length_register(nm) && self.lookup(c.name).is_none() => {
+            // `0.5\outdent+0.46\linewidth`: a register after a factor (or a sign) is a
+            // term of a length expression, not an assignment
+            _ if self.is_length_register(nm)
+                && self.lookup(c.name).is_none()
+                && !self.after_factor(out) =>
+            {
                 let Some(value) = self.take_glue(stack, false, false) else {
                     return false;
                 };
@@ -502,6 +507,20 @@ impl Expander<'_> {
             stack.push(Item::Text(rest, span, cx));
         }
         true
+    }
+
+    /// `true` if the output so far ends in a number or a sign (`0.5`, `-`, `+`), so a
+    /// register that follows is multiplied or added, not assigned.
+    fn after_factor(&self, out: &[NodeId]) -> bool {
+        match out.last().map(|&id| self.out.kind(id)) {
+            Some(NodeKind::Text(t)) => self
+                .out
+                .str(*t)
+                .chars()
+                .last()
+                .is_some_and(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+' | '*')),
+            _ => false,
+        }
     }
 
     fn length_assignment(

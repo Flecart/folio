@@ -389,6 +389,11 @@ impl Splicer<'_> {
                 if name.is_empty() {
                     return None;
                 }
+                // `\input{\jobname.exa}`: a file the document writes itself (D-082) stays
+                // a command, which the expander serves when the writer is known
+                if raw.contains("\\jobname") && self.read(&name, rel).is_none() {
+                    return None;
+                }
                 self.splice(out, &name, rel, kind, depth);
                 Some(head + used)
             }

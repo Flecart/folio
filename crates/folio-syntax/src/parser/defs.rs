@@ -43,6 +43,14 @@ impl Parser<'_> {
         })
     }
 
+    /// `true` if `nodes` (not looking inside groups) call one of `names`.
+    fn calls(&self, nodes: &[NodeId], names: &[&str]) -> bool {
+        nodes.iter().any(|&id| match self.ast.kind(id) {
+            crate::ast::NodeKind::Command(c) => names.contains(&self.ast.str(c.name)),
+            _ => false,
+        })
+    }
+
     fn invalid_def(&mut self, span: Span, msg: &str) {
         self.emit(
             Diagnostic::new(codes::INVALID_DEFINITION, msg.to_owned()).with_primary(span, ""),
@@ -425,7 +433,10 @@ impl Parser<'_> {
                 // TeX (\newtheorem, native classes and packages): their redefinition is
                 // no error (§4.1)
                 let internal = ns == Ns::Command && (name.starts_with("the") || name.contains('@'));
-                if existing.is_none() && !internal {
+                // inside a macro body the redefinition runs when the macro is used, by
+                // which time the name may exist (Inkscape's `\providecommand\transparent
+                // [1]{..\renewcommand\transparent[1]{}}`)
+                if existing.is_none() && !internal && !self.in_template() {
                     self.emit(
                         Diagnostic::new(codes::NOT_DEFINED, format!("{what} is not defined"))
                             .with_primary(span, "defined anyway")
@@ -908,6 +919,11 @@ impl Parser<'_> {
             // the `verbatim` environment's (§2.5)
             if self.calls_verbatim(&begin.nodes) {
                 e.verbatim = Some(crate::sigtable::VerbatimKind::Raw);
+            } else if self.calls(&begin.nodes, &["verbatim@start"])
+                && self.calls(&begin.nodes, &["openout"])
+            {
+                // the body goes to a file that the end code reads back (D-082)
+                e.verbatim = Some(crate::sigtable::VerbatimKind::Echo);
             }
             self.table.define(Ns::Env, &name, Some(Arc::new(e)), global);
         }

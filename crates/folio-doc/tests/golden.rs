@@ -95,6 +95,7 @@ fn run(path: &Path) -> (String, Option<String>) {
     }
     let opts = || folio_doc::BuildOptions {
         today: (2026, 1, 2),
+        ..Default::default()
     };
     let mut doc = folio_doc::build(&ex.ast, opts(), &mut sink);
     let mut ex = ex;
@@ -364,6 +365,8 @@ mod packages {
         pkg_algorithm2e => "pkg_algorithm2e",
         pkg_braket => "pkg_braket",
         pkg_physics => "pkg_physics",
+        pkg_mathpartir => "pkg_mathpartir",
+        pkg_textfonts => "pkg_textfonts",
         pkg_algcompatible => "pkg_algcompatible",
         pkg_algpseudocode => "pkg_algpseudocode",
         pkg_ams => "pkg_ams",
@@ -406,6 +409,7 @@ mod packages {
         pkg_tikz => "pkg_tikz",
         pkg_titlesec => "pkg_titlesec",
         pkg_dirtytalk => "pkg_dirtytalk",
+        pkg_enumerate => "pkg_enumerate",
         pkg_footnote => "pkg_footnote",
         pkg_dblfloatfix => "pkg_dblfloatfix",
         pkg_stfloats => "pkg_stfloats",

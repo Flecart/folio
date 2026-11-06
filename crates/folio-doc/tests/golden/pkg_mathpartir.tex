@@ -1,0 +1,11 @@
+\documentclass{article}
+% SPEC §5.8: mathpartir (folio's TeX layer): inference rules in a mathpar display
+\usepackage{mathpartir}
+\begin{document}
+Typing rules:
+\begin{mathpar}
+  \inferrule{x : A \in \Gamma}{\Gamma \vdash x : A}
+  \and
+  \inferrule*[right=App]{\Gamma \vdash f : A \to B \\ \Gamma \vdash a : A}{\Gamma \vdash f\,a : B}
+\end{mathpar}
+\end{document}

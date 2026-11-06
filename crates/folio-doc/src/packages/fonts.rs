@@ -1,6 +1,7 @@
-//! Font packages (SPEC §5.3): fontenc (the text encoding), lmodern and the PSNFSS
-//! packages, which set `\rmdefault`, `\sfdefault` and `\ttdefault` (the families of the
-//! text font commands), inconsolata (`\ttdefault` zi4) and upquote (accepted without effect:
+//! Font packages (SPEC §5.3): fontenc (the text encoding), lmodern, the PSNFSS
+//! packages, libertine, newpxtext and the TeX Gyre text packages (newpxmath: the math
+//! stays CM, D-081), which set `\rmdefault`, `\sfdefault` and `\ttdefault` (the families
+//! of the text font commands), inconsolata (`\ttdefault` zi4) and upquote (accepted without effect:
 //! verbatim quotes stay the typewriter font's).
 
 use super::{Load, Module};
@@ -28,6 +29,19 @@ const PSNFSS: &[Psnfss] = &[
     ("charter", Some("bch"), None, None),
     ("avant", None, Some("pag"), None),
     ("inconsolata", None, None, Some("zi4")),
+    // text-font packages outside PSNFSS (their `.fd` files and metrics are TeX Live's)
+    (
+        "libertine",
+        Some("LinuxLibertineT-TLF"),
+        Some("LinuxBiolinumT-TLF"),
+        Some("LinuxLibertineMonoT-TLF"),
+    ),
+    ("newpxtext", Some("zpltlf"), None, None),
+    ("tgpagella", Some("qpl"), None, None),
+    ("tgtermes", Some("qtm"), None, None),
+    ("tgheros", None, Some("qhv"), None),
+    ("tgschola", Some("qcs"), None, None),
+    ("tgbonum", Some("qbk"), None, None),
 ];
 
 /// The module.
@@ -47,6 +61,14 @@ pub(crate) const MODULE: Module = Module {
         "charter",
         "avant",
         "inconsolata",
+        "libertine",
+        "newpxtext",
+        "newpxmath",
+        "tgpagella",
+        "tgtermes",
+        "tgheros",
+        "tgschola",
+        "tgbonum",
         "upquote",
     ],
     load: Some(load),
@@ -62,10 +84,16 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
             }
         }
         "lmodern" => s.lmodern = true,
+        // newpxmath: the math stays Computer Modern (D-081)
+        "newpxmath" => {}
         name => {
             let Some(&(_, rm, sf, tt)) = PSNFSS.iter().find(|p| p.0 == name) else {
                 return;
             };
+            if name == "newpxtext" || name.starts_with("tg") {
+                // these load `fontenc` with T1
+                s.encoding = "T1".into();
+            }
             for (key, v) in [("rmdefault", rm), ("sfdefault", sf), ("ttdefault", tt)] {
                 if let Some(v) = v {
                     s.names.insert(key.to_string(), v.to_string());

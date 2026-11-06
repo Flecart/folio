@@ -1528,6 +1528,24 @@ impl<'a> Builder<'a> {
                     Field::MList(vec![b]),
                 ));
             }
+            "nicefrac" => {
+                // nicefrac in math: the numerator raised, a slash, the denominator lowered,
+                // both in script style (as scripts of empty atoms, SPEC §5.8)
+                let n = c
+                    .args
+                    .iter()
+                    .filter(|a| matches!(a.value, ArgValue::Nodes(_)))
+                    .count();
+                let num = self.list(self.marg(c, n.saturating_sub(2)));
+                let den = self.list(self.marg(c, n.saturating_sub(1)));
+                let mut a = Noad::new(NoadKind::Ord, Field::Empty);
+                a.sup = simplify(num);
+                out.push(Item::Noad(Box::new(a)));
+                self.char_item('/', out);
+                let mut b = Noad::new(NoadKind::Ord, Field::Empty);
+                b.sub = simplify(den);
+                out.push(Item::Noad(Box::new(b)));
+            }
             "overset" | "underset" | "stackrel" => {
                 let top = self.list(self.marg(c, 0));
                 let base = self.list(self.marg(c, 1));
@@ -1596,7 +1614,8 @@ impl<'a> Builder<'a> {
             "negmedspace" => out.push(Item::MuGlue(neg(self.params.med_mu_skip))),
             "negthickspace" => out.push(Item::MuGlue(neg(self.params.thick_mu_skip))),
             "quad" => out.push(Item::Node(Node::glue(Glue::fixed(self.text_quad())))),
-            "qquad" => out.push(Item::Node(Node::glue(Glue::fixed(
+            // `\and` only means something in math as mathpartir's rule separator (D-083)
+            "qquad" | "and" => out.push(Item::Node(Node::glue(Glue::fixed(
                 self.text_quad().mul_int(2),
             )))),
             "enspace" => out.push(Item::Node(Node::kern(Scaled(self.text_quad().0 / 2)))),

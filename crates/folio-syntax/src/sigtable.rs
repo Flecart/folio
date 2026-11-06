@@ -415,6 +415,10 @@ pub enum VerbatimKind {
     /// Raw text, discarded, in which the environment nests: the body ends at the
     /// `\end` that balances it (`tikzpicture`, §3.1).
     Opaque,
+    /// Raw text, kept, and also parsed as material: a user environment whose begin code
+    /// writes its verbatim body to a file (`\openout`) that its end code reads back
+    /// (`\verbatiminput`, `\input`; lshort's `example`, D-082).
+    Echo,
 }
 
 /// A "defines something" hook: after the command is parsed, argument `arg` names a new

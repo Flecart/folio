@@ -282,6 +282,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("physics", None, &["amsmath"]),
     // soul: TeX preludes, the text without its decoration (folio-doc packages/soul, D-092)
     native("soul", None, &[]),
+    native("mathpartir", sig!("mathpartir"), &["amsmath"]),
     module("braket"),
     module("stfloats"),
     native("todonotes", sig!("todonotes"), &[]),
@@ -311,6 +312,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("dcolumn"),
     // ---- lists, page style, sectioning, spacing
     native("enumitem", sig!("enumitem"), &[]),
+    native("enumerate", sig!("enumerate"), &[]),
     native("geometry", sig!("geometry"), &[]),
     native("fancyhdr", sig!("fancyhdr"), &[]),
     native("titlesec", sig!("titlesec"), &[]),
@@ -401,6 +403,14 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("bookman"),
     module("charter"),
     module("avant"),
+    module("libertine"),
+    module("newpxtext"),
+    module("newpxmath"),
+    module("tgpagella"),
+    module("tgtermes"),
+    module("tgheros"),
+    module("tgschola"),
+    module("tgbonum"),
     // ---- packages added with `cargo xtask new-package` (ADR-0016); its rows go here
     native("dirtytalk", sig!("dirtytalk"), &[]),
     native("footnote", sig!("footnote"), &[]),

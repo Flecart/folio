@@ -71,7 +71,7 @@ pub mod testing;
 pub mod tree;
 pub mod typeset;
 
-pub use build::{build, BuildOptions};
+pub use build::{build, BuildOptions, IndexStyle};
 pub use inputs::{has_inputs, inline_inputs, inline_inputs_job};
 pub use paths::SearchDirs;
 pub use resolve::{fixpoint, Resolved};

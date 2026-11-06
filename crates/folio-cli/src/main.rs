@@ -915,9 +915,21 @@ fn run(args: &Args) -> u8 {
         )
     });
     sink.extend(class_note.iter().cloned());
+    // the index entries' special characters: the document's `<jobname>.ist`, as its
+    // makeindex run would read it (SPEC §7, D-084)
+    let index_style = args
+        .input
+        .file_stem()
+        .and_then(|s| base_dir.find(&[&format!("{}.ist", s.to_string_lossy())]))
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|b| folio_doc::IndexStyle::parse(&String::from_utf8_lossy(&b)))
+        .unwrap_or_default();
     let doc = folio_doc::build(
         &ex.ast,
-        folio_doc::BuildOptions { today: today() },
+        folio_doc::BuildOptions {
+            today: today(),
+            index_style,
+        },
         &mut sink,
     );
     // SPEC §7.1: the bibliography stage runs in process, and the document is built
@@ -978,7 +990,10 @@ fn run(args: &Args) -> u8 {
             drop(ast3);
             let doc3 = folio_doc::build(
                 &ex3.ast,
-                folio_doc::BuildOptions { today: today() },
+                folio_doc::BuildOptions {
+                    today: today(),
+                    index_style,
+                },
                 &mut s3,
             );
             sink = s3;

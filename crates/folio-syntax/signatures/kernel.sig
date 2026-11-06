@@ -120,7 +120,7 @@
 # common lengths and registers
 \textwidth \textheight \linewidth \columnwidth \paperwidth \paperheight \hsize \vsize
 \parindent \parskip \baselineskip \baselinestretch \topmargin \oddsidemargin \evensidemargin
-\marginparwidth \marginparsep \headheight \headsep \footskip \columnsep \columnseprule
+\marginparwidth \marginparsep \marginparpush \headheight \headsep \footskip \columnsep \columnseprule
 \tabcolsep \arraycolsep \arrayrulewidth \doublerulesep \arraystretch \fboxsep \fboxrule
 \unitlength \itemsep \topsep \partopsep \leftmargin \rightmargin \labelwidth \labelsep
 \itemindent \listparindent \abovedisplayskip \belowdisplayskip \jot \mathindent
@@ -305,7 +305,9 @@
 \vsplit \lastbox               - @unsupported=box
 \loop                          - @unsupported=loop
 \repeat                        - @kind=fi @unsupported=loop
-\afterassignment \aftergroup \futurelet \meaning \scantokens \everyeof \everypar \everymath \everydisplay \everyhbox \everyvbox \everycr \toks \immediate \write \openout \closeout \read \openin \closein \special \mark \marks \insert \vadjust \halign \valign \omit \span \errmessage  - @unsupported=primitive
+\afterassignment \aftergroup \futurelet \meaning \scantokens \everyeof \everypar \everymath \everydisplay \everyhbox \everyvbox \everycr \toks \immediate \openout \closeout \read \openin \closein \special \mark \marks \insert \vadjust \halign \valign \omit \span \errmessage  - @unsupported=primitive
+# `\write<stream>{text}`: the text goes to a file, never to the page (§9.3)
+\write                         m m @lenient @unsupported=primitive
 
 # ---- math (kernel) -------------------------------------------------------------------
 \( \) \[ \]
@@ -355,3 +357,6 @@
 \vert \Vert \arrowvert \Arrowvert \bracevert  - @ord
 \lbrack                        - @open
 \rbrack                        - @close
+# the mark and label hooks of the standard classes (redefined by documents)
+\chaptermark \sectionmark \subsectionmark  m
+\descriptionlabel              m

@@ -92,7 +92,15 @@ to a single `Space` token.
 environments, any environment registered as verbatim by a package module, and a user
 environment whose begin code calls `\verbatim` (`\newenvironment{x}{\small\verbatim}
 {\endverbatim}`, also fancyvrb's `\Verbatim`/`\VerbatimEnvironment`) are lexed raw up to
-their terminator; the user environment's begin and end code run around the raw text. This is the only other lexer-mode change, and it is decided
+their terminator; the user environment's begin and end code run around the raw text.
+A user environment whose begin code calls `\verbatim@start` and `\openout` writes its
+body to a file that its end code reads back (lshort's `example`, D-082): its body is kept
+raw *and* parsed as material (a contained region), the begin code does not run, and in
+the end code `\verbatiminput{..}` is the raw body as a `verbatim` environment and
+`\input{..}` the parsed body. An `\input` of a name built from `\jobname` that is not
+found stays a command (§5.8 "Document files") so such end code can read it. Any other
+`\write<stream>{text}` is a §9.3 construct (`W0112`) that takes its stream and its text
+as arguments, so the text is never printed. This is the only other lexer-mode change, and it is decided
 lexically from the command name: the parser, which knows the name, asks the lexer for the
 raw text and restarts lexing after it. Precisely:
 - A `v` argument (`\verb`, `\url`, `\lstinline`, xparse `v`) starts after optional blanks
@@ -217,7 +225,11 @@ kinds `o`, `O`, `d`, `D`, `s`, `t`, `e`, `g` (D-003), except that a signature wi
 `@optspace` (`\ProvidesPackage`, `\ProvidesClass`, `\ProvidesFile`) skips blanks and one line
 end before its `o` arguments, as LaTeX's `\@ifnextchar` does (`\ProvidesPackage{x}` + line
 end + `[date]`); comments are skipped before every argument. `]` inside an optional argument
-is only allowed inside braces. An optional
+is only allowed inside braces. A `}` where a mandatory argument should start is a missing
+argument (`E0107`), except at the end of a macro body (the argument follows the use, as
+in TeX), in a lenient argument (§2.5 `@lenient`/`@larg`/`@name`: `\cmd{\label}`,
+`\setsecheadstyle{\scshape\MakeUppercase}`) and in an argument of a user macro, whose
+body may supply it (`\B{\c}{c}` with the body `#1{#2}`). An optional
 argument that is not closed at all is re-read up to the first `]` at brace level 0 after
 its `[` (comments and escaped characters skipped), which is where TeX's delimited scanning
 ends, with warning `E0108` (D-033); ICML's `\twocolumn[ .. % ]` relies on it. Every argument,
@@ -234,7 +246,7 @@ User macros are **AST-level, hygienic-by-position templates**, not token-list re
 | Form | Semantics |
 |---|---|
 | `\newcommand{\x}[n][default]{body}` | error if `\x` is defined; the definition is then ignored |
-| `\renewcommand` | error if `\x` is *not* defined; it is defined anyway (no error for `\the<counter>` and internal `@` names, which native code defines: D-043) |
+| `\renewcommand` | error if `\x` is *not* defined; it is defined anyway (no error for `\the<counter>` and internal `@` names, which native code defines: D-043; none inside a macro body, which runs later) |
 | `\providecommand` | define only if undefined |
 | `\DeclareRobustCommand` | same as `\newcommand` without the error (robustness is meaningless here) |
 | `\NewDocumentCommand{\x}{sig}{body}` (+ Renew/Provide/Declare) | full xparse signatures |
@@ -480,7 +492,9 @@ syntax is recognised by the expander for LaTeX's dimen and skip parameters (`\pa
 `\textheight`, `\topsep`, ... and registers from `\newlength`/`\newskip`/`\newdimen`):
 `\reg [=] <glue>` is `\setlength`, `\advance\reg [by] <glue>` is `\addtolength`, where
 `<glue>` is read from the following text as TeX does (`9.0 true in`, `4pt plus 1pt minus
-2pt`, `0.5\textwidth`, `\leftmarginii`). `\vskip <glue>`/`\hskip <glue>` are `\vspace`/
+2pt`, `0.5\textwidth`, `\leftmarginii`), unless the register follows a number or a sign
+(`0.5\outdent+0.46\linewidth`: a term of an expression, not an assignment).
+`\vskip <glue>`/`\hskip <glue>` are `\vspace`/
 `\hspace`, except that `\vskip` is preceded by `\par` (in horizontal mode it ends the
 paragraph, TeX §1094) and is a plain skip: LaTeX's `\vspace` adds `\vskip\z@skip` after
 its skip so that a following `\addvspace` adds to it, `\vskip` does not, so
@@ -490,7 +504,9 @@ paragraph parameters `\tolerance`, `\pretolerance`, `\looseness`, `\hyphenpenalt
 `\exhyphenpenalty`, `\clubpenalty`, `\widowpenalty`, `\brokenpenalty`, `\linepenalty` and
 `\interlinepenalty` assigned with `\name[=]n` are read by the line breaker (§6.2); in the
 preamble (and so in executed packages) such assignments, like `\sloppy`, are the
-document's defaults. A register not followed by a glue is left as it is.
+document's defaults. `\endlinechar`, `\newlinechar` and `\escapechar` assignments are
+read and have no effect (character classes are fixed, §2.2). A register not followed by
+a glue is left as it is.
 
 ---
 
@@ -509,6 +525,11 @@ Cite, Footnote, Link, Image, Box{kind, width}, Kern/HSpace, LineBreak, Color.
 **§5.3 Fonts.** NFSS semantics: the axes family/series/shape/size/encoding. `\textbf`,
 `\bfseries`, `\emph` (toggles italic/upright), and the size commands `\tiny..\Huge`, which
 use the class's size table. Declarations (`\bfseries`) last until the end of the group.
+A `\begingroup..\endgroup` pair in one list (the document body, an environment's body,
+one macro's expansion) is such a group, as `{..}` is: the sizes, fonts and lengths set
+in it (`\begingroup\footnotesize\setlength{\parskip}{..}..\endgroup`) end with it; an
+`\endgroup` elsewhere (in a macro argument, after `\let\next=\endgroup`) closes only
+the counter formats and the `\let\clearpage\relax` of the group (§5.4, §5.7).
 `\fontsize{s}{b}\selectfont` (a bare number is in points) and LaTeX 2.09's
 `\@setsize\name{b}\Npt\@Npt` select the exact size `s` (`N`) with `\baselineskip` `b`
 until the end of the group; `\DeclareCaptionFont{name}{code}` makes such code a value of
@@ -534,7 +555,11 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   defaults above. The PSNFSS packages set them: `times` (ptm/phv/pcr), `mathptmx` (ptm;
   its math fonts are not modelled), `helvet` (phv; option `scaled=f` sets the `s*[f]` scale
   of `t1phv.fd`), `courier` (pcr), `palatino` (ppl/phv/pcr), `newcent`, `bookman`,
-  `charter`. Size functions are read with spaces removed (`ssub * ptm/b/n`), control
+  `charter`. So do the text-font packages `libertine` (`LinuxLibertineT-TLF`,
+  `LinuxBiolinumT-TLF`, `LinuxLibertineMonoT-TLF`), `newpxtext` (`zpltlf`, with T1) and
+  the TeX Gyre packages `tgpagella`, `tgtermes`, `tgheros`, `tgschola`, `tgbonum` (`qpl`,
+  `qtm`, `qhv`, `qcs`, `qbk`, with T1); `newpxmath` is accepted and the math stays
+  Computer Modern (D-081). Size functions are read with spaces removed (`ssub * ptm/b/n`), control
   sequences in them (`\Hv@@scale`) expand to the scale `s*[f]` or to nothing, and a scale
   multiplies the requested size (`s*[0.9]`).
 - Like LaTeX, math is unaffected: `operators` (and so `\mathrm` and operator names) keep
@@ -573,7 +598,9 @@ by `\setcounter`/`\stepcounter` are global). The classes
 add LaTeX's counters (`report`/`book`: sections, figures, tables and equations within
 chapters; `footnote` reset per chapter but printed arabic). Theorems from `\newtheorem`
 (shared and `within` counters), enumerate items (enumitem `label=` templates with
-`\arabic*` etc., `start=`), equations (per row in `align`/`gather`, `\tag`, `\notag`,
+`\arabic*` etc., `start=`; with the `enumerate` package, or enumitem's `shortlabels`, an
+optional argument that is no key is a short label: its first `1`, `a`, `A`, `i` or `I`
+is the number, `[(i)]` is `label=(\roman*)`), equations (per row in `align`/`gather`, `\tag`, `\notag`,
 `subequations` as `10a`, `10b`), footnotes (`mpfootnote` as `a`, `b` in minipages) and
 subfigure captions (`1a`, printed `(a)` by `\subref`) are numbered this way.
 
@@ -595,6 +622,12 @@ their reference points (less the origin `(x0,y0)`): text, `\line`/`\vector` of a
 (extent horizontal, vertical for slope `(0,b)`), `\circle`/`\circle*`, `\oval(w,h)`,
 `\makebox`/`\framebox`/`\dashbox(w,h)[pos]{..}` and `\qbezier`, drawn as filled paths of
 the `\thinlines`/`\thicklines`/`\linethickness` width.
+
+Two paragraph-level tree nodes serve class code that measures (memoir's glossary,
+§5.7): `HangIndent(l)` hangs the paragraph that ends next by `l` after its first line
+(`\hangindent`), and `IfNarrower{probe, max, narrow, wide}` typesets `probe` in a scratch
+box and continues with `narrow` when its natural width is less than `max`, else with
+`wide` (the `\sbox..\ifdim\wd..<..` idiom).
 
 **§5.5 Labels and refs.** `\label` binds to the most recent *refstepped* counter in scope
 (LaTeX semantics, made explicit: D-004). `\ref`, `\pageref`, `\eqref`, `\autoref`,
@@ -831,7 +864,23 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     nearest whole number of `\baselineskip`s (`\settrimmedsize` sets the paper,
     `\onelineskip` is the `\normalsize` `\baselineskip`); the even pages' left margin is the edge margin. The style commands
     (`\chapterstyle`, `\makepagestyle` and its `\make..head/foot`, `\setsecheadstyle`..)
-    are accepted and have no effect (the defaults stay).
+    are accepted and have no effect (the defaults stay); their arguments are lenient (a
+    font command alone in the group, `{\scshape\MakeUppercase}`, is no missing argument),
+    and so is the rest of a named command's argument (`\cmd{\label}`: `@name`, §2.5).
+  - *memoir glossary* (`packages/bookclass/glossary.rs`; D-080): after `\makeglossary`,
+    `\glossary[file](key){term}{desc}` records an entry and labels its page; entries with
+    the same key, term and description share one item with a list of pages. The key is
+    `(key)`, else the term's source. `\printglossary` sets `theglossary` in the same run
+    (no makeindex): an unnumbered chapter titled `\glossaryname`, in the contents unless
+    `\noglossaryintoc`, justified upright text with `\parindent` 0, `\parskip` 0pt plus
+    .3pt and the document's `\begintheglossaryhook`; the items sorted by key (non-letters
+    first, then letters ignoring case) with `\glossaryspace` (a `\baselineskip` plus 5pt
+    minus 3pt) between letter groups. An item is memoir's `\glossitem` (term, description,
+    pages, `\par`), or, when the document's `\glossitem` uses `\dotfill` (the memoir
+    manual's), the paragraph hung by 2em with the pages right-aligned in a 2em box after a
+    fill, the description on the term's line when term, description and pages are
+    narrower than 0.8`\linewidth`, else on the next line (`Node::IfNarrower`, §5.4).
+    Entries made after `\printglossary` are not in it.
   - *KOMA-Script*: 11pt, A4 (`fontsize=`, `paper=`); `scrbook` is `twoside`,
     `open=right` with the `headings` style, `scrreprt`/`scrartcl` one-sided with `plain`.
     The geometry is typearea's: the paper in `DIV` stripes (default 8, 10, 12 for 10, 11,
@@ -900,7 +949,8 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   inside them: `\textwidth` is `\paperwidth`−2 margins, `\textheight` `\paperheight`−2
   margins−`\headheight`−`\headsep`−`\footskip`; `plain` (default) and `empty` set the
   head's room to 0 (`empty` the foot's too) and select that page style, `headings`/
-  `myheadings` keep it.
+  `myheadings` keep it. The preamble's own length assignments apply after it
+  (`\addtolength{\textheight}{0.8in}` after `\usepackage{fullpage}` enlarges its block).
 - The `geometry` package computes the layout from `paper`, `margin`, `left`/`right`/
   `top`/`bottom`, `textwidth`/`textheight`, `headheight`, `headsep`, `footskip` and
   `bindingoffset` (mirrored on even pages with `twoside`); without layout options its
@@ -913,7 +963,10 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
 **§5.8 Packages.** `\usepackage[opts]{name}` loads a **native package module**: Rust code
 that registers signatures, environments, counters and layout hooks. A package (or class)
 without a native module whose file is found is **executed in the class-author subset**
-(below); otherwise it produces a warning and is ignored. The command-level fallback in
+(below); otherwise it produces a warning and is ignored. A file that is a renamed copy
+of a native package, recognised by that package's defining code (wrapfig's
+`\def\wrapfigure{\wrapfloat{figure}}`: the lebl books' `mywrapfig`), loads the native
+package instead of being executed (D-086). The command-level fallback in
 §3.3 keeps the rest of the document compiling. The v0 module list is in §9.1.
 Details (P3):
 - **Identity and behaviour (ADR-0008).** A package's or class's *identity* is its row in
@@ -1306,7 +1359,13 @@ Details (P3):
   - `\renewcommand{\arraystretch}{f}` is scoped like a length (the table in which it
     appears), as in LaTeX.
   - `comment` environments are dropped; `\nicefrac{a}{b}` sets `a` raised in the
-    script size, `/` and `b`; `tikz` pictures are a native subset (§5.11).
+    script size, `/` and `b` (its arguments take the mode of the call: in math, `a` is a
+    superscript and `b` a subscript of empty atoms around the `/`); `tikz` pictures are a
+    native subset (§5.11).
+  - **Inference rules.** `mathpartir` is folio's TeX (`packages/mathpartir/`, D-083):
+    `\inferrule[name]{premises}{conclusion}` (and `\inferrule*`) is a `\dfrac` of the
+    premises (one centred column, rows at `\\`) over the conclusion; `mathpar` is a
+    display in which `\and` is a `\qquad`. Rule names are not printed.
   - **Pseudocode.** `algorithm` is a float (counter `algorithm`, name `\ALG@name`
     *Algorithm*, `\floatname{algorithm}{..}`; options `plain`/`ruled`/`boxed` and
     `section`..): `ruled` (the default, float.sty's `\fs@ruled`) is a 0.8pt rule, 2pt,
@@ -1867,6 +1926,11 @@ expansion when the `microtype` package is loaded (below). Normative details:
    with its bottom 5.2pt below in the text font for ICML), numbered on from the previous
    page; it is drawn after the page's material.
 
+Page-break requests: `\pagebreak` and `\pagebreak[4]` end the page as `\newpage`;
+`\pagebreak[n]` for n < 4 is the vertical penalty `-\@lowpenalty` (51), `-\@medpenalty`
+(151), `-\@highpenalty` (301) or 0 for n = 0, a place the page builder prefers but need not
+take; inside a paragraph it is dropped (LaTeX's `\vadjust` puts it after the line).
+
 **§6.4 Fonts.** Phase 1 uses TFM metrics with Type 1 embedding (CM, Latin Modern,
 cm-super, the standard 35 via the PSNFSS map entries), embedded as §8.2 says. Phase 2 adds OpenType via `fontspec`. TFM files are validated with the checks of
 TeX's `read_font_info` (§560–§575) and scaled with TeX's `store_scaled` arithmetic; a
@@ -1984,7 +2048,9 @@ fixed number of runs may be unconverged (e.g. a TOC filled with the previous run
 numbers); folio prints the converged values (D-005). A native index replaces makeindex:
 `\index{sort@display!sub|encap}` entries are sorted case-insensitively, grouped by initial
 letter (`\indexspace`), merged per page, with `|textbf`/`|textit` encaps and
-`|see{..}`/`|seealso{..}`, and `\printindex` sets them as makeindex's default style writes
+`|see{..}`/`|seealso{..}` (the characters `@`, `!`, `|` and `"` are the `actual`, `level`,
+`encap` and `quote` of the document's `<jobname>.ist` when there is one, as the makeindex
+run of the document's build reads it, D-084), and `\printindex` sets them as makeindex's default style writes
 `theindex`: `\twocolumn[\@makeschapterhead{\indexname}]` (book, report; `\section*` in
 article), `\parskip 0pt plus .3pt`, `\parindent 0pt`, `\hangindent 40pt`, subitems 20pt
 in, then `\onecolumn` (a `\clearpage` in a two-column document). The columns keep the

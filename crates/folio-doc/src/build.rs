@@ -23,17 +23,76 @@ use std::collections::BTreeMap;
 
 mod bib;
 
+/// The special characters of `\index` arguments, as a makeindex style (`.ist`) sets
+/// them (SPEC §7, D-084): `sort@display!sub|encap`, `"` quoting the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IndexStyle {
+    /// Separates the sort key from the display text (`actual`, default `@`).
+    pub actual: char,
+    /// Separates the levels (`level`, default `!`).
+    pub level: char,
+    /// Starts the page encapsulator (`encap`, default `|`).
+    pub encap: char,
+    /// Quotes the next character (`quote`, default `"`).
+    pub quote: char,
+}
+
+impl Default for IndexStyle {
+    fn default() -> Self {
+        IndexStyle {
+            actual: '@',
+            level: '!',
+            encap: '|',
+            quote: '"',
+        }
+    }
+}
+
+impl IndexStyle {
+    /// Reads the `actual`, `level`, `encap` and `quote` keys of a makeindex style
+    /// file (`actual '?'`); every other key, and anything malformed, keeps its
+    /// default.
+    #[must_use]
+    pub fn parse(ist: &str) -> IndexStyle {
+        let mut st = IndexStyle::default();
+        for line in ist.lines() {
+            let line = line.split('%').next().unwrap_or("").trim();
+            let mut it = line.splitn(2, char::is_whitespace);
+            let (Some(key), Some(val)) = (it.next(), it.next()) else {
+                continue;
+            };
+            let val = val.trim();
+            let c = match val.as_bytes() {
+                [b'\'', b'\\', c, b'\''] => char::from(*c),
+                [b'\'', c, b'\''] => char::from(*c),
+                _ => continue,
+            };
+            match key {
+                "actual" => st.actual = c,
+                "level" => st.level = c,
+                "encap" => st.encap = c,
+                "quote" => st.quote = c,
+                _ => {}
+            }
+        }
+        st
+    }
+}
+
 /// Options of the builder.
 #[derive(Clone, Debug)]
 pub struct BuildOptions {
     /// The date `\today` prints, as (year, month, day).
     pub today: (i32, u32, u32),
+    /// The makeindex style the index entries are read with (SPEC §7, D-084).
+    pub index_style: IndexStyle,
 }
 
 impl Default for BuildOptions {
     fn default() -> Self {
         BuildOptions {
             today: (1970, 1, 1),
+            index_style: IndexStyle::default(),
         }
     }
 }
@@ -901,6 +960,28 @@ impl Builder<'_> {
                 }
                 i += 1;
                 continue;
+            }
+            // `\begingroup..\endgroup` in one list is a group like `{..}`: the size,
+            // font and lengths set in it end with it (SPEC §5.3)
+            if self.ast.command_name(id) == Some("begingroup") {
+                if let Some(j) = matching_endgroup(self.ast, ids, i) {
+                    self.format_undo.push(Vec::new());
+                    self.noclear_groups.push(false);
+                    let mut inner = Vec::new();
+                    self.list(&ids[i + 1..j], &mut inner);
+                    self.end_format_group();
+                    let noclear = self.noclear_groups.pop() == Some(true);
+                    out.push(Node::Group(inner));
+                    if noclear {
+                        out.push(Node::SetLength {
+                            name: "#noclear".into(),
+                            value: LengthExpr("0sp".into()),
+                            add: false,
+                        });
+                    }
+                    i = j + 1;
+                    continue;
+                }
             }
             // `\char<number>`: the slot of the current font (SPEC §5.3)
             if self.ast.command_name(id) == Some("char") {
@@ -1779,6 +1860,17 @@ impl Builder<'_> {
             "hss" => out.push(Node::HFill(3)),
             "dotfill" | "hrulefill" => out.push(Node::HFill(2)),
             "vfill" | "vfil" => out.push(Node::VFill),
+            // `\pagebreak[n]`, n < 4: a page-break penalty, `-\@lowpenalty` .. (SPEC §6.3)
+            "pagebreak" if matches!(self.arg_text(a(0)).as_deref().map(str::trim), Some("0" | "1" | "2" | "3")) => {
+                let n = self.arg_text(a(0)).unwrap_or_default();
+                let p = match n.trim() {
+                    "1" => -51,
+                    "2" => -151,
+                    "3" => -301,
+                    _ => 0,
+                };
+                out.push(Node::PageBreak(p));
+            }
             "newpage" | "pagebreak" => out.push(Node::NewPage),
             "clearpage" => out.push(Node::ClearPage { double: false }),
             "cleardoublepage" => out.push(Node::ClearPage { double: true }),
@@ -2013,6 +2105,7 @@ impl Builder<'_> {
                 out.extend(body);
             }
             "makeindex"
+            | "write"
             | "glossary"
             | "makeglossary"
             | "nofiles"
@@ -2561,15 +2654,17 @@ impl Builder<'_> {
         }
     }
 
-    /// Parses makeindex syntax: `sort@display!sub|encap` (`"` quotes the next char).
+    /// Parses makeindex syntax: `sort@display!sub|encap` (`"` quotes the next char), with
+    /// the characters of the document's [`IndexStyle`].
     pub(crate) fn index_entry(&mut self, raw: &str, anchor: String) -> crate::tree::IndexEntry {
         let mut levels_raw: Vec<String> = vec![String::new()];
         let mut encap: Option<String> = None;
         let mut depth = 0i32;
+        let st = self.opts.index_style;
         let mut chars = raw.chars().peekable();
         while let Some(c) = chars.next() {
             match c {
-                '"' => {
+                c if c == st.quote => {
                     if let Some(n) = chars.next() {
                         if let Some(l) = levels_raw.last_mut() {
                             l.push(n);
@@ -2588,8 +2683,8 @@ impl Builder<'_> {
                         l.push(c);
                     }
                 }
-                '!' if depth == 0 => levels_raw.push(String::new()),
-                '|' if depth == 0 => {
+                c if c == st.level && depth == 0 => levels_raw.push(String::new()),
+                c if c == st.encap && depth == 0 => {
                     encap = Some(chars.by_ref().collect());
                 }
                 _ => {
@@ -2601,7 +2696,7 @@ impl Builder<'_> {
         }
         let mut levels = Vec::new();
         for l in levels_raw {
-            let (sort, disp) = match l.split_once('@') {
+            let (sort, disp) = match l.split_once(st.actual) {
                 Some((s, d)) => (s.trim().to_string(), d.trim().to_string()),
                 None => (l.trim().to_string(), l.trim().to_string()),
             };
@@ -2929,6 +3024,12 @@ impl Builder<'_> {
         // an enumerate's other optional argument is its mini template (`[(i)]`)
         let mut beamer_spec: Option<String> = None;
         let mut mini: Option<String> = None;
+        let short_labels = self.settings.packages.contains_key("enumerate")
+            || self
+                .settings
+                .packages
+                .get("enumitem")
+                .is_some_and(|o| o.iter().any(|x| x == "shortlabels"));
         let preset = self.list_preset.take();
         let mut label_tpl: Option<String> = None;
         let args: &[folio_syntax::ast::Arg] = if let Some((k, l)) = preset {
@@ -2953,6 +3054,14 @@ impl Builder<'_> {
                 }
             } else if i > 0 {
                 break;
+            } else if kind == ListKind::Enumerate && short_labels && !o.contains('=') {
+                // the enumerate package's `[(i)]`, enumitem's with `shortlabels`; a
+                // known key alone (`[nosep]`) stays a key (SPEC §5.3)
+                let t = o.trim();
+                if !t.is_empty() && !LIST_FLAG_KEYS.contains(&t) {
+                    mini = Some(t.to_string());
+                    continue;
+                }
             }
             keys.extend(keyval::pairs(&o));
         }
@@ -3895,6 +4004,16 @@ fn parse_font_decls(s: &str) -> Vec<FontDecl> {
     out
 }
 
+/// enumitem keys that take no value, so `[nosep]` is no short label.
+const LIST_FLAG_KEYS: &[&str] = &[
+    "nosep",
+    "noitemsep",
+    "nolistsep",
+    "wide",
+    "resume",
+    "resume*",
+];
+
 /// beamer's enumerate mini template (`(i)`, `a)`, `1.`, SPEC §5.10.3) as an enumitem
 /// label template: its first `1`, `a`, `A`, `i` or `I` is the counter.
 fn beamer_mini_template(t: &str) -> String {
@@ -4033,6 +4152,26 @@ fn int_param(name: &str, v: &str) -> Option<i64> {
     v.trim().parse::<i64>().ok()
 }
 
+/// The index of the `\endgroup` in `ids` that closes the `\begingroup` at `ids[i]`, if
+/// it is in the same list (nested pairs counted); `None` if it is elsewhere (in a macro
+/// argument, another environment), where the group is not modelled.
+fn matching_endgroup(ast: &folio_syntax::Ast, ids: &[NodeId], i: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (j, &id) in ids.iter().enumerate().skip(i) {
+        match ast.command_name(id) {
+            Some("begingroup") => depth += 1,
+            Some("endgroup") => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(j);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The `<number>` after `\char` at `ids[i..]` (TeX §440: decimal, `'`octal, `"`hex, or
 /// `` ` `` and a character or one-character command), with the one optional space after
 /// it; returns the code and the index after it.
@@ -4138,6 +4277,11 @@ fn is_register(name: &str) -> bool {
                 | "spaceskip"
                 | "xspaceskip"
                 | "language"
+                // character-code parameters: the value is read and has no effect on
+                // the fixed character classes (§2.2), `\endlinechar=-1` prints nothing
+                | "endlinechar"
+                | "newlinechar"
+                | "escapechar"
         )
 }
 

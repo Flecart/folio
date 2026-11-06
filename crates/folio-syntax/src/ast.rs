@@ -176,7 +176,8 @@ pub struct Environment {
     /// Arguments after `\begin{name}`.
     pub args: Vec<Arg>,
     /// The body. For alignment environments it is a single [`NodeKind::Rows`] node; for
-    /// verbatim environments a single [`NodeKind::VerbatimText`] node.
+    /// verbatim environments a single [`NodeKind::VerbatimText`] node (for an `Echo`
+    /// environment, D-082, followed by a [`NodeKind::Group`] of the body parsed).
     pub body: Vec<NodeId>,
     /// The body is math.
     pub math: bool,

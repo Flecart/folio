@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 3 text d35022e878f8f297
+  first "Pagella-like roman from newpxtext, Biolinum sans and Libertine mono;"
+  last  "1"

@@ -58,6 +58,7 @@ mod icml;
 mod language;
 pub(crate) mod listings;
 mod lists;
+mod mathpartir;
 mod misc;
 mod natbib;
 mod page;
@@ -216,6 +217,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &dirtytalk::MODULE,
     &physics::MODULE,
     &soul::MODULE,
+    &mathpartir::MODULE,
     &footnote::MODULE,
 ];
 

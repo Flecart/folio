@@ -51,7 +51,13 @@ AGENTS.md; this file is the human's queue.)
       casual, banking, oldstyle, fancy) and FontAwesome icons; a small module could do
       `\cventry`/`\cvitem` as a two-column layout and `\makecvtitle` for one style only.
       Left to the fallback for now (exam got a native module: `packages/exam.rs`). Decide
-      whether CVs matter enough for a moderncv module.
+      whether CVs matter enough for a moderncv module. Books round 2 looked again: the
+      corpus template uses the `casual` style (title in the footer, fontawesome icons for
+      every `\social`), `\cvitemwithcomment`, `\cvdoubleitem`, `\cvlistdoubleitem`, the
+      skill matrix (`\cvskillentry`, `\cvskillhead`), `cvcolumns` and the letter
+      environment; a faithful class is closer to 800–1000 lines than a few hundred (only
+      `classic` with `\cventry`/`\cvitem` would not match this template), so it stays with
+      the fallback.
 - [ ] **Check the two `@undefined`/requires behaviour changes** (SPEC §4.1, §5.8): `book`
       no longer has a built-in `abstract` environment (a book may define one; `\begin{abstract}`
       without a definition now warns W0002, as LaTeX errors, but is still set), and loading a

@@ -22,6 +22,7 @@ const ARITY: &[(&str, usize)] = &[
     ("mathellipsis", 0), ("cdots", 0), ("dotsb", 0), ("dotsm", 0), ("dotsi", 0),
     // [o] {num} {den}
     ("cfrac", 2),
+    ("nicefrac", 2), ("and", 0),
     ("frac", 2), ("dfrac", 2), ("tfrac", 2), ("binom", 2), ("dbinom", 2), ("tbinom", 2),
     ("genfrac", 6),
     ("substack", 1),
@@ -152,6 +153,7 @@ fn math_signatures() -> SignatureTable {
         "amsthm",
         "revtex4-2",
         "xspace",
+        "nicefrac",
     ] {
         assert!(t.load_package(p), "{p}.sig loads");
     }

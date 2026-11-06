@@ -147,6 +147,7 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         counter_vals: FxHashMap::default(),
         float_prologue: FxHashMap::default(),
         env_hooks: FxHashMap::default(),
+        echo: None,
         document_class: None,
         deferred: FxHashMap::default(),
     };
@@ -389,6 +390,20 @@ struct Expander<'a> {
     /// The §9.3 constructs found in macro bodies, by the start of their node: reported
     /// the first time the node is expanded outside package code (SPEC §9.3).
     deferred: FxHashMap<(folio_diag::FileId, u32), (crate::sigtable::Unsupported, Sym)>,
+    /// While the end code of an environment that writes its verbatim body to a file
+    /// runs (D-082): the body, which `\verbatiminput` and `\input` read back.
+    echo: Option<Echo>,
+}
+
+/// The body of an `Echo` environment (D-082), as the file its end code reads.
+#[derive(Clone)]
+struct Echo {
+    /// The [`NodeKind::VerbatimText`] node (source AST).
+    verb: NodeId,
+    /// The body parsed as material (source AST).
+    parsed: Vec<NodeId>,
+    /// The scope of the use.
+    env: EnvRef,
 }
 
 /// Environment-hook code with the closure it was given in.
@@ -1325,6 +1340,35 @@ impl Expander<'_> {
         let span = self.src.span(id);
         let origin = cx.origin;
         let name = c.name;
+        if let Some(echo) = self.echo.clone() {
+            // the file an `Echo` environment's begin code wrote (D-082)
+            match self.src.str(name) {
+                "verbatiminput" | "VerbatimInput" => {
+                    let body = vec![self.copy_node(echo.verb, origin)];
+                    let node = Environment {
+                        name: self.out.intern("verbatim"),
+                        args: Vec::new(),
+                        body,
+                        math: false,
+                        known: true,
+                        begin_span: span,
+                        end_span: None,
+                        dangling: false,
+                    };
+                    out.push(self.emit_node(NodeKind::Environment(Box::new(node)), span, origin));
+                    return;
+                }
+                "input" | "include" => {
+                    let mut v = Vec::new();
+                    self.push_scope();
+                    self.expand_list(&echo.parsed, &echo.env, math, &mut v, cx);
+                    self.pop_scope();
+                    out.push(self.emit_node(NodeKind::Group(v), span, origin));
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Some(m) = self.lookup(name).cloned() {
             match m {
                 Meaning::Macro(def) => {
@@ -1856,16 +1900,35 @@ impl Expander<'_> {
                 })),
                 pkg: cx.pkg || self.is_package_code(&def.begin),
             };
+            // `\begin{example}..`: the begin code writes the body to a file, the end
+            // code reads it back (D-082); the writing is not run, the reading reads it
+            let echo = match e.body.as_slice() {
+                [v, g] if matches!(self.src.kind(*v), NodeKind::VerbatimText(_)) => {
+                    match self.src.kind(*g) {
+                        NodeKind::Group(p) => Some(Echo {
+                            verb: *v,
+                            parsed: p.clone(),
+                            env: env.clone(),
+                        }),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
             let mut prefix = Vec::new();
             self.run_env_hooks(e.name, false, math, &mut prefix, cx);
-            self.expand_list(&def.begin, &new_env, math, &mut prefix, &ncx);
+            if echo.is_none() {
+                self.expand_list(&def.begin, &new_env, math, &mut prefix, &ncx);
+            }
             let mut inner = Vec::new();
-            if !body_arg {
+            if !body_arg && echo.is_none() {
                 self.expand_list(&e.body, env, e.math, &mut inner, cx);
             }
             let mut suffix = Vec::new();
             self.run_env_hooks(e.name, true, math, &mut suffix, cx);
+            let saved = std::mem::replace(&mut self.echo, echo);
             self.expand_list(&def.end, &new_env, math, &mut suffix, &ncx);
+            self.echo = saved;
             self.pop_scope();
             let merged = self.merge(prefix, inner, suffix);
             out.push(self.emit_node(NodeKind::Group(merged), span, origin));

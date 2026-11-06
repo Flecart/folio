@@ -168,6 +168,7 @@ Text \today.\bibliographystyle{plain}\bibliography{none}\end{document}";
     let ex = folio_syntax::expand(&ast, &mut sink);
     let opts = folio_doc::BuildOptions {
         today: (2026, 11, 5),
+        ..Default::default()
     };
     let doc = folio_doc::build(&ex.ast, opts, &mut sink);
     let k = kpse();

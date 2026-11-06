@@ -917,6 +917,9 @@ pub enum Node {
     },
     /// A penalty (`\nolinebreak`, `\allowbreak`, `\linebreak[n]`).
     Penalty(i32),
+    /// A page-break penalty between lines (`\pagebreak[n]` for n < 4, SPEC §6.3); in a
+    /// paragraph it is dropped (LaTeX's `\vadjust`).
+    PageBreak(i32),
     /// A box (§5.2).
     Box {
         /// Kind.
@@ -1112,6 +1115,25 @@ pub enum Node {
     Beamer(Box<crate::packages::beamer::BNode>),
     /// A TikZ picture (`tikzpicture`, `\tikz`, SPEC §5.11): an inline box.
     Tikz(Box<crate::packages::tikz::Picture>),
+    /// `\hangindent`: the paragraph that ends next hangs by this much after its first
+    /// line (SPEC §5.4).
+    HangIndent(LengthExpr),
+    /// `\sbox\@tempboxa{probe}\ifdim\wd\@tempboxa<max narrow\else wide\fi` (SPEC §5.4):
+    /// the class-code idiom that picks a layout by the natural width of some material.
+    IfNarrower(Box<IfNarrower>),
+}
+
+/// The parts of [`Node::IfNarrower`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct IfNarrower {
+    /// The material whose natural width is tested (typeset in a scratch box, not output).
+    pub probe: Vec<Node>,
+    /// The width it is compared with.
+    pub max: LengthExpr,
+    /// Output when the probe is narrower than `max`.
+    pub narrow: Vec<Node>,
+    /// Output otherwise.
+    pub wide: Vec<Node>,
 }
 
 /// A bibliography entry.

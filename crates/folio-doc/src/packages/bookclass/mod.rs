@@ -11,6 +11,7 @@
 //! pdflatex's values (`\typeout{\the\textwidth}`, `pdftotext -bbox` positions).
 
 mod build;
+mod glossary;
 
 use super::{Call, EnvCall, Module};
 use crate::build::Builder;
@@ -650,6 +651,7 @@ pub(crate) const MODULE: Module = Module {
         (MEMOIR_LAYOUT, command),
         (build::MEMOIR_STYLE, command),
         (build::KOMA_STYLE, command),
+        (glossary::COMMANDS, glossary::command),
         (
             &[
                 "tableofcontents",

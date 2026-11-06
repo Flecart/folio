@@ -1,0 +1,41 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages libertine,newpxmath,newpxtext,tgbonum,tgheros,tgpagella,tgschola,tgtermes
+Space
+Text "Pagella-like"
+Space
+Text "roman"
+Space
+Text "from"
+Space
+Text "newpxtext,"
+Space
+Group:
+  Font(Family(Sans))
+  Text "Biolinum"
+  Space
+  Text "sans"
+  ItalicCorr
+Space
+Text "and"
+Space
+Group:
+  Font(Family(Mono))
+  Text "Libertine"
+  Space
+  Text "mono"
+  ItalicCorr
+Text ";"
+Space
+Text "math"
+Space
+Math display=false nodes=3
+Space
+Text "stays"
+Space
+Text "Computer"
+Space
+Text "Modern."
+Space

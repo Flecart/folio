@@ -12,7 +12,7 @@
 \makeheadposition \makefootposition  m m m m m
 \nouppercaseheads \uppercaseheads
 \createmark                    m m m m m
-\setsecheadstyle \setsubsecheadstyle \setsubsubsecheadstyle \setparaheadstyle \setsubparaheadstyle  m
+\setsecheadstyle \setsubsecheadstyle \setsubsubsecheadstyle \setparaheadstyle \setsubparaheadstyle  m @lenient
 \setbeforesecskip \setaftersecskip \setbeforesubsecskip \setaftersubsecskip \setbeforesubsubsecskip \setaftersubsubsecskip \setbeforeparaskip \setafterparaskip  m
 \setsecindent \setsubsecindent \setsubsubsecindent \setparaindent  m
 \setsecnumformat \setsecnumdepth \maxsecnumdepth \settocdepth \maxtocdepth  m
@@ -43,7 +43,8 @@
 \epigraph                      m m
 \epigraphhead                  o m
 \epigraphposition \epigraphtextposition \epigraphsourceposition \epigraphfontsize  m
-\footmarkstyle \footmarkwidth  m
+\footmarkstyle                 m
+\footmarkwidth \footmarksep \footparindent
 \feetabovefloat \feetbelowfloat
 \newinputstream \openinputfile \closeinputstream \readstream  m
 \tightlists \firmlists \defaultlists
@@ -82,3 +83,13 @@
 \cs \meta \marg \oarg \parg    m
 # memoir defines the abstract environment that book.sig removes
 {abstract}
+# memoir's own glossary (packages/bookclass/glossary.rs, SPEC §5.7)
+\makeglossary \printglossary   o
+\glossary                      o d() m m @targ=all
+\changeglossactual \changeglossref \changeglossnum \changeglossnumformat  o m @lenient
+\glossaryintoc \noglossaryintoc \onecolglossary \twocolglossary
+\glossitem                     m m m m
+\memgloterm \memglodesc \memgloref \memglonum  m
+\glossaryname \glossarymark \glossaryspace
+# memoir hooks and value macros that documents redefine
+\cftchapterafterpnum \cftchapterleader \cftchapterpresnum \cftsectionleader \cftsectionafterpnum \fnumbersep \memsecinfo \namenumberand \namenumbercomma \ordscript \pfbreakdisplay \PoemTitlefont \poemtoc \prebibhook \postbibhook \preindexhook \sidecapfloatwidth \begintheglossaryhook \atendtheglossaryhook \preglossaryhook

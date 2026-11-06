@@ -1,0 +1,8 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 275
+---
+pages 1 iterations 2 converged true
+page 1 lines 8 text 0ac783c38ff9f8f3
+  first "(i) one"
+  last  "1"

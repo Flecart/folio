@@ -1,0 +1,7 @@
+% folio's mathpartir (SPEC §5.8, D-083): inference rules as fractions and the mathpar
+% display as a centred display whose rules are separated by \and (a \qquad). The
+% premises of \inferrule are set in one centred column (mathpartir puts the ones
+% separated by a single \\ side by side); the rule name ([..], `right=..`, `left=..`) is
+% not printed.
+\NewDocumentCommand\inferrule{s o m m}{\text{\FolioGobble{#2}}\dfrac{\begin{array}{c}#3\end{array}}{\begin{array}{c}#4\end{array}}}
+\newenvironment{mathpar}{\[}{\]}

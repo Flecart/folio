@@ -1,5 +1,6 @@
 //! enumitem (SPEC §5.4): `\setlist` defaults and `\newlist` lists (the lists themselves
-//! are the kernel's `list_env`).
+//! are the kernel's `list_env`, which also reads the enumerate package's `[(i)]` labels
+//! and enumitem's with `shortlabels`).
 //! A `\newlist` environment is asked for as an environment the document defined.
 
 use super::{Call, EnvCall, Module};
@@ -8,7 +9,7 @@ use crate::tree::{ListKind, Node};
 
 /// The module.
 pub(crate) const MODULE: Module = Module {
-    packages: &["enumitem"],
+    packages: &["enumitem", "enumerate"],
     commands: &[
         (&["setlist"], setlist),
         (&["newlist", "renewlist"], newlist),

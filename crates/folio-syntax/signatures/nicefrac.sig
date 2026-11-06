@@ -1,2 +1,2 @@
 # nicefrac (SPEC §5.8)
-\nicefrac                      o m m @targ=all
+\nicefrac                      o m m

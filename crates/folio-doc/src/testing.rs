@@ -53,6 +53,7 @@ pub fn compile(src: &str) -> Compiled {
     let ex = folio_syntax::expand(&ast, &mut sink);
     let opts = crate::BuildOptions {
         today: (2026, 1, 2),
+        ..Default::default()
     };
     let doc = crate::build(&ex.ast, opts, &mut sink);
     Compiled {

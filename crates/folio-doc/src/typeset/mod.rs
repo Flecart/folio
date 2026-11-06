@@ -534,9 +534,10 @@ impl<'a> Engine<'a> {
             e.geom = g.clone();
             e.base_geom = g;
         }
-        e.init_lengths();
         if let Some((m, head, foot)) = &doc.settings.fullpage {
-            // fullpage.sty: the block inside equal margins, less the head and foot
+            // fullpage.sty: the block inside equal margins, less the head and foot; set
+            // before the preamble's `\setlength`s, which come after the package
+            // (`\addtolength{\textheight}{0.8in}`)
             let m = e.dimen_of(m);
             let g = &mut e.geom;
             if !head {
@@ -554,6 +555,7 @@ impl<'a> Engine<'a> {
             g.top = m;
             e.base_geom = e.geom.clone();
         }
+        e.init_lengths();
         if doc.class.family == crate::tree::ClassFamily::Memoir
             && !doc.settings.memoir_layout.is_empty()
             && !doc.settings.packages.contains_key("geometry")
