@@ -1,8 +1,11 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 272
 ---
 class article 10pt []
 packages tikz
 Space
+Picture opts=1 statements=6
 ParBreak
+Picture opts=1 statements=19
 Space

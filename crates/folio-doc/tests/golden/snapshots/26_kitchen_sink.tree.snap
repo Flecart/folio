@@ -85,7 +85,7 @@ Float Figure [t]:
   Space
   Box Par { width: LengthExpr(""), pos: 'c', minipage: true }:
     Par(Centering)
-    Text "(0,0)circle(1);"
+    Picture opts=0 statements=1
     Anchor("@a5")
     Caption "(b)" "TikZ"
   Space

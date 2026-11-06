@@ -660,6 +660,10 @@ impl Builder<'_> {
                 i = j;
                 continue;
             }
+            if matches!(self.ast.command_name(id), Some("tikz" | "tikzstyle")) {
+                i = self.tikz_inline(ids, i, out);
+                continue;
+            }
             if self.ast.command_name(id) == Some("xspace") {
                 if xspace_wants_space(self.ast, ids.get(i + 1).copied()) {
                     out.push(Node::Space);

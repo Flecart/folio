@@ -1,5 +1,9 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 274
 ---
-pages 0 iterations 1 converged true
-diag Warning W0301 x1
+pages 1 iterations 2 converged true
+page 1 lines 3 text c659c2c03342cca1
+  first "StartTest?Endyesno"
+  last  "1"
+diag Warning W0301 x3

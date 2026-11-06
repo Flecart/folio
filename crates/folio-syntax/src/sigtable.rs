@@ -38,6 +38,8 @@
 //! | `@verbatim` / `@comment` | environment body is read raw (§2.5) |
 //! | `@optspace` | blanks before optional arguments are skipped (`\@ifnextchar[`) |
 //! | `@opaque` | as `@comment`, but nested `\begin`/`\end` of the same name balance |
+//! | `@in=ENV` | the command exists only in the bodies of `@foreign` environment `ENV` (TikZ's `\path`, which shadows url's there) |
+//! | `@foreign` | environment body is code of its own language (TikZ): no §2.2 mode errors, unknown commands not reported |
 //! | `@unsupported=KIND` | §9.3 construct: `catcode expandafter csname edef noexpand delimiteddef primitiveif output box loop primitive` |
 //! | `@def=FORM` | a §4.1 definition form, parsed structurally |
 //! | `@kind=K` | `begin end else or fi left right middle rowend global limits nolimits usepackage documentclass iftrue iffalse ifprim ifdefined ifcsname ifx` |
@@ -370,6 +372,7 @@ pub enum EntryKind {
 
 /// Mode of an environment body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)] // independent body flags
 pub struct BodyMode {
     /// The body is math.
     pub math: bool,
@@ -377,6 +380,10 @@ pub struct BodyMode {
     pub align: bool,
     /// The body's mode is inherited from the context (unknown environments).
     pub inherit: bool,
+    /// The body is code in a language of its own (`tikzpicture`, `@foreign`): no §2.2
+    /// mode errors, and unknown commands in it are not reported (the package module
+    /// reports what it does not understand).
+    pub foreign: bool,
 }
 
 /// How an environment body is read (§2.5).
@@ -459,6 +466,9 @@ pub struct Entry {
     /// `@if=EXPR`: a boolean conditional of a class or package, declared at its load
     /// with the value of `EXPR` over the class options (see [`option_value`]).
     pub option_if: Option<Box<str>>,
+    /// `@in=ENV`: the command is defined only in the body of the `@foreign`
+    /// environment `ENV`.
+    pub inside: Option<Box<str>>,
     /// Where it came from.
     pub origin: Origin,
 }
@@ -483,6 +493,7 @@ impl Entry {
             name_arg: None,
             opens: Vec::new(),
             option_if: None,
+            inside: None,
             origin,
         }
     }
@@ -517,6 +528,9 @@ pub enum Ns {
     Env,
 }
 
+/// The `@in=ENV` commands of one environment: (name, entry).
+type Locals = Vec<(Box<str>, Arc<Entry>)>;
+
 /// Names with their length in characters, sorted by it.
 type NamesByLen = Vec<(usize, Box<str>)>;
 
@@ -524,6 +538,8 @@ type NamesByLen = Vec<(usize, Box<str>)>;
 struct Layer {
     cmds: FxHashMap<Box<str>, Option<Arc<Entry>>>,
     envs: FxHashMap<Box<str>, Option<Arc<Entry>>>,
+    /// `@in=ENV` commands, by environment (base layer only).
+    locals: FxHashMap<Box<str>, Locals>,
     /// Per namespace, the names sorted by their length in characters, built on first
     /// use ([`SignatureTable::base_names_near`]) and dropped by any change.
     by_len: [OnceLock<NamesByLen>; 2],
@@ -631,6 +647,8 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
             "@lenient" => entry.lenient = true,
             "@mathenv" => entry.body.math = true,
             "@align" => entry.body.align = true,
+            "@foreign" => entry.body.foreign = true,
+            "@in" => entry.inside = Some(val.into()),
             "@verbatim" => entry.verbatim = Some(VerbatimKind::Raw),
             "@comment" => entry.verbatim = Some(VerbatimKind::Comment),
             "@opaque" => entry.verbatim = Some(VerbatimKind::Opaque),
@@ -901,9 +919,7 @@ impl SignatureTable {
         if let Some(sig) = spec.sig {
             if let Ok(entries) = parse_sig_file(spec.name, sig.text) {
                 for (ns, n, e) in entries {
-                    Arc::make_mut(&mut self.base)
-                        .map_mut(ns)
-                        .insert(n, Some(Arc::new(e)));
+                    self.insert_base(ns, n, e);
                 }
             }
         }
@@ -913,11 +929,31 @@ impl SignatureTable {
     /// Adds entries from signature-file text (for package modules and tests).
     pub fn load_sig_text(&mut self, name: &str, text: &str) -> Result<(), SigFileError> {
         for (ns, n, e) in parse_sig_file(name, text)? {
-            Arc::make_mut(&mut self.base)
-                .map_mut(ns)
-                .insert(n, Some(Arc::new(e)));
+            self.insert_base(ns, n, e);
         }
         Ok(())
+    }
+
+    fn insert_base(&mut self, ns: Ns, n: Box<str>, e: Entry) {
+        let base = Arc::make_mut(&mut self.base);
+        match e.inside.clone() {
+            Some(env) => base.locals.entry(env).or_default().push((n, Arc::new(e))),
+            None => {
+                base.map_mut(ns).insert(n, Some(Arc::new(e)));
+            }
+        }
+    }
+
+    /// Defines the `@in=env` commands of environment `env` in the current scope (the
+    /// parser calls it at the start of a `@foreign` body).
+    pub fn enter_body(&mut self, env: &str) {
+        let Some(list) = self.base.locals.get(env) else {
+            return;
+        };
+        let list = list.clone();
+        for (n, e) in list {
+            self.define(Ns::Command, &n, Some(e), false);
+        }
     }
 
     /// Registers a verbatim environment (§2.5) with the given argument signature.

@@ -193,8 +193,7 @@ impl Builder<'_> {
                 self.pkg.boxes.tcbset.extend(p);
             }
             "tcbsubtitle" => self.tcbsubtitle(id, c, out),
-            "tcbuselibrary" | "usetikzlibrary" | "usepgflibrary" | "tikzset" | "pgfkeys"
-            | "includecomment" | "excludecomment" | "listofalgorithms" => {}
+            "tcbuselibrary" | "includecomment" | "excludecomment" | "listofalgorithms" => {}
             "captionsetup" => {
                 // \captionsetup[kind]{keys}
                 let kind = self.arg_text(args.first()).unwrap_or_default();

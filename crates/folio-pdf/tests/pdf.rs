@@ -245,6 +245,19 @@ fn every_whatsit() -> Vec<Whatsit> {
                 PathSeg::Close,
             ],
         })),
+        // a dashed, round-capped stroke in its own colour (TikZ lines, ADR-0015)
+        Whatsit::Stroke(Box::new(StrokePath {
+            color: Color::Rgb(0, 0, 65_536),
+            width: Scaled::pt(2),
+            cap: LineCap::Round,
+            join: LineJoin::Bevel,
+            dash: vec![Scaled::pt(3), Scaled::pt(3)],
+            dash_phase: Scaled::ZERO,
+            segments: vec![
+                PathSeg::MoveTo(Scaled::ZERO, Scaled::ZERO),
+                PathSeg::LineTo(Scaled::pt(20), Scaled::pt(5)),
+            ],
+        })),
     ];
     for w in &all {
         match w {
@@ -257,7 +270,8 @@ fn every_whatsit() -> Vec<Whatsit> {
             | Whatsit::Restore
             | Whatsit::Color(_)
             | Whatsit::Marker(_)
-            | Whatsit::Fill(_) => {}
+            | Whatsit::Fill(_)
+            | Whatsit::Stroke(_) => {}
         }
     }
     all
@@ -276,7 +290,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
     let Some((kpse, fonts, rm)) = setup() else {
         return;
     };
-    assert_eq!(every_whatsit().len(), 12);
+    assert_eq!(every_whatsit().len(), 13);
     let par = ParParams::default();
     let mut v = VListBuilder::new();
     let red = Color::Rgb(65_536, 0, 0);
@@ -303,6 +317,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         b.push(wnode(every_whatsit()[3].clone()));
         b.push(wnode(every_whatsit()[10].clone()));
         b.push(wnode(every_whatsit()[11].clone()));
+        b.push(wnode(every_whatsit()[12].clone()));
         let packed = hpack(b.finish(), PackSpec::Natural, &PackParams::default());
         // through hpack, then line breaking of the same material
         let list = packed.node.list;
@@ -367,6 +382,12 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
     // colour, with the curve operator
     assert!(inner.contains("q 0.5 g 0.5 G\n"), "fill colour inside q");
     assert!(inner.contains(" c\nh\nf\nQ\n"), "path closed and filled");
+    // a stroked path: its colour, width, cap, join and dash inside q, then `S`
+    assert!(
+        inner.contains("q 0 0 1 rg 0 0 1 RG 1.9925 w 1 J 2 j [2.9888 2.9888] 0 d\n"),
+        "stroke state inside q"
+    );
+    assert!(inner.contains(" l\nS\nQ\n"), "path stroked");
     // the link resolves through the typed `Dest` (no in-band prefix)
     assert!(text.contains("/S /GoTo"), "links to the anchor `x`");
 }

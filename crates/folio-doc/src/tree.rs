@@ -1050,6 +1050,8 @@ pub enum Node {
     /// beamer material: slides, cover marks, colour boxes, item marks, navigation
     /// (SPEC §5.10, ADR-0014).
     Beamer(Box<crate::packages::beamer::BNode>),
+    /// A TikZ picture (`tikzpicture`, `\tikz`, SPEC §5.11): an inline box.
+    Picture(Box<crate::packages::tikz::Picture>),
 }
 
 /// A bibliography entry.
@@ -1528,6 +1530,14 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
         }
         Node::Text(t) => {
             let _ = writeln!(out, "{pad}Text {t:?}");
+        }
+        Node::Picture(p) => {
+            let _ = writeln!(
+                out,
+                "{pad}Picture opts={} statements={}",
+                p.opts.len(),
+                p.body.len()
+            );
         }
         other => {
             let _ = writeln!(out, "{pad}{other:?}");

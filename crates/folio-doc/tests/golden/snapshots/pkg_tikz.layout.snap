@@ -1,8 +1,8 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 274
 ---
 pages 1 iterations 2 converged true
-page 1 lines 2 text cc856870b4dfcb03
-  first "Before after."
+page 1 lines 4 text d0e12c6e0ae432eb
+  first "Before after, inline and text."
   last  "1"
-diag Warning W0301 x1

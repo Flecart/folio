@@ -392,6 +392,7 @@ impl Engine<'_> {
             Node::Columns { n, top } => self.columns(*n, top),
             Node::MultiCols { n, pre, body, star } => self.multicols(*n, pre, body, *star),
             Node::Beamer(b) => self.beamer_node(b),
+            Node::Picture(p) => self.picture(p),
             Node::ColumnBreak => {
                 if self.in_multicol > 0 {
                     // \columnbreak: \penalty-\@M (after the current line in a paragraph)

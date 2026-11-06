@@ -22,6 +22,8 @@ mod links;
 mod listings;
 pub mod pages;
 mod table;
+#[path = "../packages/tikz/typeset.rs"]
+mod tikz;
 mod titles;
 
 use crate::class::{self, Geometry};

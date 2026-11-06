@@ -1,7 +1,10 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 274
 ---
-pages 0 iterations 1 converged true
+pages 1 iterations 2 converged true
+page 1 lines 1 text af63ac4c86019afc
+  first "1"
 diag Warning W0001 x3
 diag Warning W0002 x2
 diag Warning W0003 x1
