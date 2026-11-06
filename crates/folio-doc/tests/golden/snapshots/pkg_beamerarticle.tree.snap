@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages beamerarticle
+packages amsthm,beamerarticle,xcolor
 Space
 Heading 1 Some("1") "Article mode"
 Space

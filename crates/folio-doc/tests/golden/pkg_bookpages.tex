@@ -1,0 +1,32 @@
+\documentclass{book}
+\usepackage{nextpage,marginnote,bookmark,tcolorbox,makeidx}
+\linespread{1.05}
+\makeindex
+\newenvironment{abstract}{\begin{center}\small}{\end{center}}
+\begin{document}
+\begin{abstract}
+A book may define its own abstract.
+\end{abstract}
+\bookmark[dest=x]{Bookmark text is not printed}
+\cleartooddpage
+\chapter{Margins and pictures}
+A paragraph with a note\marginpar{A margin note.} and another\marginnote{From
+marginnote} one. A backslash \texttt{\char`\\x} and \symbol{'134}.
+\index{note}\index{picture}
+\setlength{\unitlength}{1pt}
+\begin{picture}(100,50)(0,-10)
+\put(0,0){\line(1,0){100}}
+\put(0,0){\vector(1,1){40}}
+\put(50,20){\circle{20}}
+\put(80,30){\circle*{4}}
+\put(10,30){Text}
+\multiput(0,-10)(20,0){5}{\line(0,1){5}}
+\put(60,0){\framebox(30,15){Box}}
+\thicklines
+\qbezier(0,0)(50,50)(100,0)
+\end{picture}
+\begin{tcolorbox}[breakable,title=Breakable]
+One. \par Two. \par Three.
+\end{tcolorbox}
+\printindex
+\end{document}

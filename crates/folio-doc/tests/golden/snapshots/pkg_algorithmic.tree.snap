@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages algorithm,algorithmic
+packages algorithm,algorithmic,float,ifthen
 Space
 Text "Text"
 Space

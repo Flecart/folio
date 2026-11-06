@@ -21,6 +21,8 @@ mod links;
 #[path = "../packages/listings/typeset.rs"]
 mod listings;
 pub mod pages;
+#[path = "../packages/picture/typeset.rs"]
+mod picture;
 mod table;
 #[path = "../packages/tikz/typeset.rs"]
 mod tikz;
@@ -159,6 +161,8 @@ pub enum VItem {
     Columns(u8, Option<BoxNode>),
     /// A `multicols` region, split into columns by the page builder.
     MultiCol(Box<MultiColItem>),
+    /// A `breakable` tcolorbox, split into framed parts where the pages end (SPEC §5.8).
+    Tcb(Box<boxes::TcbBreak>),
 }
 
 /// The material of a `multicols` environment (SPEC §6.3 item 5).
@@ -329,6 +333,8 @@ pub struct Engine<'a> {
     pub(crate) cols: u8,
     /// Nesting depth of `multicols` bodies being set.
     pub(crate) in_multicol: u8,
+    /// Margin notes set so far (their anchors, `@mp<n>`).
+    pub(crate) margin_notes: u32,
     /// The beamer slide being set: its section, subsection and frame (SPEC §5.10).
     pub(crate) beamer_slide: Option<(Option<usize>, Option<usize>, u32)>,
     /// The page of an `allowframebreaks` frame being set (1-based).
@@ -377,6 +383,18 @@ pub(crate) fn hbox_to(list: NodeList, w: Scaled) -> BoxNode {
 
 pub(crate) fn vbox_nat(list: NodeList) -> BoxNode {
     vpack(list, PackSpec::Natural, Scaled::MAX_DIMEN, &quiet()).node
+}
+
+/// A margin note (its row and first-line height in a [`pages::MARGIN`] insert) as a
+/// box of no size after a line of depth `depth`: the note's first baseline is the
+/// line's (SPEC §5.4).
+pub(crate) fn margin_box(ins: folio_layout::Insert, depth: Scaled) -> LNode {
+    let mut list = vec![LNode::kern(-(depth + ins.height))];
+    list.extend(ins.list);
+    LNode::VList(Box::new(BoxNode {
+        list,
+        ..BoxNode::default()
+    }))
 }
 
 impl<'a> Engine<'a> {
@@ -466,6 +484,7 @@ impl<'a> Engine<'a> {
             clear_single: false,
             cols: if doc.class.twocolumn { 2 } else { 1 },
             in_multicol: 0,
+            margin_notes: 0,
             beamer_slide: None,
             beamer_cont: None,
         };
@@ -968,6 +987,32 @@ impl<'a> Engine<'a> {
 
     // ------------------------------------------------------------ lengths
 
+    /// The class's `\marginparwidth` and `\marginparsep` (size1x.clo/bk1x.clo: the
+    /// width is .5 (two-sided .6) of `\paperwidth − \textwidth`, less the separation
+    /// and .8in (.4in), at most 2in, in whole points).
+    fn class_marginpar(&self) -> (Scaled, Scaled) {
+        let c = &self.doc.class;
+        let sep = if c.twocolumn {
+            10
+        } else if c.name == "book" {
+            7
+        } else if c.size == 10 {
+            11
+        } else {
+            10
+        };
+        let sep = Scaled::pt(sep);
+        let d = self.geom.paper_width - self.geom.text_width;
+        let inch = Scaled::parse("1in").unwrap_or_default();
+        let w = if c.twoside {
+            d.xn_over_d(6, 10) - sep - inch.xn_over_d(4, 10)
+        } else {
+            d.div_int(2) - sep - inch.xn_over_d(8, 10)
+        };
+        let w = w.min(inch.mul_int(2)).max(Scaled::ZERO);
+        (Scaled::pt(w.0 >> 16), sep)
+    }
+
     pub(crate) fn register(&self, name: &str) -> Option<Glue> {
         if let Some(g) = self.st().lengths.get(name) {
             return Some(*g);
@@ -1001,8 +1046,8 @@ impl<'a> Engine<'a> {
             "topmargin" => g.top - Scaled::parse("1in").unwrap_or_default(),
             "oddsidemargin" => g.odd_left - Scaled::parse("1in").unwrap_or_default(),
             "evensidemargin" => g.even_left - Scaled::parse("1in").unwrap_or_default(),
-            "marginparwidth" => Scaled::pt(57),
-            "marginparsep" => Scaled::pt(11),
+            "marginparwidth" => self.class_marginpar().0,
+            "marginparsep" => self.class_marginpar().1,
             "footnotesep" => class::footnote_sep(self.doc.class.size),
             "jot" => Scaled::pt(3),
             "maxdimen" => Scaled::MAX_DIMEN,

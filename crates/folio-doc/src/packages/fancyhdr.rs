@@ -9,22 +9,39 @@ use folio_syntax::ast::Command;
 pub(crate) const MODULE: Module = Module {
     packages: &["fancyhdr"],
     load: Some(load),
-    commands: &[(
-        &[
-            "fancyhead",
-            "fancyfoot",
-            "lhead",
-            "chead",
-            "rhead",
-            "lfoot",
-            "cfoot",
-            "rfoot",
-            "fancyhf",
-        ],
-        fields,
-    )],
+    commands: &[
+        (
+            &[
+                "fancyhead",
+                "fancyfoot",
+                "lhead",
+                "chead",
+                "rhead",
+                "lfoot",
+                "cfoot",
+                "rfoot",
+                "fancyhf",
+            ],
+            fields,
+        ),
+        (&["fancyplain"], fancyplain),
+        (&["nouppercase"], nouppercase),
+    ],
     ..Module::EMPTY
 };
+
+/// `\fancyplain{plain}{normal}` (the old interface): the normal pages' material; folio's
+/// `plain` pages keep LaTeX's plain style (SPEC §6.4).
+fn fancyplain(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    out.extend(b.conv_arg(call.cmd.args.get(1)));
+    true
+}
+
+/// `\nouppercase{..}`: folio's marks are uppercased when they are set, so a no-op.
+fn nouppercase(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    out.extend(b.conv_arg(call.cmd.args.first()));
+    true
+}
 
 fn fields(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool {
     let c = call.cmd;
@@ -43,6 +60,22 @@ fn fancy(b: &mut Builder<'_>, name: &str, c: &Command) {
         }
         "lhead" | "chead" | "rhead" | "lfoot" | "cfoot" | "rfoot" => {
             let s = name[..1].to_uppercase();
+            // `\lhead[even]{odd}`: the optional argument is the even pages' field
+            if let Some(even) = args.first().filter(|_| args.len() > 1) {
+                if matches!(even.value, folio_syntax::ast::ArgValue::Nodes(_)) {
+                    let even = b.conv_arg(Some(even));
+                    let odd = b.conv_arg(args.last());
+                    let foot = name.ends_with("foot");
+                    let target = if foot {
+                        &mut b.settings.fancy.foot
+                    } else {
+                        &mut b.settings.fancy.head
+                    };
+                    target.push((format!("E{s}"), even));
+                    target.push((format!("O{s}"), odd));
+                    return;
+                }
+            }
             (s, b.conv_arg(args.last()))
         }
         _ => {

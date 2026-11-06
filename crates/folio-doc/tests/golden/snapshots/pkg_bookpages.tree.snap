@@ -1,0 +1,71 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class book 10pt []
+packages bookmark,hyperref,makeidx,marginnote,nextpage,tcolorbox,url,xcolor
+Space
+Group:
+  Env Center:
+    Font(Size(Small))
+    Space
+    Text "A"
+    Space
+    Text "book"
+    Space
+    Text "may"
+    Space
+    Text "define"
+    Space
+    Text "its"
+    Space
+    Text "own"
+    Space
+    Text "abstract."
+    Space
+Space
+Space
+ClearPage { double: true }
+Heading 0 Some("1") "Margins and pictures"
+Space
+Text "A"
+Space
+Text "paragraph"
+Space
+Text "with"
+Space
+Text "a"
+Space
+Text "note"
+MarginNote { left: None, body: [Text("A"), Space, Text("margin"), Space, Text("note.")] }
+Space
+Text "and"
+Space
+Text "another"
+MarginNote { left: None, body: [Text("From"), Space, Text("marginnote")] }
+Space
+Text "one."
+Space
+Text "A"
+Space
+Text "backslash"
+Space
+Group:
+  Font(Family(Mono))
+  Text "\u{f25c}x"
+  ItalicCorr
+Space
+Text "and"
+Space
+Text "\u{f25c}."
+Space
+Anchor("@a2")
+Anchor("@a3")
+Space
+SetLength { name: "unitlength", value: LengthExpr("1pt"), add: false }
+Space
+Picture(Picture { size: (100.0, 50.0), origin: (0.0, -10.0), items: [PicItem { at: (0.0, 0.0), obj: Line { dir: (1.0, 0.0), len: 100.0, arrow: false } }, PicItem { at: (0.0, 0.0), obj: Line { dir: (1.0, 1.0), len: 40.0, arrow: true } }, PicItem { at: (50.0, 20.0), obj: Circle { d: 20.0, fill: false } }, PicItem { at: (80.0, 30.0), obj: Circle { d: 4.0, fill: true } }, PicItem { at: (10.0, 30.0), obj: Text([Text("Text")]) }, PicItem { at: (0.0, -10.0), obj: Line { dir: (0.0, 1.0), len: 5.0, arrow: false } }, PicItem { at: (20.0, -10.0), obj: Line { dir: (0.0, 1.0), len: 5.0, arrow: false } }, PicItem { at: (40.0, -10.0), obj: Line { dir: (0.0, 1.0), len: 5.0, arrow: false } }, PicItem { at: (60.0, -10.0), obj: Line { dir: (0.0, 1.0), len: 5.0, arrow: false } }, PicItem { at: (80.0, -10.0), obj: Line { dir: (0.0, 1.0), len: 5.0, arrow: false } }, PicItem { at: (60.0, 0.0), obj: Box { size: (30.0, 15.0), pos: "", frame: true, body: [Text("Box")] } }, PicItem { at: (0.0, 0.0), obj: Thickness(LengthExpr("0.8pt")) }, PicItem { at: (0.0, 0.0), obj: Bezier([(0.0, 0.0), (50.0, 50.0), (100.0, 0.0)]) }] })
+Space
+TcBox(TcBox { title: Some([Text("Breakable")]), body: [Space, Text("One."), Space, ParBreak, Text("Two."), Space, ParBreak, Text("Three."), Space], colback: "black!5!white", colframe: "black!75!white", coltitle: "white", colbacktitle: "black!50!white", coltext: None, rules: [LengthExpr("0.5mm"), LengthExpr("0.5mm"), LengthExpr("0.5mm"), LengthExpr("0.5mm")], titlerule: LengthExpr("0.5mm"), arc: LengthExpr("1mm"), outer_arc: None, boxsep: LengthExpr("1mm"), pad: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("2mm"), LengthExpr("2mm")], pad_title: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("0pt"), LengthExpr("0pt")], skips: (LengthExpr("0.5\\baselineskip plus 2pt"), LengthExpr("0.5\\baselineskip plus 2pt")), balanced: true, width: None, rounded: [true, true, true, true], title_filled: false, breakable: true, center: false, frame_hidden: false, interior_hidden: false, oversize: false })
+Space
+Index
+toc Contents 0 "1" "Margins and pictures"

@@ -63,7 +63,7 @@ impl Builder<'_> {
         }
     }
 
-    fn arg_pieces(&self, a: Option<&folio_syntax::ast::Arg>) -> Vec<Piece<NodeId>> {
+    pub(crate) fn arg_pieces(&self, a: Option<&folio_syntax::ast::Arg>) -> Vec<Piece<NodeId>> {
         let mut v = Vec::new();
         if let Some(ArgValue::Nodes(n)) = a.map(|a| &a.value) {
             self.kv_pieces(n, &mut v);
@@ -72,7 +72,7 @@ impl Builder<'_> {
     }
 
     /// The text of a value (opaque pieces printed as source).
-    fn kv_text(&self, v: &[Piece<NodeId>]) -> String {
+    pub(crate) fn kv_text(&self, v: &[Piece<NodeId>]) -> String {
         let mut s = String::new();
         for p in v {
             match p {

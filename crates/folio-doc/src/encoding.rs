@@ -327,9 +327,19 @@ pub fn ding(n: u8) -> char {
     char::from_u32(0xF100 + u32::from(n)).unwrap_or('\u{F100}')
 }
 
+/// The private-use stand-in for `\char n` / `\symbol{n}`: slot `n` of the current
+/// font, whatever its encoding (SPEC §5.3).
+pub fn raw_slot(n: u32) -> char {
+    char::from_u32(0xF200 + n.min(255)).unwrap_or('\u{F200}')
+}
+
 /// Maps a character to glyphs in `enc` (SPEC §5.3).
 pub fn encode(c: char, enc: Encoding) -> Glyphs {
     let u = c as u32;
+    // \char stand-ins
+    if (0xF200..0xF300).contains(&u) {
+        return Glyphs::Code((u - 0xF200) as u16);
+    }
     // \ding stand-ins
     if (0xF100..0xF200).contains(&u) {
         return Glyphs::Symbol("pzd", (u - 0xF100) as u16);

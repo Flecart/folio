@@ -80,3 +80,5 @@
 # memoir.cls's documentation commands
 \cmd \cmdprint                 m
 \cs \meta \marg \oarg \parg    m
+# memoir defines the abstract environment that book.sig removes
+{abstract}

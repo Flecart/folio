@@ -1030,6 +1030,7 @@ Box Par { width: LengthExpr("0.5\\textwidth"), pos: 'c', minipage: true }:
     Space
     Text "note."
 Space
+MarginNote { left: None, body: [Text("Margin"), Space, Text("note")] }
 Text "Text"
 Space
 Text "with"

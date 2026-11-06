@@ -43,8 +43,10 @@ pub(crate) mod beamer;
 pub(crate) mod bookclass;
 pub(crate) mod boxes;
 pub(crate) mod color;
+pub(crate) mod exam;
 mod fancyhdr;
 mod fonts;
+mod glossaries;
 mod graphicx;
 mod hyperref;
 mod icml;
@@ -53,6 +55,7 @@ pub(crate) mod listings;
 mod lists;
 mod misc;
 mod page;
+pub(crate) mod picture;
 mod tables;
 pub(crate) mod tikz;
 mod titleblock;
@@ -73,6 +76,10 @@ pub(crate) struct State {
     pub(crate) alg: algorithmic::AlgState,
     /// TikZ styles and loop variables.
     pub(crate) tikz: tikz::TikzState,
+    /// glossaries/acronym entries.
+    pub(crate) gls: glossaries::GlsState,
+    /// The exam class's answers flag and question counter.
+    pub(crate) exam: exam::ExamState,
 }
 
 /// A command as a handler sees it.
@@ -185,6 +192,9 @@ pub(crate) const MODULES: &[&Module] = &[
     &tables::MODULE,
     &tikz::MODULE,
     &misc::MODULE,
+    &glossaries::MODULE,
+    &picture::MODULE,
+    &exam::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

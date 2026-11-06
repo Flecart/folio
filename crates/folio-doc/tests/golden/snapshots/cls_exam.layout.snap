@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 10 text 77fac444313742a4
+  first "1. (10 points) What is the answer to this question, which is long enough to wrap onto a second line of text?"
+  last  "4. Check: O Yes O No"

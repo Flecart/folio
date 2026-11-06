@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages amsmath,fontenc,hyperref,lmodern
+packages amsmath,amstext,fontenc,hyperref,lmodern,url
 Space
 ListOf(Contents)
 Heading 1 Some("1") "Introduction"

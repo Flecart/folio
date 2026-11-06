@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages algcompatible,algorithmicx
+packages algcompatible,algorithmicx,ifthen
 Space
 Text "Before."
 Space

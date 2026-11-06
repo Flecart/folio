@@ -1,0 +1,15 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 4 iterations 2 converged true
+page 1 lines 2 text 6dd77c93854d2d00
+  first "1"
+  last  "A book may define its own abstract."
+page 2 lines 1 text af63af4c8601a015
+  first "2"
+page 3 lines 10 text fe24044fde6956c9
+  first "Chapter 1"
+  last  "3"
+page 4 lines 4 text f0a07e2f3cf5a70b
+  first "Index"
+  last  "4"

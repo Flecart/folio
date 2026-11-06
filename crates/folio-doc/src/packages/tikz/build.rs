@@ -512,7 +512,7 @@ impl Builder<'_> {
                 _ => r.t[r.i..].to_vec(),
             };
             let pic = self.tikz_read(&opts, body);
-            out.push(Node::Picture(Box::new(pic)));
+            out.push(Node::Tikz(Box::new(pic)));
         }
         if let Some(r) = rest {
             self.push_text(out, &r);
@@ -532,7 +532,7 @@ impl Builder<'_> {
         let mut body = Vec::new();
         self.tikz_toks(&e.body, &mut body);
         let pic = self.tikz_read(&opts, body);
-        out.push(Node::Picture(Box::new(pic)));
+        out.push(Node::Tikz(Box::new(pic)));
     }
 
     /// Reads a picture: its options, then its statements, with the styles it defines

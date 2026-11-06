@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages algorithm,algorithmicx,algpseudocode
+packages algorithm,algorithmicx,algpseudocode,float,ifthen
 Space
 Float Algorithm [h]:
   Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.8pt") }

@@ -1,0 +1,164 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class report 10pt []
+packages glossaries,glossaries-extra
+Space
+Heading 0 Some("1") "One"
+Space
+Text "A"
+Space
+Label("gls@set@0")
+Group:
+  Text "set"
+Space
+Text "and"
+Space
+Text "two"
+Space
+Label("gls@set@1")
+Group:
+  Text "sets"
+Text "."
+Space
+Label("gls@set@2")
+Group:
+  Text "Set"
+Space
+Text "again."
+Space
+Label("gls@tex@0")
+Group:
+  Logo(TeX)
+  ControlSpace
+  Text "(first)"
+Space
+Text "then"
+Space
+Label("gls@tex@1")
+Group:
+  Logo(TeX)
+Text "."
+Space
+Text "The"
+Space
+Label("gls@api@0")
+Group:
+  Text "application"
+  Space
+  Text "programming"
+  Space
+  Text "interface"
+  Space
+  Text "("
+  Text "API"
+  Text ")"
+Text ","
+Space
+Text "then"
+Space
+Label("gls@api@1")
+Group:
+  Text "API"
+Text ","
+Space
+Label("gls@api@2")
+Group:
+  Text "application"
+  Space
+  Text "programming"
+  Space
+  Text "interface"
+Text ","
+Space
+Label("gls@api@3")
+Group:
+  Text "application"
+  Space
+  Text "programming"
+  Space
+  Text "interface"
+  Space
+  Text "("
+  Text "API"
+  Text ")"
+Text ","
+Space
+Label("gls@api@4")
+Group:
+  Text "APIs"
+Text "."
+Space
+Label("gls@api@5")
+Group:
+  Text "application"
+  Space
+  Text "programming"
+  Space
+  Text "interface"
+  Space
+  Text "("
+  Text "API"
+  Text ")"
+Space
+Text "once"
+Space
+Text "more;"
+Space
+Group:
+  Text "a"
+  Space
+  Text "collection"
+  Space
+  Text "of"
+  Space
+  Text "objects"
+Text "."
+Space
+Heading 0 None "Glossary"
+List Description inline=false
+  Item "TeX"
+    Text "a"
+    Space
+    Text "typesetting"
+    Space
+    Text "system"
+    Text "."
+    Space
+    Ref { kind: PageRef, keys: ["gls@tex@0", "gls@tex@1"], text: None }
+  Item "set"
+    Text "a"
+    Space
+    Text "collection"
+    Space
+    Text "of"
+    Space
+    Text "objects"
+    Text "."
+    Space
+    Ref { kind: PageRef, keys: ["gls@set@0", "gls@set@1", "gls@set@2"], text: None }
+Heading 0 None "Acronyms"
+List Description inline=false
+  Item "API"
+    Text "application"
+    Space
+    Text "programming"
+    Space
+    Text "interface"
+    Text "."
+    Space
+    Ref { kind: PageRef, keys: ["gls@api@0", "gls@api@1", "gls@api@2", "gls@api@3", "gls@api@4", "gls@api@5"], text: None }
+label gls@api@0 = 1 (chapter)
+label gls@api@1 = 1 (chapter)
+label gls@api@2 = 1 (chapter)
+label gls@api@3 = 1 (chapter)
+label gls@api@4 = 1 (chapter)
+label gls@api@5 = 1 (chapter)
+label gls@set@0 = 1 (chapter)
+label gls@set@1 = 1 (chapter)
+label gls@set@2 = 1 (chapter)
+label gls@tex@0 = 1 (chapter)
+label gls@tex@1 = 1 (chapter)
+toc Contents 0 "1" "One"
+toc Contents 0 "" "Glossary"
+toc Contents 0 "" "Acronyms"

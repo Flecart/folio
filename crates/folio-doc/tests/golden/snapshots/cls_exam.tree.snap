@@ -1,0 +1,131 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt ["answers"]
+Space
+List Enumerate inline=false
+  Item "1."
+    Text "(10\u{a0}points)"
+    Space
+    Space
+    Text "What"
+    Space
+    Text "is"
+    Space
+    Text "the"
+    Space
+    Text "answer"
+    Space
+    Text "to"
+    Space
+    Text "this"
+    Space
+    Text "question,"
+    Space
+    Text "which"
+    Space
+    Text "is"
+    Space
+    Text "long"
+    Space
+    Text "enough"
+    Space
+    Text "to"
+    Space
+    Text "wrap"
+    Space
+    Text "onto"
+    Space
+    Text "a"
+    Space
+    Text "second"
+    Space
+    Text "line"
+    Space
+    Text "of"
+    Space
+    Text "text?"
+    Space
+  Item "2."
+    Text "Second"
+    Space
+    Text "question"
+    Space
+    Text "without"
+    Space
+    Text "points."
+    Space
+    List Enumerate inline=false
+      Item "(a)"
+        Text "(2\u{a0}points)"
+        Space
+        Space
+        Text "First"
+        Space
+        Text "part."
+        Space
+      Item "(b)"
+        Text "Second"
+        Space
+        Text "part."
+        Space
+        List Enumerate inline=false
+          Item "i."
+            Text "A"
+            Space
+            Text "subpart."
+            Space
+        Space
+    Space
+  Item "3."
+    Text "Choice"
+    Space
+    Text "(5\u{a0}points)"
+    Space
+    Space
+    Text "Choose"
+    Space
+    Box Make { width: Some(LengthExpr("1in")), pos: 'c' }:
+      Text "the"
+      Space
+      Text "answer"
+    Text ":"
+    Space
+    List Enumerate inline=false
+      Item "A."
+        Text "One"
+        Space
+      Item "B."
+        Group:
+          Font(Series(Bold))
+          Text "Two"
+          Space
+    Space
+    ParBreak
+    Box Frame:
+      Box Par { width: LengthExpr("\\linewidth-7.6pt"), pos: 'c', minipage: true }:
+        Group:
+          Font(Series(Bold))
+          Text "Solution:"
+        Space
+        Space
+        Text "The"
+        Space
+        Text "solution"
+        Space
+        Text "text."
+        Space
+    ParBreak
+    Space
+  Item "4."
+    Text "Check:"
+    Space
+    List Enumerate inline=true
+      Item "◯"
+        Text "Yes"
+        Space
+      Item "◯"
+        Text "No"
+        Space
+    Space
+Space

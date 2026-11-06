@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 11pt ["11pt"]
-packages amsmath,amssymb,amsthm
+packages amsfonts,amsmath,amssymb,amstext,amsthm
 Space
 Heading 1 Some("1") "Alignments"
 Space

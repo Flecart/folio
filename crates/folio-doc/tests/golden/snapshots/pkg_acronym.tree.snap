@@ -1,0 +1,131 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages acronym
+Space
+Heading 1 None "Acronyms"
+Space
+List Description inline=false
+  Item "DRY"
+    Text "Don't"
+    Space
+    Text "Repeat"
+    Space
+    Text "Yourself"
+  Item "API"
+    Text "Application"
+    Space
+    Text "Programming"
+    Space
+    Text "Interface"
+  Item "UML"
+    Text "Unified"
+    Space
+    Text "Modeling"
+    Space
+    Text "Language"
+Space
+Heading 1 Some("1") "Text"
+Space
+Text "Testing:"
+Space
+Label("gls@UML@0")
+Group:
+  Text "Unified"
+  Space
+  Text "Modeling"
+  Space
+  Text "Language"
+  Space
+  Text "("
+  Text "UML"
+  Text ")"
+Space
+Text "--"
+Space
+Label("gls@UML@1")
+Group:
+  Text "UML"
+Space
+Text "--"
+Space
+Label("gls@UML@2")
+Group:
+  Text "Unified"
+  Space
+  Text "Modeling"
+  Space
+  Text "Language"
+  Space
+  Text "("
+  Text "UML"
+  Text ")"
+Space
+Text "--"
+Space
+Label("gls@UML@3")
+Group:
+  Text "UMLs"
+Space
+Text "--"
+Space
+Label("gls@API@0")
+Group:
+  Text "Application"
+  Space
+  Text "Programming"
+  Space
+  Text "Interface"
+Space
+Text "--"
+Space
+Label("gls@API@1")
+Group:
+  Text "Application"
+  Space
+  Text "Programming"
+  Space
+  Text "Interface"
+  Space
+  Text "("
+  Text "API"
+  Text ")"
+Space
+Text "and"
+Space
+Label("gls@DRY@0")
+Group:
+  Text "Don't"
+  Space
+  Text "Repeat"
+  Space
+  Text "Yourself"
+  Space
+  Text "("
+  Text "DRY"
+  Text ")"
+Text ";"
+Space
+Label("gls@UML@4")
+Group:
+  Text "Unified"
+  Space
+  Text "Modeling"
+  Space
+  Text "Language"
+  Space
+  Text "("
+  Text "UML"
+  Text ")"
+Text "."
+Space
+label gls@API@0 = 1 (section)
+label gls@API@1 = 1 (section)
+label gls@DRY@0 = 1 (section)
+label gls@UML@0 = 1 (section)
+label gls@UML@1 = 1 (section)
+label gls@UML@2 = 1 (section)
+label gls@UML@3 = 1 (section)
+label gls@UML@4 = 1 (section)
+toc Contents 1 "1" "Text"

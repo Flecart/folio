@@ -5,7 +5,7 @@
 //! - `build.rs`: the builder side. It reads the statements of a picture from the AST
 //!   (the body is TikZ code, parsed as text, `@foreign`), applies `\tikzset` styles,
 //!   unrolls `\foreach`, evaluates beamer overlays, types the keys ([`Opt`]) and turns
-//!   node texts into document-tree nodes. The result is a [`Picture`] (`Node::Picture`).
+//!   node texts into document-tree nodes. The result is a [`Picture`] (`Node::Tikz`).
 //! - `typeset.rs`: the layout hook. It typesets the node texts, evaluates coordinates
 //!   (pgfmath, `math.rs`), node shapes and anchors, paths, arrow tips and the bounding
 //!   box, and lowers the picture to an hbox of `Whatsit::Fill`/`Whatsit::Stroke` paths

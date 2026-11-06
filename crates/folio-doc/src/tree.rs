@@ -703,6 +703,29 @@ pub enum ListOf {
     Tables,
 }
 
+impl ListOf {
+    /// The macro holding the list's title (`\contentsname`, ...).
+    pub fn name_macro(self) -> &'static str {
+        match self {
+            ListOf::Contents => "contentsname",
+            ListOf::Figures => "listfigurename",
+            ListOf::Tables => "listtablename",
+        }
+    }
+}
+
+/// A `\tableofcontents`/`\listoffigures`/`\listoftables` call: what LaTeX reads at that
+/// point, the `tocdepth` counter and the list's title then (SPEC §5.4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListCall {
+    /// Which list.
+    pub list: ListOf,
+    /// `\c@tocdepth` at the call: deeper entries are not listed.
+    pub depth: i64,
+    /// The value of the title macro at the call (`None`: not redefined).
+    pub title: Option<String>,
+}
+
 /// A TOC/LOF/LOT line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TocEntry {
@@ -1004,7 +1027,7 @@ pub enum Node {
     /// `abstract`.
     Abstract(Vec<Node>),
     /// `\tableofcontents`, `\listoffigures`, `\listoftables`.
-    ListOf(ListOf),
+    ListOf(ListCall),
     /// The bibliography.
     Bibliography(Vec<BibItem>),
     /// `\printindex` (the entries are in [`Document::index`]).
@@ -1055,11 +1078,21 @@ pub enum Node {
     },
     /// multicol's `\columnbreak`.
     ColumnBreak,
+    /// A `picture` environment (SPEC §5.4).
+    Picture(Box<crate::packages::picture::Picture>),
+    /// `\marginpar[left]{right}` / `\marginnote{..}` (SPEC §5.4): a note in the margin
+    /// beside the current line; `left` is the text for the left margin.
+    MarginNote {
+        /// The text for a note in the left margin (`\marginpar`'s optional argument).
+        left: Option<Vec<Node>>,
+        /// The text.
+        body: Vec<Node>,
+    },
     /// beamer material: slides, cover marks, colour boxes, item marks, navigation
     /// (SPEC §5.10, ADR-0014).
     Beamer(Box<crate::packages::beamer::BNode>),
     /// A TikZ picture (`tikzpicture`, `\tikz`, SPEC §5.11): an inline box.
-    Picture(Box<crate::packages::tikz::Picture>),
+    Tikz(Box<crate::packages::tikz::Picture>),
 }
 
 /// A bibliography entry.
@@ -1539,13 +1572,16 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
         Node::Text(t) => {
             let _ = writeln!(out, "{pad}Text {t:?}");
         }
-        Node::Picture(p) => {
+        Node::Tikz(p) => {
             let _ = writeln!(
                 out,
                 "{pad}Picture opts={} statements={}",
                 p.opts.len(),
                 p.body.len()
             );
+        }
+        Node::ListOf(c) => {
+            let _ = writeln!(out, "{pad}ListOf({:?})", c.list);
         }
         other => {
             let _ = writeln!(out, "{pad}{other:?}");

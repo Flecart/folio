@@ -240,6 +240,9 @@ User macros are **AST-level, hygienic-by-position templates**, not token-list re
 | `\newtheorem`, `\newcounter`, `\setcounter`, `\addtocounter`, `\stepcounter`, `\value`, `\arabic`/`\roman`/`\alph`/... | native (§5.4) |
 
 "Defined" means: a built-in signature or a user definition is visible at that point.
+A class's signature file may mark a kernel name `@undefined` when the class does not
+define it: `book` has no `abstract` environment (memoir and amsbook do), so a book may
+`\newenvironment{abstract}` without `E0201`.
 `\gdef` is `\def` with `\global`; `\edef`/`\xdef` are §9.3 and are treated as `\def`/`\gdef`.
 A `\newcommand` in a branch of a conditional or in an argument of a test command
 (`\ifthenelse`, `\ifbool`, `\@ifundefined`, ...: transparent commands named `if..`,
@@ -490,6 +493,11 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   (`\textbullet` in OT1 is cmsy 15). The LICR commands whose OT1 glyph differs from the
   ASCII one (`\textless`, `\{`, `\_`, ...) are distinguished from the raw characters.
   A character without a glyph is warning `W0307`.
+- `\char<number>` (decimal, `'`octal, `"`hex, or `` ` `` and a character or a
+  one-character command, then one optional space) and `\symbol{n}` set slot `n` of the
+  current font, whatever its encoding (`\texttt{\char`\\}` is cmtt's backslash).
+- `\linespread{f}` in the preamble is `\renewcommand\baselinestretch{f}`: every
+  `\baselineskip` of the size table is scaled by `f`.
 
 **§5.4 Counters.** These are native, with LaTeX's reset hierarchy (`\newcounter{x}[parent]`,
 `\counterwithin`, `\numberwithin`) and `\thex` formatting macros. Users MAY redefine them.
@@ -505,6 +513,25 @@ chapters; `footnote` reset per chapter but printed arabic). Theorems from `\newt
 `\arabic*` etc., `start=`), equations (per row in `align`/`gather`, `\tag`, `\notag`,
 `subequations` as `10a`, `10b`), footnotes (`mpfootnote` as `a`, `b` in minipages) and
 subfigure captions (`1a`, printed `(a)` by `\subref`) are numbered this way.
+
+`\tableofcontents`, `\listoffigures` and `\listoftables` list the entries as LaTeX reads
+its `.toc` at that point: those not deeper than the `tocdepth` counter at the call, under
+the title macro's value then (`\contentsname`, ...), so a short contents with
+`tocdepth` 0 and a full one later list different entries; the heading-time `tocdepth`
+still decides whether an entry is recorded. `\marginpar[left]{right}` (and marginnote's
+`\marginnote{..}`) is a `\parbox[t]` of `\marginparwidth` whose first baseline is that
+of the line it is in (of the last line, in vertical mode), `\marginparsep` right of the
+text; left of it with `\reversemarginpar` or on an even page of a two-sided document
+(from the page of the previous pass), with `left` as its text. It is set as a box of no
+size after the line, so it takes no room (in two-column output it is left out, D-030). The classes' `\marginparwidth` is size1x.clo's:
+`.5` (two-sided `.6`) of `\paperwidth − \textwidth`, less `\marginparsep` and `.8in`
+(`.4in`), at most 2in, in whole points; `\marginparsep` is 11pt (10pt class), 10pt (11pt,
+12pt, two-column), 7pt (book). The `picture` environment (`packages/picture/`) is an
+`\hbox` of `w`×`h` `\unitlength` and depth 0 whose `\put`/`\multiput` objects sit at
+their reference points (less the origin `(x0,y0)`): text, `\line`/`\vector` of any slope
+(extent horizontal, vertical for slope `(0,b)`), `\circle`/`\circle*`, `\oval(w,h)`,
+`\makebox`/`\framebox`/`\dashbox(w,h)[pos]{..}` and `\qbezier`, drawn as filled paths of
+the `\thinlines`/`\thicklines`/`\linethickness` width.
 
 **§5.5 Labels and refs.** `\label` binds to the most recent *refstepped* counter in scope
 (LaTeX semantics, made explicit: D-004). `\ref`, `\pageref`, `\eqref`, `\autoref`,
@@ -586,6 +613,21 @@ Normative details (implemented by `folio-math`):
 hierarchy, the page geometry defaults and the title and abstract layout. Class options:
 `10pt/11pt/12pt`, `a4paper/letterpaper`, `twocolumn`, `twoside`, `draft`, `titlepage`.
 Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
+- `\let\clearpage\relax` (or `\cleardoublepage`) up to the end of its group
+  (`\begingroup`, braces): chapter heads, lists of contents and `\clearpage`s in it start
+  no new page (classicthesis sets its lists and abstracts this way).
+- `exam` (`packages/exam.rs`) is `article` with exam.cls's geometry (`\textwidth`
+  `\paperwidth − 2in`, `\textheight` `\paperheight − 2.2in`, `\oddsidemargin` 0,
+  `\topmargin −30pt`, `\headheight`/`\headsep` 15pt, `\footskip` 29pt), an empty page
+  style and its lists lowered to `enumerate`: `questions` (`1.`, numbered across
+  environments; `\question`, `\titledquestion{t}`, `\bonusquestion`), `parts` (`(a)`),
+  `subparts` (`i.`), `subsubparts` (`α.`), `choices`/`oneparchoices` (`A.`),
+  `checkboxes`/`oneparcheckboxes` (`◯`); left margins are exam.cls's
+  `\settowidth{\leftmargin}{..}` (in em of the 10pt fonts) and the nested lists have
+  `\topsep 0pt`. `[n]` points print `(n points)` after the label. Solutions print (framed,
+  after "Solution:") only with `\printanswers` or the `answers` option, `\CorrectChoice`
+  is then bold; `\fillin[ans]` is a 1in box, `\makeemptybox{h}` a `\vspace{h}`; headers,
+  footers, grade tables and point totals are accepted without output.
 - The size tables, `\textwidth`, `\textheight` (whole baselines plus `\topskip`), the
   margins (`\@settopoint`), list parameters (`\@listi`..), `\parindent`, `\footnotesep` and
   `\skip\footins` are those of `size10/11/12.clo`. `amsart` is laid out as `article`.
@@ -892,7 +934,38 @@ Details (P3):
   \rightmark}`, `\fancyhead[r]{\slshape\leftmark}` (`[el,or]` and `[er,ol]` with
   `twoside`) and `\fancyfoot[c]{\rmfamily\thepage}`, which `\fancyhead`, `\fancyfoot`
   and `\fancyhf` then replace; a class module whose page style is `fancy` (ICML's)
-  starts from its style's own `\fancyhf{}\fancyfoot[C]{\thepage}`.
+  starts from its style's own `\fancyhf{}\fancyfoot[C]{\thepage}`. The old interface:
+  `\lhead[even]{odd}` (and `\chead`, ..., `\rfoot`) sets the even and odd pages' fields,
+  `\pagestyle{fancyplain}` is `fancy`, `\fancyplain{plain}{normal}` is its `normal` text
+  (folio's `plain` pages keep LaTeX's plain style), `\nouppercase{x}` is `x`.
+- **Requirements.** Loading a package first loads the manifest's `requires` that are not
+  loaded yet, with their modules' load hooks, as `\RequirePackage` does: tcolorbox's
+  colours exist without an explicit xcolor, bookmark loads hyperref.
+- **glossaries, acronym** (`packages/glossaries.rs`; no makeglossaries). glossaries:
+  `\newglossaryentry{l}{name,description,text,first,plural,firstplural,symbol,sort,type}`,
+  `\newacronym[keys]{l}{short}{long}` (in the `acronym` glossary with the `acronym`
+  option), `\loadglsentries{f}` (an `\input`). `\gls`/`\glspl` and their `\Gls`, `\GLS`
+  forms print the first-use form the first time (`first`, else `text`, else `name`;
+  an abbreviation's is `long (short)`) and then the text form (`short`), plurals with an
+  `s` unless given; `\glstext`, `\glsfirst`, `\glsname`, `\glsdesc`, `\glssymbol`,
+  `\acrshort`, `\acrlong`, `\acrfull` (and plurals) do not change the first-use flag;
+  `\glsentry..` print without indexing; `\glsreset`/`\glsunset` (and `..all`) set it.
+  `\printglossary[type,title]`, `\printacronyms` and `\printglossaries` set an
+  unnumbered chapter (section in classes without chapters; a contents entry with `toc`)
+  titled `\glossaryname` ("Glossary") or `\acronymname` ("Acronyms"), then a
+  description list of the entries referenced anywhere in the document (all with
+  `\glsaddall`), sorted by `sort` (default: the name's source, as makeindex) or in order
+  of use (`sort=use`) or definition (`sort=def`): the name, the description, a full stop
+  (not with `nopostdot`) and the pages of the uses (not with `nonumberlist`), each once.
+  acronym: `\acro{l}[short]{long}` defines an entry and, in the `acronym` environment,
+  adds its line to the environment's description list (with `printonlyused`, only if
+  the document uses it); `\ac` (first use `long (short)`, then `short`), `\acf`, `\acs`,
+  `\acl`, `\acp`, `\acfp`, `\acsp`, `\aclp`, `\Ac..`, `\acresetall`, `\acused`.
+- **nextpage, bookmark, marginnote.** `\cleartooddpage`/`\movetooddpage` are
+  `\cleardoublepage` in one- and two-sided documents; `\cleartoevenpage` is a
+  `\clearpage`; their optional argument (material for the blank page) is dropped.
+  `\bookmark[..]{..}` and `\bookmarksetup` are accepted (the outline comes from the
+  headings). `\marginnote` is in §5.4.
 - **listings** (`packages/listings/`). Keys are resolved in document
   order: the `\lstset` keys, then the listing's own; `style=s` inserts the keys of
   `\lstdefinestyle{s}` where it occurs, and `language=[d]L` clears the keywords, comments
@@ -958,7 +1031,7 @@ Details (P3):
     tight|minimal`, `boxsep`, `left`/`right`/`top`/`bottom` (and `*upper`, `*title`),
     `width`, `before skip`/`after skip`/`beforeafter skip` (and `balanced`),
     `nobeforeafter`, `sharp corners=..` and `rounded corners=..` (all, north, south,
-    east, west, northwest, .., downhill, uphill), `halign`, `breakable` (set unbroken),
+    east, west, northwest, .., downhill, uphill), `halign`, `breakable` (below),
     `frame hidden` and `interior hidden` (not drawn; a frame around a hidden interior is
     the ring between them, even-odd filled), `oversize` (the box is `\linewidth` plus its
     rules, `boxsep` and `left`/`right` wide, moved left by the left ones, with the box's
@@ -972,7 +1045,13 @@ Details (P3):
     − \parskip}`). Defaults are `reset@core` with `size=normal`
     (rules .5mm, boxsep 1mm, left/right 4mm, top/bottom 2mm, arc 1mm, auto outer arc,
     `beforeafter skip balanced=.5\baselineskip plus 2pt`, `colbacktitle=black!50!white`
-    without `title filled`). The standard skin (`\tcb@drawcolorbox`) is a box of height
+    without `title filled`). A `breakable` box in the main vertical list is split where
+    the page ends, as tcolorbox's `\vsplit`: its upper part's lines are broken
+    (`vert_break`) at the room left on the page less the part's rules, separations,
+    paddings and (first part) title; every part is a complete box of the standard skin
+    (rounded corners, title only on the first) followed by a page break; a first part
+    needs two lines of the upper part (`lines before break=2`) or the box starts on the
+    next page. Elsewhere (a minipage, multicols) it is not broken. The standard skin (`\tcb@drawcolorbox`) is a box of height
     H = toprule + [boxsep + toptitle + title + bottomtitle + boxsep + titlerule] + boxsep
     + top + upper + bottom + boxsep + bottomrule and depth 0, the title and upper parts
     minipages (total height) of `width − rules − 2 boxsep − left − right`, set top-aligned
@@ -1707,7 +1786,11 @@ numbers); folio prints the converged values (D-005). A native index replaces mak
 `\index{sort@display!sub|encap}` entries are sorted case-insensitively, grouped by initial
 letter (`\indexspace`), merged per page, with `|textbf`/`|textit` encaps and
 `|see{..}`/`|seealso{..}`, and `\printindex` sets them as makeindex's default style writes
-`theindex`. imakeidx's and memoir's named indexes (`\makeindex[..]`, `\index[name]{..}`,
+`theindex`: `\twocolumn[\@makeschapterhead{\indexname}]` (book, report; `\section*` in
+article), `\parskip 0pt plus .3pt`, `\parindent 0pt`, `\hangindent 40pt`, subitems 20pt
+in, then `\onecolumn` (a `\clearpage` in a two-column document). The columns keep the
+class's `\columnsep`: theindex's `\columnsep 35pt` comes after `\twocolumn` has set
+`\columnwidth`, and `\@outputdblcol` only puts `\hfil` between the columns. imakeidx's and memoir's named indexes (`\makeindex[..]`, `\index[name]{..}`,
 `\printindex[name]`) all go to this one index.
 
 ### §7.1 Bibliography (BibTeX)

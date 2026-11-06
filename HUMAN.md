@@ -46,6 +46,17 @@ AGENTS.md; this file is the human's queue.)
 - [ ] **Review ADR-0015** (a second vector primitive, `Whatsit::Stroke`, in the layout IR
       contract of ADR-0006).
 
+- [ ] **moderncv: native module or fallback?** The templates set's moderncv (and
+      europecv, newlfm) still give W0114. moderncv's look is its style files (classic,
+      casual, banking, oldstyle, fancy) and FontAwesome icons; a small module could do
+      `\cventry`/`\cvitem` as a two-column layout and `\makecvtitle` for one style only.
+      Left to the fallback for now (exam got a native module: `packages/exam.rs`). Decide
+      whether CVs matter enough for a moderncv module.
+- [ ] **Check the two `@undefined`/requires behaviour changes** (SPEC §4.1, §5.8): `book`
+      no longer has a built-in `abstract` environment (a book may define one; `\begin{abstract}`
+      without a definition now warns W0002, as LaTeX errors, but is still set), and loading a
+      package runs its manifest `requires`' load hooks (17 golden tree snapshots list the
+      extra packages, e.g. `amstext`, `url`).
 - [ ] **Package commands used without `\usepackage` (ADR-0008 item 7).** Module commands
       work whether or not the package was loaded (`\cref` without cleveref). Keep that
       silent (today), or warn once per package ("`\cref` used without cleveref")? A

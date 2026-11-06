@@ -1,7 +1,7 @@
 //! TikZ pictures in the typesetter (SPEC §5.11): coordinates, node boxes and shapes,
 //! paths, arrow tips and the bounding box, lowered to an hbox of `Whatsit::Fill` and
 //! `Whatsit::Stroke` paths and placed text boxes (ADR-0006, ADR-0015). Entry point:
-//! `Engine::picture` (the `Node::Picture` arm of the typesetter).
+//! `Engine::tikz_picture` (the `Node::Tikz` arm of the typesetter).
 //!
 //! Geometry is in points, y upwards (pgf's canvas). The box is the picture's bounding
 //! box as pgf computes it: every path point and Bézier control point, half the line
@@ -419,7 +419,7 @@ fn arc_segs(c: Pt, rx: Pt, ry: Pt, a0: f64, a1: f64, out: &mut Vec<Seg>, first: 
 
 impl Engine<'_> {
     /// A TikZ picture (SPEC §5.11): an inline box.
-    pub(crate) fn picture(&mut self, p: &Picture) {
+    pub(crate) fn tikz_picture(&mut self, p: &Picture) {
         let b = self.picture_box(p);
         self.push_node(b.into_hlist());
         self.push_item(HItem::Sf(1000));
