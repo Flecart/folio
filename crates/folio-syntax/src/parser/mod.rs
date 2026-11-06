@@ -212,6 +212,8 @@ pub(crate) struct Parser<'s> {
     template: Vec<TemplateFrame>,
     pending_global: bool,
     silent: u32,
+    /// Depth of `@foreign` environment bodies: unknown commands are not reported.
+    foreign: u32,
     unknown_index: FxHashMap<Box<str>, usize>,
     unknown_env_index: FxHashMap<Box<str>, usize>,
     unknown_pkg_index: FxHashMap<Box<str>, usize>,
@@ -333,6 +335,7 @@ impl<'s> Parser<'s> {
             template: Vec::new(),
             pending_global: false,
             silent: 0,
+            foreign: 0,
             unknown_index: FxHashMap::default(),
             unknown_env_index: FxHashMap::default(),
             unknown_pkg_index: FxHashMap::default(),
@@ -454,6 +457,9 @@ impl<'s> Parser<'s> {
     fn record_unknown(&mut self, ns: Ns, name: &str, span: Span) {
         // package internals are reported when the document uses them (§5.8)
         if self.in_template() || self.silent > 0 || !self.pkgs.is_empty() {
+            return;
+        }
+        if self.foreign > 0 && ns == Ns::Command {
             return;
         }
         let (index, is_cmd) = match ns {
@@ -2425,7 +2431,7 @@ impl<'s> Parser<'s> {
             |e| e.body,
         );
         let math = if mode.inherit { ctx.math() } else { mode.math };
-        let lenient = ctx.lenient() || !known;
+        let lenient = ctx.lenient() || !known || mode.foreign;
         if !self.enter(begin_span) {
             let node = Environment {
                 name: sym,
@@ -2449,6 +2455,10 @@ impl<'s> Parser<'s> {
         self.table.push_scope();
         let bctx = Ctx::mode(math, lenient);
         let mut body = Vec::new();
+        if mode.foreign {
+            self.table.enter_body(&name);
+        }
+        self.foreign += u32::from(mode.foreign);
         let stop = if mode.align {
             let (rows, stop) = self.parse_rows(bctx);
             body.push(rows);
@@ -2456,6 +2466,7 @@ impl<'s> Parser<'s> {
         } else {
             self.parse_seq(bctx, &mut body)
         };
+        self.foreign -= u32::from(mode.foreign);
         self.table.pop_scope();
         self.envs.pop();
         self.leave();

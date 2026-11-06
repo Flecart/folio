@@ -21,7 +21,8 @@
 //! | `Whatsit::Marker` | document layer (an opaque [`MarkerId`] into its own table: page style, numbering, float and wrap instructions, leaders) | the creating document layer only (page builder, post-passes); ignored by layout and output |
 //! | `Whatsit::Save`/`SetMatrix`/`Restore` | document layer (graphicx, adjustbox) | PDF `q`/`cm`/`Q` |
 //! | `Whatsit::Color` | document layer (xcolor, colortbl, hyperref `colorlinks`) | PDF colour stack (SPEC §6.6) |
-//! | `Whatsit::Fill` | document layer (tcolorbox's frame and backgrounds; later `TikZ`) | PDF `q`, fill colour, path, `f`/`f*`, `Q` |
+//! | `Whatsit::Fill` | document layer (tcolorbox's frame and backgrounds, `TikZ` fills) | PDF `q`, fill colour, path, `f`/`f*`, `Q` |
+//! | `Whatsit::Stroke` | document layer (`TikZ` lines, ADR-0015) | PDF `q`, stroke colour, line state, path, `S`, `Q` |
 //!
 //! Pairing invariants (the document layer guarantees them; the PDF writer
 //! tolerates violations without panicking):
@@ -343,6 +344,56 @@ pub enum Whatsit {
     /// what pgf's `\pgfusepath{fill}` writes through `\pdfliteral`. Layout ignores it
     /// (zero size); the document layer reserves the room for it.
     Fill(Box<FillPath>),
+    /// A stroked vector path at the current point (SPEC §6.1, §8, ADR-0015), in its own
+    /// colour, line width, caps, joins and dash pattern: what pgf's
+    /// `\pgfusepath{stroke}` writes. Layout ignores it (zero size); the document layer
+    /// reserves the room for it.
+    Stroke(Box<StrokePath>),
+}
+
+/// A stroked path (`Whatsit::Stroke`): PDF's path operators and `S`, with the line
+/// state set between `q` and `Q`. Coordinates are relative to the current point, x to
+/// the right and y upwards, as in [`FillPath`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StrokePath {
+    /// The stroke colour; the colour stack is not changed.
+    pub color: Color,
+    /// The line width (PDF `w`).
+    pub width: Scaled,
+    /// The line cap (PDF `J`).
+    pub cap: LineCap,
+    /// The line join (PDF `j`).
+    pub join: LineJoin,
+    /// The dash pattern: alternating on and off lengths (PDF `d`); empty is solid.
+    pub dash: Vec<Scaled>,
+    /// The dash phase.
+    pub dash_phase: Scaled,
+    /// The subpaths.
+    pub segments: Vec<PathSeg>,
+}
+
+/// The shape at the open ends of a stroked path (PDF `J`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineCap {
+    /// The stroke ends at the end point (`0 J`, pgf's default).
+    #[default]
+    Butt,
+    /// A half disc (`1 J`).
+    Round,
+    /// A half square (`2 J`).
+    Square,
+}
+
+/// The shape at the corners of a stroked path (PDF `j`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineJoin {
+    /// Mitred corners, miter limit 10 (`0 j`, pgf's default).
+    #[default]
+    Miter,
+    /// Rounded corners (`1 j`).
+    Round,
+    /// Bevelled corners (`2 j`).
+    Bevel,
 }
 
 /// A filled path (`Whatsit::Fill`): PDF's `m`, `l`, `c`, `h` and `f`/`f*` operators.

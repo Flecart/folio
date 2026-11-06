@@ -571,6 +571,21 @@ fn s2_5_opaque_environments_nest() {
 }
 
 #[test]
+fn s2_5_foreign_bodies_are_their_own_language() {
+    // no mode errors or unknown-command warnings inside a picture; `\path` is TikZ's
+    // there and url's outside; `\c` is a loop variable there, an accent outside
+    let p = parse(
+        "\\usepackage{url}\\usepackage{tikz}\\begin{tikzpicture}\\path (a_1) -- (b);\
+         \\foreach \\c in {1,2} \\draw (\\c,0) -- (\\q,#1);\\end{tikzpicture}\\path{a/b} \\c{c}",
+    );
+    assert!(p.diags.is_empty(), "{:?}", codes(&p.diags));
+    let d = p.ast.dump(false);
+    assert!(d.contains("verbatim \"a/b\""), "url's \\path outside: {d}");
+    let p = parse("\\usepackage{tikz}\\foo");
+    assert_eq!(codes(&p.diags), vec!["W0001"]);
+}
+
+#[test]
 fn s2_5_closing_brace_is_a_missing_verbatim_argument() {
     // `{\href }` keeps its `}`; at the end of a macro body it is not even an error
     let p = parse("\\usepackage{hyperref}{\\href } after");

@@ -4,8 +4,8 @@
 use crate::fonts::{width_units, UsedFonts};
 use crate::objects::Objects;
 use folio_layout::{
-    BoxNode, FillPath, FontId, FontStore, GlueSet, ImageId, LinkTarget, Node, PathSeg, Scaled,
-    VfOp, Whatsit,
+    BoxNode, FillPath, FontId, FontStore, GlueSet, ImageId, LineCap, LineJoin, LinkTarget, Node,
+    PathSeg, Scaled, StrokePath, VfOp, Whatsit,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -586,6 +586,7 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             }
             Whatsit::Color(op) => self.colors.apply(*op),
             Whatsit::Fill(p) => self.fill_path(p, h, v),
+            Whatsit::Stroke(p) => self.stroke_path(p, h, v),
         }
     }
 
@@ -598,11 +599,61 @@ impl<'a, 'f> PageWriter<'a, 'f> {
         }
         self.end_text();
         let (x0, y0) = (h, self.page_height - v);
+        let _ = writeln!(self.out, "q {}", crate::color::operators(p.color));
+        self.path_segments(&p.segments, x0, y0);
+        self.out
+            .push_str(if p.even_odd { "f*\nQ\n" } else { "f\nQ\n" });
+    }
+
+    /// A stroked path at `(h, v)`: `q`, its colour and line state (`w`, `J`, `j`, `d`),
+    /// the path, `S`, `Q` (SPEC §8, ADR-0015).
+    fn stroke_path(&mut self, p: &StrokePath, h: i64, v: i64) {
+        if p.segments.is_empty() {
+            return;
+        }
+        self.end_text();
+        let (x0, y0) = (h, self.page_height - v);
+        let _ = write!(
+            self.out,
+            "q {} {} w",
+            crate::color::operators(p.color),
+            bp(i64::from(p.width.0))
+        );
+        let cap = match p.cap {
+            LineCap::Butt => 0,
+            LineCap::Round => 1,
+            LineCap::Square => 2,
+        };
+        let join = match p.join {
+            LineJoin::Miter => 0,
+            LineJoin::Round => 1,
+            LineJoin::Bevel => 2,
+        };
+        if cap != 0 {
+            let _ = write!(self.out, " {cap} J");
+        }
+        if join != 0 {
+            let _ = write!(self.out, " {join} j");
+        }
+        if !p.dash.is_empty() {
+            let d: Vec<String> = p.dash.iter().map(|d| bp(i64::from(d.0))).collect();
+            let _ = write!(
+                self.out,
+                " [{}] {} d",
+                d.join(" "),
+                bp(i64::from(p.dash_phase.0))
+            );
+        }
+        self.out.push('\n');
+        self.path_segments(&p.segments, x0, y0);
+        self.out.push_str("S\nQ\n");
+    }
+
+    fn path_segments(&mut self, segs: &[PathSeg], x0: i64, y0: i64) {
         let pt = |(x, y): (Scaled, Scaled)| {
             format!("{} {}", bp(x0 + i64::from(x.0)), bp(y0 + i64::from(y.0)))
         };
-        let _ = writeln!(self.out, "q {}", crate::color::operators(p.color));
-        for s in &p.segments {
+        for s in segs {
             let _ = match *s {
                 PathSeg::MoveTo(x, y) => writeln!(self.out, "{} m", pt((x, y))),
                 PathSeg::LineTo(x, y) => writeln!(self.out, "{} l", pt((x, y))),
@@ -612,8 +663,6 @@ impl<'a, 'f> PageWriter<'a, 'f> {
                 PathSeg::Close => writeln!(self.out, "h"),
             };
         }
-        self.out
-            .push_str(if p.even_odd { "f*\nQ\n" } else { "f\nQ\n" });
     }
 
     fn image(&mut self, id: ImageId, h: i64, v_bottom: i64, w: i64, ht: i64) {

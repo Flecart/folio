@@ -619,6 +619,7 @@ impl Parser<'_> {
                     math: inner.math,
                     align: inner.align,
                     inherit: false,
+                    foreign: false,
                 };
             }
             ([], false) => e.closes.clone_from(&t.closers),
@@ -896,6 +897,7 @@ impl Parser<'_> {
                     math: inner.math,
                     align: inner.align,
                     inherit: false,
+                    foreign: false,
                 };
             }
             e.opens = begin.dangling.iter().map(|d| d.name.clone()).collect();

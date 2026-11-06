@@ -8,7 +8,8 @@
 //!   line in the file. That keeps implementation comments such as
 //!   `// SPEC §2.4: collapse whitespace` from counting as coverage.
 //!
-//! Scanned: `*.rs` under `crates/` and `tests/` (not `xtask/` or `fuzz/`).
+//! Scanned: `*.rs` under `crates/` and `tests/` (not `xtask/` or `fuzz/`). It also fails when
+//! two rows of `spec/DEVIATIONS.md` share a `D-` number (parallel work picking the same one).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -239,6 +240,15 @@ fn parse_percent(s: &str) -> Result<f64> {
         .map_err(|_| format!("bad percentage `{s}`"))
 }
 
+/// The first deviation id (`D-042`) that starts two rows of the DEVIATIONS.md table.
+fn duplicate_deviation(text: &str) -> Option<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    text.lines()
+        .filter_map(|l| l.strip_prefix("| D-")?.split_once(' ').map(|(n, _)| n))
+        .find(|n| !seen.insert(*n))
+        .map(|n| format!("D-{n}"))
+}
+
 pub fn main(args: &[String]) -> Result<()> {
     let mut fail_under = None;
     let mut verbose = false;
@@ -262,6 +272,14 @@ pub fn main(args: &[String]) -> Result<()> {
     let spec = std::fs::read_to_string(&spec_path)
         .map_err(|e| format!("cannot read {}: {e}", spec_path.display()))?;
     let sections = parse_spec(&spec);
+    let deviations = std::fs::read_to_string(root.join("spec/DEVIATIONS.md"))
+        .map_err(|e| format!("cannot read spec/DEVIATIONS.md: {e}"))?;
+    if let Some(d) = duplicate_deviation(&deviations) {
+        return Err(format!(
+            "spec/DEVIATIONS.md: `{d}` is used twice (parallel work took the same number; \
+             renumber the newer one and its references)"
+        ));
+    }
     let hits = scan_tree(&root);
     let cov = compute(&sections, &hits);
 
@@ -312,6 +330,13 @@ pub fn main(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_deviation_ids_are_found() {
+        let t = "| D-001 | a |\n| D-002 | b |\n| D-002 | c |\n";
+        assert_eq!(duplicate_deviation(t).as_deref(), Some("D-002"));
+        assert_eq!(duplicate_deviation("| D-001 | a |\n| D-002 | b |\n"), None);
+    }
 
     const SPEC: &str = "## §0 Goals\n\n## §2 Lexical structure\n\n\
         **§2.1 Encoding.** Source is UTF-8.\n**§2.4 Whitespace.** After...\n\

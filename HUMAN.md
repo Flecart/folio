@@ -37,6 +37,14 @@ AGENTS.md; this file is the human's queue.)
 - [ ] **Pseudocode beyond algorithmicx's basics.** `algorithm2e` (5 corpus papers:
       `\KwIn`, `\eIf`, `\tcp`, vertical block lines) and algorithmicx's `\algdef` block
       definers are not supported (SPEC §5.8). Worth a native module next?
+- [ ] **TikZ: pgfplots.** TikZ pictures are now drawn natively (SPEC §5.11, ADR-0015), but
+      pgfplots `axis` environments are left empty (their room kept, W0301), and
+      `pgfplots` stays an unknown package, so `--fallback=auto` does not send such
+      documents to pdflatex. Decide: route documents with an `axis` to the §9.3 fallback
+      (support.rs), or start a native pgfplots subset (axes, ticks, `\addplot
+      coordinates`/functions) on top of the TikZ module.
+- [ ] **Review ADR-0015** (a second vector primitive, `Whatsit::Stroke`, in the layout IR
+      contract of ADR-0006).
 
 - [ ] **Package commands used without `\usepackage` (ADR-0008 item 7).** Module commands
       work whether or not the package was loaded (`\cref` without cleveref). Keep that

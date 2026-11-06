@@ -1,11 +1,27 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 272
 ---
 class article 10pt []
 packages tikz
 Space
 Text "Before"
 Space
+Picture opts=0 statements=1
 Space
-Text "after."
+Text "after,"
+Space
+Text "inline"
+Space
+Picture opts=0 statements=1
+Space
+Text "and"
+Space
+Picture opts=1 statements=1
+Space
+Text "text."
+ParBreak
+Picture opts=2 statements=10
+ParBreak
+Picture opts=1 statements=20
 Space

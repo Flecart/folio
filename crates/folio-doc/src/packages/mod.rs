@@ -54,6 +54,7 @@ mod lists;
 mod misc;
 mod page;
 mod tables;
+pub(crate) mod tikz;
 mod titleblock;
 
 /// The modules' typed state, one field per stateful module (ADR-0008 item 3). The
@@ -70,6 +71,8 @@ pub(crate) struct State {
     pub(crate) beamer: Option<Box<beamer::BeamerState>>,
     /// algorithm/algorithmic(x) state.
     pub(crate) alg: algorithmic::AlgState,
+    /// TikZ styles and loop variables.
+    pub(crate) tikz: tikz::TikzState,
 }
 
 /// A command as a handler sees it.
@@ -180,6 +183,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &graphicx::MODULE,
     &lists::MODULE,
     &tables::MODULE,
+    &tikz::MODULE,
     &misc::MODULE,
 ];
 

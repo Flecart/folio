@@ -108,9 +108,13 @@ raw text and restarts lexing after it. Precisely:
   then its body is the raw text up to the first exact `\end{name}`. A missing terminator is
   an error (`E0005`) and the body runs to the `\begin{document}` (in the preamble) or the
   `\end{document}` (§10). The body of `comment` is discarded later. An *opaque*
-  environment (signature flag `@opaque`: `tikzpicture`) is discarded like `comment`, but
-  `\begin{name}`/`\end{name}` nest inside it: a `tikzpicture` inside a `\node` does not
-  end the outer picture.
+  environment (signature flag `@opaque`) is discarded like `comment`, but
+  `\begin{name}`/`\end{name}` nest inside it. A *foreign* environment (flag `@foreign`:
+  `tikzpicture`, `scope`) is parsed, but its body is code of its own language: no §2.2
+  mode errors and no unknown-command warnings inside it (its module reports what it does
+  not understand), and the commands a signature file declares `@in=env` exist only
+  there (TikZ's `\path`, which shadows url's `\path` in pictures; one-letter accents
+  such as `\c`, `\r`, which are loop variables in pictures and take no argument there).
 - The registry of verbatim environments is part of the signature table (§3.2): package
   modules and signature files add to it.
 
@@ -774,8 +778,8 @@ Details (P3):
   loaded the package (a class or another package often loads it).
 - An unknown package, command or environment never stops page output: an unknown
   environment's body and an unknown command's last mandatory argument are typeset in the
-  surrounding mode (D-007). Constructs recognised but not yet native (TikZ pictures,
-  `\marginpar`, bibliographies) give warning `W0301` and are left out. `figure*`/`table*`
+  surrounding mode (D-007). Constructs recognised but not yet native (pgfplots axes,
+  `picture`, `\marginpar`) give warning `W0301` and are left out. `figure*`/`table*`
   are `figure`/`table` in one-column mode and double-column floats in two (§6.3 item 5);
   `multicols` inside a box is set in one column (`W0301`).
 - placeins' `\FloatBarrier` is `\clearpage` when floats wait on the bottom or deferred list,
@@ -1068,8 +1072,7 @@ Details (P3):
   - `\renewcommand{\arraystretch}{f}` is scoped like a length (the table in which it
     appears), as in LaTeX.
   - `comment` environments are dropped; `\nicefrac{a}{b}` sets `a` raised in the
-    script size, `/` and `b`; `tikz` loads with `\usetikzlibrary` as a no-op and
-    pictures are left out (`W0301`, phase 3).
+    script size, `/` and `b`; `tikz` pictures are a native subset (§5.11).
   - **Pseudocode.** `algorithm` is a float (counter `algorithm`, name `\ALG@name`
     *Algorithm*, `\floatname{algorithm}{..}`; options `plain`/`ruled`/`boxed` and
     `section`..): `ruled` (the default, float.sty's `\fs@ruled`) is a 0.8pt rule, 2pt,
@@ -1297,6 +1300,86 @@ files are never executed.
   quarter-size copy of the slide's title and body at the right, and the notes in
   `\small`. Without the option notes are dropped.
 
+
+**§5.11 TikZ (pictures).** `tikz` is a native module (code in
+`folio-doc/src/packages/tikz/`: `build.rs`, `math.rs`, `typeset.rs`); pgf is never
+executed. A `tikzpicture` (or `\tikz[opts]{..}`, `\tikz[opts] statement;`) is an inline
+box, placed like `\includegraphics`.
+- *Reading.* The builder reads the statements (SPEC §2.5 `@foreign` bodies) in order:
+  `\draw`, `\fill`, `\filldraw`, `\path`, `\node`, `\coordinate`, `\clip` (its box
+  counts; nothing is clipped), `\shade`/`\shadedraw` and `\useasboundingbox`, up to `;`;
+  `{..}` groups and `scope` (with options) nest; `pgfonlayer{background}` and the
+  `on background layer` key paint behind what came before. `\foreach \x[/\y] [count=\i
+  (from n), evaluate=\x as \v using e] in {list} body` reads its body once per item, the
+  variables substituted (lists `a,b,...,e` of numbers or letters; at most 10 000
+  iterations per picture). `\pgfmathsetmacro`, `\pgfmathtruncatemacro` define variables.
+  `\tikzset{..}`, `name/.style`, `.append style`, `.default`, `.style args`, `.code args`
+  of the `<#1>#2` idiom (below) and `\tikzstyle{name}=[..]` define styles (in a picture
+  or scope: local to it); `every picture`, `every node`, `every path`, `every label`,
+  `every pin`, `every pin edge` and `nodes={..}` apply where pgf applies them. Other
+  commands are built for their effect (`\definecolor`, `\colorlet`, `\setlength`); what
+  they would typeset is not drawn (W0301).
+- *Coordinates.* `(x,y)` (numbers in the `x`/`y` units, 1cm by default, or dimensions),
+  `(a:r)` and `(a:rx and ry)`, `(name)`, `(name.anchor)` (`north`.., `north east`..,
+  `center`, `base`, `mid`, `text`, angles), `+(..)`/`++(..)`, `(a |- b)`/`(a -| b)`, calc
+  `($ f*(a) + (b)!t!(c) - (d)!2cm!(e) $)`, and `([opts]c)`. Values are pgfmath
+  expressions: `+ - * / ^`, comparisons, `?:`, units, length registers, `\dimexpr`, and
+  the functions `sin cos tan asin acos atan atan2 sqrt abs exp ln log10 pow mod min max
+  int round floor ceil deg rad veclen sign frac`, `pi`, `e`.
+- *Path operations.* `--`, `|-`, `-|`, `.. controls a [and b] ..`, `rectangle`,
+  `circle`/`ellipse` (with `(r)`, `(rx and ry)` or `radius` keys), `arc` (`(a:b:r)` or
+  `start angle`/`end angle`/`delta angle`/`radius`), `grid` (`step`), `to[..]` and
+  `edge[..]` (straight, `bend left/right[=deg]`, `out`/`in`, `looseness`, `loop`
+  `above`/`below`/`left`/`right`: Béziers with controls at 0.3915 × looseness × the
+  distance, as pgf), `cycle`, `node`, `coordinate`, `plot coordinates {..}` and
+  `plot (x,y)` (`domain`, `samples`, `variable`; joined by straight lines). A line to or
+  from a bare node name starts and ends at the node's border (outer sep included),
+  towards the other end or the controls. Nodes written between an operation and its
+  target sit at `pos` (0.5 by default: `midway`; `near start`, `at end`, ...) of that
+  segment, nodes after a coordinate at it (or at `pos` of the previous segment).
+- *Keys.* Colours (xcolor names and expressions, `color=`, `draw=`, `fill=`, `text=`,
+  `none`), `line width`, `ultra thin`..`ultra thick`, `help lines`, `solid`,
+  `dashed`/`dotted` (and `densely`/`loosely`), `dash dot`, `dash pattern`, `line cap`,
+  `line join`, `rounded corners[=r]` (4pt) and `sharp corners`, arrow tips (`->`, `<-`,
+  `<->`, `-|`, `|-|`, `-latex`, `-stealth`, `-to`, `*`, `o`, `>=tip`, arrows.meta
+  `-{Stealth[length=..,width=..]}`, `Latex`, `To`, `Bar`, `Circle`), `shorten <`/`>`,
+  `scale`, `xscale`, `yscale`, `xshift`, `yshift`, `shift={(c)}`, `rotate`, `x=`, `y=`,
+  `opacity`, `fill opacity`, `draw opacity`, `text opacity`, `baseline[=dim or (c)]`,
+  `overlay`; for nodes `anchor`, `above`/`below`/`left`/`right` and their combinations
+  (`=dist`; positioning's `=of n`, `=d of n`, `=d1 and d2 of n`, `=of n.anchor`: border to
+  border at `node distance`, 1cm, numbers in the x/y units; the old `right of=n`: centre
+  to centre), `inner sep`, `inner xsep`/`ysep` (.3333em), `outer sep` (half the line
+  width), `minimum width`/`height`/`size`, `text width` (a ragged-right paragraph),
+  `align` (lines split at `\\`, each aligned; with `text width`, the paragraph's
+  alignment), `font`, shapes `rectangle`, `circle` (the radius is half the diagonal of
+  the text box with inner sep), `ellipse`, `diamond` (`aspect`), `coordinate`,
+  `rectangle split` (parts at `\nodepart{..}`, stacked, `rectangle split part fill`),
+  `label=[opts]pos:text`, `pin=` (at 3ex, with an edge in `every pin edge`, pgf's
+  `help lines` by default), `fit=(a)(b)..`, `name`. Node text is typeset by the normal
+  typesetter (an hbox; leading and trailing spaces dropped) in the node's font and text
+  colour. Keys folio does not know are ignored with one warning each (W0301); the
+  picture is still drawn.
+- *Painting.* A path is filled (`Fill`, nonzero rule) and then stroked (`Stroke`) in
+  order; its nodes and its edges come after it, in order. Arrow tips are drawn at the
+  open ends (the line shortened under a filled tip): arrows.meta tips with their
+  defaults (length 3pt + 4.5 line widths, width 0.75 of it), classic tips scaled with
+  the arrow size 0.28pt + 0.3 line widths.
+- *Size.* The box is pgf's bounding box: every path point and Bézier control point, half
+  the line width around a stroked path, node shapes (without their outer sep), arrows.meta
+  tips (classic tips do not count); `\useasboundingbox` fixes it. Its left edge is the
+  box's left; the baseline is the box's bottom, or the `baseline` value (`(c)` evaluated
+  after the picture, so `current bounding box` is known). `overlay` pictures take no
+  room and are not drawn (W0301).
+- *beamer.* `\only`, `\uncover`, `\visible`, `\invisible`, `\onslide` (with and without
+  braces), `\alt`, `\temporal` and `\pause` around statements, `\draw<2->`/`\node<2>`
+  (`\only`), and the keys `onslide=<s>{keys}` (any style used with a `<..>` value),
+  `alt=<s>{a}{b}`, `visible on=<s>`, `invisible on=<s>` follow §5.10.2: material chosen
+  away is not read, covered material keeps its room and is not painted; specifications in
+  material not read on a slide still count slides.
+- *Not supported.* pgfplots (`axis` environments keep the room of their `width` and
+  `height`, 240pt × 207pt by default, and are left empty), matrices, trees, `pic`,
+  decorations (drawn as plain paths), patterns and shadings (D-044), clipping, `let`,
+  intersections, `remember picture` and `current page`. Each gives one warning (W0301).
 ---
 
 ## §6 Layout
@@ -1329,7 +1412,11 @@ results are deterministic across platforms. Normative details:
   scaled points relative to the current point (x to the right, y upwards), filled in
   their own colour with the nonzero (`f`) or even-odd (`f*`) rule, between `q` and `Q`
   so the colour stack (§6.6) is unaffected. Layout treats it as a zero-size whatsit;
-  the document layer reserves the room (tcolorbox; later TikZ).
+  the document layer reserves the room (tcolorbox, TikZ).
+- **Stroked paths** are the whatsit `Stroke(StrokePath{color, width, cap, join, dash,
+  dash_phase, segments})` (ADR-0015): the same segments, stroked in their own colour
+  between `q` and `Q` with PDF's `w`, `J` (butt, round, square), `j` (miter, round,
+  bevel) and `d` (on/off lengths); the defaults (butt, miter, solid) are not written.
 - Text becomes glyphs through the font's lig/kern program with left and right boundary
   characters (TeX's `reconstitute`, §905–§911), one run per font. After a ligature or
   character whose last input character is the font's `\hyphenchar`, an empty
@@ -1988,7 +2075,7 @@ target list.
 | 1 | article/report/book classes, amsmath, amssymb, amsthm, graphicx, hyperref (links, bookmarks, metadata), geometry, xcolor (named and model colours), inputenc/fontenc (T1, OT1), lmodern, babel (english, german, french, italian, spanish) |
 | 1 | enumitem (common keys), booktabs, array, tabularx, multirow, longtable, caption/subcaption, float, url, footmisc (basic), fancyhdr, titlesec (basic), parskip, setspace, natbib, cleveref, siunitx (`\SI`, `\si`, `\num`, `S` columns) |
 | 2 | microtype, listings, xparse-full, beamer, biblatex (bbl reading), multicol, wrapfig, mathtools, physics, tcolorbox (basic), fontspec + OpenType |
-| 3 | tikz (a native subset: paths, nodes, `\draw`/`\fill`/`\node`, basic libraries), pgfplots (likely fallback) |
+| 3 | tikz (a native subset, §5.11: paths, nodes, styles, `\foreach`, positioning/calc/fit/arrows.meta/backgrounds/shapes.multipart), pgfplots (likely fallback) |
 
 **§9.2 Conformance measurement.** The corpus is `tests/corpus`. For each document:
 - `compiles`: no errors;

@@ -1170,6 +1170,14 @@ fn hide_covered(list: &mut NodeList, e: &Engine<'_>, st: &mut CoverState) {
                     Some(Cover::Transparent(p)) => f.color = mix_white(f.color, i32::from(p)),
                     None => {}
                 },
+                Whatsit::Stroke(f) => match cur {
+                    Some(Cover::Invisible) => {
+                        list.remove(i);
+                        continue;
+                    }
+                    Some(Cover::Transparent(p)) => f.color = mix_white(f.color, i32::from(p)),
+                    None => {}
+                },
                 Whatsit::Color(ColorOp::Push(c) | ColorOp::Set(c)) => {
                     if let Some(Cover::Transparent(p)) = cur {
                         *c = mix_white(*c, i32::from(p));

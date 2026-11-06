@@ -222,6 +222,21 @@ impl Builder<'_> {
         }
     }
 
+    /// A specification inside a TikZ picture (`\draw<2->`, `\only<3>{..}`): `None`
+    /// outside beamer, else whether the material is on this slide (SPEC §5.10.2).
+    pub(crate) fn beamer_tikz_spec(&mut self, spec: &str) -> Option<bool> {
+        self.pkg.beamer.as_ref()?;
+        let s = Spec::parse(spec)?;
+        Some(self.eval_spec(&s).on)
+    }
+
+    /// `\pause` inside a TikZ picture: `None` outside a frame, else whether what
+    /// follows is on this slide.
+    pub(crate) fn beamer_tikz_pause(&mut self) -> Option<bool> {
+        let cx = self.pkg.beamer.as_mut()?.frame_cx.as_mut()?;
+        Some(cx.ov.pause(None))
+    }
+
     fn eval_arg(&mut self, a: Option<&Arg>) -> Eval {
         match self.spec_of(a) {
             Some(s) => self.eval_spec(&s),
@@ -974,7 +989,7 @@ impl Builder<'_> {
             return false;
         }
         let article = self.bm().article;
-        if matches!(name, "tikzpicture" | "pgfpicture" | "overlayarea") {
+        if matches!(name, "pgfpicture" | "overlayarea") {
             // a picture folio does not draw: its overlay specifications still count
             // slides (SPEC §5.10.2)
             self.beamer_scan_raw(e);

@@ -1,9 +1,13 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 272
 ---
 class article 10pt []
 packages pgfplots
 Space
+Picture opts=0 statements=1
 ParBreak
+Picture opts=0 statements=1
 Space
+Picture opts=0 statements=1
 Space
