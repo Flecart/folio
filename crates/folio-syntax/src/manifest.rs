@@ -276,9 +276,9 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("xcolor", sig!("xcolor"), &[]),
     native("color", sig!("xcolor"), &[]),
     native("colortbl", sig!("xcolor"), &["xcolor"]),
-    native("tcolorbox", sig!("tcolorbox"), &["xcolor"]),
-    native("adjustbox", sig!("adjustbox"), &[]),
-    native("tikz", sig!("tikz"), &["xcolor"]),
+    native("tcolorbox", sig!("tcolorbox"), &["xcolor", "graphicx"]),
+    native("adjustbox", sig!("adjustbox"), &["graphicx"]),
+    native("tikz", sig!("tikz"), &["xcolor", "graphicx"]),
     // ---- links
     native("hyperref", sig!("hyperref"), &["url"]),
     native("url", sig!("url"), &[]),
@@ -300,7 +300,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("mathpartir", sig!("mathpartir"), &["amsmath"]),
     module("braket"),
     module("stfloats"),
-    native("todonotes", sig!("todonotes"), &[]),
+    native("todonotes", sig!("todonotes"), &["xcolor", "tikz"]),
     native("caption", sig!("caption"), &[]),
     // capt-of: only `\captionof`, which the caption module implements
     native("capt-of", sig!("caption"), &[]),

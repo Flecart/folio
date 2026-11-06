@@ -244,6 +244,147 @@ fn s5_8_amsthm_theorem_preskip_is_topsep() {
     assert!(near(ys[1] - ys[0], 8.0 + 12.0), "{ys:?}");
 }
 
+/// SPEC §5.8: a blank line right after `\begin{thm}` or `\begin{proof}` does not end
+/// the run-in head's line: head and body share one line, as in pdflatex.
+#[test]
+fn s5_8_theorem_blank_line_after_head_runs_in() {
+    let Some(p) = pages(
+        "\\documentclass{article}\\usepackage{amsthm}\\newtheorem{thm}{Theorem}\
+         \\begin{document}\\begin{thm}\n\nClaim.\\end{thm}\
+         \\begin{proof}\n\nEasy.\\end{proof}\\end{document}",
+    ) else {
+        return;
+    };
+    let ys = baselines(text_block(&p[0]));
+    assert_eq!(ys.len(), 2, "one line each: {ys:?}");
+}
+
+/// SPEC §4.5: `\vspace` at the end of a paragraph (horizontal mode) still adds to the
+/// `\addvspace` of the heading after it (`\vadjust{\vskip #1\vskip\z@skip}`): the
+/// gap is 5pt smaller than without it (pdflatex: 20.9pt against 25.9pt).
+#[test]
+fn s4_5_vspace_in_paragraph_adds_to_heading_skip() {
+    let gap = |v: &str| {
+        let p = pages(&format!(
+            "\\documentclass{{article}}\\begin{{document}}\\paragraph{{A.}} Text.\n{v}\n\\paragraph{{B.}} More.\\end{{document}}"
+        ))?;
+        let ys = baselines(text_block(&p[0]));
+        Some(ys[1] - ys[0])
+    };
+    let (Some(plain), Some(neg)) = (gap(""), gap("\\vspace{-5pt}")) else {
+        return;
+    };
+    assert!(near(plain - neg, 5.0), "{plain:?} {neg:?}");
+}
+
+/// SPEC §5.3, D-100: `\renewcommand\baselinestretch` inside a group ends with the group;
+/// the paragraphs after it keep the 12pt leading of 10pt type.
+#[test]
+fn s5_3_baselinestretch_in_a_group_is_local() {
+    let Some(p) = pages(
+        "\\documentclass{article}\\begin{document}\\noindent{\\renewcommand\\baselinestretch{.9}\
+         \\textsc{Abstract:}} text.\n\nOne two three four five six seven eight nine ten eleven \
+         twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty more words \
+         to fill a second line of the paragraph.\\end{document}",
+    ) else {
+        return;
+    };
+    let ys = baselines(text_block(&p[0]));
+    assert!(near(ys[2] - ys[1], 12.0), "{ys:?}");
+}
+
+/// SPEC §7.1: natbib's `\bibsep` set by the document separates the bibliography items
+/// (0pt: one line pitch, 12pt, from item to item).
+#[test]
+fn s7_1_bibsep_from_the_preamble() {
+    let Some(p) = pages(
+        "\\documentclass{article}\\usepackage{natbib}\\setlength{\\bibsep}{0pt}\
+         \\begin{document}\\begin{thebibliography}{9}\\bibitem{a} A.\\bibitem{b} B.\
+         \\end{thebibliography}\\end{document}",
+    ) else {
+        return;
+    };
+    let ys = baselines(text_block(&p[0]));
+    let n = ys.len();
+    assert!(near(ys[n - 1] - ys[n - 2], 12.0), "{ys:?}");
+}
+
+/// SPEC §5.8 (list skips): a preamble `\itemsep` does not reach first-level lists (the
+/// class's `\normalsize` resets `\@listi` to `\@listI`: 12 + 4 + 4 = 20pt from item to
+/// item), unless a style redefined `\normalsize` without that (12 + 20 + 4 = 36pt).
+#[test]
+fn s5_8_first_level_list_skips_from_list_i() {
+    let pitch = |pre: &str| {
+        let p = pages(&format!(
+            "\\documentclass{{article}}\\makeatletter{pre}\\setlength{{\\itemsep}}{{20pt}}\
+             \\makeatother\\begin{{document}}\\begin{{itemize}}\\item A\\item B\\end{{itemize}}\
+             \\end{{document}}"
+        ))?;
+        let ys = baselines(text_block(&p[0]));
+        Some(ys[1] - ys[0])
+    };
+    let (Some(class), Some(kept)) = (
+        pitch(""),
+        pitch("\\renewcommand\\normalsize{\\@setfontsize\\normalsize\\@xpt\\@xiipt}"),
+    ) else {
+        return;
+    };
+    assert!(near(class, 20.0), "{class:?}");
+    assert!(near(kept, 36.0), "{kept:?}");
+}
+
+/// SPEC §4.1: keyval's `\setkeys` prints nothing; `\hoffset` moves the text block.
+#[test]
+fn s4_1_setkeys_is_silent_and_hoffset_moves_the_block() {
+    let Some(p) = pages(
+        "\\documentclass{article}\\begin{document}A\\setkeys{Gin}{width=1pt}B\\end{document}",
+    ) else {
+        return;
+    };
+    let mut s = String::new();
+    glyphs(&text_block(&p[0]).list, &mut s);
+    assert_eq!(s, "AB");
+    let Some(q) = pages(
+        "\\documentclass{article}\\setlength{\\hoffset}{-1in}\\begin{document}A\\end{document}",
+    ) else {
+        return;
+    };
+    let shift = |pb: &folio_layout::PageBox| {
+        pb.content
+            .list
+            .iter()
+            .find_map(|n| match n {
+                L::VList(b) => Some(b.shift),
+                _ => None,
+            })
+            .unwrap_or_default()
+            + pb.x
+    };
+    assert!(
+        near(shift(&p[0]) - shift(&q[0]), 72.27),
+        "{:?}",
+        shift(&q[0])
+    );
+}
+
+/// SPEC §4.1: `\let\oldthebibliography=\thebibliography` and a renewed
+/// `thebibliography` around `\begin{oldthebibliography}` keep the bibliography (its
+/// citations resolve).
+#[test]
+fn s4_1_let_environment_alias_keeps_the_bibliography() {
+    let (doc, _, _) = build(
+        "\\documentclass{article}\\let\\oldthebibliography=\\thebibliography\
+         \\let\\endoldthebibliography=\\endthebibliography\
+         \\renewenvironment{thebibliography}[1]{\\begin{oldthebibliography}{#1}\\small}\
+         {\\end{oldthebibliography}}\\begin{document}\\cite{k}\
+         \\begin{thebibliography}{9}\\bibitem{k} K.\\end{thebibliography}\\end{document}",
+    );
+    assert!(
+        format!("{:?}", doc.body).contains("Bibliography("),
+        "no bibliography"
+    );
+}
+
 /// SPEC §5.8 (fancyhdr): loading the package sets its default fields, so
 /// `\pagestyle{fancy}` with only `\fancyhead{}` still prints the page number.
 #[test]

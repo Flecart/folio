@@ -118,7 +118,7 @@
 \fill \hfill \vfill \hline \vline \eject \nullfont \hidewidth \hss \vss \hfil \vfil \hfilneg \vfilneg \dotfill \hrulefill \hrule \vrule
 
 # common lengths and registers
-\textwidth \textheight \linewidth \columnwidth \paperwidth \paperheight \hsize \vsize
+\textwidth \textheight \linewidth \columnwidth \paperwidth \paperheight \hsize \vsize \hoffset \voffset
 \parindent \parskip \baselineskip \baselinestretch \topmargin \oddsidemargin \evensidemargin
 \marginparwidth \marginparsep \marginparpush \headheight \headsep \footskip \columnsep \columnseprule
 \tabcolsep \arraycolsep \arrayrulewidth \doublerulesep \arraystretch \fboxsep \fboxrule

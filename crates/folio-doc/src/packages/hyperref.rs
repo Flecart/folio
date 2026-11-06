@@ -61,8 +61,12 @@ fn doi(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
 fn href(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let args = &call.cmd.args;
     let a = |i: usize| args.get(i);
-    let u = b.arg_text(a(1)).unwrap_or_default();
-    let body = b.conv_arg(a(2));
+    // `\href[opts]{url}{text}`; two arguments when a package's fallback
+    // `\def\href#1#2{{#2}}` in a branch not taken (acl.sty without hyperref) gave the
+    // parser its signature
+    let (ui, bi) = if args.len() == 2 { (0, 1) } else { (1, 2) };
+    let u = b.arg_text(a(ui)).unwrap_or_default();
+    let body = b.conv_arg(a(bi));
     out.push(Node::Link { target: u, body });
     true
 }

@@ -263,6 +263,30 @@ Before.\begin{{figure}}[p]\rule{{1cm}}{{1cm}}\caption{{F}}\end{{figure}}
     assert_eq!(pages("\\FloatBarrier "), 3, "text, float page, the rest");
 }
 
+// SPEC §5.8, floats.md §F.7: `\FloatBarrier` ends the column rather than clearing the
+// page: a waiting `figure*` goes to the top of the next page with the text after the
+// barrier (2 pages, as pdflatex); afterwards `\suppressfloats[t]` keeps a `[t]` float off
+// the barrier's page.
+#[test]
+fn s5_8_float_barrier_newpage_then_suppress_top() {
+    let pages = |cls: &str, body: &str| {
+        let (doc, ast, _) = build(&format!(
+            r"\documentclass[{cls}]{{article}}\usepackage{{placeins}}\begin{{document}}
+{body}
+\end{{document}}"
+        ));
+        let k = kpse();
+        let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());
+        r.laid.pages.len()
+    };
+    let wide = r"Before.\begin{figure*}\rule{1cm}{1cm}\caption{F}\end{figure*}
+\FloatBarrier After. Last.";
+    assert_eq!(pages("twocolumn", wide), 2, "figure* on top of page 2");
+    let top = r"Before.\FloatBarrier After.\begin{figure}[t]\rule{1cm}{1cm}\caption{F}\end{figure}
+Last.";
+    assert_eq!(pages("", top), 2, "the [t] figure waits for page 2");
+}
+
 // SPEC §8: `\cref{a,b}` links each number to its own label ("sections 1 and 2": the
 // name with the first number, then the second), as cleveref with hyperref does.
 #[test]

@@ -25,6 +25,8 @@ const LENGTH_REGISTERS: &[&str] = &[
     "vsize",
     "oddsidemargin",
     "evensidemargin",
+    "hoffset",
+    "voffset",
     "topmargin",
     "headheight",
     "headsep",

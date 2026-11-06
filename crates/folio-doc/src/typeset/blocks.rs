@@ -274,8 +274,11 @@ impl Engine<'_> {
                 let g = self.glue_of(&len.0);
                 if self.cur_par().is_some() {
                     // \vspace in a paragraph: after the current line (\vadjust); we end
-                    // the paragraph's line at the next break instead
+                    // the paragraph's line at the next break instead. `\vadjust{\vskip #1
+                    // \vskip\z@skip}`: the zero skip keeps a following \addvspace (a
+                    // heading's, a list's) from absorbing it
                     self.pending_vspace.push(g);
+                    self.pending_vspace.push(Glue::ZERO);
                 } else if *star {
                     self.vspace_star(g);
                 } else {
@@ -1194,7 +1197,7 @@ impl Engine<'_> {
             return;
         }
         let total_depth = depth.1;
-        let lp = self.list_params_at(total_depth);
+        let lp = self.list_params_of_list(total_depth);
         let em = {
             self.push_state();
             self.font_decl(FontDecl::Size(Size::Normal));
@@ -1500,7 +1503,15 @@ impl Engine<'_> {
                 self.font_decl(FontDecl::Shape(Shape::Italic));
             }
         }
-        self.nodes(&t.body);
+        // a blank line right after `\begin{thm}` is a `\par` in vertical mode, before
+        // the run-in head's paragraph starts (`\@inlabel`): the body still runs in
+        // after the head (SPEC §5.8)
+        let lead = t
+            .body
+            .iter()
+            .take_while(|n| matches!(n, Node::Space | Node::ParBreak))
+            .count();
+        self.nodes(&t.body[lead..]);
         if t.style == "proof" {
             // \qed: \hfill \openbox
             self.ensure_par();
@@ -2794,7 +2805,7 @@ fn fill_leaders(
 
 impl Engine<'_> {
     /// A preamble setting of `name` (`\setlength` or register syntax), last one wins.
-    fn preamble_length(&mut self, name: &str) -> Option<Glue> {
+    pub(crate) fn preamble_length(&mut self, name: &str) -> Option<Glue> {
         let v = self
             .doc
             .settings
@@ -2826,6 +2837,92 @@ impl Engine<'_> {
 
     /// The list parameters of `depth`: the class's, with a class or package's preamble
     /// `\topsep`, `\itemsep`, `\parsep`, `\partopsep` at the first level (§5.8).
+    /// The parameters a `\list` at `depth` sets through `\@list<depth>`: at the first
+    /// level these are the class's `\@listI` (its module's list skips, or a document's
+    /// `\def\@listI`), not the `\topsep`/`\itemsep`/`\parsep` assigned in the preamble
+    /// (a style's `\itemsep 2pt`), which the class's `\normalsize` (`\let\@listi\@listI`)
+    /// resets; unless `\normalsize` was redefined without that (neurips, iclr), when
+    /// they and the style's `\def\@listi` stay (SPEC §5.8). Trivlists (theorems,
+    /// `center`) use [`Self::list_params_at`]: the current, global values.
+    pub(crate) fn list_params_of_list(&mut self, depth: u8) -> class::ListParams {
+        // the standard classes and the native class modules end `\normalsize` with
+        // `\let\@listi\@listI`; other classes (beamer, the book families) keep the
+        // preamble's skips as before
+        let keeps = self.doc.settings.normalsize_keeps_listi || !self.standard_lists();
+        self.list_skips(depth, keeps)
+    }
+
+    /// The class is a standard one or has a native module: its `\normalsize` resets
+    /// `\@listi` to its `\@listI` (SPEC §5.8).
+    pub(crate) fn standard_lists(&self) -> bool {
+        matches!(
+            self.doc.class.name.as_str(),
+            "article" | "report" | "book" | "extarticle" | "extreport" | "extbook"
+        ) || self.doc.settings.class_style.module.is_some()
+    }
+
+    /// [`Self::list_params_of_list`]; `keeps`: the preamble's first-level skips stay.
+    /// natbib computes `\bibsep` from `\@listi` when it is loaded, which the styles
+    /// that keep them load before assigning them: its default is the class's `\@listI`.
+    pub(crate) fn list_skips(&mut self, depth: u8, keeps: bool) -> class::ListParams {
+        if depth != 1 || keeps {
+            let mut lp = self.list_params_at(depth);
+            if depth == 1 {
+                self.apply_list_def(&mut lp, "@listi");
+            }
+            return lp;
+        }
+        let saved = self.doc.settings.parskip;
+        let mut lp = class::list_params(self.doc.class.size, 1);
+        self.apply_list_def(&mut lp, "@listI");
+        if saved {
+            let ps = self.parskip_pkg();
+            if ps.width > Scaled::ZERO {
+                lp.top_sep = Glue::ZERO;
+                lp.item_sep = Glue::ZERO;
+                lp.par_top_sep = Glue::ZERO;
+                lp.par_sep = ps;
+            }
+        }
+        if let Some(g) = self.preamble_length("partopsep") {
+            // \partopsep is not set by \@listI
+            lp.par_top_sep = g;
+        }
+        lp
+    }
+
+    /// The `\topsep`/`\parsep`/`\itemsep`/`\partopsep` of a `\def\<list>{..}` (or a
+    /// class module's `\@listI`) over `lp`.
+    fn apply_list_def(&mut self, lp: &mut class::ListParams, list: &str) {
+        for n in ["topsep", "parsep", "itemsep", "partopsep"] {
+            let key = format!("{list}:{n}");
+            let Some(v) = self
+                .doc
+                .settings
+                .lengths
+                .iter()
+                .rev()
+                .find(|(k, _, _)| *k == key)
+                .map(|(_, v, _)| v.0.clone())
+            else {
+                continue;
+            };
+            let g = match v.strip_prefix('\\') {
+                Some("topsep") => lp.top_sep,
+                Some("parsep") => lp.par_sep,
+                Some("itemsep") => lp.item_sep,
+                Some(_) => lp.par_top_sep,
+                None => self.glue_of(&v),
+            };
+            match n {
+                "topsep" => lp.top_sep = g,
+                "parsep" => lp.par_sep = g,
+                "itemsep" => lp.item_sep = g,
+                _ => lp.par_top_sep = g,
+            }
+        }
+    }
+
     pub(crate) fn list_params_at(&mut self, depth: u8) -> class::ListParams {
         let roman = ["", "i", "ii", "iii", "iv", "v", "vi"];
         let key = |n: &str| format!("@list{}:{n}", roman.get(usize::from(depth)).unwrap_or(&""));

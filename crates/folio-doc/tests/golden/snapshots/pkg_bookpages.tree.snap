@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class book 10pt []
-packages bookmark,hyperref,makeidx,marginnote,nextpage,tcolorbox,url,xcolor
+packages bookmark,graphicx,hyperref,makeidx,marginnote,nextpage,tcolorbox,url,xcolor
 Space
 Group:
   Env Center:

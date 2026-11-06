@@ -863,6 +863,44 @@ impl Loop<'_> {
         }
     }
 
+    /// Floats wait for a later column: on the bottom list of this one, or deferred
+    /// (single- and double-column).
+    fn floats_waiting(&self) -> bool {
+        !self.placer.s.botlist.is_empty() || !self.placer.s.deferlist.is_empty()
+    }
+
+    /// `\newpage` (`\vfil\penalty-\@M`): ends the column; nothing on an empty one.
+    /// `null`: `\null\newpage`, which ends an empty column too.
+    fn newpage(&mut self, null: bool) {
+        if null {
+            self.contribute(LNode::empty_hbox(Scaled::ZERO));
+        }
+        self.contribute(LNode::glue(Glue::fil()));
+        self.contribute(LNode::Penalty(-10_000));
+    }
+
+    /// placeins' `\FloatBarrier` (floats.md §F.7): when floats wait, the column ends
+    /// (`\newpage`), so they get the top of the next one (`\@startcolumn`, and a page's
+    /// double-column floats `\@startdblcolumn`); if some still wait, a first column is
+    /// `\clearpage`d and a second ends too (`\null\newpage`) before the same test. Then
+    /// `\suppressfloats[t]`: later floats do not go above the barrier.
+    fn float_barrier(&mut self) {
+        if self.floats_waiting() {
+            self.newpage(false);
+            if self.floats_waiting() {
+                if self.twocol && self.left.is_some() {
+                    self.newpage(true);
+                    if self.floats_waiting() {
+                        self.clear(0);
+                    }
+                } else {
+                    self.clear(0);
+                }
+            }
+        }
+        self.placer.s.topnum = 0;
+    }
+
     /// §F.7: `\clearpage` (`\@doclearpage`, with its two-column cases).
     fn clear(&mut self, double: u8) {
         self.contribute(LNode::glue(Glue::fil()));
@@ -1107,11 +1145,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 }
                 VItem::Float(f) => lp.float(f),
                 VItem::Clear(d) => lp.clear(d),
-                VItem::FloatBarrier => {
-                    if !lp.placer.s.botlist.is_empty() || !lp.placer.s.deferlist.is_empty() {
-                        lp.clear(0);
-                    }
-                }
+                VItem::FloatBarrier => lp.float_barrier(),
                 VItem::Columns(n, top) => lp.columns(n, top),
                 VItem::MultiCol(m) => lp.multicol(*m),
                 VItem::Tcb(mut t) => loop {

@@ -1070,13 +1070,21 @@ impl<'a> Engine<'a> {
             }
             "leftmargin" | "leftmargini" => self.em_cached().xn_over_d(25, 10),
             "parindent" => class::par_indent(self.doc.class.size, false),
-            "topmargin" => g.top - Scaled::parse("1in").unwrap_or_default(),
-            "oddsidemargin" => g.odd_left - Scaled::parse("1in").unwrap_or_default(),
-            "evensidemargin" => g.even_left - Scaled::parse("1in").unwrap_or_default(),
+            "topmargin" => {
+                g.top - Scaled::parse("1in").unwrap_or_default() - self.offset("voffset")
+            }
+            "oddsidemargin" => {
+                g.odd_left - Scaled::parse("1in").unwrap_or_default() - self.offset("hoffset")
+            }
+            "evensidemargin" => {
+                g.even_left - Scaled::parse("1in").unwrap_or_default() - self.offset("hoffset")
+            }
             "marginparwidth" => self.class_marginpar().0,
             "marginparsep" => self.class_marginpar().1,
             "footnotesep" => class::footnote_sep(self.doc.class.size),
             "jot" => Scaled::pt(3),
+            // size1x.clo's \topskip: the base size
+            "topskip" => Scaled::pt(i32::from(self.doc.class.size)),
             "maxdimen" => Scaled::MAX_DIMEN,
             "@pnumwidth" => class::pt("1.55").xn_over_d(self.em_cached().0, 65536),
             _ => return None,
@@ -1118,6 +1126,14 @@ impl<'a> Engine<'a> {
         self.st_mut().lengths.remove("rightskip");
     }
 
+    /// `\hoffset`/`\voffset` (0pt unless set).
+    fn offset(&self, name: &str) -> Scaled {
+        self.stack[0]
+            .lengths
+            .get(name)
+            .map_or(Scaled::ZERO, |g| g.width)
+    }
+
     pub(crate) fn set_length(&mut self, name: &str, value: &str, add: bool) {
         if name == "@sloppy" {
             if value.trim() == "1" {
@@ -1146,16 +1162,35 @@ impl<'a> Engine<'a> {
                 let cur = self.register(&name).map_or(Scaled::ZERO, |x| x.width);
                 let v = if add { cur + g.width } else { g.width };
                 let inch = Scaled::parse("1in").unwrap_or_default();
+                let (h, voff) = (self.offset("hoffset"), self.offset("voffset"));
                 match name.as_str() {
                     "textwidth" => self.geom.text_width = v,
                     "textheight" => self.geom.text_height = v,
-                    "oddsidemargin" => self.geom.odd_left = inch + v,
-                    "evensidemargin" => self.geom.even_left = inch + v,
-                    "topmargin" => self.geom.top = inch + v,
+                    "oddsidemargin" => self.geom.odd_left = inch + h + v,
+                    "evensidemargin" => self.geom.even_left = inch + h + v,
+                    "topmargin" => self.geom.top = inch + voff + v,
                     "headheight" => self.geom.head_height = v,
                     "headsep" => self.geom.head_sep = v,
                     _ => self.geom.foot_skip = v,
                 }
+                if self.ctx.is_empty() {
+                    self.base_geom = self.geom.clone();
+                }
+                return;
+            }
+            "hoffset" | "voffset" => {
+                // TeX's offsets of the page origin (SPEC §6.1): the margins move by the
+                // change
+                let cur = self.offset(&name);
+                let v = if add { cur + g.width } else { g.width };
+                let d = v - cur;
+                if name == "hoffset" {
+                    self.geom.odd_left += d;
+                    self.geom.even_left += d;
+                } else {
+                    self.geom.top += d;
+                }
+                self.stack[0].lengths.insert(name, Glue::fixed(v));
                 if self.ctx.is_empty() {
                     self.base_geom = self.geom.clone();
                 }

@@ -294,7 +294,12 @@ the built-in conditionals — cannot be redefined: a `\def`, `\let`, `\newcomman
 of one keeps the built-in signature (it may still be executed by the expander), so no
 package or preamble can change how the document is parsed (§10).
 `\let\a\b` with `\b` a built-in makes `\a` an alias that expands to `\b`; with `\b`
-undefined, `\a` is undefined too. `\newif` requires a name starting with `if`; it defines
+undefined, `\a` is undefined too. `\let\oldX=\X` of a built-in environment `X`
+(`thebibliography`, the lists, `figure`, ...) makes `\begin{oldX}..\end{oldX}` that
+environment, so a style that renews `X` around `\begin{oldX}` (jheppub's bibliography)
+keeps it. A package's fallback definition of a built-in in a branch the expander does not
+take (acl.sty's `\def\href#1#2{{#2}}` when hyperref is not loaded) still gives the parser
+its signature; hyperref's `\href` reads its URL and text from either form. `\newif` requires a name starting with `if`; it defines
 `\if<name>`, `\<name>true` and `\<name>false` document-wide. `\DeclareMathOperator{\op}{t}`
 expands to `\operatorname{t}` (`\operatorname*` for the starred form).
 
@@ -494,11 +499,18 @@ syntax is recognised by the expander for LaTeX's dimen and skip parameters (`\pa
 `<glue>` is read from the following text as TeX does (`9.0 true in`, `4pt plus 1pt minus
 2pt`, `0.5\textwidth`, `\leftmarginii`), unless the register follows a number or a sign
 (`0.5\outdent+0.46\linewidth`: a term of an expression, not an assignment).
+`\hoffset` and `\voffset` (TeX's page-origin offsets, 0pt by default) move the text block
+and its margins: the left edge is 1in + `\hoffset` + `\oddsidemargin`, the top 1in +
+`\voffset` + `\topmargin` (jheppub's `\hoffset -1in`). `\topskip` reads as the class
+size when nothing set it.
 `\vskip <glue>`/`\hskip <glue>` are `\vspace`/
 `\hspace`, except that `\vskip` is preceded by `\par` (in horizontal mode it ends the
 paragraph, TeX §1094) and is a plain skip: LaTeX's `\vspace` adds `\vskip\z@skip` after
 its skip so that a following `\addvspace` adds to it, `\vskip` does not, so
-`\addvspace` (the larger of the two) replaces it. `\hrule [height h] [width w]` is a
+`\addvspace` (the larger of the two) replaces it. In a paragraph `\vspace` is
+`\vadjust{\vskip #1\vskip\z@skip}`: the skip goes after the line it is on and still adds
+to the `\addvspace` of a heading or list that follows (`Text.\vspace{-5pt}` then
+`\paragraph{..}`). `\hrule [height h] [width w]` is a
 rule of the line width (0.4pt high by default) in its own paragraph. The integer
 paragraph parameters `\tolerance`, `\pretolerance`, `\looseness`, `\hyphenpenalty`,
 `\exhyphenpenalty`, `\clubpenalty`, `\widowpenalty`, `\brokenpenalty`, `\linepenalty` and
@@ -584,7 +596,10 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   one-character command, then one optional space) and `\symbol{n}` set slot `n` of the
   current font, whatever its encoding (`\texttt{\char`\\}` is cmtt's backslash).
 - `\linespread{f}` in the preamble is `\renewcommand\baselinestretch{f}`: every
-  `\baselineskip` of the size table is scaled by `f`.
+  `\baselineskip` of the size table is scaled by `f`. The stretch is one value for the
+  whole document: a `\renewcommand\baselinestretch` inside a group (a title block's
+  `{\renewcommand\baselinestretch{.9}\textsc{Abstract:}}`) ends with the group instead of
+  leaking into the rest of the document (D-100).
 
 **§5.4 Counters.** These are native, with LaTeX's reset hierarchy (`\newcounter{x}[parent]`,
 `\counterwithin`, `\numberwithin` with or without amsmath's optional format) and `\thex`
@@ -1042,8 +1057,10 @@ Details (P3):
   `picture`, `\marginpar`) give warning `W0301` and are left out. `figure*`/`table*`
   are `figure`/`table` in one-column mode and double-column floats in two (§6.3 item 5);
   `multicols` inside a box is set in one column (`W0301`).
-- placeins' `\FloatBarrier` is `\clearpage` when floats wait on the bottom or deferred list,
-  else nothing (placeins's definition).
+- placeins' `\FloatBarrier`: when floats wait on the bottom or deferred list it ends the
+  column (`\newpage`, so they get the next column's top), and only if some still wait it
+  is a `\clearpage`; then `\suppressfloats[t]` (placeins's definition, `spec/floats.md`
+  §F.7).
 - xspace's `\xspace` is an interword space unless the next item is punctuation
   (`` ,.'/?;:!~-) ``), a space or tie, a group, `\footnote`/`\footnotemark`, a control
   space, or the end of the enclosing argument (a closing brace).
@@ -1132,8 +1149,22 @@ Details (P3):
   package loaded from an `\AtBeginDocument` hook, as inconsolata loads upquote) typesets
   nothing itself: the text that constructs outside the subset leave behind is discarded.
   The lexical switches of a region (`@` a letter, `\ExplSyntaxOn`) end with it.
+  A package's `\AtBeginDocument` code typesets nothing either: the text and groups that
+  constructs outside the subset leave behind there (rotating's
+  `\setkeys{Grot}{units=360}`) are discarded. keyval's `\setkeys{fam}{keys}` is accepted
+  with no effect anywhere (its keys are not text).
   Diagnostics inside a region name the package file and its line, through the segment
   table of the splice (§10).
+- **List skips.** In the standard classes (article, report, book and the ext- ones) and
+  the classes with a native module, a first-level list takes `\topsep`, `\itemsep` and `\parsep` from the
+  class's `\@listI` (a class module's list skips, or a `\def\@listI`), not from the
+  preamble's assignments: the class's `\normalsize` ends with `\let\@listi\@listI`, so a
+  style's `\itemsep 2pt` with `\def\@listi{\leftmargin\leftmargini}` (tmlr, ICML, ACL)
+  does not reach its lists. A style that redefines `\normalsize` without that (neurips,
+  iclr) keeps them, with its `\def\@listi`. `\partopsep` always comes from the preamble.
+  Trivlists (theorems, `center`) use the current values. natbib's `\bibsep` is the
+  `\@listI` one (it is computed when natbib is loaded, before a style's assignments).
+  Other classes (beamer, the book families) keep the preamble's skips.
 - **Lists and theorems** (`typeset/blocks.rs`). The first `\item` of a list right after a
   heading (`\if@nobreak`) is LaTeX's `\@nbitem`: `\addvspace{\@outerparskip -
   \parsep}` instead of the list's top skip, so the heading's after-skip (or, after a
@@ -1142,7 +1173,9 @@ Details (P3):
   package's list parameters): the kernel's `\newtheorem` skips `\topsep` (+ `\partopsep`
   in vertical mode) above and below; with amsthm both are `\topsep` alone
   (`\thm@preskip`, `\thm@postskip`), and `proof` is a trivlist with `\topsep` = 6pt plus
-  6pt.
+  6pt. A blank line right after `\begin{thm}` (or `\begin{proof}`) is a `\par` in
+  vertical mode before the head's paragraph has started (`\@inlabel`): the body still runs
+  in after the head.
   The kernel's `\begin{list}{label}{declarations}` is a list whose items without
   `[..]` get `label`; its declarations set `\leftmargin`, `\rightmargin` (the text is
   narrowed on both sides), `\itemsep`, `\topsep` and `\labelsep` (`\setlength{\x}{v}`,
@@ -1163,7 +1196,9 @@ Details (P3):
   (folio's `plain` pages keep LaTeX's plain style), `\nouppercase{x}` is `x`.
 - **Requirements.** Loading a package first loads the manifest's `requires` that are not
   loaded yet, with their modules' load hooks, as `\RequirePackage` does: tcolorbox's
-  colours exist without an explicit xcolor, bookmark loads hyperref.
+  colours exist without an explicit xcolor, bookmark loads hyperref. adjustbox, tikz and
+  tcolorbox load graphicx (through trimclip and pgf), todonotes loads xcolor and tikz: a
+  document that only loads adjustbox has `\includegraphics` with its keys.
 - **glossaries, acronym** (`packages/glossaries.rs`; no makeglossaries). glossaries:
   `\newglossaryentry{l}{name,description,text,first,plural,firstplural,symbol,sort,type}`,
   `\newacronym[keys]{l}{short}{long}` (in the `acronym` glossary with the `acronym`
@@ -2146,7 +2181,9 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   LaTeX's (`\section*{\refname}`, labels `[n]` in a box of the widest label's width
   plus `\labelsep`, `\itemsep` + `\parsep` of `\@listi` between items in the standard
   classes) or natbib's (`\bibhang` 1em hanging indentation, `\bibsep` =
-  `\itemsep` + `\parsep` of `\@listi`, `\sloppy`); both have `\sfcode\`.` 1000 (no
+  `\itemsep` + `\parsep` of `\@listi`, or the document's `\setlength{\bibsep}{..}`,
+  `\sloppy`); `\@listi` is the one in effect (a class module's, acmart's 0pt, or the
+  preamble's), not the size table's; both have `\sfcode\`.` 1000 (no
   sentence space after an initial).
 - **Citation formats.** Without natbib, `\cite{a,b}[n]` is `[1, 2, n]`. natbib's
   options are processed in its declaration order (`numbers`, `super`, `authoryear`,

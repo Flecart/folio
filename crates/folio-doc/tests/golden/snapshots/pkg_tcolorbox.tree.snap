@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages tcolorbox,xcolor
+packages graphicx,tcolorbox,xcolor
 Space
 TcBox(TcBox { title: None, body: [Text("Plain"), Space, Text("box.")], colback: "black!5!white", colframe: "red", coltitle: "white", colbacktitle: "black!50!white", coltext: None, rules: [LengthExpr("0.5mm"), LengthExpr("0.5mm"), LengthExpr("0.5mm"), LengthExpr("0.5mm")], titlerule: LengthExpr("0.5mm"), arc: LengthExpr("1mm"), outer_arc: None, boxsep: LengthExpr("1mm"), pad: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("2mm"), LengthExpr("2mm")], pad_title: [LengthExpr("4mm"), LengthExpr("4mm"), LengthExpr("0pt"), LengthExpr("0pt")], skips: (LengthExpr("0.5\\baselineskip plus 2pt"), LengthExpr("0.5\\baselineskip plus 2pt")), balanced: true, width: None, rounded: [true, true, true, true], title_filled: false, breakable: false, center: false, frame_hidden: false, interior_hidden: false, oversize: false })
 Space

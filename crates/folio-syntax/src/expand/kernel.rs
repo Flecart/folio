@@ -628,9 +628,29 @@ impl Expander<'_> {
                     kv: Vec::new(),
                 });
             }
+            let start = out.len();
             self.expand_list(&code, &env, math, out, &cx);
             if pkg.is_some() {
                 self.pkgs.pop();
+                if !end {
+                    // a package's `\AtBeginDocument` code sets things up; the text that
+                    // constructs outside the subset leave behind (rotating's
+                    // `\setkeys{Grot}{units=360}`) is not typeset, as for a package
+                    // loaded inside the document (§5.8)
+                    let tail: Vec<NodeId> = out.drain(start..).collect();
+                    for n in tail {
+                        if !matches!(
+                            self.out.kind(n),
+                            NodeKind::Text(_)
+                                | NodeKind::Space
+                                | NodeKind::ParBreak
+                                | NodeKind::Tilde
+                                | NodeKind::Group(_)
+                        ) {
+                            out.push(n);
+                        }
+                    }
+                }
             }
         }
     }

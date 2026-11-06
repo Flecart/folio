@@ -1,9 +1,8 @@
 ---
 source: crates/folio-doc/tests/golden.rs
-assertion_line: 272
 ---
 class article 10pt []
-packages tikz,xcolor
+packages graphicx,tikz,xcolor
 Space
 Text "Before"
 Space

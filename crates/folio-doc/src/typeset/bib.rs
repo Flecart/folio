@@ -598,19 +598,29 @@ impl Engine<'_> {
             anchor: String::new(),
             appendix: false,
         })));
-        let size = self.doc.class.size;
-        let lp = class::list_params(size, 1);
+        // the first-level list parameters in effect: a class module's (acmart: \itemsep
+        // and \parsep 0pt) or the preamble's, else the size's
+        let kernel = self.doc.settings.class_style.module.is_none();
+        let lp = if !self.standard_lists() {
+            class::list_params(self.doc.class.size, 1)
+        } else if cfg.natbib {
+            self.list_skips(1, false)
+        } else if kernel {
+            self.list_params_of_list(1)
+        } else {
+            // a class module's own bibliography list (IEEEtran's): its size's skips
+            class::list_params(self.doc.class.size, 1)
+        };
         // \list: \topsep (+\partopsep in vertical mode); natbib's \bibsep = \itemsep +
-        // \parsep of \@listi; \parsep 0
-        let bibsep = Glue {
+        // \parsep of \@listi, unless the document sets it; \parsep 0
+        let bibsep = self.preamble_length("bibsep").unwrap_or(Glue {
             width: lp.item_sep.width + lp.par_sep.width,
             stretch: lp.item_sep.stretch + lp.par_sep.stretch,
             shrink: lp.item_sep.shrink + lp.par_sep.shrink,
             ..lp.item_sep
-        };
+        });
         // the kernel's thebibliography is a \list too: \itemsep plus the \parskip of its
         // paragraphs (\parsep) between items, as natbib's \bibsep
-        let kernel = self.doc.settings.class_style.module.is_none();
         let item_sep = if cfg.natbib || kernel {
             bibsep
         } else {

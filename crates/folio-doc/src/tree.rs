@@ -1316,6 +1316,10 @@ pub struct Settings {
     pub flush_bottom: Option<bool>,
     /// `parskip` package.
     pub parskip: bool,
+    /// A package or the preamble redefined `\normalsize` without `\let\@listi\@listI`
+    /// (neurips, iclr): first-level lists keep the `\topsep`/`\itemsep`/`\parsep`
+    /// assigned in the preamble (SPEC §5.8).
+    pub normalsize_keeps_listi: bool,
     /// `\captionsetup[kind]{keys}` (kind `""` for all floats), in order (SPEC §5.8).
     pub caption: Vec<(String, String, String)>,
     /// Named colours and xcolor options, as defined at the end of the document

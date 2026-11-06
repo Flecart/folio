@@ -136,8 +136,14 @@ pub(crate) struct Builder<'a> {
     pub(crate) theorem_style: String,
     /// Undo log of `\thex` redefinitions per open group (they are local, SPEC §5.4).
     pub(crate) format_undo: Vec<Vec<(String, Vec<FmtPart>)>>,
+    /// Undo log of `\baselinestretch` redefinitions in open groups: the group depth
+    /// (`format_undo.len()`) and the value before (SPEC §6.1).
+    stretch_undo: Vec<(usize, Option<String>)>,
     /// Per open `\begingroup`: whether `\let\clearpage\relax` was given in it.
     noclear_groups: Vec<bool>,
+    /// `\let\oldthebibliography=\thebibliography`: environment names that are another
+    /// environment's (SPEC §4.3).
+    env_aliases: BTreeMap<String, String>,
     /// `\addcontentsline` is redefined to do nothing (`\renewcommand{\addcontentsline}[3]{}`):
     /// headings and captions write no contents entries (SPEC §5.4).
     pub(crate) toc_off: bool,
@@ -193,7 +199,9 @@ impl<'a> Builder<'a> {
             theorems: BTreeMap::new(),
             theorem_style: String::new(),
             format_undo: Vec::new(),
+            stretch_undo: Vec::new(),
             noclear_groups: Vec::new(),
+            env_aliases: BTreeMap::new(),
             toc_off: false,
             list_defaults: ListDefaults::default(),
             new_lists: BTreeMap::new(),
@@ -1096,6 +1104,14 @@ impl Builder<'_> {
             NodeKind::ParBreak => out.push(Node::ParBreak),
             NodeKind::Tilde => out.push(Node::Tie),
             NodeKind::Let(l) => {
+                if let folio_syntax::ast::LetTarget::Command(t) = l.target {
+                    let (n, t) = (ast.str(l.name), ast.str(t));
+                    if !n.starts_with("end") && is_known_env(t) {
+                        // `\let\oldX=\X` (and `\let\endoldX=\endX`): `\begin{oldX}`
+                        // is the environment `X` (a wrapper renewing `X` uses it)
+                        self.env_aliases.insert(n.to_string(), t.to_string());
+                    }
+                }
                 if ast.str(l.name) == "addcontentsline" {
                     // `\let\addcontentsline\@gobblethree` turns the entries off, a `\let` to
                     // any other macro (one that writes them) back on
@@ -1254,6 +1270,12 @@ impl Builder<'_> {
         }
         // value macros: \headrulewidth, \contentsname, \arraystretch, ...
         let val = self.src(&d.body);
+        if name == "baselinestretch" && !self.format_undo.is_empty() {
+            // local to its group (`{\renewcommand\baselinestretch{.9}\textsc{..}}` in a
+            // title block); the stretch is document-wide here, so it ends with the group
+            let old = self.settings.names.get(&name).cloned();
+            self.stretch_undo.push((self.format_undo.len(), old));
+        }
         self.settings.names.insert(name, val);
     }
 
@@ -1262,6 +1284,18 @@ impl Builder<'_> {
         if let Some(frame) = self.format_undo.pop() {
             for (name, fmt) in frame.into_iter().rev() {
                 self.counters.set_format(&name, fmt);
+            }
+        }
+        while self
+            .stretch_undo
+            .last()
+            .is_some_and(|(d, _)| *d > self.format_undo.len())
+        {
+            if let Some((_, old)) = self.stretch_undo.pop() {
+                match old {
+                    Some(v) => self.settings.names.insert("baselinestretch".into(), v),
+                    None => self.settings.names.remove("baselinestretch"),
+                };
             }
         }
     }
@@ -2138,6 +2172,8 @@ impl Builder<'_> {
             | "hyphenation"
             | "typeout"
             | "message"
+            // keyval's key setting (`\setkeys{Gin}{width=..}`): no effect, keys not text
+            | "setkeys"
             | "makeatletter"
             | "makeatother"
             | "onehalfspacing"
@@ -2388,7 +2424,18 @@ impl Builder<'_> {
             let b = crate::class::pt(sk).0;
             self.settings.size_overrides.insert(i, (a, b));
         }
+        // a class's list skips are its \@listI; a page-layout package's (ICML's) are
+        // global assignments that article's \@listI overrides in lists
+        let is_class = crate::classes::CLASSES
+            .iter()
+            .any(|(n, _)| *n == self.class.name);
         for (k, v) in m.lengths {
+            if is_class && matches!(k, "topsep" | "itemsep" | "parsep") {
+                // the class's \@listI (first-level lists, SPEC §5.8)
+                self.settings
+                    .lengths
+                    .push((format!("@listI:{k}"), LengthExpr(v.clone()), false));
+            }
             self.settings
                 .lengths
                 .push((k.to_string(), LengthExpr(v), false));
@@ -2751,6 +2798,7 @@ impl Builder<'_> {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn environment(&mut self, id: NodeId, e: &Environment, out: &mut Vec<Node>) {
         let name = self.s(e.name).to_string();
+        let name = self.env_aliases.get(&name).cloned().unwrap_or(name);
         let span = self.ast.span(id);
         let base = name.trim_end_matches('*');
         let d = packages::dispatch();
@@ -4094,7 +4142,7 @@ fn is_length_register(name: &str) -> bool {
 /// The level of LaTeX's `\@listi`..`\@listvi`.
 fn list_level(name: &str) -> Option<u8> {
     Some(match name {
-        "@listi" => 1,
+        "@listi" | "@listI" => 1,
         "@listii" => 2,
         "@listiii" => 3,
         "@listiv" => 4,
@@ -4505,6 +4553,11 @@ impl Builder<'_> {
             }
             if size == Size::Normal {
                 self.display_skips(body);
+                // the class's \normalsize ends with `\let\@listi\@listI`, which resets
+                // the first-level list skips; a redefinition without it keeps them
+                let src = self.src(body);
+                self.settings.normalsize_keeps_listi =
+                    name == "normalsize" && !src.contains("@listI") && !src.contains("@listi");
             }
             return;
         }
@@ -4589,6 +4642,27 @@ impl Builder<'_> {
             }
         }
     }
+}
+
+/// Environments a `\let\oldX=\X` alias can stand for (the builder's own).
+fn is_known_env(name: &str) -> bool {
+    matches!(
+        name,
+        "thebibliography"
+            | "itemize"
+            | "enumerate"
+            | "description"
+            | "abstract"
+            | "quote"
+            | "quotation"
+            | "center"
+            | "figure"
+            | "table"
+            | "tabular"
+            | "equation"
+            | "align"
+            | "theindex"
+    )
 }
 
 #[cfg(test)]

@@ -198,6 +198,20 @@ else:
 
 So at a `\clearpage` every deferred float is output, on float pages, in order.
 
+placeins' `\FloatBarrier` is not a `\clearpage` (placeins 2.2):
+
+```
+if botlist or deferlist (single- or double-column) nonempty:
+   \newpage                       -- the waiting floats get the next column's top (§F.5, §F.9)
+   if still nonempty:
+      if in the first column: \clearpage
+      else: \null\newpage; if still nonempty: \clearpage
+\suppressfloats[t]                -- topnum := 0: no later float goes above the barrier
+```
+
+A `figure*` read before a barrier in two-column mode therefore goes to the top of the
+next page, not to a float page of its own.
+
 ## F.8 Composing the page (`\@makecol`, `\@cflt`, `\@cflb`)
 
 The text column (with footnotes, §6.3 item 3) becomes:

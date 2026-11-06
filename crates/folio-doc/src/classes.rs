@@ -435,6 +435,9 @@ fn acmart(o: &[String]) -> ClassModule {
         ("belowdisplayshortskip", "2.09999pt plus 4.19998pt"),
         ("jot", "3pt"),
         ("topsep", "2.09999pt plus 2.09999pt"),
+        // acmart's \@listI sets no \itemsep/\parsep: they stay 0pt
+        ("itemsep", "0pt"),
+        ("parsep", "0pt"),
         ("footnotesep", "6.72008pt"),
         ("labelsep", "4pt"),
     ];
@@ -510,6 +513,8 @@ fn acmart(o: &[String]) -> ClassModule {
                     ("belowdisplayshortskip", "2.40623pt plus 4.81247pt"),
                     ("jot", "3.4375pt"),
                     ("topsep", "2.40623pt plus 2.40623pt"),
+                    ("itemsep", "0pt"),
+                    ("parsep", "0pt"),
                     ("labelsep", "4pt"),
                 ],
             );
