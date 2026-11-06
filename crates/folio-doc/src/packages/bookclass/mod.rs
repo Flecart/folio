@@ -1,5 +1,6 @@
 //! Native modules of the book-class families (SPEC §5.7): memoir, KOMA-Script
-//! (`scrbook`, `scrreprt`, `scrartcl`) and `amsbook`.
+//! (`scrbook`, `scrreprt`, `scrartcl`) and `amsbook`; the tufte-latex classes' entry
+//! (`lookup`), whose data and commands are `packages/tufte.rs`.
 //!
 //! These classes are far outside the class-author subset (§5.8), so folio never
 //! executes them. Each one is laid out as the standard class of its family (`book`,
@@ -93,6 +94,20 @@ pub fn lookup(name: &str, options: &[String]) -> Option<BookClass> {
             openright: true,
             page_style: "headings",
         },
+        // tufte-latex: book or article with its own layout (packages/tufte.rs)
+        "tufte-book" | "tufte-handout" => BookClass {
+            base: if name == "tufte-book" {
+                "book"
+            } else {
+                "article"
+            },
+            family: ClassFamily::Tufte,
+            size: 10,
+            paper: "letterpaper",
+            twoside: name == "tufte-book" || options.iter().any(|o| o == "twoside"),
+            openright: name == "tufte-book",
+            page_style: "headings",
+        },
         _ => return None,
     };
     if let ClassFamily::Koma(k) = &mut c.family {
@@ -167,6 +182,7 @@ pub fn geometry(c: &ClassInfo) -> Option<Geometry> {
         ClassFamily::Koma(k) => Some(typearea(c, k)),
         ClassFamily::Ams if c.name == "amsart" => Some(amsart(c)),
         ClassFamily::Ams => Some(ams(c)),
+        ClassFamily::Tufte => Some(super::tufte::geometry(c)),
         ClassFamily::Standard | ClassFamily::Memoir => None,
     }
 }
@@ -470,6 +486,9 @@ pub fn memoir_layout(
 /// where it differs from `size1x.clo`: memoir's `mem10/11/12.clo`, whose `\large` and
 /// above are one step smaller.
 pub fn size_table(family: &ClassFamily, size: u8) -> Option<[(&'static str, &'static str); 10]> {
+    if *family == ClassFamily::Tufte {
+        return Some(super::tufte::SIZES);
+    }
     if *family != ClassFamily::Memoir {
         return None;
     }
@@ -638,6 +657,7 @@ pub fn section_styles(family: &ClassFamily, base: &str) -> Vec<(i32, SectionStyl
                 }),
             ),
         ],
+        ClassFamily::Tufte => super::tufte::section_styles(),
         ClassFamily::Standard | ClassFamily::Memoir => Vec::new(),
     }
 }

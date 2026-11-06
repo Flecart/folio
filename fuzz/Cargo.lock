@@ -100,7 +100,6 @@ dependencies = [
 name = "folio-pdf"
 version = "0.1.0-alpha.2"
 dependencies = [
- "adler2",
  "folio-data",
  "folio-fonts",
  "folio-layout",

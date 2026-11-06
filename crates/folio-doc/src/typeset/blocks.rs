@@ -598,7 +598,9 @@ impl Engine<'_> {
             .and_then(|p| p.parse::<i64>().ok())
             .is_some_and(|p| p % 2 == 0);
         let reverse = self.doc.settings.names.contains_key("@reversemarginpar");
-        let on_left = reverse != (self.doc.class.twoside && page_even);
+        // the tufte classes' `asymmetric` layout: the margin is on the right of every page
+        let switch = self.doc.class.family != crate::tree::ClassFamily::Tufte;
+        let on_left = reverse != (self.doc.class.twoside && page_even && switch);
         let width = self
             .register("marginparwidth")
             .map_or(Scaled::pt(57), |g| g.width);
@@ -1026,6 +1028,10 @@ impl Engine<'_> {
                 return;
             }
         }
+        if self.doc.class.family == crate::tree::ClassFamily::Tufte {
+            self.tufte_chapter_title(title);
+            return;
+        }
         // \vspace*{50\p@}
         self.vspace_star(Glue::fixed(Scaled::pt(50)));
         self.push_state();
@@ -1046,6 +1052,34 @@ impl Engine<'_> {
         }
         self.font_decl(FontDecl::Size(Size::Huge2));
         self.font_decl(FontDecl::Series(Series::Bold));
+        self.noindent();
+        self.nodes(title);
+        self.par_override = Some(ParOverride {
+            inter_line: 10_000,
+            raggedright: true,
+            hang: None,
+        });
+        self.par_end();
+        self.pop_state();
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(Glue::fixed(Scaled::pt(40)));
+        if let Some(c) = self.ctx.last_mut() {
+            c.nobreak = true;
+            c.no_indent_next = true;
+            c.club_next = true;
+        }
+    }
+
+    /// The tufte classes' titlesec chapter head (SPEC §5.7, `packages/tufte.rs`): 50pt
+    /// above (`\titlespacing*`), the unnumbered title in `\huge\itshape`, 40pt below.
+    fn tufte_chapter_title(&mut self, title: &[Node]) {
+        self.vspace_star(Glue::fixed(Scaled::pt(50)));
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.st_mut().align = ParDecl::RaggedRight;
+        self.font_decl(FontDecl::Size(Size::Huge1));
+        self.font_decl(FontDecl::Shape(crate::tree::Shape::Italic));
         self.noindent();
         self.nodes(title);
         self.par_override = Some(ParOverride {

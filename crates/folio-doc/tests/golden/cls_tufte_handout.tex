@@ -1,0 +1,15 @@
+% SPEC §5.7: tufte-handout (D-110): the title block, sidenotes, a margin figure.
+\documentclass{tufte-handout}
+\title{A Handout}
+\author{A. Author}
+\date{1 January 2020}
+\begin{document}
+\maketitle
+\section{Introduction}
+Text with a sidenote\sidenote{The margin.} and a citation-free paragraph.
+\begin{marginfigure}
+\rule{2cm}{1cm}
+\caption{A margin figure.}
+\end{marginfigure}
+More text after the figure.
+\end{document}

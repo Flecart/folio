@@ -239,6 +239,21 @@ pub const PACKAGES: &[PackageSpec] = &[
     // book-class families (folio-doc packages/bookclass/, SPEC §5.7), laid out as book /
     // report / article plus their own data; never executed
     class("memoir", sig!("memoir"), &["book", "report"], true),
+    // tufte-latex (folio-doc packages/tufte.rs): book/article plus the margin layout
+    class(
+        "tufte-book",
+        sig!("tufte"),
+        &[
+            "book", "report", "natbib", "xcolor", "setspace", "hyperref", "placeins",
+        ],
+        true,
+    ),
+    class(
+        "tufte-handout",
+        sig!("tufte"),
+        &["natbib", "xcolor", "setspace", "hyperref", "placeins"],
+        true,
+    ),
     class("scrbook", sig!("koma"), &["book", "report"], true),
     class("scrreprt", sig!("koma"), &["report"], true),
     class("scrartcl", sig!("koma"), &[], true),

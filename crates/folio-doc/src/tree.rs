@@ -1199,6 +1199,10 @@ pub enum ClassFamily {
     Koma(KomaLayout),
     /// `amsbook` (and `amsart` geometry).
     Ams,
+    /// `tufte-book` and `tufte-handout`: a narrow text block beside a wide margin that
+    /// takes the footnotes (sidenotes), citations and margin figures
+    /// (`packages/tufte.rs`).
+    Tufte,
 }
 
 /// The typearea options of a KOMA-Script class.

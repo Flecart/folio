@@ -13,6 +13,11 @@
 //! after expansion (a macro with parameters, a conditional) is reported as not found.
 //! Commands that splice files from inside a macro body (a user `\import` wrapper) are
 //! not seen: the splice runs before the expander.
+//!
+//! Files the document writes itself (D-111): after `\openout\s=f`, a command whose
+//! definition writes to `\s` (`\answer`) starts a region up to `\end<command>` that is
+//! left out where it stands and spliced, region by region as `\item[]`..`\bigskip`,
+//! where `\input f` finds no file (`note_openout`, `note_writer`, `written_region`).
 
 use crate::SearchDirs;
 use std::collections::HashMap;
@@ -38,6 +43,9 @@ pub fn inline_inputs_job(text: &str, dirs: &SearchDirs, jobname: &str) -> (Strin
         defs: HashMap::new(),
         jobname: jobname.to_string(),
         missing: Vec::new(),
+        streams: HashMap::new(),
+        writers: HashMap::new(),
+        written: HashMap::new(),
     };
     let out = s.rec(text, Path::new(""), 0);
     (out, s.missing)
@@ -59,6 +67,13 @@ struct Splicer<'a> {
     defs: HashMap<String, String>,
     jobname: String,
     missing: Vec<String>,
+    /// `\openout\stream=file` seen so far: stream name (without `\`) to file name.
+    streams: HashMap<String, String>,
+    /// Commands whose definition writes to an open stream (`\answer`), and the file
+    /// (D-111).
+    writers: HashMap<String, String>,
+    /// The regions collected for each written file, in document order.
+    written: HashMap<String, Vec<String>>,
 }
 
 /// How a splicing command reads its file.
@@ -214,6 +229,74 @@ impl Splicer<'_> {
         self.defs.insert(name.to_string(), body);
     }
 
+    /// `\openout\stream=file` (after `\openout`): records the stream's file.
+    fn note_openout(&mut self, after: &str) {
+        let Some(r) = after.trim_start().strip_prefix('\\') else {
+            return;
+        };
+        let stream = control_word(r);
+        let r = r[stream.len()..].trim_start();
+        let r = r.strip_prefix('=').unwrap_or(r).trim_start();
+        let e = r
+            .find(|c: char| c.is_whitespace() || c == '\\' || c == '%')
+            .unwrap_or(r.len());
+        let file = r[..e].trim_end_matches(".tex");
+        if !stream.is_empty() && !file.is_empty() {
+            self.streams.insert(stream.to_string(), file.to_string());
+        }
+    }
+
+    /// `\def\cmd{..\write\stream..}` (or `\long\def`, `\newcommand`) with an open
+    /// `stream`: `\cmd` starts a region that the document writes to the stream's file,
+    /// up to `\endcmd` (D-111).
+    fn note_writer(&mut self, cmd: &str, rest: &str) {
+        let r = rest[1 + cmd.len()..].trim_start();
+        let r = r.strip_prefix('{').unwrap_or(r);
+        let Some(x) = r.strip_prefix('\\') else {
+            return;
+        };
+        let name = control_word(x);
+        if name.is_empty() {
+            return;
+        }
+        let after = &x[name.len()..];
+        let Some(b) = after.find('{') else { return };
+        let Some((body, _)) = group(&after[b..]) else {
+            return;
+        };
+        for (stream, file) in &self.streams {
+            if body.contains(&format!("\\write\\{stream}"))
+                && !body.contains(&format!("\\end{name}"))
+            {
+                self.writers.insert(name.to_string(), file.clone());
+                return;
+            }
+        }
+    }
+
+    /// A use of a writer command (`\answer ... \endanswer`, D-111): the region is
+    /// collected for its file and left out here. Returns the bytes used.
+    fn written_region(&mut self, w: &str, rest: &str) -> Option<usize> {
+        let file = self.writers.get(w)?.clone();
+        let body = &rest[1 + w.len()..];
+        // a letter after the name is another command (`\answers`)
+        let end_cmd = format!("\\end{w}");
+        let mut from = 0;
+        let e = loop {
+            let j = body[from..].find(&end_cmd)? + from;
+            let next = body[j + end_cmd.len()..].chars().next();
+            if !next.is_some_and(|c| c.is_ascii_alphabetic() || c == '@') {
+                break j;
+            }
+            from = j + end_cmd.len();
+        };
+        self.written
+            .entry(file)
+            .or_default()
+            .push(body[..e].to_string());
+        Some(1 + w.len() + e + end_cmd.len())
+    }
+
     /// Reads `name` relative to the import directory `rel`, then as given (each with
     /// and without `.tex`): the text and the name that matched.
     fn read(&self, name: &str, rel: &Path) -> Option<(String, PathBuf)> {
@@ -240,6 +323,16 @@ impl Splicer<'_> {
     /// `\subfile`, to the file's own directory).
     fn splice(&mut self, out: &mut String, name: &str, rel: &Path, kind: Kind, depth: u32) {
         let Some((text, found)) = self.read(name, rel) else {
+            // a file the document wrote itself (D-111): the regions written to it
+            if let Some(parts) = self.written.remove(name.trim_end_matches(".tex")) {
+                for p in parts {
+                    let inner = self.rec(&p, rel, depth + 1);
+                    out.push_str("\n\\item[]");
+                    out.push_str(&inner);
+                    out.push_str("\n\\bigskip\n");
+                }
+                return;
+            }
             self.missing.push(name.to_string());
             return;
         };
@@ -273,7 +366,10 @@ impl Splicer<'_> {
 
     fn rec(&mut self, text: &str, rel: &Path, depth: u32) -> String {
         if depth > MAX_DEPTH
-            || !(has_inputs(text) || text.contains("def") || text.contains("command"))
+            || !(has_inputs(text)
+                || text.contains("def")
+                || text.contains("command")
+                || self.writers.keys().any(|w| text.contains(w.as_str())))
         {
             return text.to_string();
         }
@@ -306,6 +402,18 @@ impl Splicer<'_> {
                 i += used;
                 continue;
             }
+            if w == "openout" {
+                self.note_openout(&rest[1 + w.len()..]);
+            }
+            // (not the name of the definition itself: `\def\answer`)
+            let defined_here = out.trim_end().ends_with("def") || out.ends_with('{');
+            if let Some(used) = (!defined_here)
+                .then(|| self.written_region(w, rest))
+                .flatten()
+            {
+                i += used;
+                continue;
+            }
             if matches!(
                 w,
                 "newcommand"
@@ -318,6 +426,7 @@ impl Splicer<'_> {
                     | "xdef"
             ) {
                 self.note_definition(w, rest);
+                self.note_writer(w, rest);
             }
             if w.is_empty() {
                 // a control symbol stays together (`\%` is not a comment)
@@ -485,6 +594,21 @@ mod tests {
             "{t}"
         );
         assert_eq!(missing, vec!["gone.c".to_string()]);
+    }
+
+    #[test]
+    fn s5_8_written_answers_are_read_back() {
+        // SPEC §5.8, D-111: a command whose definition writes to an `\openout` stream
+        // starts a region up to `\end<command>`; the regions are the file's text where
+        // the document inputs it
+        let d = tmp("answers");
+        let src = "\\newwrite\\ans\\immediate\\openout\\ans=answersfile\n\\long\\def\\answer{\\immediate\\write\\ans{x}\\copy}\nQ1 \\answer A one.\n\\endanswer Q2 \\answer A two.\n\\endanswer\nEnd \\input answersfile\n";
+        let (out, missing) = inline_inputs(src, &SearchDirs::new(vec![d]));
+        assert!(missing.is_empty(), "{missing:?}");
+        let end = out.find("End").expect("end");
+        assert!(!out[..end].contains("A one."), "{out}");
+        assert!(out[end..].contains("\\item[] A one."), "{out}");
+        assert!(out[end..].contains("A two."), "{out}");
     }
 
     #[test]

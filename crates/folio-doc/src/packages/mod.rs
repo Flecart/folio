@@ -68,6 +68,7 @@ mod soul;
 mod tables;
 pub(crate) mod tikz;
 mod titleblock;
+pub(crate) mod tufte;
 
 /// The modules' typed state, one field per stateful module (ADR-0008 item 3). The
 /// builder owns one; handlers reach it as `b.pkg`.
@@ -194,6 +195,8 @@ pub(crate) const MODULES: &[&Module] = &[
     &color::MODULE,
     &listings::MODULE,
     &bookclass::MODULE,
+    // before natbib (`\cite`) and misc (`\marginnote`): the tufte classes' own forms
+    &tufte::MODULE,
     &icml::MODULE,
     &algorithmic::MODULE,
     &amsart::MODULE,

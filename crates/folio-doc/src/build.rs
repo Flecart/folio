@@ -1054,9 +1054,15 @@ impl Builder<'_> {
     /// A list of contents, figures or tables as LaTeX reads it at this point: the
     /// current `tocdepth` and title macro (SPEC §5.4).
     pub(crate) fn list_call(&self, list: ListOf) -> Node {
+        // the tufte classes' titletoc entries of figures and tables ignore `tocdepth`
+        let tufte = self.class.family == ClassFamily::Tufte && list != ListOf::Contents;
         Node::ListOf(crate::tree::ListCall {
             list,
-            depth: self.counters.get("tocdepth"),
+            depth: if tufte {
+                1
+            } else {
+                self.counters.get("tocdepth")
+            },
             title: self.settings.names.get(list.name_macro()).cloned(),
         })
     }
@@ -2267,8 +2273,8 @@ impl Builder<'_> {
             "beamer" => name.clone(),
             // exam: article with its own geometry and question lists (packages/exam.rs)
             "exam" => "article".into(),
-            _ if module.is_some() => name.clone(),
             _ if family.is_some() => family.as_ref().map_or("book", |f| f.base).to_string(),
+            _ if module.is_some() => name.clone(),
             other => {
                 self.sink.emit(Diagnostic::new(
                     codes::DOC_UNKNOWN_CLASS,
@@ -2341,6 +2347,9 @@ impl Builder<'_> {
         }
         if let Some(m) = module {
             self.apply_class_module(m, span);
+        }
+        if self.class.family == ClassFamily::Tufte {
+            crate::packages::tufte::class_setup(self, span);
         }
         if name == "exam" {
             for (k, v) in crate::packages::exam::lengths(&self.class.paper) {

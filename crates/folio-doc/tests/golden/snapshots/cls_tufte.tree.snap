@@ -1,0 +1,139 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class book 10pt []
+packages helvet,mathpazo,xcolor
+Space
+Heading 0 None "First Chapter"
+Space
+ParBreak
+Penalty(-100)
+VSkip { len: LengthExpr("14pt plus 0.5ex minus 0.2ex"), add: true }
+NoIndent
+Group:
+  Font(Shape(SmallCaps))
+  Text "In"
+  Space
+  Text "the"
+  Space
+  Text "beginning"
+Space
+Text "there"
+Space
+Text "was"
+Space
+Text "text"
+Space
+Text "with"
+Space
+Text "a"
+Space
+Text "sidenote."
+FootnoteMark("1")
+MarginNote { left: None, body: [Font(Size(Footnote)), Par(RaggedRight), NoIndent, Box { kind: Sup, body: [Font(Size(Tiny)), Text("1")] }, Kern(LengthExpr("0.16667em")), Text("A"), Space, Text("note"), Space, Text("in"), Space, Text("the"), Space, Text("margin,"), Space, Text("set"), Space, Text("in"), Space, Text("footnote"), Space, Text("size.")] }
+Space
+Text "And"
+Space
+Text "a"
+Space
+Text "footnote,"
+FootnoteMark("2")
+MarginNote { left: None, body: [Font(Size(Footnote)), Par(RaggedRight), NoIndent, Box { kind: Sup, body: [Font(Size(Tiny)), Text("2")] }, Kern(LengthExpr("0.16667em")), Text("Also"), Space, Text("a"), Space, Text("sidenote.")] }
+Space
+Text "and"
+Space
+Text "a"
+Space
+Text "margin"
+Space
+Text "note."
+MarginNote { left: None, body: [Font(Size(Footnote)), Par(RaggedRight), NoIndent, Text("Unnumbered.")] }
+ParBreak
+Heading 1 None "A Section"
+Space
+Text "Some"
+Space
+Text "more"
+Space
+Text "text."
+Space
+Group:
+  Text "UPPER"
+Space
+Text "and"
+Space
+Group:
+  Font(Shape(SmallCaps))
+  Text "small"
+  Space
+  Text "caps"
+Text "."
+ParBreak
+ParBreak
+List Itemize inline=false
+  Item ""
+    Space
+    Text "This"
+    Space
+    Text "paragraph"
+    Space
+    Text "runs"
+    Space
+    Text "across"
+    Space
+    Text "the"
+    Space
+    Text "text"
+    Space
+    Text "block"
+    Space
+    Text "and"
+    Space
+    Text "the"
+    Space
+    Text "margin,"
+    Space
+    Text "a"
+    Space
+    Text "full"
+    Space
+    Text "width"
+    Space
+    Text "of"
+    Space
+    Text "the"
+    Space
+    Text "page"
+    Space
+    Text "from"
+    Space
+    Text "the"
+    Space
+    Text "left"
+    Space
+    Text "margin"
+    Space
+    Text "to"
+    Space
+    Text "the"
+    Space
+    Text "right"
+    Space
+    Text "edge"
+    Space
+    Text "of"
+    Space
+    Text "the"
+    Space
+    Text "margin"
+    Space
+    Text "column."
+    Space
+ParBreak
+Heading 2 None "A Subsection"
+Space
+Text "Final"
+Space
+Text "words."
+Space
+toc Contents 0 "" "First Chapter"

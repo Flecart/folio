@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 9 text ce7b529606209fae
+  first "A Handout"
+  last  "1"

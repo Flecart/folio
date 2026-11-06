@@ -1,0 +1,72 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages helvet,mathpazo,xcolor
+Space
+ParBreak
+NoIndent
+Group:
+  Font(Size(Large3))
+  Font(Shape(Italic))
+  Text "A"
+  Space
+  Text "Handout"
+  ParBreak
+VSpace { len: LengthExpr("4pt"), star: false }
+NoIndent
+Group:
+  Font(Size(Large2))
+  Font(Shape(Italic))
+  Text "A."
+  Space
+  Text "Author"
+  ParBreak
+VSpace { len: LengthExpr("4pt"), star: false }
+NoIndent
+Group:
+  Font(Size(Large2))
+  Font(Shape(Italic))
+  Text "1"
+  Space
+  Text "January"
+  Space
+  Text "2020"
+  ParBreak
+VSpace { len: LengthExpr("4pt"), star: false }
+PageStyle { style: "plain", this_page: true }
+VSkip { len: LengthExpr("14pt plus 0.5ex minus 0.2ex"), add: true }
+Heading 1 None "Introduction"
+Space
+Text "Text"
+Space
+Text "with"
+Space
+Text "a"
+Space
+Text "sidenote"
+FootnoteMark("1")
+MarginNote { left: None, body: [Font(Size(Footnote)), Par(RaggedRight), NoIndent, Box { kind: Sup, body: [Font(Size(Tiny)), Text("1")] }, Kern(LengthExpr("0.16667em")), Text("The"), Space, Text("margin.")] }
+Space
+Text "and"
+Space
+Text "a"
+Space
+Text "citation-free"
+Space
+Text "paragraph."
+Space
+MarginNote { left: None, body: [Font(Size(Footnote)), Par(RaggedRight), NoIndent, Space, Rule { raise: None, width: LengthExpr("2cm"), height: LengthExpr("1cm") }, Space, ParBreak, Anchor("@a2"), Caption(Caption { label: "Figure 1", text: [Text("A"), Space, Text("margin"), Space, Text("figure.")], sub: false, kind: Figure }), Space] }
+Space
+Text "More"
+Space
+Text "text"
+Space
+Text "after"
+Space
+Text "the"
+Space
+Text "figure."
+Space
+toc Contents 1 "" "Introduction"
+toc Figures 1 "1" "A margin figure."

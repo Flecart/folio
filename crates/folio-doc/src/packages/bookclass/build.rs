@@ -176,7 +176,7 @@ fn is_style_command(family: &ClassFamily, name: &str) -> bool {
     match family {
         ClassFamily::Memoir => MEMOIR_STYLE.contains(&name),
         ClassFamily::Koma(_) => KOMA_STYLE.contains(&name),
-        ClassFamily::Standard | ClassFamily::Ams => false,
+        ClassFamily::Standard | ClassFamily::Ams | ClassFamily::Tufte => false,
     }
 }
 

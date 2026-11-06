@@ -923,6 +923,28 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     `, `. Empty arguments print nothing (`\@ifnotempty`).
   A class built on these with its own `.cls` (kaobook on `scrbook`) runs its file in
   the class-author subset on top of the module, when it is inside the subset.
+  The tufte-latex classes `tufte-book` and `tufte-handout` (`packages/tufte.rs`, D-110)
+  are laid out as `book`/`article` with `tufte-common.def`'s data: letter paper (or its
+  `a4paper` block), a 26pc text block 1in from the left and top edges on every page
+  (`asymmetric`: margin notes are on the right of every page, also in two-sided
+  documents), a 12pc margin 2pc away, 44 lines of 14pt; `\normalsize` 10/14, `\small`
+  9/12, `\footnotesize` 8/10 (and the rest of its size table); Palatino text
+  (`mathpazo`), Helvetica sans; `\parindent` 1pc; unnumbered headings (`secnumdepth`
+  -1): `\chapter` `\huge\itshape` with 50pt above and 40pt below, `\section`
+  `\Large\itshape`, `\subsection` `\large\itshape`, `\paragraph` run-in italic; the
+  book's contents list chapters only. Footnotes are sidenotes: `\footnote` and
+  `\sidenote[num][offset]{text}` print the number in the text and the note in the
+  margin beside the line, `\footnotesize` ragged right after a `\tiny` superscript
+  number (in floats and minipages they stay footnotes); `\marginnote[offset]{text}` is
+  an unnumbered note; `\cite` is a sidenote holding the citation as natbib sets it;
+  `\newthought{text}` is `\tuftebreak` and the text in small capitals; `\allcaps` and
+  `\smallcaps` change the case (no letter spacing); `\publisher`, `\thanklesstitle`,
+  `\thanklessauthor`, `\thanklesspublisher`, `\plaintitle`, `\plainauthor` are the
+  title data; the book's `\maketitle` is its full title page (author, title and
+  publisher in upper case, sans serif, across the text block and the margin), the
+  handout's an italic title block; `fullwidth` sets its body across the text block and
+  the margin; `marginfigure`/`margintable` are margin notes whose captions are numbered
+  as figures/tables.
 - `\thanks` in the `\title` or `\author` of the standard classes is a footnote marked
   `\fnsymbol` (`*`, `†`, `‡`, ..) where it stands; the notes in the author line go to
   the foot of the page (`\@maketitle`'s `\footnotemark`/`\footnotetext`). `\markboth`
@@ -1445,6 +1467,14 @@ Details (P3):
   `\includegraphics{example-image}` finds `example-image.pdf` from the `mwe` package.
   `page=N` and `pagebox=mediabox|cropbox|bleedbox|trimbox|artbox` select the page and
   box of a PDF (default page 1, `cropbox`).
+- **Files the document writes and reads back (D-111).** After `\openout\s=f` (usually
+  `\immediate`), a command whose definition (`\def`, `\long\def`, `\newcommand`)
+  writes to `\s` starts a region that the document copies to `f`, up to
+  `\end<command>` (wisconsin-calculus' `\answer ... \endanswer`, copied line by line
+  with catcode tricks): the region is left out where it stands, and an `\input f` that
+  finds no file reads the regions instead, each as `\item[]` region `\bigskip`, in
+  document order (the lines the command's own `\write`s add before the region, such as
+  an item label, are not reproduced).
 - `\input{f}`, `\input f` and `\include{f}` are spliced into the source before parsing,
   recursively, from the document directories (trying `f` and `f.tex`), so that
   definitions and scopes run across files as in LaTeX; `\include` adds `\clearpage` before
@@ -2176,18 +2206,28 @@ timestamps unless requested. Normative details:
   `iCCP` and similar chunks, but writes the same pixels since it applies no gamma by
   default); a gray/RGB `tRNS` key is a `/Mask` colour-key array (IDAT still copied); palette
   images with `tRNS` keep the copied indices and get an `/SMask`; gray+alpha and RGBA images
+  without a fully transparent pixel (not interlaced) are split from their *filtered* rows:
+  every PNG filter predicts a byte from the same byte of the neighbouring pixels, so the
+  colour and alpha bytes of a filtered row are the filtered colour and alpha rows, which
+  are deflated again without being unfiltered (only the alpha bytes are unfiltered, to see
+  whether the image is opaque or has a fully transparent pixel, and not even those for a
+  row whose filtered bytes prove it opaque); the output is byte for byte that of the
+  general path. Otherwise gray+alpha and RGBA images
   are inflated and unfiltered row by row and split into colour and alpha; a fully
   transparent pixel takes the colour of the pixel before it in the row (the pixel above for
   the leading ones; its colour is never seen, D-091); the rows are refiltered with each
-  row's PNG filter and deflated as they go (miniz level 1; level 6 for gray+alpha and
-  RGBA images of at least 4 MB decoded in a document with at most two of them, a choice
-  that depends on the document only), so no decoded bitmap is held, and a fully opaque alpha channel is dropped.
+  row's PNG filter and deflated as they go (miniz level 1; gray+alpha and RGBA images of
+  at least 4 MB decoded: level 6 in a document with at most two of them, else level 2, a
+  choice that depends on the document only), so no decoded bitmap is held, and a fully opaque alpha channel is dropped.
+  The zlib checksum of a PNG's IDAT stream is not verified (its rows are checked by their
+  length and filter types).
   The streams of an image of at least 4 MB are compressed in strips of 256 KiB of rows on
-  up to four of the cores the other images leave free; strips are raw deflate blocks ended by a sync flush, joined into one zlib
+  up to twelve of the cores the other images leave free; strips are raw deflate blocks ended by a sync flush, joined into one zlib
   stream with the combined Adler-32, so the output does not depend on the number of
   threads. PNGs are encoded on worker threads, largest first, and written in image order
   (the output does not depend on scheduling). An interlaced PNG is inflated whole into a
-  buffer of the passes' size, its seven Adam7 passes are put back into rows, and it is then
+  buffer of the passes' size, its seven Adam7 passes are put back into rows (for a large
+  image passes 1–6, the even rows, and pass 7, the odd rows, on two threads), and it is then
   written as above (gray+alpha and RGBA rows are re-encoded directly with the Up filter;
   other interlaced images are recompressed and copied). 16-bit samples are kept (`/BitsPerComponent 16`). The resolution is the `pHYs`
   chunk's (pixels per metre × 0.0254, rounded), 72 dpi without one.

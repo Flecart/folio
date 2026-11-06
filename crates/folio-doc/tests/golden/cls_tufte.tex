@@ -1,0 +1,23 @@
+% SPEC §5.7: tufte-book (D-110): the 26pc block beside a 12pc margin, sidenotes,
+% margin notes, an unnumbered italic chapter and section, \newthought, fullwidth.
+\documentclass{tufte-book}
+\title{A Tufte Book}
+\author{A. Author}
+\publisher{The Publisher}
+\begin{document}
+\chapter{First Chapter}
+\newthought{In the beginning} there was text with a sidenote.\sidenote{A note in
+the margin, set in footnote size.} And a footnote,\footnote{Also a sidenote.} and
+a margin note.\marginnote{Unnumbered.}
+
+\section{A Section}
+Some more text. \allcaps{Upper} and \smallcaps{Small Caps}.
+
+\begin{fullwidth}
+This paragraph runs across the text block and the margin, a full width of the page
+from the left margin to the right edge of the margin column.
+\end{fullwidth}
+
+\subsection{A Subsection}
+Final words.
+\end{document}

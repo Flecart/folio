@@ -360,6 +360,8 @@ mod packages {
         cls_scrbook => "cls_scrbook",
         cls_scrreprt => "cls_scrreprt",
         cls_twocolumn => "cls_twocolumn",
+        cls_tufte => "cls_tufte",
+        cls_tufte_handout => "cls_tufte_handout",
         cls_unknown => "cls_unknown",
         pkg_algorithmic => "pkg_algorithmic",
         pkg_algorithm2e => "pkg_algorithm2e",
