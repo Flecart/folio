@@ -1091,7 +1091,7 @@ mod tests {
             assert!(
                 matches!(p.name, "article" | "report" | "book" | "amsart")
                     || CLASSES.iter().any(|(n, _)| *n == p.name)
-                    || crate::bookclasses::lookup(p.name, &[]).is_some()
+                    || crate::packages::bookclass::lookup(p.name, &[]).is_some()
                     // beamer is its own module (SPEC §5.10, `beamer/`)
                     || p.name == "beamer",
                 "manifest class {} has no module",

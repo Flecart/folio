@@ -1,193 +1,188 @@
-//! Builder cases for the book-class families (SPEC §5.7, `bookclasses.rs`): memoir's
+//! Builder cases for the book-class families (SPEC §5.7, `mod.rs`): memoir's
 //! and KOMA-Script's document commands and environments. Their layout and style
 //! commands (`\chapterstyle`, `\setkomafont`, `\KOMAoptions`, `\makeevenhead`, ...) are
 //! accepted without effect; the ones that typeset are lowered to the standard nodes.
 
-use super::Builder;
+use crate::build::Builder;
 use crate::tree::{ClassFamily, EnvKind, FontDecl, ListOf, Node, Series, TocEntry};
 use folio_syntax::ast::{ArgValue, Command, Environment};
+
+/// memoir commands that only set up layout or style (no output; the layout
+/// commands [`MEMOIR_LAYOUT`](super::MEMOIR_LAYOUT) are applied).
+pub(crate) const MEMOIR_STYLE: &[&str] = &[
+    "chapterstyle",
+    "headstyles",
+    "makepagestyle",
+    "aliaspagestyle",
+    "copypagestyle",
+    "makeevenhead",
+    "makeoddhead",
+    "makeevenfoot",
+    "makeoddfoot",
+    "makeheadrule",
+    "makefootrule",
+    "makeheadfootruleprefix",
+    "makepsmarks",
+    "makeheadposition",
+    "makefootposition",
+    "nouppercaseheads",
+    "uppercaseheads",
+    "createmark",
+    "setsecheadstyle",
+    "setsubsecheadstyle",
+    "setsubsubsecheadstyle",
+    "setparaheadstyle",
+    "setsubparaheadstyle",
+    "setbeforesecskip",
+    "setaftersecskip",
+    "setbeforesubsecskip",
+    "setaftersubsecskip",
+    "setbeforesubsubsecskip",
+    "setaftersubsubsecskip",
+    "setbeforeparaskip",
+    "setafterparaskip",
+    "setsecindent",
+    "setsubsecindent",
+    "setsubsubsecindent",
+    "setparaindent",
+    "setsecnumformat",
+    "hangsecnum",
+    "defaultsecnum",
+    "midsloppy",
+    "sloppybottom",
+    "abnormalparskip",
+    "nonzeroparskip",
+    "traditionalparskip",
+    "setmarginnotes",
+    "setstocksize",
+    "settrims",
+    "stockaiv",
+    "stockav",
+    "stockletter",
+    "stocklegal",
+    "stockexecutive",
+    "pageaiv",
+    "pageav",
+    "pageletter",
+    "pagelegal",
+    "pageexecutive",
+    "semiisopage",
+    "isopage",
+    "medievalpage",
+    "openany",
+    "openright",
+    "openleft",
+    "openoutside",
+    "openinside",
+    "addappheadtotoc",
+    "newsubfloat",
+    "cftsetindents",
+    "setpnumwidth",
+    "setrmarg",
+    "settocpreprocessor",
+    "cftinserthook",
+    "newfixedcaption",
+    "renewfixedcaption",
+    "abstractintoc",
+    "abstractnum",
+    "abstractrunin",
+    "thanksmarkseries",
+    "symbolthanksmark",
+    "epigraphposition",
+    "epigraphtextposition",
+    "epigraphsourceposition",
+    "epigraphfontsize",
+    "footmarkstyle",
+    "footmarkwidth",
+    "feetabovefloat",
+    "feetbelowfloat",
+    "tightlists",
+    "firmlists",
+    "defaultlists",
+    "OnehalfSpacing",
+    "DoubleSpacing",
+    "SingleSpacing",
+    "makepagenote",
+    "printpagenotes",
+    "cftaddtitleline",
+    "cftaddnumtitleline",
+    "setsidebars",
+    "needspace",
+    "Needspace",
+    "nobibintoc",
+    "bibintoc",
+    "noindexintoc",
+    "indexintoc",
+    "showindexmarks",
+    "hideindexmarks",
+    "maxsecnumdepth",
+    "maxtocdepth",
+    "newinputstream",
+    "openinputfile",
+    "closeinputstream",
+    "readstream",
+];
+
+/// KOMA-Script commands that only set up layout or style (no output).
+pub(crate) const KOMA_STYLE: &[&str] = &[
+    "KOMAoptions",
+    "KOMAoption",
+    "setkomafont",
+    "addtokomafont",
+    "setkomavar",
+    "setpartpreamble",
+    "setchapterpreamble",
+    "deffootnote",
+    "deffootnotemark",
+    "RedeclareSectionCommand",
+    "DeclareSectionCommand",
+    "ProvideSectionCommand",
+    "RedeclareSectionCommands",
+    "DeclareSectionCommands",
+    "DeclareNewSectionCommand",
+    "automark",
+    "manualmark",
+    "clearpairofpagestyles",
+    "clearmainofpairofpagestyles",
+    "clearplainofpairofpagestyles",
+    "recalctypearea",
+    "typearea",
+    "areaset",
+    "setcapindent",
+    "setcapwidth",
+    "setcapmargin",
+    "AfterTOCHead",
+    "BeforeStartingTOC",
+    "AfterStartingTOC",
+    "DeclareTOCStyleEntry",
+    "DeclareTOCStyleEntries",
+    "DeclareNewTOC",
+    "setuptoc",
+    "unsettoc",
+    "raggedsection",
+    "subtitle",
+    "publishers",
+    "dedication",
+    "extratitle",
+    "titlehead",
+    "uppertitleback",
+    "lowertitleback",
+    "subject",
+    "frontispiece",
+];
 
 /// memoir and KOMA-Script commands that only set up layout or style (no output).
 fn is_style_command(family: &ClassFamily, name: &str) -> bool {
     match family {
-        ClassFamily::Memoir => matches!(
-            name,
-            "chapterstyle"
-                | "headstyles"
-                | "makepagestyle"
-                | "aliaspagestyle"
-                | "copypagestyle"
-                | "makeevenhead"
-                | "makeoddhead"
-                | "makeevenfoot"
-                | "makeoddfoot"
-                | "makeheadrule"
-                | "makefootrule"
-                | "makeheadfootruleprefix"
-                | "makepsmarks"
-                | "makeheadposition"
-                | "makefootposition"
-                | "nouppercaseheads"
-                | "uppercaseheads"
-                | "createmark"
-                | "setsecheadstyle"
-                | "setsubsecheadstyle"
-                | "setsubsubsecheadstyle"
-                | "setparaheadstyle"
-                | "setsubparaheadstyle"
-                | "setbeforesecskip"
-                | "setaftersecskip"
-                | "setbeforesubsecskip"
-                | "setaftersubsecskip"
-                | "setbeforesubsubsecskip"
-                | "setaftersubsubsecskip"
-                | "setbeforeparaskip"
-                | "setafterparaskip"
-                | "setsecindent"
-                | "setsubsecindent"
-                | "setsubsubsecindent"
-                | "setparaindent"
-                | "setsecnumformat"
-                | "hangsecnum"
-                | "defaultsecnum"
-                | "midsloppy"
-                | "sloppybottom"
-                | "abnormalparskip"
-                | "nonzeroparskip"
-                | "traditionalparskip"
-                | "checkandfixthelayout"
-                | "checkthelayout"
-                | "settypeblocksize"
-                | "setlrmargins"
-                | "setlrmarginsandblock"
-                | "setulmargins"
-                | "setulmarginsandblock"
-                | "setheaderspaces"
-                | "setmarginnotes"
-                | "settrimmedsize"
-                | "setheadfoot"
-                | "setstocksize"
-                | "settrims"
-                | "stockaiv"
-                | "stockav"
-                | "stockletter"
-                | "stocklegal"
-                | "stockexecutive"
-                | "pageaiv"
-                | "pageav"
-                | "pageletter"
-                | "pagelegal"
-                | "pageexecutive"
-                | "semiisopage"
-                | "isopage"
-                | "medievalpage"
-                | "openany"
-                | "openright"
-                | "openleft"
-                | "openoutside"
-                | "openinside"
-                | "addappheadtotoc"
-                | "newsubfloat"
-                | "cftsetindents"
-                | "setpnumwidth"
-                | "setrmarg"
-                | "settocpreprocessor"
-                | "cftinserthook"
-                | "newfixedcaption"
-                | "renewfixedcaption"
-                | "abstractintoc"
-                | "abstractnum"
-                | "abstractrunin"
-                | "thanksmarkseries"
-                | "symbolthanksmark"
-                | "epigraphposition"
-                | "epigraphtextposition"
-                | "epigraphsourceposition"
-                | "epigraphfontsize"
-                | "footmarkstyle"
-                | "footmarkwidth"
-                | "feetabovefloat"
-                | "feetbelowfloat"
-                | "tightlists"
-                | "firmlists"
-                | "defaultlists"
-                | "OnehalfSpacing"
-                | "DoubleSpacing"
-                | "SingleSpacing"
-                | "makepagenote"
-                | "printpagenotes"
-                | "cftaddtitleline"
-                | "cftaddnumtitleline"
-                | "setsidebars"
-                | "needspace"
-                | "Needspace"
-                | "nobibintoc"
-                | "bibintoc"
-                | "noindexintoc"
-                | "indexintoc"
-                | "showindexmarks"
-                | "hideindexmarks"
-                | "maxsecnumdepth"
-                | "maxtocdepth"
-                | "newinputstream"
-                | "openinputfile"
-                | "closeinputstream"
-                | "readstream"
-        ),
-        ClassFamily::Koma(_) => matches!(
-            name,
-            "KOMAoptions"
-                | "KOMAoption"
-                | "setkomafont"
-                | "addtokomafont"
-                | "setkomavar"
-                | "setpartpreamble"
-                | "setchapterpreamble"
-                | "deffootnote"
-                | "deffootnotemark"
-                | "RedeclareSectionCommand"
-                | "DeclareSectionCommand"
-                | "ProvideSectionCommand"
-                | "RedeclareSectionCommands"
-                | "DeclareSectionCommands"
-                | "DeclareNewSectionCommand"
-                | "automark"
-                | "manualmark"
-                | "clearpairofpagestyles"
-                | "clearmainofpairofpagestyles"
-                | "clearplainofpairofpagestyles"
-                | "recalctypearea"
-                | "typearea"
-                | "areaset"
-                | "setcapindent"
-                | "setcapwidth"
-                | "setcapmargin"
-                | "AfterTOCHead"
-                | "BeforeStartingTOC"
-                | "AfterStartingTOC"
-                | "DeclareTOCStyleEntry"
-                | "DeclareTOCStyleEntries"
-                | "DeclareNewTOC"
-                | "setuptoc"
-                | "unsettoc"
-                | "raggedsection"
-                | "subtitle"
-                | "publishers"
-                | "dedication"
-                | "extratitle"
-                | "titlehead"
-                | "uppertitleback"
-                | "lowertitleback"
-                | "subject"
-                | "frontispiece"
-        ),
+        ClassFamily::Memoir => MEMOIR_STYLE.contains(&name),
+        ClassFamily::Koma(_) => KOMA_STYLE.contains(&name),
         ClassFamily::Standard | ClassFamily::Ams => false,
     }
 }
 
 impl Builder<'_> {
     /// A memoir or KOMA-Script document command. Returns `true` if it was handled.
-    pub(super) fn bookclass_command(
+    pub(crate) fn bookclass_command(
         &mut self,
         name: &str,
         c: &Command,
@@ -197,10 +192,10 @@ impl Builder<'_> {
         if family == ClassFamily::Standard {
             return false;
         }
-        if family == ClassFamily::Memoir && crate::bookclasses::is_memoir_layout(name) {
+        if family == ClassFamily::Memoir && crate::packages::bookclass::is_memoir_layout(name) {
             // the layout is the preamble's (a manual that shows the commands in its
             // text does not relayout)
-            if self.boxes.in_body {
+            if self.pkg.boxes.in_body {
                 return true;
             }
             let args = c
@@ -391,7 +386,7 @@ impl Builder<'_> {
     }
 
     /// A memoir or KOMA-Script environment. Returns `true` if it was handled.
-    pub(super) fn bookclass_environment(
+    pub(crate) fn bookclass_environment(
         &mut self,
         name: &str,
         e: &Environment,

@@ -1,4 +1,4 @@
-# memoir class (native book-family module folio-doc bookclasses.rs, SPEC §5.7);
+# memoir class (native book-family module folio-doc packages/bookclass/, SPEC §5.7);
 # book.sig and report.sig are loaded too. Layout and style commands are accepted and
 # have no effect unless the spec says so.
 \tableofcontents \listoffigures \listoftables  s

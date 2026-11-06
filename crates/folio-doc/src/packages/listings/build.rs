@@ -5,9 +5,9 @@
 //! The keys of a listing are resolved here, in document order: `\lstset` keys, then
 //! the environment's own, with `style=` and `language=` expanded where they occur. The
 //! language's keywords, comments and strings split each line into styled pieces, so
-//! the typesetter only lays out lines (`typeset/listings.rs`).
+//! the typesetter only lays out lines (`typeset.rs`).
 
-use super::Builder;
+use crate::build::Builder;
 use crate::keyval;
 use crate::tree::{
     ColorDecl, Family, FontDecl, LengthExpr, Listing, LstContent, LstSeg, Node, Series, Shape, Size,
@@ -709,7 +709,7 @@ fn detab(line: &str, tab: usize) -> String {
 
 impl Builder<'_> {
     /// Handles the `listings` commands; returns `false` for other commands.
-    pub(super) fn listings_command(
+    pub(crate) fn listings_command(
         &mut self,
         name: &str,
         c: &folio_syntax::ast::Command,
@@ -718,19 +718,21 @@ impl Builder<'_> {
         match name {
             "lstset" => {
                 let src = self.arg_src(c.args.first()).unwrap_or_default();
-                self.lst.global.extend(keyval::pairs(&src));
+                self.pkg.lst.global.extend(keyval::pairs(&src));
             }
             "lstdefinestyle" => {
                 let n = self.arg_text(c.args.get(1)).unwrap_or_default();
                 let src = self.arg_src(c.args.get(3)).unwrap_or_default();
-                self.lst
+                self.pkg
+                    .lst
                     .styles
                     .insert(n.trim().to_string(), keyval::pairs(&src));
             }
             "lstdefinelanguage" => {
                 let n = self.arg_text(c.args.get(1)).unwrap_or_default();
                 let src = self.arg_src(c.args.get(3)).unwrap_or_default();
-                self.lst
+                self.pkg
+                    .lst
                     .languages
                     .insert(n.trim().to_ascii_lowercase(), keyval::pairs(&src));
             }
@@ -755,7 +757,7 @@ impl Builder<'_> {
 
     /// The `lstlisting` environment: its caption (above, `captionpos=t`) and the
     /// listing.
-    pub(super) fn lstlisting_env(&mut self, opts: &str, text: &str, out: &mut Vec<Node>) {
+    pub(crate) fn lstlisting_env(&mut self, opts: &str, text: &str, out: &mut Vec<Node>) {
         let keys = self.lst_keys(opts);
         let mut caption = None;
         if let Some(cap) = keys.caption.clone() {
@@ -785,7 +787,7 @@ impl Builder<'_> {
 
     fn lst_keys(&self, opts: &str) -> Keys {
         let mut keys = Keys::default();
-        let st = self.lst.clone();
+        let st = self.pkg.lst.clone();
         for (k, v) in &st.global {
             keys.apply(&st, k, v, 0);
         }

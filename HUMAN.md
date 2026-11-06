@@ -29,6 +29,12 @@ AGENTS.md; this file is the human's queue.)
 
 ## Decisions
 
+- [ ] **Package commands used without `\usepackage` (ADR-0008 item 7).** Module commands
+      work whether or not the package was loaded (`\cref` without cleveref). Keep that
+      silent (today), or warn once per package ("`\cref` used without cleveref")? A
+      warning changes the diagnostics of corpus documents that rely on a class loading
+      the package.
+
 - [ ] **File inclusion at expansion time? (D-038)** `\input`/`\include`/`\import`/`\subfile`
       are spliced before parsing; file names are expanded with the parameterless macros
       defined so far (`\input{\olpath/sty/x}` works). Splicing commands that only a macro
@@ -61,7 +67,7 @@ AGENTS.md; this file is the human's queue.)
       the tests check link targets with mutool, not a click in a browser.
 
 - [ ] **beamer themes: review the look** (ADR-0014). folio ships beamer's themes as its own
-      theme files (`crates/folio-doc/src/beamer/themes/`, data read off TeX Live's
+      theme files (`crates/folio-doc/src/packages/beamer/themes/`, data read off TeX Live's
       beamer; LPPL/GPL dual-licensed source). Check that shipping these statements is fine
       licence-wise, and look at a few side-by-sides (`target/corpus/sbs/beamer/`): shadings
       are flat strips and navigation symbols are not drawn — acceptable?

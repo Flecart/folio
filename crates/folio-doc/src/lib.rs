@@ -48,9 +48,7 @@
     clippy::struct_field_names
 )]
 
-pub mod beamer;
 pub mod bib;
-pub mod bookclasses;
 pub mod build;
 pub mod class;
 pub mod classes;

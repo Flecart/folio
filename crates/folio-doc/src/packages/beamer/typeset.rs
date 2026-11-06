@@ -10,7 +10,7 @@
 
 use super::inline::HItem;
 use super::{vbox_nat, Ctx, CtxKind, Engine, PageMarker, VItem};
-use crate::beamer::{BNode, ColorBox, Cover, Mark, Nav, NavSection, Shape, Slide, Toc};
+use crate::packages::beamer::{BNode, ColorBox, Cover, Mark, Nav, NavSection, Shape, Slide, Toc};
 use crate::tree::{FontDecl, Node, ParDecl, Size};
 use folio_layout::{
     hpack, vpack, BoxNode, Color, ColorOp, FillPath, Glue, Node as LNode, NodeList, Order,
@@ -645,14 +645,14 @@ impl Engine<'_> {
             line.extend(sec_font.iter().copied().map(Node::Font));
             let fg = if shaded { shade(sec_fg) } else { sec_fg };
             match style {
-                crate::beamer::themes::TocStyle::Default => {}
-                crate::beamer::themes::TocStyle::Numbered => {
+                crate::packages::beamer::themes::TocStyle::Default => {}
+                crate::packages::beamer::themes::TocStyle::Numbered => {
                     line.push(Node::Text(format!("{} ", s.number)));
                 }
                 st => {
                     let shape = match st {
-                        crate::beamer::themes::TocStyle::Ball => Shape::Ball,
-                        crate::beamer::themes::TocStyle::Circle => Shape::Circle,
+                        crate::packages::beamer::themes::TocStyle::Ball => Shape::Ball,
+                        crate::packages::beamer::themes::TocStyle::Circle => Shape::Circle,
                         _ => Shape::Square,
                     };
                     let col = proj_bg.or(fg).unwrap_or(Color::BLACK);
@@ -709,14 +709,14 @@ impl Engine<'_> {
                 };
                 if !matches!(
                     style,
-                    crate::beamer::themes::TocStyle::Default
-                        | crate::beamer::themes::TocStyle::Numbered
+                    crate::packages::beamer::themes::TocStyle::Default
+                        | crate::packages::beamer::themes::TocStyle::Numbered
                 ) {
                     let col = proj_bg.or(sec_fg).unwrap_or(Color::BLACK);
                     let col = if shaded { mix_white(col, 20) } else { col };
                     let shape = match style {
-                        crate::beamer::themes::TocStyle::Ball => Shape::Ball,
-                        crate::beamer::themes::TocStyle::Circle => Shape::Circle,
+                        crate::packages::beamer::themes::TocStyle::Ball => Shape::Ball,
+                        crate::packages::beamer::themes::TocStyle::Circle => Shape::Circle,
                         _ => Shape::Square,
                     };
                     line.push(Node::Beamer(Box::new(BNode::Mark(Mark {

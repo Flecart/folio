@@ -13,9 +13,9 @@ whose colours come from a small inheritance model (`\setbeamercolor{x}{fg=,bg=,p
 **Decision.**
 1. **Native class.** `beamer` is a class module (manifest kind `Class`, `module: true`,
    `signatures/beamer.sig`, requires hyperref/xcolor/graphicx/amsmath/amsthm) and is never
-   executed. Its code lives in `folio-doc/src/beamer/` (the doc-level data: overlay
-   specifications, the colour model, theme tables), `build/beamer.rs` (builder handlers,
-   typed `BeamerState`, as ADR-0008 asks) and `typeset/beamer.rs` (slide composition).
+   executed. Its code lives in `folio-doc/src/packages/beamer/` (the doc-level data: overlay
+   specifications, the colour model, theme tables), `build.rs` there (builder handlers,
+   typed `BeamerState`, as ADR-0008 asks) and `typeset.rs` (slide composition).
    `beamerarticle` (article mode) is a package module: frames unwrap into the article.
 2. **Frames expand at build time.** The builder walks a frame body once per slide: slide
    1, then while a larger slide number was seen in an overlay specification (beamer's own

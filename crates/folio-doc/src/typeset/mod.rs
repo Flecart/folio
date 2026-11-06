@@ -9,13 +9,16 @@
 //! list then goes through the page builder with the float placement of
 //! `spec/floats.md` ([`pages`]).
 
+#[path = "../packages/beamer/typeset.rs"]
 mod beamer;
 mod bib;
 mod blocks;
+#[path = "../packages/boxes/typeset.rs"]
 mod boxes;
 mod color;
 mod inline;
 mod links;
+#[path = "../packages/listings/typeset.rs"]
 mod listings;
 pub mod pages;
 mod table;
@@ -108,7 +111,7 @@ pub enum PageMarker {
     PageColor(Option<folio_layout::Color>),
     /// beamer covered material starts (`Some`) or ends (SPEC §5.10.2); the slide's own
     /// pass reads it.
-    Cover(Option<crate::beamer::Cover>),
+    Cover(Option<crate::packages::beamer::Cover>),
 }
 
 /// An item of a vertical list: a layout node, or (main list only) a float or a page
@@ -517,7 +520,7 @@ impl<'a> Engine<'a> {
                 let g = e.glue_of(s);
                 Some(g.width)
             };
-            crate::bookclasses::memoir_layout(
+            crate::packages::bookclass::memoir_layout(
                 &mut g,
                 &doc.settings.memoir_layout,
                 &mut ev,

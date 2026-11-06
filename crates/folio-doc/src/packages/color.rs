@@ -3,15 +3,51 @@
 //! `\rowcolor`, `\columncolor`, `\rowcolors` and `\arrayrulecolor`. Colours are
 //! evaluated here, in document order, into `ColorDecl` nodes.
 
-use super::Builder;
+use super::{Call, Load, Module};
+use crate::build::Builder;
 use crate::tree::{BoxKind, ColorDecl, Node};
 use folio_diag::Span;
 use folio_layout::Color;
 use folio_syntax::ast::{ArgValue, Command};
 
+/// The module.
+pub(crate) const MODULE: Module = Module {
+    packages: &["xcolor", "color", "colortbl"],
+    load: Some(load),
+    commands: &[(
+        &[
+            "definecolor",
+            "providecolor",
+            "colorlet",
+            "color",
+            "normalcolor",
+            "textcolor",
+            "colorbox",
+            "fcolorbox",
+            "pagecolor",
+            "nopagecolor",
+            "cellcolor",
+            "rowcolor",
+            "columncolor",
+            "arrayrulecolor",
+            "rowcolors",
+        ],
+        command,
+    )],
+    ..Module::EMPTY
+};
+
+fn load(b: &mut Builder<'_>, l: &Load<'_>) {
+    b.color_package(l.name, l.options);
+}
+
+fn command(b: &mut Builder<'_>, c: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    b.color_command(c.name, c.cmd, c.span, out)
+}
+
 impl Builder<'_> {
     /// `\usepackage[opts]{xcolor|color|colortbl}`.
-    pub(super) fn color_package(&mut self, name: &str, opts: &[String]) {
+    pub(crate) fn color_package(&mut self, name: &str, opts: &[String]) {
         match name {
             "xcolor" | "color" => self.settings.colors.load_options(opts),
             "colortbl" => {
@@ -43,7 +79,7 @@ impl Builder<'_> {
     }
 
     /// Handles the colour commands; returns `false` for other commands.
-    pub(super) fn color_command(
+    pub(crate) fn color_command(
         &mut self,
         name: &str,
         c: &Command,

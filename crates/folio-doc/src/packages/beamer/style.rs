@@ -142,11 +142,6 @@ impl Styles {
         }
     }
 
-    /// Whether `name` is a defined beamer colour.
-    pub fn has_color(&self, name: &str) -> bool {
-        self.colors.contains_key(name.trim())
-    }
-
     /// The colour `name` resolved to (fg, bg), in the xcolor table `t`.
     pub fn color(&self, name: &str, t: &ColorTable) -> (Option<Color>, Option<Color>) {
         let mut scratch = t.clone();

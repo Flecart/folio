@@ -2,7 +2,7 @@
 //! (`\newtcolorbox`, `\tcbset`, the `tcolorbox` environment), adjustbox, wrapfig,
 //! subfigure, algorithm, comment, nicefrac and tikz pictures.
 
-use super::Builder;
+use crate::build::Builder;
 use crate::keyval::{self, Item, Piece};
 use crate::tree::{BoxKind, FloatKind, LengthExpr, Node, TcBox, WrapFloat};
 use folio_syntax::ast::{ArgValue, Command, Environment};
@@ -26,7 +26,7 @@ type TcbParent = (TcBox, Vec<Piece<NodeId>>, Vec<Piece<NodeId>>);
 /// Package state kept by the builder.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BoxState {
-    tcb: BTreeMap<String, TcbDef>,
+    pub(crate) tcb: BTreeMap<String, TcbDef>,
     /// `\tcbset{..}` options, applied before each box's own.
     tcbset: Vec<Piece<NodeId>>,
     /// pgfkeys styles (`name/.style={..}`, `.append style`), by name.
@@ -45,7 +45,7 @@ pub(crate) struct BoxState {
 impl Builder<'_> {
     /// Splits AST nodes into keyval pieces: text is scanned, groups are flattened
     /// with their braces, comments dropped, anything else is opaque.
-    pub(super) fn kv_pieces(&self, ids: &[NodeId], out: &mut Vec<Piece<NodeId>>) {
+    pub(crate) fn kv_pieces(&self, ids: &[NodeId], out: &mut Vec<Piece<NodeId>>) {
         for &id in ids {
             match self.ast.kind(id) {
                 NodeKind::Text(t) => out.push(Piece::Text(self.s(*t).to_string())),
@@ -84,7 +84,7 @@ impl Builder<'_> {
     }
 
     /// A value as document nodes (braces in text are dropped).
-    pub(super) fn kv_nodes(&mut self, v: &[Piece<NodeId>]) -> Vec<Node> {
+    pub(crate) fn kv_nodes(&mut self, v: &[Piece<NodeId>]) -> Vec<Node> {
         let mut out = Vec::new();
         for p in v {
             match p {
@@ -153,7 +153,7 @@ impl Builder<'_> {
     }
 
     /// Commands of the P5e packages; `true` if handled.
-    pub(super) fn boxes_command(
+    pub(crate) fn boxes_command(
         &mut self,
         id: NodeId,
         name: &str,
@@ -176,7 +176,7 @@ impl Builder<'_> {
                     Some(ArgValue::Nodes(n)) => Some(n.clone()),
                     _ => None,
                 };
-                self.boxes.tcb.insert(
+                self.pkg.boxes.tcb.insert(
                     env,
                     TcbDef {
                         template,
@@ -187,10 +187,10 @@ impl Builder<'_> {
             }
             "tcbset" => {
                 let p = self.arg_pieces(args.first());
-                if !self.boxes.tcbset.is_empty() {
-                    self.boxes.tcbset.push(Piece::Text(",".into()));
+                if !self.pkg.boxes.tcbset.is_empty() {
+                    self.pkg.boxes.tcbset.push(Piece::Text(",".into()));
                 }
-                self.boxes.tcbset.extend(p);
+                self.pkg.boxes.tcbset.extend(p);
             }
             "tcbsubtitle" => self.tcbsubtitle(id, c, out),
             "tcbuselibrary" | "usetikzlibrary" | "usepgflibrary" | "tikzset" | "pgfkeys"
@@ -291,7 +291,7 @@ impl Builder<'_> {
     }
 
     /// Environments of the P5e packages; `true` if handled.
-    pub(super) fn boxes_environment(
+    pub(crate) fn boxes_environment(
         &mut self,
         id: NodeId,
         name: &str,
@@ -368,7 +368,7 @@ impl Builder<'_> {
                 })));
             }
             _ => {
-                let Some(def) = self.boxes.tcb.get(name).cloned() else {
+                let Some(def) = self.pkg.boxes.tcb.get(name).cloned() else {
                     return false;
                 };
                 let mut args: Vec<Vec<Piece<NodeId>>> =
@@ -442,7 +442,7 @@ impl Builder<'_> {
         e: &Environment,
         out: &mut Vec<Node>,
     ) {
-        let mut all = self.boxes.tcbset.clone();
+        let mut all = self.pkg.boxes.tcbset.clone();
         for part in [init, own] {
             if !part.is_empty() {
                 all.push(Piece::Text(",".into()));
@@ -478,9 +478,12 @@ impl Builder<'_> {
             b.title = Some(nodes);
         }
         let mut body = self.kv_nodes(&fontupper);
-        self.boxes.parents.push((b.clone(), fonttitle, subtitle));
+        self.pkg
+            .boxes
+            .parents
+            .push((b.clone(), fonttitle, subtitle));
         self.list(body_ids, &mut body);
-        self.boxes.parents.pop();
+        self.pkg.boxes.parents.pop();
         b.body = body;
         out.push(Node::TcBox(Box::new(b)));
     }
@@ -488,7 +491,7 @@ impl Builder<'_> {
     /// `\tcbsubtitle[opts]{text}` (tcolorbox.sty): a box of the interior's width
     /// (`oversize`) in the title's colours and font, with `subtitle style` and `opts`.
     fn tcbsubtitle(&mut self, id: NodeId, c: &Command, out: &mut Vec<Node>) {
-        let Some((p, fonttitle, style)) = self.boxes.parents.last().cloned() else {
+        let Some((p, fonttitle, style)) = self.pkg.boxes.parents.last().cloned() else {
             let body = self.conv_arg(c.args.get(1));
             out.push(Node::ParBreak);
             out.extend(body);
@@ -539,10 +542,10 @@ impl Builder<'_> {
                 let v = it.value.clone().unwrap_or_default();
                 match handler.trim() {
                     "style" => {
-                        self.boxes.tcb_styles.insert(name, v);
+                        self.pkg.boxes.tcb_styles.insert(name, v);
                     }
                     "append style" => {
-                        let e = self.boxes.tcb_styles.entry(name).or_default();
+                        let e = self.pkg.boxes.tcb_styles.entry(name).or_default();
                         if !e.is_empty() {
                             e.push(Piece::Text(",".into()));
                         }
@@ -552,7 +555,7 @@ impl Builder<'_> {
                 }
                 continue;
             }
-            if let Some(style) = self.boxes.tcb_styles.get(&it.key).cloned() {
+            if let Some(style) = self.pkg.boxes.tcb_styles.get(&it.key).cloned() {
                 if depth < 16 {
                     let arg = it.value.clone().unwrap_or_default();
                     let body = Self::kv_subst(style, &[arg]);

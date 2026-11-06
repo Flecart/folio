@@ -3,11 +3,11 @@
 //! feed the navigation, templates (headline, footline, frame title, sidebars) are built
 //! per slide, and the colour and font model resolves `\usebeamercolor`/`\usebeamerfont`.
 
-use super::Builder;
-use crate::beamer::overlay::{Eval, Mode, Overlay, Spec};
-use crate::beamer::style::Styles;
-use crate::beamer::themes::{self, BlockStyle, ItemStyle, TocStyle};
-use crate::beamer::{
+use crate::build::Builder;
+use crate::packages::beamer::overlay::{Eval, Mode, Overlay, Spec};
+use crate::packages::beamer::style::Styles;
+use crate::packages::beamer::themes::{self, BlockStyle, ItemStyle, TocStyle};
+use crate::packages::beamer::{
     BNode, BeamerDoc, ColorBox, Cover, Mark, Nav, NavSection, NavSub, Shape, Slide, SlideGeom, Toc,
 };
 use crate::tree::{
@@ -74,7 +74,7 @@ impl Default for Inner {
 
 /// The builder's beamer state (`Builder::beamer`).
 #[derive(Debug, Default)]
-pub(super) struct BeamerState {
+pub(crate) struct BeamerState {
     mode: Mode,
     styles: Styles,
     templates: BTreeMap<String, Tpl>,
@@ -116,7 +116,7 @@ pub(super) struct BeamerState {
 }
 
 /// What an overlay command around `\item`s does on the slide being built.
-pub(super) enum Wrapped {
+pub(crate) enum Wrapped {
     /// Its material is left out (`\only`).
     Omitted,
     /// Its material is there, covered or not.
@@ -154,18 +154,18 @@ fn present(a: Option<&Arg>) -> bool {
 
 impl Builder<'_> {
     fn bm(&mut self) -> &mut BeamerState {
-        self.beamer.get_or_insert_with(Box::default)
+        self.pkg.beamer.get_or_insert_with(Box::default)
     }
 
     /// `\mode<m>` with its group on a later line (`\mode<article>` + line end + `{..}`):
     /// the group is its argument. Returns the index after the group.
-    pub(super) fn beamer_mode_group(
+    pub(crate) fn beamer_mode_group(
         &mut self,
         ids: &[NodeId],
         i: usize,
         out: &mut Vec<Node>,
     ) -> Option<usize> {
-        self.beamer.as_ref()?;
+        self.pkg.beamer.as_ref()?;
         let folio_syntax::NodeKind::Command(c) = self.ast.kind(ids[i]) else {
             return None;
         };
@@ -195,13 +195,13 @@ impl Builder<'_> {
     }
 
     /// `true` while a bare `\mode<m>` of another mode is in effect.
-    pub(super) fn beamer_mode_skip(&self) -> bool {
-        self.beamer.as_ref().is_some_and(|b| b.mode_skip)
+    pub(crate) fn beamer_mode_skip(&self) -> bool {
+        self.pkg.beamer.as_ref().is_some_and(|b| b.mode_skip)
     }
 
     /// `true` once `\documentclass{beamer}` or `beamerarticle` set beamer up.
-    pub(super) fn beamer_on(&self) -> bool {
-        self.beamer.is_some()
+    pub(crate) fn beamer_on(&self) -> bool {
+        self.pkg.beamer.is_some()
     }
 
     /// The text of an overlay specification argument.
@@ -215,8 +215,8 @@ impl Builder<'_> {
     /// Evaluates a specification for the slide being built (outside frames: shown,
     /// unless it names another mode).
     fn eval_spec(&mut self, spec: &Spec) -> Eval {
-        let mode = self.beamer.as_ref().map_or(Mode::Beamer, |b| b.mode);
-        match self.beamer.as_mut().and_then(|b| b.frame_cx.as_mut()) {
+        let mode = self.pkg.beamer.as_ref().map_or(Mode::Beamer, |b| b.mode);
+        match self.pkg.beamer.as_mut().and_then(|b| b.frame_cx.as_mut()) {
             Some(cx) => cx.ov.eval(spec),
             None => Overlay::new(1, mode).eval(spec),
         }
@@ -235,7 +235,7 @@ impl Builder<'_> {
     // ------------------------------------------------------------ class setup
 
     /// `\documentclass[opts]{beamer}` (SPEC §5.10.1).
-    pub(super) fn beamer_class(&mut self, options: &[String], article: bool) {
+    pub(crate) fn beamer_class(&mut self, options: &[String], article: bool) {
         let mut aspect = "43".to_string();
         let mut mode = if article { Mode::Article } else { Mode::Beamer };
         let mut size = 11;
@@ -252,7 +252,7 @@ impl Builder<'_> {
                 _ => {}
             }
         }
-        let paper = crate::beamer::paper_size(&aspect);
+        let paper = crate::packages::beamer::paper_size(&aspect);
         let st = self.bm();
         st.mode = mode;
         st.paper = paper;
@@ -308,7 +308,7 @@ impl Builder<'_> {
 
     /// The beamer commands; `false` for others (SPEC §5.10).
     #[allow(clippy::too_many_lines)]
-    pub(super) fn beamer_command(
+    pub(crate) fn beamer_command(
         &mut self,
         id: NodeId,
         name: &str,
@@ -316,7 +316,7 @@ impl Builder<'_> {
         span: Span,
         out: &mut Vec<Node>,
     ) -> bool {
-        if self.beamer.is_none() {
+        if self.pkg.beamer.is_none() {
             return false;
         }
         let a = |i: usize| c.args.get(i);
@@ -964,13 +964,13 @@ impl Builder<'_> {
     }
 
     /// The beamer environments; `false` for others.
-    pub(super) fn beamer_environment(
+    pub(crate) fn beamer_environment(
         &mut self,
         name: &str,
         e: &Environment,
         out: &mut Vec<Node>,
     ) -> bool {
-        if self.beamer.is_none() {
+        if self.pkg.beamer.is_none() {
             return false;
         }
         let article = self.bm().article;
@@ -1194,8 +1194,9 @@ impl Builder<'_> {
     }
 
     /// `\caption` in a beamer figure: *Figure:* text, unnumbered (SPEC §5.10.3).
-    pub(super) fn beamer_caption(&mut self, c: &Command, out: &mut Vec<Node>) -> bool {
+    pub(crate) fn beamer_caption(&mut self, c: &Command, out: &mut Vec<Node>) -> bool {
         let Some(kind) = self
+            .pkg
             .beamer
             .as_ref()
             .and_then(|b| b.long.get("@caption").cloned())
@@ -1219,14 +1220,15 @@ impl Builder<'_> {
     /// A beamer colour resolved now (fg, bg).
     fn bcolor(&mut self, name: &str) -> (Option<Color>, Option<Color>) {
         let t = &self.settings.colors;
-        match &self.beamer {
+        match &self.pkg.beamer {
             Some(b) => b.styles.color(name, t),
             None => (None, None),
         }
     }
 
     fn bfont(&self, name: &str) -> Vec<FontDecl> {
-        self.beamer
+        self.pkg
+            .beamer
             .as_ref()
             .map(|b| b.styles.font(name))
             .unwrap_or_default()
@@ -1537,6 +1539,7 @@ impl Builder<'_> {
     /// The material of template `el` for the slide being built.
     fn template(&mut self, el: &str) -> Vec<Node> {
         let Some(t) = self
+            .pkg
             .beamer
             .as_ref()
             .and_then(|b| b.templates.get(el).cloned())
@@ -1693,7 +1696,12 @@ impl Builder<'_> {
     /// Title data that uses inserts (`\title{\insertlecture}`) is built again when it
     /// is used, as beamer expands it then.
     fn refresh_title(&mut self, k: &str) {
-        let Some(c) = self.beamer.as_ref().and_then(|b| b.lazy.get(k).cloned()) else {
+        let Some(c) = self
+            .pkg
+            .beamer
+            .as_ref()
+            .and_then(|b| b.lazy.get(k).cloned())
+        else {
             return;
         };
         if self.bm().depth > 4 {
@@ -1707,7 +1715,8 @@ impl Builder<'_> {
 
     fn long(&mut self, k: &str) -> Vec<Node> {
         self.refresh_title(k);
-        self.beamer
+        self.pkg
+            .beamer
             .as_ref()
             .and_then(|b| b.long.get(k).cloned())
             .unwrap_or_default()
@@ -1715,7 +1724,8 @@ impl Builder<'_> {
 
     fn short(&mut self, k: &str) -> Vec<Node> {
         self.refresh_title(k);
-        self.beamer
+        self.pkg
+            .beamer
             .as_ref()
             .and_then(|b| b.short.get(k).cloned())
             .unwrap_or_default()
@@ -1730,7 +1740,7 @@ impl Builder<'_> {
         let rounded = self.bm().inner.title_rounded;
         let shadow = self.bm().inner.title_shadow;
         let date = self.title.date.clone().unwrap_or_else(|| {
-            vec![Node::Text(super::today(
+            vec![Node::Text(crate::build::today(
                 &self.language,
                 self.settings.today,
             ))]
@@ -2327,8 +2337,8 @@ impl Builder<'_> {
 
     /// The overlay specification of an `\item` (explicit, or the list's or frame's
     /// default) for the slide being built: shown, and alerted.
-    pub(super) fn beamer_item_spec(&mut self, c: &Command) -> Option<(bool, bool)> {
-        self.beamer.as_ref()?.frame_cx.as_ref()?;
+    pub(crate) fn beamer_item_spec(&mut self, c: &Command) -> Option<(bool, bool)> {
+        self.pkg.beamer.as_ref()?.frame_cx.as_ref()?;
         let explicit = c
             .args
             .iter()
@@ -2349,18 +2359,18 @@ impl Builder<'_> {
     }
 
     /// `body` alerted (`\item<alert@2>`).
-    pub(super) fn beamer_alerted(&mut self, body: Vec<Node>) -> Node {
+    pub(crate) fn beamer_alerted(&mut self, body: Vec<Node>) -> Node {
         self.colored("alerted text", body)
     }
 
     /// How covered material is shown now (`\setbeamercovered`).
-    pub(super) fn beamer_cover(&mut self) -> Cover {
+    pub(crate) fn beamer_cover(&mut self) -> Cover {
         self.bm().cover
     }
 
     /// An overlay command around `\item`s (`\uncover<5->{\item ..}`); `None` if `id` is
     /// no such wrapper.
-    pub(super) fn beamer_item_wrapper(&mut self, id: NodeId) -> Option<Wrapped> {
+    pub(crate) fn beamer_item_wrapper(&mut self, id: NodeId) -> Option<Wrapped> {
         let folio_syntax::NodeKind::Command(c) = self.ast.kind(id) else {
             return None;
         };
@@ -2395,7 +2405,12 @@ impl Builder<'_> {
     /// The overlay specifications in the raw text of an opaque environment
     /// (`\only<2->`, `\pause`, `\uncover<+->` in a `tikzpicture`).
     fn beamer_scan_raw(&mut self, e: &Environment) {
-        if self.beamer.as_ref().is_none_or(|b| b.frame_cx.is_none()) {
+        if self
+            .pkg
+            .beamer
+            .as_ref()
+            .is_none_or(|b| b.frame_cx.is_none())
+        {
             return;
         }
         let text: String = e
@@ -2442,8 +2457,13 @@ impl Builder<'_> {
     /// The overlay specifications in a formula (SPEC §5.10.2): evaluated in order, so
     /// that they count slides and step `beamerpauses`; the formula itself shows its
     /// material on every slide.
-    pub(super) fn beamer_scan_math(&mut self, ids: &[NodeId]) {
-        if self.beamer.as_ref().is_none_or(|b| b.frame_cx.is_none()) {
+    pub(crate) fn beamer_scan_math(&mut self, ids: &[NodeId]) {
+        if self
+            .pkg
+            .beamer
+            .as_ref()
+            .is_none_or(|b| b.frame_cx.is_none())
+        {
             return;
         }
         let mut specs = Vec::new();
@@ -2474,8 +2494,8 @@ impl Builder<'_> {
 
     /// The font of a nested list's items (`itemize/enumerate subbody`), outside article
     /// mode.
-    pub(super) fn beamer_subbody_font(&mut self, depth: u8) -> Option<Vec<Node>> {
-        if depth < 2 || self.beamer.as_ref().is_none_or(|b| b.article) {
+    pub(crate) fn beamer_subbody_font(&mut self, depth: u8) -> Option<Vec<Node>> {
+        if depth < 2 || self.pkg.beamer.as_ref().is_none_or(|b| b.article) {
             return None;
         }
         let el = if depth == 2 {
@@ -2488,8 +2508,9 @@ impl Builder<'_> {
 
     /// The colour beamer's lists set for their bodies (`itemize/enumerate body`, else
     /// the text colour), outside article mode.
-    pub(super) fn beamer_list_color(&mut self) -> Option<Color> {
+    pub(crate) fn beamer_list_color(&mut self) -> Option<Color> {
         if self
+            .pkg
             .beamer
             .as_ref()
             .is_none_or(|b| b.article || b.frame_cx.is_none())
@@ -2502,8 +2523,8 @@ impl Builder<'_> {
     }
 
     /// A list starts (`[<+->]` default specification) or ends.
-    pub(super) fn beamer_list(&mut self, spec: Option<String>, open: bool) {
-        if let Some(cx) = self.beamer.as_mut().and_then(|b| b.frame_cx.as_mut()) {
+    pub(crate) fn beamer_list(&mut self, spec: Option<String>, open: bool) {
+        if let Some(cx) = self.pkg.beamer.as_mut().and_then(|b| b.frame_cx.as_mut()) {
             if open {
                 cx.list_defaults.push(spec);
             } else {
@@ -2514,13 +2535,13 @@ impl Builder<'_> {
 
     /// The item label of beamer's inner theme for a list of `kind` at `depth`, or
     /// `None` outside beamer.
-    pub(super) fn beamer_item_label(
+    pub(crate) fn beamer_item_label(
         &mut self,
         kind: ListKind,
         depth: u8,
         number: Option<String>,
     ) -> Option<Vec<Node>> {
-        let b = self.beamer.as_ref()?;
+        let b = self.pkg.beamer.as_ref()?;
         if b.article {
             return None;
         }
@@ -2923,7 +2944,7 @@ impl Builder<'_> {
             "insertshortinstitute" => out.extend(self.short("institute")),
             "insertdate" => {
                 let d = self.title.date.clone().unwrap_or_else(|| {
-                    vec![Node::Text(super::today(
+                    vec![Node::Text(crate::build::today(
                         &self.language,
                         self.settings.today,
                     ))]
@@ -2933,7 +2954,7 @@ impl Builder<'_> {
             "insertshortdate" => {
                 let d = self.short("date");
                 if d.is_empty() {
-                    out.push(Node::Text(super::today(
+                    out.push(Node::Text(crate::build::today(
                         &self.language,
                         self.settings.today,
                     )));
@@ -2993,12 +3014,12 @@ impl Builder<'_> {
 
     /// The end of the document: the navigation and frame count go to the typesetter;
     /// material outside frames is dropped, as beamer drops it.
-    pub(super) fn beamer_finish(&mut self, body: &mut Vec<Node>) {
-        let Some(st) = self.beamer.take() else {
+    pub(crate) fn beamer_finish(&mut self, body: &mut Vec<Node>) {
+        let Some(st) = self.pkg.beamer.take() else {
             return;
         };
         if st.article {
-            self.beamer = Some(st);
+            self.pkg.beamer = Some(st);
             return;
         }
         // the slides, also those of frames in groups (`{\setbeamertemplate..\begin{frame}..}`)
@@ -3034,7 +3055,7 @@ impl Builder<'_> {
             doc.colors.push(("@unknown".into(), None, None));
         }
         self.settings.beamer = Some(Box::new(doc));
-        self.beamer = Some(st);
+        self.pkg.beamer = Some(st);
     }
 }
 

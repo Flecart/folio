@@ -1042,7 +1042,7 @@ pub enum Node {
     ColumnBreak,
     /// beamer material: slides, cover marks, colour boxes, item marks, navigation
     /// (SPEC §5.10, ADR-0014).
-    Beamer(Box<crate::beamer::BNode>),
+    Beamer(Box<crate::packages::beamer::BNode>),
 }
 
 /// A bibliography entry.
@@ -1095,7 +1095,7 @@ pub struct ClassInfo {
 
 /// A book-class family laid out as one of the standard classes (`book`, `report`,
 /// `article`) plus its own geometry, headings and page styles (SPEC §5.7,
-/// `bookclasses.rs`).
+/// `packages/bookclass/`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ClassFamily {
     /// `article`, `report`, `book` and the conference class modules.
@@ -1189,7 +1189,7 @@ pub struct Settings {
     pub geometry: Vec<(String, String)>,
     /// memoir's page-layout commands of the preamble, in order (`\settypeblocksize`,
     /// `\setlrmargins`, ..., `\checkandfixthelayout`): name and argument sources
-    /// (SPEC §5.7, `bookclasses::memoir_layout`).
+    /// (SPEC §5.7, `packages::bookclass::memoir_layout`).
     pub memoir_layout: Vec<(String, Vec<String>)>,
     /// fullpage: the margin (`1in`, `1.5cm` with `cm`) and whether the head (`headings`,
     /// `myheadings`) and the foot (not `empty`) keep their room (SPEC §5.8).
@@ -1236,7 +1236,7 @@ pub struct Settings {
     /// A submission line-number ruler in the left margin (SPEC §6.3 item 6).
     pub ruler: Option<crate::classes::Ruler>,
     /// A beamer presentation (SPEC §5.10): what the slide layout needs.
-    pub beamer: Option<Box<crate::beamer::BeamerDoc>>,
+    pub beamer: Option<Box<crate::packages::beamer::BeamerDoc>>,
 }
 
 /// What the document asks of the bibliography stage (SPEC §7.1): the `\citation`s,
@@ -1330,7 +1330,7 @@ impl Node {
                 | Node::MultiCols { .. }
                 | Node::ColumnBreak
         ) || matches!(self, Node::Verbatim { inline: false, .. })
-            || matches!(self, Node::Beamer(b) if matches!(**b, crate::beamer::BNode::Slide(_)))
+            || matches!(self, Node::Beamer(b) if matches!(**b, crate::packages::beamer::BNode::Slide(_)))
     }
 }
 
@@ -1367,7 +1367,7 @@ fn plain_into(nodes: &[Node], s: &mut String) {
             Node::Group(c) | Node::Inline(c) => plain_into(c, s),
             Node::Box { body, .. } | Node::Link { body, .. } => plain_into(body, s),
             Node::Beamer(b) => {
-                if let crate::beamer::BNode::ColorBox(c) = &**b {
+                if let crate::packages::beamer::BNode::ColorBox(c) = &**b {
                     plain_into(&c.body, s);
                 }
             }
@@ -1464,7 +1464,7 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
         Node::Abstract(b) => dump_list("Abstract", b, depth, out),
         Node::MultiCols { body, .. } => dump_list("MultiCols", body, depth, out),
         Node::Beamer(b) => match &**b {
-            crate::beamer::BNode::Slide(sl) => {
+            crate::packages::beamer::BNode::Slide(sl) => {
                 let _ = writeln!(
                     out,
                     "{pad}Slide {}.{} {:?}",
@@ -1476,7 +1476,7 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
                     dump_node(n, depth + 1, out);
                 }
             }
-            crate::beamer::BNode::ColorBox(c) => {
+            crate::packages::beamer::BNode::ColorBox(c) => {
                 dump_list(&format!("ColorBox {:?}", c.bg), &c.body, depth, out);
             }
             other => {

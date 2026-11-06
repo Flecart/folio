@@ -1,0 +1,83 @@
+//! Font packages (SPEC §5.3): fontenc (the text encoding), lmodern and the PSNFSS
+//! packages, which set `\rmdefault`, `\sfdefault` and `\ttdefault` (the families of the
+//! text font commands).
+
+use super::{Load, Module};
+use crate::build::Builder;
+
+/// A PSNFSS package: `(name, \rmdefault, \sfdefault, \ttdefault)`.
+type Psnfss = (
+    &'static str,
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<&'static str>,
+);
+
+/// The PSNFSS font packages with their `\rmdefault`, `\sfdefault`, `\ttdefault`.
+const PSNFSS: &[Psnfss] = &[
+    ("times", Some("ptm"), Some("phv"), Some("pcr")),
+    ("mathptmx", Some("ptm"), None, None),
+    ("mathptm", Some("ptm"), None, None),
+    ("helvet", None, Some("phv"), None),
+    ("courier", None, None, Some("pcr")),
+    ("palatino", Some("ppl"), Some("phv"), Some("pcr")),
+    ("mathpazo", Some("ppl"), None, None),
+    ("newcent", Some("pnc"), Some("pag"), Some("pcr")),
+    ("bookman", Some("pbk"), Some("pag"), Some("pcr")),
+    ("charter", Some("bch"), None, None),
+    ("avant", None, Some("pag"), None),
+];
+
+/// The module.
+pub(crate) const MODULE: Module = Module {
+    packages: &[
+        "fontenc", "lmodern", "times", "mathptmx", "mathptm", "helvet", "courier", "palatino",
+        "mathpazo", "newcent", "bookman", "charter", "avant",
+    ],
+    load: Some(load),
+    ..Module::EMPTY
+};
+
+fn load(b: &mut Builder<'_>, l: &Load<'_>) {
+    let s = &mut b.settings;
+    match l.name {
+        "fontenc" => {
+            if let Some(e) = l.options.last() {
+                s.encoding.clone_from(e);
+            }
+        }
+        "lmodern" => s.lmodern = true,
+        name => {
+            let Some(&(_, rm, sf, tt)) = PSNFSS.iter().find(|p| p.0 == name) else {
+                return;
+            };
+            for (key, v) in [("rmdefault", rm), ("sfdefault", sf), ("ttdefault", tt)] {
+                if let Some(v) = v {
+                    s.names.insert(key.to_string(), v.to_string());
+                }
+            }
+            if name == "helvet" {
+                // `scaled` (0.95) or `scaled=f` sets \Hv@scale for t1phv.fd
+                for o in l.options {
+                    let o = o.trim();
+                    if o == "scaled" {
+                        s.names.insert("Hv@scale".into(), "0.95".into());
+                    } else if let Some(f) = o.strip_prefix("scaled=") {
+                        s.names.insert("Hv@scale".into(), f.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The PSNFSS table and the module list name the same packages.
+    #[test]
+    fn s5_3_psnfss_packages_are_listed() {
+        for p in super::PSNFSS {
+            assert!(super::MODULE.packages.contains(&p.0), "{}", p.0);
+        }
+    }
+}

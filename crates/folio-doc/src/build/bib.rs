@@ -9,7 +9,7 @@ use folio_syntax::ast::{ArgShape, ArgValue, Command, Environment};
 use folio_syntax::{NodeId, NodeKind};
 
 /// The citation commands whose braced arguments are cite keys.
-pub(super) fn is_cite_command(name: &str) -> bool {
+pub(crate) fn is_cite_command(name: &str) -> bool {
     matches!(
         name,
         "cite"
@@ -36,7 +36,7 @@ pub(super) fn is_cite_command(name: &str) -> bool {
 
 impl Builder<'_> {
     /// Records the keys of a citation command in source order (`\citation`).
-    pub(super) fn record_cites(&mut self, c: &Command) {
+    pub(crate) fn record_cites(&mut self, c: &Command) {
         for arg in &c.args {
             if arg.shape == ArgShape::Brace {
                 if let Some(t) = self.arg_text(Some(arg)) {
@@ -49,7 +49,7 @@ impl Builder<'_> {
     }
 
     /// `\bibliographystyle`, `\bibliography`; `true` if handled.
-    pub(super) fn bib_command(
+    pub(crate) fn bib_command(
         &mut self,
         id: NodeId,
         name: &str,
@@ -77,7 +77,7 @@ impl Builder<'_> {
     }
 
     /// `thebibliography`: items split at `\bibitem`, labels recorded (SPEC §7.1).
-    pub(super) fn thebibliography(&mut self, e: &Environment, out: &mut Vec<Node>) {
+    pub(crate) fn thebibliography(&mut self, e: &Environment, out: &mut Vec<Node>) {
         let mut items: Vec<BibItem> = Vec::new();
         let mut cur: Option<(String, Vec<NodeId>)> = None;
         let mut n = 0usize;

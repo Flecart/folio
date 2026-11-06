@@ -10,6 +10,12 @@
 //! were read off the `.cls`/`.sty` sources of TeX Live 2023 and checked against
 //! pdflatex's values (`\typeout{\the\textwidth}`, `pdftotext -bbox` positions).
 
+mod build;
+
+use super::{Call, EnvCall, Module};
+use crate::build::Builder;
+use crate::tree::Node;
+
 use crate::class::{Geometry, SectionStyle};
 use crate::tree::{ClassFamily, ClassInfo, KomaLayout, Size};
 use folio_layout::Scaled;
@@ -254,20 +260,22 @@ pub fn memoir_block(paper_width: Scaled, size: u8) -> (Scaled, Scaled) {
 
 /// memoir's page-layout commands that [`memoir_layout`] applies.
 pub fn is_memoir_layout(name: &str) -> bool {
-    matches!(
-        name,
-        "settypeblocksize"
-            | "settrimmedsize"
-            | "setlrmargins"
-            | "setlrmarginsandblock"
-            | "setulmargins"
-            | "setulmarginsandblock"
-            | "setheadfoot"
-            | "setheaderspaces"
-            | "checkandfixthelayout"
-            | "checkthelayout"
-    )
+    MEMOIR_LAYOUT.contains(&name)
 }
+
+/// memoir's layout commands (see [`memoir_layout`]).
+pub(crate) const MEMOIR_LAYOUT: &[&str] = &[
+    "settypeblocksize",
+    "settrimmedsize",
+    "setlrmargins",
+    "setlrmarginsandblock",
+    "setulmargins",
+    "setulmarginsandblock",
+    "setheadfoot",
+    "setheaderspaces",
+    "checkandfixthelayout",
+    "checkthelayout",
+];
 
 /// memoir's layout commands (memoir.cls, "Laying out the page"), applied in order to
 /// the class's geometry: `\settypeblocksize{h}{w}{ratio}`, `\setlrmargins{spine}{edge}
@@ -559,6 +567,71 @@ pub fn section_styles(family: &ClassFamily) -> Vec<(i32, SectionStyle)> {
         ],
         ClassFamily::Standard | ClassFamily::Memoir => Vec::new(),
     }
+}
+
+/// The module: the classes' document commands (`build.rs`); the layout data above is
+/// read by the class setup (`build.rs::document_class`) and the page styles and
+/// chapter heads of the typesetter (keyed by `ClassInfo::family`).
+pub(crate) const MODULE: Module = Module {
+    packages: &["memoir", "scrbook", "scrreprt", "scrartcl", "amsbook"],
+    commands: &[
+        (MEMOIR_LAYOUT, command),
+        (build::MEMOIR_STYLE, command),
+        (build::KOMA_STYLE, command),
+        (
+            &[
+                "tableofcontents",
+                "listoffigures",
+                "listoftables",
+                "addchap",
+                "addsec",
+                "addpart",
+                "minisec",
+                "dictum",
+                "epigraph",
+                "cmd",
+                "cmdprint",
+                "cs",
+                "meta",
+                "marg",
+                "oarg",
+                "parg",
+                "book",
+                "appendixpage",
+                "clearforchapter",
+                "cleartorecto",
+                "cleartoverso",
+                "plainbreak",
+                "pfbreak",
+                "fancybreak",
+                "plainfancybreak",
+                "legend",
+            ],
+            command,
+        ),
+    ],
+    environments: &[(
+        &[
+            "titlingpage",
+            "adjustwidth",
+            "adjustwidth*",
+            "vplace",
+            "KeepFromToc",
+            "addmargin",
+            "addmargin*",
+            "epigraphs",
+        ],
+        environment,
+    )],
+    ..Module::EMPTY
+};
+
+fn command(b: &mut Builder<'_>, c: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    b.bookclass_command(c.name, c.cmd, out)
+}
+
+fn environment(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
+    b.bookclass_environment(e.name, e.env, out)
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! The beamer class (SPEC §5.10, ADR-0014): the doc-level data shared by the builder
-//! (`build/beamer.rs`) and the typesetter (`typeset/beamer.rs`).
+//! (`build.rs`) and the typesetter (`typeset.rs`).
 //!
 //! - [`overlay`]: overlay specifications and the per-slide overlay state;
 //! - [`style`]: beamer's colour and font model (`\setbeamercolor`, `\setbeamerfont`);
@@ -13,6 +13,12 @@ pub mod overlay;
 pub mod style;
 pub mod themes;
 
+mod build;
+
+pub(crate) use build::{BeamerState, Wrapped};
+
+use super::{Call, EnvCall, Load, Module};
+use crate::build::Builder;
 use crate::tree::{LengthExpr, Node};
 use folio_layout::{Color, Scaled};
 
@@ -338,6 +344,33 @@ pub fn paper_size(aspect: &str) -> (Scaled, Scaled) {
         _ => ("12.80", "9.60"),
     };
     (cm(w), cm(h))
+}
+
+/// The module: the class and `beamerarticle`. Frames, overlays and themes are built in
+/// `build.rs`; slides are composed by the layout hook `typeset.rs` (mounted in the
+/// typesetter). Its commands are dispatched by a catch-all hook, as any command can
+/// take an overlay specification; the hook declines outside beamer documents.
+pub(crate) const MODULE: Module = Module {
+    packages: &["beamer", "beamerarticle"],
+    load: Some(load),
+    any_command: Some(command),
+    any_environment: Some(environment),
+    ..Module::EMPTY
+};
+
+/// `\usepackage{beamerarticle}`: beamer's article mode (SPEC §5.10.6).
+fn load(b: &mut Builder<'_>, l: &Load<'_>) {
+    if l.name == "beamerarticle" && b.pkg.beamer.is_none() {
+        b.beamer_class(l.options, true);
+    }
+}
+
+fn command(b: &mut Builder<'_>, c: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    b.beamer_command(c.id, c.name, c.cmd, c.span, out)
+}
+
+fn environment(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
+    b.beamer_environment(e.name, e.env, out)
 }
 
 #[cfg(test)]

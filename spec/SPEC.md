@@ -647,7 +647,7 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   (the `empty` style in the book families below). `book` uses `bk10/11/12.clo`: `\headsep`
   .25in/.275in/.275in and `\footskip` .35in/.38in/30pt, so its `\topmargin` differs from
   `report`'s.
-- **Book-class families** (`crates/folio-doc/src/bookclasses.rs`, `build/bookclass.rs`):
+- **Book-class families** (`crates/folio-doc/src/packages/bookclass/`):
   memoir, KOMA-Script (`scrbook`, `scrreprt`, `scrartcl`) and `amsbook` are native
   modules (manifest kind `Class`, never executed) laid out as the standard class of
   their family (`book`, `report`, `article`) plus their own defaults and data:
@@ -729,11 +729,28 @@ without a native module whose file is found is **executed in the class-author su
 (below); otherwise it produces a warning and is ignored. The command-level fallback in
 §3.3 keeps the rest of the document compiling. The v0 module list is in §9.1.
 Details (P3):
-- A module implements the `Package` trait (`crates/folio-doc/src/packages.rs`, ADR-0002):
-  a name and a `load(options, settings)` hook that records what layout needs. The command
-  semantics of a package are cases of the builder (`build.rs`, AST → tree) and the
-  typesetter (`typeset/`), keyed by the package being loaded; signatures come from
-  `crates/folio-syntax/signatures/<name>.sig`.
+- **Identity and behaviour (ADR-0008).** A package's or class's *identity* is its row in
+  the manifest (`crates/folio-syntax/src/manifest.rs`): name, kind, signature file
+  (`crates/folio-syntax/signatures/<name>.sig`), `requires`, whether it has a module, and
+  the loader policy; the parser needs it before the document is built. Its *behaviour* is
+  one **module** in `crates/folio-doc/src/packages/` (a file, or a directory with
+  `build.rs`/`typeset.rs` for the larger ones): a static `Module` value listing the
+  manifest entries it implements, a load hook (`\usepackage` options), the commands and
+  environments it handles (name → handler tables), and, rarely, catch-all hooks (beamer's
+  overlay specifications on any command) and a hook for environments the document defines
+  through the package (`\newtcolorbox`, `\newlist`). Every module is listed once in
+  `packages::MODULES`; the builder dispatches through tables built from that list.
+  Layout hooks are typed document-tree nodes (`Node::Listing`, `Node::TcBox`) lowered to
+  layout primitives by the module's `typeset.rs`; the layout IR stays package-free
+  (ADR-0006). A manifest entry with a module that no `Module` lists is a built-in: loading
+  it records its options only.
+- **Dispatch order.** For a command: the catch-all hooks, then the module handlers of its
+  name in `MODULES` order (a handler may decline, passing the command on), then the
+  kernel. For an environment: the catch-all hooks, the kernel lists, user theorems, the
+  defined-environment hooks, the module handlers of its name, then the kernel. Module
+  commands never shadow the kernel's font, accent, symbol and spacing commands (checked by
+  a test). Dispatch is **lenient**: a module's commands work whether or not the document
+  loaded the package (a class or another package often loads it).
 - An unknown package, command or environment never stops page output: an unknown
   environment's body and an unknown command's last mandatory argument are typeset in the
   surrounding mode (D-007). Constructs recognised but not yet native (TikZ pictures,
@@ -851,7 +868,7 @@ Details (P3):
   `twoside`) and `\fancyfoot[c]{\rmfamily\thepage}`, which `\fancyhead`, `\fancyfoot`
   and `\fancyhf` then replace; a class module whose page style is `fancy` (ICML's)
   starts from its style's own `\fancyhf{}\fancyfoot[C]{\thepage}`.
-- **listings** (`build/listings.rs`, `typeset/listings.rs`). Keys are resolved in document
+- **listings** (`packages/listings/`). Keys are resolved in document
   order: the `\lstset` keys, then the listing's own; `style=s` inserts the keys of
   `\lstdefinestyle{s}` where it occurs, and `language=[d]L` clears the keywords, comments
   and strings and inserts `\lstdefinelanguage{L}`'s keys (case-insensitive), else
@@ -897,7 +914,7 @@ Details (P3):
   previous baseline. `\lstinline[keys]|code|` sets the pieces in the paragraph.
   `\lstinputlisting[keys]{file}` is spliced, like `\input`, as an `lstlisting` with the
   file's lines.
-- **P5e package modules** (`crates/folio-doc/src/{keyval.rs,build/boxes.rs,typeset/boxes.rs}`):
+- **P5e package modules** (`crates/folio-doc/src/{keyval.rs,packages/boxes/}`):
   - *Key–value options* are parsed with one parser (`keyval.rs`): items split at commas
     at brace depth 0, `key=value` at the first `=` at depth 0, spaces trimmed, one pair
     of braces around a whole value stripped, empty items skipped; command and group
@@ -1099,7 +1116,7 @@ the end of the build is kept in the settings for colour keys read at layout (tco
   `\cellcolor[HTML]` tables, the colour operators are byte-identical to pdflatex's.
 
 **§5.10 beamer (presentations).** `beamer` is a native class module (ADR-0014; code in
-`folio-doc/src/beamer/`, `build/beamer.rs`, `typeset/beamer.rs`); beamer.cls and its theme
+`folio-doc/src/packages/beamer/`: `build.rs`, `typeset.rs`); beamer.cls and its theme
 files are never executed.
 - *§5.10.1 Slides and pages.* Every frame becomes one slide per overlay slide (below), and
   every slide is one page of the paper size of `aspectratio` (43: 128×96 mm, the default;
@@ -1214,7 +1231,7 @@ files are never executed.
 - *§5.10.5 Themes.* `\usetheme`, `\usecolortheme`, `\usefonttheme` and `\useoutertheme`
   are replaced, before parsing and like local packages (§5.8), by a local
   `beamer[color|font|outer]theme<name>.sty` next to the document (executed in the
-  class-author subset), else by the theme file folio ships (`folio-doc/src/beamer/themes/`):
+  class-author subset), else by the theme file folio ships (`folio-doc/src/packages/beamer/themes/`):
   the 28 presentation themes as the inner, outer, colour and font themes they combine,
   beamer's 19 colour themes and 6 font themes as their `\setbeamercolor`/`\setbeamerfont`
   statements, and the outer themes `default`, `infolines`, `split`, `shadow` (the frame title
@@ -1908,6 +1925,10 @@ specifications; ADR-0012):
 ## §9 Compatibility
 
 **§9.1 Package modules: target list by phase**
+
+The modules folio has are `packages::MODULES` (§5.8; one file or directory each under
+`crates/folio-doc/src/packages/`) plus the manifest's built-ins. The phases below are the
+target list.
 
 | Phase | Modules |
 |---|---|

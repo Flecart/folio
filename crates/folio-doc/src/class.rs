@@ -114,7 +114,7 @@ fn inch() -> Scaled {
 /// The class's default geometry (size1x.clo computations; bk1x.clo for `book`, which
 /// differs in `\headsep` and `\footskip`).
 pub fn class_geometry(c: &ClassInfo) -> Geometry {
-    if let Some(g) = crate::bookclasses::geometry(c) {
+    if let Some(g) = crate::packages::bookclass::geometry(c) {
         return g;
     }
     let (pw, ph) = paper(&c.paper);
@@ -157,7 +157,7 @@ pub fn class_geometry(c: &ClassInfo) -> Geometry {
         (Scaled::pt(25), Scaled::pt(30))
     };
     let tw = if c.family == crate::tree::ClassFamily::Memoir {
-        let (w, hh) = crate::bookclasses::memoir_block(pw, c.size);
+        let (w, hh) = crate::packages::bookclass::memoir_block(pw, c.size);
         head_height = hh;
         w
     } else {

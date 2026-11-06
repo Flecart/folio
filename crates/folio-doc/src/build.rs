@@ -9,7 +9,7 @@
 use crate::counters::{Counters, FmtPart, NumStyle};
 use crate::keyval;
 use crate::language::Language;
-use crate::packages::{self, PackageRegistry};
+use crate::packages::{self, Call, EnvCall, Load};
 use crate::tree::{
     BoxKind, Caption, Cell, ClassInfo, ColAlign, Column, Document, EnvKind, FloatKind, FontDecl,
     HRule, Item, LabelInfo, LengthExpr, ListKind, ListOf, ListOpts, MathEnv, Node, ParDecl,
@@ -21,12 +21,7 @@ use folio_syntax::ast::{Arg, ArgShape, ArgValue, AssignOp, Command, Environment,
 use folio_syntax::{Ast, NodeId, NodeKind};
 use std::collections::BTreeMap;
 
-mod beamer;
 mod bib;
-mod bookclass;
-mod boxes;
-mod color;
-mod listings;
 
 /// Options of the builder.
 #[derive(Clone, Debug)]
@@ -44,20 +39,20 @@ impl Default for BuildOptions {
 }
 
 #[derive(Clone, Debug)]
-struct TheoremDef {
+pub(crate) struct TheoremDef {
     counter: Option<String>,
     title: String,
     style: String,
 }
 
 #[derive(Clone, Debug, Default)]
-struct ListDefaults {
+pub(crate) struct ListDefaults {
     /// enumitem `\setlist[name]{keys}` per list name ("" = all lists), with level.
-    keys: Vec<(String, Option<u8>, String)>,
+    pub(crate) keys: Vec<(String, Option<u8>, String)>,
 }
 
 #[derive(Clone, Debug)]
-struct CurLabel {
+pub(crate) struct CurLabel {
     value: String,
     counter: String,
     name: String,
@@ -66,106 +61,104 @@ struct CurLabel {
 }
 
 /// The builder state.
-struct Builder<'a> {
-    ast: &'a Ast,
-    sink: &'a mut DiagSink,
-    opts: BuildOptions,
-    counters: Counters,
-    class: ClassInfo,
-    settings: Settings,
-    registry: PackageRegistry,
-    labels: BTreeMap<String, LabelInfo>,
-    toc: Vec<TocEntry>,
-    cur: Option<CurLabel>,
-    anchors: u32,
-    title: TitleData,
-    /// ICML's author list state (SPEC §5.7).
-    icml: crate::classes::IcmlState,
-    theorems: BTreeMap<String, TheoremDef>,
-    theorem_style: String,
+pub(crate) struct Builder<'a> {
+    pub(crate) ast: &'a Ast,
+    pub(crate) sink: &'a mut DiagSink,
+    pub(crate) opts: BuildOptions,
+    pub(crate) counters: Counters,
+    pub(crate) class: ClassInfo,
+    pub(crate) settings: Settings,
+    pub(crate) labels: BTreeMap<String, LabelInfo>,
+    pub(crate) toc: Vec<TocEntry>,
+    pub(crate) cur: Option<CurLabel>,
+    pub(crate) anchors: u32,
+    pub(crate) title: TitleData,
+    pub(crate) theorems: BTreeMap<String, TheoremDef>,
+    pub(crate) theorem_style: String,
     /// Undo log of `\thex` redefinitions per open group (they are local, SPEC §5.4).
-    format_undo: Vec<Vec<(String, Vec<FmtPart>)>>,
+    pub(crate) format_undo: Vec<Vec<(String, Vec<FmtPart>)>>,
     /// `\addcontentsline` is redefined to do nothing (`\renewcommand{\addcontentsline}[3]{}`):
     /// headings and captions write no contents entries (SPEC §5.4).
-    toc_off: bool,
-    /// listings: `\lstset` keys, styles and languages.
-    lst: listings::LstState,
-    list_defaults: ListDefaults,
-    new_lists: BTreeMap<String, (ListKind, u8)>,
-    list_depth: [u8; 4],
-    column_types: BTreeMap<char, (usize, Vec<NodeId>)>,
-    in_float: Option<FloatKind>,
-    float_pending_labels: Vec<(String, Span)>,
-    float_has_caption: bool,
-    sub_counter: u32,
-    in_minipage: u32,
-    appendix: bool,
-    mainmatter: bool,
-    language: String,
-    subequation: Option<(String, u32)>,
-    warned: std::collections::BTreeSet<String>,
-    index: Vec<crate::tree::IndexEntry>,
-    /// tcolorbox/adjustbox/wrapfig/... state (SPEC §5.8, `build/boxes.rs`).
-    boxes: boxes::BoxState,
-    /// beamer's state (SPEC §5.10, `build/beamer.rs`).
-    beamer: Option<Box<beamer::BeamerState>>,
+    pub(crate) toc_off: bool,
+    pub(crate) list_defaults: ListDefaults,
+    pub(crate) new_lists: BTreeMap<String, (ListKind, u8)>,
+    pub(crate) list_depth: [u8; 4],
+    pub(crate) column_types: BTreeMap<char, (usize, Vec<NodeId>)>,
+    pub(crate) in_float: Option<FloatKind>,
+    pub(crate) float_pending_labels: Vec<(String, Span)>,
+    pub(crate) float_has_caption: bool,
+    pub(crate) sub_counter: u32,
+    pub(crate) in_minipage: u32,
+    pub(crate) appendix: bool,
+    pub(crate) mainmatter: bool,
+    pub(crate) language: String,
+    pub(crate) subequation: Option<(String, u32)>,
+    pub(crate) warned: std::collections::BTreeSet<String>,
+    pub(crate) index: Vec<crate::tree::IndexEntry>,
+    /// The package modules' typed state (ADR-0008, `packages::State`).
+    pub(crate) pkg: packages::State,
+}
+
+impl<'a> Builder<'a> {
+    /// A builder in its initial state (an `article`, default settings).
+    fn new(ast: &'a Ast, sink: &'a mut DiagSink, opts: BuildOptions) -> Builder<'a> {
+        Builder {
+            ast,
+            sink,
+            opts,
+            counters: Counters::article(),
+            class: ClassInfo {
+                name: "article".into(),
+                size: 10,
+                options: Vec::new(),
+                twoside: false,
+                twocolumn: false,
+                paper: "letterpaper".into(),
+                titlepage: false,
+                openright: false,
+                family: ClassFamily::Standard,
+            },
+            settings: Settings::default(),
+            labels: BTreeMap::new(),
+            toc: Vec::new(),
+            cur: None,
+            anchors: 0,
+            title: TitleData::default(),
+            theorems: BTreeMap::new(),
+            theorem_style: String::new(),
+            format_undo: Vec::new(),
+            toc_off: false,
+            list_defaults: ListDefaults::default(),
+            new_lists: BTreeMap::new(),
+            list_depth: [0; 4],
+            column_types: BTreeMap::new(),
+            in_float: None,
+            float_pending_labels: Vec::new(),
+            float_has_caption: false,
+            sub_counter: 0,
+            in_minipage: 0,
+            appendix: false,
+            mainmatter: true,
+            language: "english".into(),
+            subequation: None,
+            warned: std::collections::BTreeSet::new(),
+            index: Vec::new(),
+            pkg: packages::State::default(),
+        }
+    }
 }
 
 /// Builds the document tree from an expanded AST.
 pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
     let today = opts.today;
-    let mut b = Builder {
-        ast,
-        sink,
-        opts,
-        counters: Counters::article(),
-        class: ClassInfo {
-            name: "article".into(),
-            size: 10,
-            options: Vec::new(),
-            twoside: false,
-            twocolumn: false,
-            paper: "letterpaper".into(),
-            titlepage: false,
-            openright: false,
-            family: ClassFamily::Standard,
-        },
-        settings: Settings {
-            encoding: "OT1".into(),
-            language: "english".into(),
-            page_style: "plain".into(),
-            today,
-            ..Settings::default()
-        },
-        registry: PackageRegistry::new(),
-        labels: BTreeMap::new(),
-        toc: Vec::new(),
-        cur: None,
-        anchors: 0,
-        title: TitleData::default(),
-        icml: crate::classes::IcmlState::default(),
-        theorems: BTreeMap::new(),
-        boxes: boxes::BoxState::default(),
-        beamer: None,
-        theorem_style: "plain".into(),
-        format_undo: Vec::new(),
-        toc_off: false,
-        lst: listings::LstState::default(),
-        list_defaults: ListDefaults::default(),
-        new_lists: BTreeMap::new(),
-        list_depth: [0; 4],
-        column_types: BTreeMap::new(),
-        in_float: None,
-        float_pending_labels: Vec::new(),
-        float_has_caption: false,
-        sub_counter: 0,
-        in_minipage: 0,
-        appendix: false,
-        mainmatter: true,
+    let mut b = Builder::new(ast, sink, opts);
+    b.theorem_style = "plain".into();
+    b.settings = Settings {
+        encoding: "OT1".into(),
         language: "english".into(),
-        subequation: None,
-        warned: std::collections::BTreeSet::new(),
-        index: Vec::new(),
+        page_style: "plain".into(),
+        today,
+        ..Settings::default()
     };
     let mut body = Vec::new();
     let children = ast.root_children().to_vec();
@@ -214,7 +207,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
 }
 
 /// Text with interword spaces as nodes.
-fn words_nodes(s: &str) -> Vec<Node> {
+pub(crate) fn words_nodes(s: &str) -> Vec<Node> {
     let mut v = Vec::new();
     for (i, w) in s.split(' ').filter(|w| !w.is_empty()).enumerate() {
         if i > 0 {
@@ -229,53 +222,7 @@ fn words_nodes(s: &str) -> Vec<Node> {
 /// nodes, with default builder state.
 pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
     let mut sink = DiagSink::new();
-    let mut b = Builder {
-        ast,
-        sink: &mut sink,
-        opts: BuildOptions::default(),
-        counters: Counters::article(),
-        class: ClassInfo {
-            name: "article".into(),
-            size: 10,
-            options: Vec::new(),
-            twoside: false,
-            twocolumn: false,
-            paper: "letterpaper".into(),
-            titlepage: false,
-            openright: false,
-            family: ClassFamily::Standard,
-        },
-        settings: Settings::default(),
-        registry: PackageRegistry::new(),
-        labels: BTreeMap::new(),
-        toc: Vec::new(),
-        cur: None,
-        anchors: 0,
-        title: TitleData::default(),
-        icml: crate::classes::IcmlState::default(),
-        theorems: BTreeMap::new(),
-        boxes: boxes::BoxState::default(),
-        beamer: None,
-        theorem_style: String::new(),
-        format_undo: Vec::new(),
-        toc_off: false,
-        lst: listings::LstState::default(),
-        list_defaults: ListDefaults::default(),
-        new_lists: BTreeMap::new(),
-        list_depth: [0; 4],
-        column_types: BTreeMap::new(),
-        in_float: None,
-        float_pending_labels: Vec::new(),
-        float_has_caption: false,
-        sub_counter: 0,
-        in_minipage: 0,
-        appendix: false,
-        mainmatter: true,
-        language: "english".into(),
-        subequation: None,
-        warned: std::collections::BTreeSet::new(),
-        index: Vec::new(),
-    };
+    let mut b = Builder::new(ast, &mut sink, BuildOptions::default());
     let mut out = Vec::new();
     b.list(ids, &mut out);
     out
@@ -577,6 +524,18 @@ fn text_symbol(name: &str) -> Option<&'static str> {
     })
 }
 
+/// `true` if one of the kernel's name tests, which run after module dispatch, claims
+/// `name` (font commands, accents, text symbols, `\hspace` aliases; ADR-0008).
+#[cfg(test)]
+pub(crate) fn kernel_claims(name: &str) -> bool {
+    text_font_command(name).is_some()
+        || font_declaration(name).is_some()
+        || Size::from_command(name).is_some()
+        || unicode_accent(name).is_some()
+        || text_symbol(name).is_some()
+        || hspace_of(name).is_some_and(|_| !matches!(name, "quad" | "qquad" | "enskip"))
+}
+
 fn hspace_of(name: &str) -> Option<&'static str> {
     Some(match name {
         "," | "thinspace" => "0.16667em",
@@ -592,15 +551,15 @@ fn hspace_of(name: &str) -> Option<&'static str> {
 }
 
 impl Builder<'_> {
-    fn s(&self, sym: folio_syntax::Sym) -> &str {
+    pub(crate) fn s(&self, sym: folio_syntax::Sym) -> &str {
         self.ast.str(sym)
     }
 
-    fn src(&self, ids: &[NodeId]) -> String {
+    pub(crate) fn src(&self, ids: &[NodeId]) -> String {
         folio_syntax::print_nodes(self.ast, ids)
     }
 
-    fn arg_src(&self, a: Option<&Arg>) -> Option<String> {
+    pub(crate) fn arg_src(&self, a: Option<&Arg>) -> Option<String> {
         match &a?.value {
             ArgValue::Nodes(n) => Some(self.src(n).trim().to_string()),
             ArgValue::Verbatim(s) => Some(self.s(*s).to_string()),
@@ -608,7 +567,7 @@ impl Builder<'_> {
         }
     }
 
-    fn arg_text(&self, a: Option<&Arg>) -> Option<String> {
+    pub(crate) fn arg_text(&self, a: Option<&Arg>) -> Option<String> {
         match &a?.value {
             ArgValue::Nodes(n) => Some(
                 self.ast
@@ -622,7 +581,7 @@ impl Builder<'_> {
         }
     }
 
-    fn conv_arg(&mut self, a: Option<&Arg>) -> Vec<Node> {
+    pub(crate) fn conv_arg(&mut self, a: Option<&Arg>) -> Vec<Node> {
         let mut out = Vec::new();
         if let Some(ArgValue::Nodes(n)) = a.map(|a| &a.value) {
             let n = n.clone();
@@ -631,20 +590,20 @@ impl Builder<'_> {
         out
     }
 
-    fn warn_once(&mut self, key: &str, span: Span, msg: String) {
+    pub(crate) fn warn_once(&mut self, key: &str, span: Span, msg: String) {
         if self.warned.insert(key.to_string()) {
             self.sink
                 .emit(Diagnostic::new(codes::DOC_UNSUPPORTED, msg).with_primary(span, "here"));
         }
     }
 
-    fn new_anchor(&mut self) -> String {
+    pub(crate) fn new_anchor(&mut self) -> String {
         self.anchors += 1;
         format!("@a{}", self.anchors)
     }
 
     /// `\refstepcounter`: steps and makes the counter the label target.
-    fn refstep(&mut self, counter: &str, name: String) -> String {
+    pub(crate) fn refstep(&mut self, counter: &str, name: String) -> String {
         self.counters.step(counter);
         let anchor = self.new_anchor();
         self.cur = Some(CurLabel {
@@ -656,7 +615,7 @@ impl Builder<'_> {
         anchor
     }
 
-    fn bind_label(&mut self, key: &str) {
+    pub(crate) fn bind_label(&mut self, key: &str) {
         let info = match &self.cur {
             Some(c) => LabelInfo {
                 value: c.value.clone(),
@@ -676,8 +635,8 @@ impl Builder<'_> {
         self.labels.insert(key.to_string(), info);
     }
 
-    fn begin_document(&mut self) {
-        self.boxes.in_body = true;
+    pub(crate) fn begin_document(&mut self) {
+        self.pkg.boxes.in_body = true;
         // class-dependent counters were set at \documentclass
         self.language.clone_from(&self.settings.language);
         self.settings
@@ -687,7 +646,7 @@ impl Builder<'_> {
 
     // ------------------------------------------------------------ list walking
 
-    fn list(&mut self, ids: &[NodeId], out: &mut Vec<Node>) {
+    pub(crate) fn list(&mut self, ids: &[NodeId], out: &mut Vec<Node>) {
         let mut i = 0;
         while i < ids.len() {
             let id = ids[i];
@@ -746,7 +705,7 @@ impl Builder<'_> {
                             // integer parameters (\clubpenalty=10000): `#name` in sp
                             let value = LengthExpr(format!("{n}sp"));
                             let key = format!("#{name}");
-                            if !self.boxes.in_body {
+                            if !self.pkg.boxes.in_body {
                                 self.settings
                                     .lengths
                                     .push((key.clone(), value.clone(), false));
@@ -767,7 +726,7 @@ impl Builder<'_> {
         }
     }
 
-    fn push_text(&mut self, out: &mut Vec<Node>, t: &str) {
+    pub(crate) fn push_text(&mut self, out: &mut Vec<Node>, t: &str) {
         let t = if Language::from_babel(&self.language).german_shorthands() {
             german_shorthands(t)
         } else {
@@ -781,7 +740,7 @@ impl Builder<'_> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn node(&mut self, id: NodeId, out: &mut Vec<Node>) {
+    pub(crate) fn node(&mut self, id: NodeId, out: &mut Vec<Node>) {
         let ast = self.ast;
         match ast.kind(id) {
             NodeKind::Root(c) => {
@@ -860,7 +819,7 @@ impl Builder<'_> {
                     let v = self.src(&d.body).trim().to_string();
                     if crate::keyval::parse_factor(&v).is_some() {
                         let value = LengthExpr(format!("{v}pt"));
-                        if !self.boxes.in_body {
+                        if !self.pkg.boxes.in_body {
                             let n = "@arraystretch".to_string();
                             self.settings.lengths.push((n, value.clone(), false));
                         }
@@ -903,7 +862,7 @@ impl Builder<'_> {
         }
     }
 
-    fn definition(&mut self, d: &folio_syntax::ast::Definition) {
+    pub(crate) fn definition(&mut self, d: &folio_syntax::ast::Definition) {
         let name = self.s(d.name).to_string();
         if name == "addcontentsline" {
             self.toc_off = self.src(&d.body).trim().is_empty();
@@ -944,7 +903,7 @@ impl Builder<'_> {
     }
 
     /// Restores the `\thex` templates redefined in the group that ends.
-    fn end_format_group(&mut self) {
+    pub(crate) fn end_format_group(&mut self) {
         if let Some(frame) = self.format_undo.pop() {
             for (name, fmt) in frame.into_iter().rev() {
                 self.counters.set_format(&name, fmt);
@@ -953,7 +912,7 @@ impl Builder<'_> {
     }
 
     /// Parses a `\thex` body into a template.
-    fn format_template(&self, body: &[NodeId]) -> Vec<FmtPart> {
+    pub(crate) fn format_template(&self, body: &[NodeId]) -> Vec<FmtPart> {
         let mut out = Vec::new();
         for &id in body {
             match self.ast.kind(id) {
@@ -977,7 +936,7 @@ impl Builder<'_> {
         out
     }
 
-    fn assignment(&mut self, a: &folio_syntax::ast::Assignment, out: &mut Vec<Node>) {
+    pub(crate) fn assignment(&mut self, a: &folio_syntax::ast::Assignment, out: &mut Vec<Node>) {
         let target = self.s(a.target).to_string();
         let int_val = || -> Option<i64> {
             match a.parsed {
@@ -1027,7 +986,7 @@ impl Builder<'_> {
                     add,
                 });
                 // only the preamble's values are document defaults (SPEC §5.1)
-                if !self.boxes.in_body {
+                if !self.pkg.boxes.in_body {
                     self.settings.lengths.push((name, value, add));
                 }
             }
@@ -1036,7 +995,7 @@ impl Builder<'_> {
     }
 
     /// Evaluates an integer expression: a literal, `\value{c}`, or `\thec`.
-    fn eval_int(&self, s: &str) -> Option<i64> {
+    pub(crate) fn eval_int(&self, s: &str) -> Option<i64> {
         let s = s.trim();
         if let Ok(v) = s.parse::<i64>() {
             return Some(v);
@@ -1051,24 +1010,29 @@ impl Builder<'_> {
     // ------------------------------------------------------------ commands
 
     #[allow(clippy::too_many_lines)]
-    fn command(&mut self, id: NodeId, c: &Command, out: &mut Vec<Node>) {
+    pub(crate) fn command(&mut self, id: NodeId, c: &Command, out: &mut Vec<Node>) {
         let name = self.s(c.name).to_string();
         let span = self.ast.span(id);
         let args = &c.args;
         let a = |i: usize| args.get(i);
-        if self.beamer_command(id, &name, c, span, out) {
+        // package and class modules (ADR-0008): catch-all hooks, then by name
+        let d = packages::dispatch();
+        let call = Call {
+            id,
+            name: &name,
+            cmd: c,
+            span,
+        };
+        if d.any_command.iter().any(|f| f(self, &call, out)) {
             return;
         }
-        if self.boxes_command(id, &name, c, out) || self.bib_command(id, &name, c, out) {
+        if self.bib_command(id, &name, c, out) {
             return;
         }
         if bib::is_cite_command(&name) {
             self.record_cites(c);
         }
-        if self.color_command(&name, c, span, out)
-            || self.listings_command(&name, c, out)
-            || self.bookclass_command(&name, c, out)
-        {
+        if d.commands(&name).iter().any(|f| f(self, &call, out)) {
             return;
         }
         // font commands
@@ -1149,356 +1113,7 @@ impl Builder<'_> {
             }
             "title" => self.title.title = Some(self.conv_arg(a(1))),
             // ---- ICML's style (SPEC §5.7)
-            "icmltitle" => {
-                let t = self.conv_arg(a(0));
-                if !self.settings.fancy.head.iter().any(|(k, _)| k == "C") {
-                    self.icml_running_title(t.clone());
-                }
-                let rule = || Node::Rule {
-                    raise: None,
-                    width: LengthExpr(String::new()),
-                    height: LengthExpr("1pt".into()),
-                };
-                let vs = |l: &str| Node::VSpace {
-                    len: LengthExpr(l.into()),
-                    star: false,
-                };
-                out.push(Node::PageStyle {
-                    style: "plain".into(),
-                    this_page: true,
-                });
-                out.push(Node::ParBreak);
-                // {\center\baselineskip 18pt ..}: the center's \topsep + \partopsep
-                out.push(vs("4.98pt"));
-                out.push(rule());
-                out.push(vs("0.25in"));
-                let mut g = vec![
-                    Node::Par(ParDecl::Centering),
-                    Node::Font(FontDecl::Size(Size::Large2)),
-                    Node::Font(FontDecl::Series(Series::Bold)),
-                    Node::SetLength {
-                        name: "baselineskip".into(),
-                        value: LengthExpr("18pt".into()),
-                        add: false,
-                    },
-                ];
-                g.extend(t);
-                g.push(Node::ParBreak);
-                out.push(Node::Group(g));
-                out.push(vs("0.22in"));
-                out.push(rule());
-                out.push(vs("0.3in"));
-            }
-            "icmltitlerunning" => {
-                let t = self.conv_arg(a(0));
-                self.icml_running_title(t);
-            }
-            "icmlsetsymbol" => {
-                let k = self.arg_text(a(0)).unwrap_or_default();
-                let v = self.arg_text(a(1)).unwrap_or_default();
-                self.icml.symbols.push((k, v));
-            }
-            "icmlauthor" => {
-                let show = self.settings.names.contains_key("@icmlshow");
-                let keys: Vec<String> = self
-                    .arg_text(a(1))
-                    .unwrap_or_default()
-                    .split(',')
-                    .map(|k| k.trim().to_string())
-                    .filter(|k| !k.is_empty())
-                    .collect();
-                let (name, keys) = if show {
-                    (self.conv_arg(a(0)), keys)
-                } else if self.icml.anon_done {
-                    return;
-                } else {
-                    self.icml.anon_done = true;
-                    (words_nodes("Anonymous Authors"), vec!["@anon".to_string()])
-                };
-                let mut g = vec![Node::Font(FontDecl::Series(Series::Bold))];
-                g.extend(name);
-                out.push(Node::Group(g));
-                out.push(Node::Kern(LengthExpr("0.16667em".into())));
-                for k in keys {
-                    let mark =
-                        if let Some((_, sym)) = self.icml.symbols.iter().find(|(s, _)| *s == k) {
-                            sym.clone()
-                        } else {
-                            if !self.icml.order.contains(&k) {
-                                self.icml.order.push(k.clone());
-                            }
-                            let n = self.icml.order.iter().position(|x| *x == k).unwrap_or(0);
-                            (n + 1).to_string()
-                        };
-                    out.push(Node::Box {
-                        kind: BoxKind::Sup,
-                        body: vec![Node::Text(mark), Node::Kern(LengthExpr("0.16667em".into()))],
-                    });
-                }
-                out.push(Node::Space);
-            }
-            "icmlaffiliation" => {
-                let k = self.arg_text(a(0)).unwrap_or_default();
-                let v = self.conv_arg(a(1));
-                self.icml.names.push((k, v));
-            }
-            "icmlcorrespondingauthor" => {
-                let mut n = self.conv_arg(a(0));
-                n.push(Node::Space);
-                n.push(Node::Text(format!(
-                    "\u{F03C}{}\u{F03E}",
-                    self.arg_text(a(1)).unwrap_or_default()
-                )));
-                self.icml.corresp.push(n);
-            }
-            "icmlEqualContribution" => {
-                out.push(Node::Box {
-                    kind: BoxKind::Sup,
-                    body: vec![Node::Text("*".into())],
-                });
-                out.extend(words_nodes("Equal contribution "));
-            }
-            "printAffiliationsAndNotice" => {
-                let show = self.settings.names.contains_key("@icmlshow");
-                let mut body = Vec::new();
-                if show {
-                    body.extend(self.conv_arg(a(0)));
-                }
-                if show {
-                    for (i, k) in self.icml.order.clone().iter().enumerate() {
-                        body.push(Node::Box {
-                            kind: BoxKind::Sup,
-                            body: vec![Node::Text((i + 1).to_string())],
-                        });
-                        match self.icml.names.iter().find(|(n, _)| n == k) {
-                            Some((_, t)) => body.extend(t.clone()),
-                            None => {
-                                body.extend(words_nodes("AUTHORERR: Missing \\icmlaffiliation."));
-                            }
-                        }
-                        body.push(Node::Space);
-                    }
-                } else {
-                    body.push(Node::Box {
-                        kind: BoxKind::Sup,
-                        body: vec![Node::Text("1".into())],
-                    });
-                    body.extend(words_nodes(
-                        "Anonymous Institution, Anonymous City, Anonymous Region, Anonymous Country",
-                    ));
-                }
-                while matches!(body.last(), Some(Node::Space)) {
-                    body.pop();
-                }
-                body.push(Node::Text(".".into()));
-                body.push(Node::Space);
-                body.extend(words_nodes("Correspondence to:"));
-                body.push(Node::Space);
-                if show {
-                    for (i, c) in self.icml.corresp.clone().into_iter().enumerate() {
-                        if i > 0 {
-                            body.push(Node::Text(",".into()));
-                            body.push(Node::Space);
-                        }
-                        body.extend(c);
-                    }
-                } else {
-                    body.extend(words_nodes(
-                        "Anonymous Author \u{F03C}anon.email@domain.com\u{F03E}",
-                    ));
-                }
-                body.push(Node::Text(".".into()));
-                body.push(Node::LineBreak {
-                    space: None,
-                    star: false,
-                });
-                let notice = self
-                    .settings
-                    .names
-                    .get("@icmlnotice")
-                    .cloned()
-                    .unwrap_or_default();
-                body.extend(words_nodes(&notice));
-                out.push(Node::Footnote {
-                    mark: String::new(),
-                    body,
-                    minipage: false,
-                });
-            }
-            "icmlkeywords" | "todostyle" | "presetkeys" | "listoftodos" => {}
-            "STATE" | "REQUIRE" | "ENSURE" | "RETURN" | "ENDIF" | "ENDFOR" | "ENDWHILE"
-            | "ENDLOOP" | "ELSE" | "LOOP" | "IF" | "ELSIF" | "FOR" | "FORALL" | "WHILE"
-            | "REPEAT" | "UNTIL" | "PRINT" => {
-                // algorithmic's statements: a new line with the keyword in bold
-                let kw = match name.as_str() {
-                    "STATE" => "",
-                    "REQUIRE" => "Require:",
-                    "ENSURE" => "Ensure:",
-                    "RETURN" => "return",
-                    "ENDIF" => "end if",
-                    "ENDFOR" => "end for",
-                    "ENDWHILE" => "end while",
-                    "ENDLOOP" => "end loop",
-                    "ELSE" => "else",
-                    "LOOP" => "loop",
-                    "IF" => "if",
-                    "ELSIF" => "else if",
-                    "FOR" => "for",
-                    "FORALL" => "for all",
-                    "WHILE" => "while",
-                    "REPEAT" => "repeat",
-                    "UNTIL" => "until",
-                    _ => "print",
-                };
-                out.push(Node::ParBreak);
-                out.push(Node::NoIndent);
-                if !kw.is_empty() {
-                    let mut g = vec![Node::Font(FontDecl::Series(Series::Bold))];
-                    g.extend(words_nodes(kw));
-                    out.push(Node::Group(g));
-                    out.push(Node::Space);
-                }
-                if matches!(
-                    name.as_str(),
-                    "IF" | "ELSIF" | "FOR" | "FORALL" | "WHILE" | "UNTIL"
-                ) {
-                    out.extend(self.conv_arg(a(0)));
-                    let then = match name.as_str() {
-                        "IF" | "ELSIF" => " then",
-                        "UNTIL" => "",
-                        _ => " do",
-                    };
-                    if !then.is_empty() {
-                        out.push(Node::Space);
-                        let mut g = vec![Node::Font(FontDecl::Series(Series::Bold))];
-                        g.extend(words_nodes(then.trim()));
-                        out.push(Node::Group(g));
-                    }
-                }
-            }
-            "COMMENT" => {
-                out.push(Node::HFill(1));
-                out.push(Node::Text("\u{25b7}".into()));
-                out.push(Node::Space);
-                out.extend(self.conv_arg(a(0)));
-            }
-            "todo" | "missingfigure" => {
-                self.warn_once(
-                    "todonotes",
-                    span,
-                    "todonotes' notes are not drawn (SPEC §5.8)".into(),
-                );
-            }
             // ---- native class modules (SPEC §5.7): title-block data
-            "institute" | "address" | "affiliation" | "altaffiliation" => {
-                let arg = c
-                    .args
-                    .iter()
-                    .rev()
-                    .find(|x| matches!(x.value, ArgValue::Nodes(_)));
-                let nodes = self.conv_arg(arg);
-                let who = if name == "institute" {
-                    usize::MAX
-                } else {
-                    self.title.authors.len().saturating_sub(1)
-                };
-                self.title.affils.push((who, nodes));
-            }
-            "institution" | "department" | "streetaddress" | "city" | "state" | "postcode"
-            | "country" => {
-                out.extend(self.conv_arg(c.args.last()));
-                out.push(Node::LineBreak {
-                    space: None,
-                    star: false,
-                });
-            }
-            "IEEEauthorblockN" | "IEEEauthorblockA" => {
-                let body = self.conv_arg(a(0));
-                if name == "IEEEauthorblockA" {
-                    out.push(Node::Group(
-                        std::iter::once(Node::Font(FontDecl::Size(Size::Normal)))
-                            .chain(body)
-                            .collect(),
-                    ));
-                } else {
-                    out.extend(body);
-                }
-                out.push(Node::LineBreak {
-                    space: None,
-                    star: false,
-                });
-            }
-            "keywords" if self.settings.class_style.module.is_some() => {
-                self.title.keywords = Some(self.conv_arg(a(0)));
-            }
-            "email"
-            | "orcid"
-            | "orcidID"
-            | "inst"
-            | "ead"
-            | "homepage"
-            | "ccsdesc"
-            | "settopmatter"
-            | "setcopyright"
-            | "acmConference"
-            | "acmBooktitle"
-            | "acmDOI"
-            | "acmISBN"
-            | "acmPrice"
-            | "acmYear"
-            | "copyrightyear"
-            | "acmJournal"
-            | "acmVolume"
-            | "acmNumber"
-            | "acmArticle"
-            | "acmMonth"
-            | "acmSubmissionID"
-            | "received"
-            | "Description"
-            | "titlerunning"
-            | "authorrunning"
-            | "journal"
-            | "tnoteref"
-            | "fnref"
-            | "corref"
-            | "cortext"
-            | "fntext"
-            | "tnotetext"
-            | "authornote"
-            | "authornotemark"
-            | "pacs"
-            | "preprint"
-            | "noaffiliation"
-            | "IEEEoverridecommandlockouts"
-            | "IEEEpeerreviewmaketitle"
-            | "IEEEmembership"
-            | "authorsaddresses"
-            | "shortauthors"
-            | "citestyle"
-            | "acmBadge"
-                if self.settings.class_style.module.is_some() =>
-            {
-                if name == "inst" {
-                    let t = self.conv_arg(a(0));
-                    out.push(Node::Group(t));
-                }
-                if name == "acmSubmissionID" {
-                    let id = self.arg_text(a(0)).unwrap_or_default();
-                    self.settings.names.insert("@acmSubmissionID".into(), id);
-                }
-            }
-            "author"
-                if matches!(
-                    self.settings.class_style.title,
-                    crate::classes::TitleKind::Acm
-                        | crate::classes::TitleKind::Revtex
-                        | crate::classes::TitleKind::Els
-                ) =>
-            {
-                // one \author per author (acmart, revtex, elsarticle)
-                let nodes = self.conv_arg(a(1));
-                self.title.authors.push(nodes);
-            }
             "author" => {
                 let ids = match a(1).map(|x| &x.value) {
                     Some(ArgValue::Nodes(n)) => n.clone(),
@@ -1569,88 +1184,6 @@ impl Builder<'_> {
                     self.counters.within(&x, &p);
                 }
             }
-            "setlist" => {
-                let which = self.arg_text(a(1)).unwrap_or_default();
-                let keys = self.arg_src(a(2)).unwrap_or_default();
-                let (names, level) = match which.split_once(',') {
-                    Some((n, l)) => (n.trim().to_string(), l.trim().parse().ok()),
-                    None => (which.trim().to_string(), None),
-                };
-                for n in names.split(',') {
-                    self.list_defaults
-                        .keys
-                        .push((n.trim().to_string(), level, keys.clone()));
-                }
-            }
-            "newlist" | "renewlist" => {
-                let nm = self.arg_text(a(0)).unwrap_or_default();
-                let ty = self.arg_text(a(1)).unwrap_or_default();
-                let depth = self
-                    .arg_text(a(2))
-                    .and_then(|d| d.parse().ok())
-                    .unwrap_or(1);
-                let kind = match ty.trim_end_matches('*') {
-                    "enumerate" => ListKind::Enumerate,
-                    "description" => ListKind::Description,
-                    _ => ListKind::Itemize,
-                };
-                for l in 1..=depth.min(4) {
-                    let cname = format!("{nm}{}", crate::counters::roman(i64::from(l)));
-                    if !self.counters.exists(&cname) {
-                        self.counters.new_counter(&cname, None);
-                    }
-                }
-                self.new_lists.insert(nm, (kind, depth));
-            }
-            "newcolumntype" => {
-                let key = self.arg_text(a(0)).unwrap_or_default();
-                let n = self
-                    .arg_text(a(1))
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
-                if let (Some(k), Some(ArgValue::Nodes(body))) =
-                    (key.chars().next(), a(2).map(|x| &x.value))
-                {
-                    self.column_types.insert(k, (n, body.clone()));
-                }
-            }
-            "graphicspath" => {
-                let s = self.arg_src(a(0)).unwrap_or_default();
-                let mut depth = 0;
-                let mut cur = String::new();
-                for ch in s.chars() {
-                    match ch {
-                        '{' => {
-                            depth += 1;
-                            if depth == 1 {
-                                cur.clear();
-                            }
-                        }
-                        '}' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                self.settings.graphics_path.push(cur.clone());
-                            }
-                        }
-                        _ => cur.push(ch),
-                    }
-                }
-            }
-            "geometry" => {
-                let s = self.arg_src(a(0)).unwrap_or_default();
-                self.settings.geometry.extend(keyval::pairs(&s));
-            }
-            "newgeometry" => {
-                let s = self.arg_src(a(0)).unwrap_or_default();
-                out.push(Node::Geometry(Some(s)));
-            }
-            "restoregeometry" => out.push(Node::Geometry(None)),
-            "hypersetup" => {
-                let s = self.arg_src(a(0)).unwrap_or_default();
-                for (k, v) in keyval::pairs(&s) {
-                    self.settings.pdf_info.insert(k, v);
-                }
-            }
             "pagestyle" => {
                 let st = self.arg_text(a(0)).unwrap_or_default();
                 self.settings.page_style.clone_from(&st);
@@ -1666,27 +1199,10 @@ impl Builder<'_> {
             "pagenumbering" => {
                 out.push(Node::PageNumbering(self.arg_text(a(0)).unwrap_or_default()));
             }
-            "fancyhead" | "fancyfoot" | "lhead" | "chead" | "rhead" | "lfoot" | "cfoot"
-            | "rfoot" | "fancyhf" => self.fancy(&name, c),
             "frenchspacing" => self.settings.french_spacing = true,
             "nonfrenchspacing" => self.settings.french_spacing = false,
             "flushbottom" => self.settings.flush_bottom = Some(true),
             "raggedbottom" => self.settings.flush_bottom = Some(false),
-            "selectlanguage" => {
-                let l = self.arg_text(a(0)).unwrap_or_default();
-                self.language.clone_from(&l);
-                out.push(Node::Language(l));
-            }
-            "foreignlanguage" => {
-                let l = self.arg_text(a(1)).unwrap_or_default();
-                let saved = std::mem::replace(&mut self.language, l.clone());
-                let body = self.conv_arg(a(2));
-                self.language = saved.clone();
-                let mut g = vec![Node::Language(l)];
-                g.extend(body);
-                g.push(Node::Language(saved));
-                out.push(Node::Group(g));
-            }
             "today" => {
                 let t = today(&self.language, self.opts.today);
                 self.push_text(out, &t);
@@ -1845,64 +1361,6 @@ impl Builder<'_> {
                     minipage: false,
                 });
             }
-            "url" | "nolinkurl" | "path" => {
-                let u = self.arg_text(a(0)).unwrap_or_default();
-                if name == "url" {
-                    out.push(Node::Link {
-                        target: u.clone(),
-                        body: vec![Node::Url(u)],
-                    });
-                } else {
-                    out.push(Node::Url(u));
-                }
-            }
-            "doi" => {
-                // natbib's .bbl `\doi` (`doi: \begingroup\urlstyle{rm}\Url`): the
-                // identifier verbatim; doi.sty links it to https://doi.org/ (SPEC §7.1)
-                let u = self.arg_text(a(0)).unwrap_or_default();
-                out.push(Node::Text("doi:".into()));
-                out.push(Node::Space);
-                let text = Node::Group(vec![Node::Text(u.clone())]);
-                if self.settings.packages.contains_key("doi") {
-                    out.push(Node::Link {
-                        target: format!("https://doi.org/{u}"),
-                        body: vec![text],
-                    });
-                } else {
-                    out.push(text);
-                }
-            }
-            "href" => {
-                let u = self.arg_text(a(1)).unwrap_or_default();
-                let body = self.conv_arg(a(2));
-                out.push(Node::Link { target: u, body });
-            }
-            "hyperlink" => {
-                let t = self.arg_text(a(0)).unwrap_or_default();
-                let body = self.conv_arg(a(1));
-                out.push(Node::Link {
-                    target: format!("#{t}"),
-                    body,
-                });
-            }
-            "hypertarget" => {
-                let t = self.arg_text(a(0)).unwrap_or_default();
-                out.push(Node::Anchor(t));
-                let body = self.conv_arg(a(1));
-                out.push(Node::Group(body));
-            }
-            "texorpdfstring" => {
-                let body = self.conv_arg(a(0));
-                out.extend(body);
-            }
-            "includegraphics" => {
-                let opts = self.arg_src(a(1)).unwrap_or_default();
-                let path = self.arg_text(args.last()).unwrap_or_default();
-                out.push(Node::Image {
-                    path,
-                    opts: keyval::pairs(&opts),
-                });
-            }
             "caption" => {
                 if !self.beamer_caption(c, out) {
                     self.caption(c, out);
@@ -1970,7 +1428,7 @@ impl Builder<'_> {
                 } else {
                     "0".into()
                 });
-                if !self.boxes.in_body {
+                if !self.pkg.boxes.in_body {
                     // a preamble \sloppy (neurips_2026.sty) is the document default
                     let n = "@sloppy".to_string();
                     self.settings.lengths.push((n, value.clone(), false));
@@ -2034,7 +1492,6 @@ impl Builder<'_> {
             "vfill" | "vfil" => out.push(Node::VFill),
             "newpage" | "pagebreak" => out.push(Node::NewPage),
             "clearpage" => out.push(Node::ClearPage { double: false }),
-            "FloatBarrier" => out.push(Node::FloatBarrier),
             "cleardoublepage" => out.push(Node::ClearPage { double: true }),
             "twocolumn" => {
                 let top = match a(0).map(|x| &x.value) {
@@ -2143,47 +1600,6 @@ impl Builder<'_> {
                     body,
                 });
             }
-            "scalebox" => {
-                // \scalebox{h}[v]{..} (SPEC §6.1)
-                let f = |s: Option<String>| {
-                    (s.and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(1.0) * 1000.0) as i32
-                };
-                let h = f(self.arg_text(a(0)));
-                let v = match a(1).map(|x| &x.value) {
-                    Some(ArgValue::Nodes(_)) => f(self.arg_text(a(1))),
-                    _ => h,
-                };
-                let body = self.conv_arg(args.last());
-                out.push(Node::Box {
-                    kind: BoxKind::Scale(h, v),
-                    body,
-                });
-            }
-            "reflectbox" => {
-                let body = self.conv_arg(args.last());
-                out.push(Node::Box {
-                    kind: BoxKind::Scale(-1000, 1000),
-                    body,
-                });
-            }
-            "makecell" | "thead" | "makehead" => {
-                // makecell: the lines stacked and centred (`[pos]`: t, b or c; SPEC §5.8);
-                // \thead in \theadfont (\footnotesize)
-                let pos = self
-                    .arg_text(a(0))
-                    .and_then(|s| s.chars().find(|c| matches!(c, 't' | 'b' | 'c')))
-                    .unwrap_or('c');
-                let mut body = self.conv_arg(args.last());
-                if name != "makecell" {
-                    body.insert(0, Node::Font(FontDecl::Size(Size::Footnote)));
-                }
-                out.push(Node::Box {
-                    kind: BoxKind::Stack(pos),
-                    body,
-                });
-            }
-            "theadfont" | "cellalign" | "theadalign" | "makegapedcells" | "nomakegapedcells"
-            | "setcellgapes" | "theadset" | "cellset" | "Xhline" | "Xcline" => {}
             "shortstack" => {
                 let pos = self
                     .arg_text(a(0))
@@ -2192,38 +1608,6 @@ impl Builder<'_> {
                 let body = self.conv_arg(args.last());
                 out.push(Node::Box {
                     kind: BoxKind::Stack(pos),
-                    body,
-                });
-            }
-            "rotatebox" => {
-                let deg = self
-                    .arg_text(args.get(args.len().saturating_sub(2)))
-                    .unwrap_or_default();
-                let body = self.conv_arg(args.last());
-                out.push(Node::Box {
-                    kind: BoxKind::Rotate(LengthExpr(deg)),
-                    body,
-                });
-            }
-            "resizebox" => {
-                // \resizebox{w}{h}{..}: `!` keeps the aspect ratio (SPEC §5.8)
-                let star = matches!(a(0).map(|x| &x.value), Some(ArgValue::Bool(true)));
-                let w = self
-                    .arg_src(args.get(args.len().saturating_sub(3)))
-                    .unwrap_or_default();
-                let h = self
-                    .arg_src(args.get(args.len().saturating_sub(2)))
-                    .unwrap_or_default();
-                let len = |s: &str| (s.trim() != "!").then(|| LengthExpr(s.to_string()));
-                let spec = crate::tree::AdjustSpec {
-                    width: len(&w),
-                    height: len(&h),
-                    total: star,
-                    ..Default::default()
-                };
-                let body = self.conv_arg(args.last());
-                out.push(Node::Box {
-                    kind: BoxKind::Adjust(Box::new(spec)),
                     body,
                 });
             }
@@ -2279,15 +1663,6 @@ impl Builder<'_> {
                 // \item outside a list: render its label
                 let body = self.conv_arg(a(0));
                 out.extend(body);
-            }
-            "printindex" => out.push(Node::Index),
-            "index" => {
-                // imakeidx/memoir `\index[name]{entry}`: one index
-                let raw = self.arg_src(c.args.last()).unwrap_or_default();
-                let anchor = self.new_anchor();
-                out.push(Node::Anchor(anchor.clone()));
-                let e = self.index_entry(&raw, anchor);
-                self.index.push(e);
             }
             "makeindex"
             | "glossary"
@@ -2356,18 +1731,6 @@ impl Builder<'_> {
             "bibliography" | "printbibliography" => {
                 out.push(Node::Bibliography(Vec::new()));
             }
-            "ding" | "Pisymbol" => {
-                // pifont (SPEC §5.3): \ding{n} = \Pisymbol{pzd}{n}
-                let (fam, num) = if name == "ding" {
-                    (Some("pzd".to_string()), self.arg_text(a(0)))
-                } else {
-                    (self.arg_text(a(0)), self.arg_text(a(1)))
-                };
-                let n = num.and_then(|s| s.trim().parse::<u8>().ok());
-                if let (Some("pzd"), Some(n)) = (fam.as_deref().map(str::trim), n) {
-                    self.push_text(out, &crate::encoding::ding(n).to_string());
-                }
-            }
             "textsuperscript" => {
                 let body = self.conv_arg(a(0));
                 out.push(Node::Box {
@@ -2375,53 +1738,9 @@ impl Builder<'_> {
                     body,
                 });
             }
-            "textls" => {
-                // microtype letterspacing: \textls[amount]{text}, amount in 1/1000 em
-                let amount = self
-                    .arg_text(args.iter().find(|x| matches!(x.shape, ArgShape::Bracket)))
-                    .and_then(|s| s.parse::<i32>().ok())
-                    .unwrap_or(100);
-                let body = self.conv_arg(args.last());
-                let mut v = Vec::new();
-                for n in body {
-                    match n {
-                        Node::Text(t) => {
-                            for (i, ch) in t.chars().enumerate() {
-                                if i > 0 {
-                                    v.push(Node::Kern(LengthExpr(format!(
-                                        "{}em",
-                                        f64::from(amount) / 1000.0
-                                    ))));
-                                }
-                                v.push(Node::Text(ch.to_string()));
-                            }
-                        }
-                        other => v.push(other),
-                    }
-                }
-                out.push(Node::Group(v));
-            }
             "underline" | "emph*" | "uline" | "textnormal*" | "NoCaseChange" => {
                 let body = self.conv_arg(args.last());
                 out.push(Node::Group(body));
-            }
-            "SI" | "qty" | "num" | "si" | "unit" | "ang" | "numlist" | "qtyrange" | "numrange"
-            | "complexnum" | "SIrange" => {
-                let inner = packages::siunitx(self, &name, c);
-                out.push(Node::Group(inner));
-            }
-            "multirow" => {
-                let rows = self
-                    .arg_text(a(1))
-                    .and_then(|t| t.trim().parse::<i32>().ok())
-                    .unwrap_or(1);
-                let w = self.arg_src(a(3)).unwrap_or_default();
-                let width = (!matches!(w.trim(), "*" | "=" | "")).then_some(LengthExpr(w));
-                let body = self.conv_arg(args.last());
-                out.push(Node::Box {
-                    kind: BoxKind::MultiRow { rows, width },
-                    body,
-                });
             }
             "multicolumn" => {
                 let body = self.conv_arg(args.last());
@@ -2430,7 +1749,6 @@ impl Builder<'_> {
             "hline" | "toprule" | "midrule" | "bottomrule" | "cline" | "cmidrule"
             | "addlinespace" | "endhead" | "endfirsthead" | "endfoot" | "endlastfoot"
             | "noalign" | "specialrule" | "morecmidrules" => {}
-            "columnbreak" => out.push(Node::ColumnBreak),
             "newblock" | "marginpar" => {
                 if name == "marginpar" {
                     self.warn_once(
@@ -2482,38 +1800,7 @@ impl Builder<'_> {
         }
     }
 
-    fn fancy(&mut self, name: &str, c: &Command) {
-        let args = &c.args;
-        let (sel, content) = match name {
-            "fancyhf" => {
-                self.settings.fancy.head.clear();
-                self.settings.fancy.foot.clear();
-                return;
-            }
-            "lhead" | "chead" | "rhead" | "lfoot" | "cfoot" | "rfoot" => {
-                let s = name[..1].to_uppercase();
-                (s, self.conv_arg(args.last()))
-            }
-            _ => {
-                let sel = self.arg_text(args.first()).unwrap_or_default();
-                (
-                    if sel.is_empty() { "LRC".into() } else { sel },
-                    self.conv_arg(args.last()),
-                )
-            }
-        };
-        let foot = name.ends_with("foot");
-        let target = if foot {
-            &mut self.settings.fancy.foot
-        } else {
-            &mut self.settings.fancy.head
-        };
-        for s in sel.split(',') {
-            target.push((s.trim().to_uppercase(), content.clone()));
-        }
-    }
-
-    fn document_class(&mut self, c: &Command, span: Span) {
+    pub(crate) fn document_class(&mut self, c: &Command, span: Span) {
         let opts = self.arg_text(c.args.first()).unwrap_or_default();
         let name = self.arg_text(c.args.get(1)).unwrap_or_default();
         let options: Vec<String> = opts
@@ -2522,7 +1809,7 @@ impl Builder<'_> {
             .filter(|s| !s.is_empty())
             .collect();
         let module = crate::classes::lookup(&name, &options);
-        let family = crate::bookclasses::lookup(&name, &options);
+        let family = crate::packages::bookclass::lookup(&name, &options);
         let base = match name.as_str() {
             "report" | "book" => name.clone(),
             "amsart" | "article" => name.clone(),
@@ -2576,14 +1863,14 @@ impl Builder<'_> {
         }
         if let Some(f) = &family {
             self.settings.page_style = f.page_style.to_string();
-            if let Some(t) = crate::bookclasses::size_table(&f.family, self.class.size) {
+            if let Some(t) = crate::packages::bookclass::size_table(&f.family, self.class.size) {
                 for (i, (sz, sk)) in t.iter().enumerate() {
                     let a = crate::class::pt(sz).0;
                     let b = crate::class::pt(sk).0;
                     self.settings.size_overrides.insert(i, (a, b));
                 }
             }
-            for (lvl, st) in crate::bookclasses::section_styles(&f.family) {
+            for (lvl, st) in crate::packages::bookclass::section_styles(&f.family) {
                 self.settings.section_styles.insert(lvl, st);
             }
             if matches!(f.family, ClassFamily::Koma(_)) {
@@ -2611,63 +1898,10 @@ impl Builder<'_> {
         }
     }
 
-    /// fancyhdr's `\f@nch@initialise`, run when the package is loaded (SPEC §5.8):
-    /// `\fancyhead[l]{\slshape\rightmark}`, `\fancyhead[r]{\slshape\leftmark}`
-    /// (`[el,or]` and `[er,ol]` with `twoside`) and `\fancyfoot[c]{\rmfamily\thepage}`.
-    fn fancyhdr_defaults(&mut self) {
-        let sl = |v: PageVar| {
-            vec![Node::Group(vec![
-                Node::Font(FontDecl::Shape(crate::tree::Shape::Slanted)),
-                Node::PageVar(v),
-            ])]
-        };
-        let (right_sel, left_sel): (&[&str], &[&str]) = if self.class.twoside {
-            (&["EL", "OR"], &["ER", "OL"])
-        } else {
-            (&["L"], &["R"])
-        };
-        let f = &mut self.settings.fancy;
-        f.head.clear();
-        f.foot.clear();
-        for s in right_sel {
-            f.head.push(((*s).into(), sl(PageVar::RightMark)));
-        }
-        for s in left_sel {
-            f.head.push(((*s).into(), sl(PageVar::LeftMark)));
-        }
-        f.foot.push((
-            "C".into(),
-            vec![Node::Group(vec![
-                Node::Font(FontDecl::Family(crate::tree::Family::Roman)),
-                Node::PageVar(PageVar::Page),
-            ])],
-        ));
-    }
-
-    /// ICML's running title: `\fancyhead[C]{\small\bf title}`.
-    fn icml_running_title(&mut self, t: Vec<Node>) {
-        self.settings.fancy.head.retain(|(k, _)| k != "C");
-        let mut g = vec![
-            Node::Font(FontDecl::Size(Size::Small)),
-            Node::Font(FontDecl::Series(Series::Bold)),
-        ];
-        g.extend(t);
-        self.settings
-            .fancy
-            .head
-            .push(("C".into(), vec![Node::Group(g)]));
-        if !self.settings.fancy.foot.iter().any(|(k, _)| k == "C") {
-            self.settings
-                .fancy
-                .foot
-                .push(("C".into(), vec![Node::PageVar(PageVar::Page)]));
-        }
-    }
-
     /// A native class module (SPEC §5.7, `classes.rs`): its data goes into the
     /// channels a class-author `.cls` would use, before the class options the
     /// document gives; its packages are loaded as `\RequirePackage`s.
-    fn apply_class_module(&mut self, m: crate::classes::ClassModule, span: Span) {
+    pub(crate) fn apply_class_module(&mut self, m: crate::classes::ClassModule, span: Span) {
         let explicit_size = self
             .class
             .options
@@ -2731,85 +1965,18 @@ impl Builder<'_> {
         }
     }
 
-    fn load_package(&mut self, name: &str, opts: Vec<String>, span: Span) {
-        let first_fancyhdr = name == "fancyhdr" && !self.settings.packages.contains_key(name);
-        // packages without a module were already reported by the parser (W0003)
-        let _ = (self.registry.load(name, &opts, &mut self.settings), span);
-        if first_fancyhdr {
-            self.fancyhdr_defaults();
+    pub(crate) fn load_package(&mut self, name: &str, opts: Vec<String>, span: Span) {
+        // the module's load hook (ADR-0008); packages without a module were already
+        // reported by the parser (W0003)
+        let load = Load {
+            name,
+            options: &opts,
+            span,
+            first: !self.settings.packages.contains_key(name),
+        };
+        for f in packages::dispatch().loads(name) {
+            f(self, &load);
         }
-        if !self.settings.packages.contains_key(name) {
-            if let Some(m) = crate::classes::lookup_package(name, &opts) {
-                // a style that sets the page like a class (ICML, SPEC §5.7)
-                self.settings
-                    .packages
-                    .insert(name.to_string(), opts.clone());
-                self.apply_class_module(m, span);
-                let show = opts.iter().any(|o| o == "accepted" || o == "preprint");
-                if !show {
-                    self.settings.ruler = Some(crate::classes::Ruler::Icml);
-                }
-                let notice = if opts.iter().any(|o| o == "accepted") {
-                    "Proceedings of the 43rd International Conference on Machine Learning, \
-                     Seoul, South Korea. PMLR 306, 2026. Copyright 2026 by the author(s)."
-                        .to_string()
-                } else if opts.iter().any(|o| o == "preprint") {
-                    format!("Preprint. {}.", today(&self.language, self.settings.today))
-                } else {
-                    "Preliminary work. Under review by the International Conference on \
-                     Machine Learning (ICML). Do not distribute."
-                        .to_string()
-                };
-                self.settings.names.insert("@icmlnotice".into(), notice);
-                // its \hypersetup: colorlinks in mydarkblue, no borders
-                self.settings
-                    .colors
-                    .define_model("mydarkblue", "rgb", "0,0.08,0.45");
-                for (k, v) in [
-                    ("colorlinks", "true"),
-                    ("linkcolor", "mydarkblue"),
-                    ("citecolor", "mydarkblue"),
-                    ("urlcolor", "mydarkblue"),
-                    ("filecolor", "mydarkblue"),
-                ] {
-                    self.settings.pdf_info.insert(k.into(), v.into());
-                }
-                if show {
-                    self.settings.names.insert("@icmlshow".into(), "1".into());
-                }
-            }
-        }
-        if name == "beamerarticle" && self.beamer.is_none() {
-            // beamer's article mode (SPEC §5.10.6)
-            self.beamer_class(&opts, true);
-        }
-        if name == "babel" {
-            // the last language option is the main language
-            if let Some(l) = opts.iter().rev().find(|o| !o.contains('=')) {
-                self.settings.language.clone_from(l);
-                self.language.clone_from(l);
-            }
-        }
-        if name == "fontenc" {
-            if let Some(e) = opts.last() {
-                self.settings.encoding.clone_from(e);
-            }
-        }
-        if name == "geometry" {
-            for o in &opts {
-                let (k, v) = o.split_once('=').unwrap_or((o, ""));
-                self.settings.geometry.push((k.to_string(), v.to_string()));
-            }
-        }
-        if name == "hyperref" {
-            for o in &opts {
-                let (k, v) = o.split_once('=').unwrap_or((o, ""));
-                self.settings
-                    .pdf_info
-                    .insert(k.to_string(), keyval::strip_braces(v).to_string());
-            }
-        }
-        self.color_package(name, &opts);
         // a package loaded again keeps its options and adds new ones (LaTeX loads it
         // once; later options are checked against the first load)
         let e = self.settings.packages.entry(name.to_string()).or_default();
@@ -2820,7 +1987,7 @@ impl Builder<'_> {
         }
     }
 
-    fn heading(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) {
+    pub(crate) fn heading(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) {
         let star = matches!(c.args.first().map(|x| &x.value), Some(ArgValue::Bool(true)));
         let short = match c.args.get(1).map(|x| &x.value) {
             Some(ArgValue::Nodes(_)) => Some(self.conv_arg(c.args.get(1))),
@@ -2894,7 +2061,7 @@ impl Builder<'_> {
         });
     }
 
-    fn caption(&mut self, c: &Command, out: &mut Vec<Node>) {
+    pub(crate) fn caption(&mut self, c: &Command, out: &mut Vec<Node>) {
         let star = matches!(c.args.first().map(|x| &x.value), Some(ArgValue::Bool(true)));
         let (short_i, long_i) = if matches!(c.args.first().map(|x| x.shape), Some(ArgShape::Star)) {
             (1, 2)
@@ -2902,12 +2069,12 @@ impl Builder<'_> {
             (0, 1)
         };
         let kind = self.in_float.unwrap_or(FloatKind::Figure);
-        if self.sub_counter > 0 && self.boxes.in_sub > 0 {
+        if self.sub_counter > 0 && self.pkg.boxes.in_sub > 0 {
             // a subcaption inside a subfigure
             let sub = crate::counters::NumStyle::Alph.format(i64::from(self.sub_counter));
             let parent = self.parent_float_counter(kind);
             // subcaption: the float's number is the one its own \caption will take
-            let num = if self.boxes.main_caption {
+            let num = if self.pkg.boxes.main_caption {
                 self.counters.the(parent)
             } else {
                 let mut c = self.counters.clone();
@@ -2954,7 +2121,7 @@ impl Builder<'_> {
             return;
         }
         let anchor = self.refstep(counter, crate::tree::plain_text(&text));
-        self.boxes.main_caption = true;
+        self.pkg.boxes.main_caption = true;
         let number = self.counters.the(counter);
         // \@caption begins with \par: the anchor goes after the paragraph before it, which
         // loses its trailing space (TeX §1096)
@@ -2985,14 +2152,14 @@ impl Builder<'_> {
         self.flush_pending_labels();
     }
 
-    fn parent_float_counter(&self, k: FloatKind) -> &'static str {
+    pub(crate) fn parent_float_counter(&self, k: FloatKind) -> &'static str {
         match k {
             FloatKind::Table => "table",
             _ => "figure",
         }
     }
 
-    fn flush_pending_labels(&mut self) {
+    pub(crate) fn flush_pending_labels(&mut self) {
         for (key, span) in std::mem::take(&mut self.float_pending_labels) {
             // D-004: a label before the caption binds to the float, with a warning
             self.sink.emit(
@@ -3008,7 +2175,7 @@ impl Builder<'_> {
     }
 
     /// Parses makeindex syntax: `sort@display!sub|encap` (`"` quotes the next char).
-    fn index_entry(&mut self, raw: &str, anchor: String) -> crate::tree::IndexEntry {
+    pub(crate) fn index_entry(&mut self, raw: &str, anchor: String) -> crate::tree::IndexEntry {
         let mut levels_raw: Vec<String> = vec![String::new()];
         let mut encap: Option<String> = None;
         let mut depth = 0i32;
@@ -3080,7 +2247,7 @@ impl Builder<'_> {
         }
     }
 
-    fn name(&self, n: &str) -> String {
+    pub(crate) fn name(&self, n: &str) -> String {
         self.settings
             .names
             .get(n)
@@ -3091,11 +2258,17 @@ impl Builder<'_> {
     // ------------------------------------------------------------ environments
 
     #[allow(clippy::too_many_lines)]
-    fn environment(&mut self, id: NodeId, e: &Environment, out: &mut Vec<Node>) {
+    pub(crate) fn environment(&mut self, id: NodeId, e: &Environment, out: &mut Vec<Node>) {
         let name = self.s(e.name).to_string();
         let span = self.ast.span(id);
         let base = name.trim_end_matches('*');
-        if self.beamer_environment(&name, e, out) {
+        let d = packages::dispatch();
+        let call = EnvCall {
+            id,
+            name: &name,
+            env: e,
+        };
+        if d.any_environment.iter().any(|f| f(self, &call, out)) {
             return;
         }
         match base {
@@ -3111,15 +2284,13 @@ impl Builder<'_> {
             }
             _ => {}
         }
-        if let Some(&(kind, _)) = self.new_lists.get(&name) {
-            self.list_env(&name, kind, false, e, out);
-            return;
-        }
         if let Some(def) = self.theorems.get(&name).cloned() {
             self.theorem_env(&def, e, out);
             return;
         }
-        if self.boxes_environment(id, &name, e, out) || self.bookclass_environment(&name, e, out) {
+        if d.defined_environment.iter().any(|f| f(self, &call, out))
+            || d.environments(&name).iter().any(|f| f(self, &call, out))
+        {
             return;
         }
         match name.as_str() {
@@ -3151,11 +2322,11 @@ impl Builder<'_> {
                 );
                 // subfigure letters restart in every float (SPEC §5.4)
                 let saved_sub = std::mem::replace(&mut self.sub_counter, 0);
-                let saved_mc = std::mem::replace(&mut self.boxes.main_caption, false);
+                let saved_mc = std::mem::replace(&mut self.pkg.boxes.main_caption, false);
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
                 self.sub_counter = saved_sub;
-                self.boxes.main_caption = saved_mc;
+                self.pkg.boxes.main_caption = saved_mc;
                 for (key, _) in std::mem::take(&mut self.float_pending_labels) {
                     self.bind_label(&key);
                 }
@@ -3179,10 +2350,10 @@ impl Builder<'_> {
                     .unwrap_or_default();
                 self.sub_counter += 1;
                 let saved_sub = self.sub_counter;
-                self.boxes.in_sub += 1;
+                self.pkg.boxes.in_sub += 1;
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
-                self.boxes.in_sub -= 1;
+                self.pkg.boxes.in_sub -= 1;
                 self.sub_counter = saved_sub;
                 out.push(Node::Box {
                     kind: BoxKind::Par {
@@ -3230,59 +2401,6 @@ impl Builder<'_> {
                     out.push(Node::Abstract(body));
                 }
             }
-            "icmlauthorlist" => {
-                // \setlength\topsep{0pt}\setlength\parskip{0pt}\begin{center}
-                let mut body = vec![
-                    Node::Par(ParDecl::Centering),
-                    Node::SetLength {
-                        name: "parskip".into(),
-                        value: LengthExpr("0pt".into()),
-                        add: false,
-                    },
-                ];
-                self.list(&e.body, &mut body);
-                body.push(Node::ParBreak);
-                out.push(Node::ParBreak);
-                out.push(Node::Group(body));
-            }
-            "algorithmic" => {
-                // algorithmic: one line per statement
-                let mut body = Vec::new();
-                self.list(&e.body, &mut body);
-                out.push(Node::ParBreak);
-                out.push(Node::Group(body));
-                out.push(Node::ParBreak);
-            }
-            "frontmatter" => {
-                // elsarticle: the title block is set at the end of the front matter
-                let mut body = Vec::new();
-                self.list(&e.body, &mut body);
-                out.extend(body);
-                out.push(Node::TitleBlock(Box::new(self.title.clone())));
-            }
-            "IEEEkeywords" | "keyword" => {
-                let mut body = Vec::new();
-                self.list(&e.body, &mut body);
-                if self.settings.class_style.abstract_kind == crate::classes::AbstractKind::InTitle
-                {
-                    self.title.keywords = Some(body);
-                } else {
-                    // IEEEtran: \small\bfseries\textit{Index Terms}---
-                    let mut k = vec![
-                        Node::Font(FontDecl::Size(Size::Small)),
-                        Node::Font(FontDecl::Series(Series::Bold)),
-                        Node::Group(vec![
-                            Node::Font(FontDecl::Shape(Shape::Italic)),
-                            Node::Text("Index Terms".into()),
-                        ]),
-                        Node::Text("\u{2014}".into()),
-                    ];
-                    k.extend(body);
-                    out.push(Node::Group(k));
-                    out.push(Node::ParBreak);
-                }
-            }
-            "CCSXML" => {}
             "titlepage" => {
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
@@ -3311,7 +2429,7 @@ impl Builder<'_> {
                     body,
                 })));
             }
-            "verbatim" | "Verbatim" | "lstlisting" | "minted" | "alltt" => {
+            "verbatim" | "Verbatim" | "minted" | "alltt" => {
                 let text = e
                     .body
                     .iter()
@@ -3320,11 +2438,6 @@ impl Builder<'_> {
                         _ => None,
                     })
                     .unwrap_or_default();
-                if name == "lstlisting" {
-                    let opts = self.arg_src(e.args.first()).unwrap_or_default();
-                    self.lstlisting_env(&opts, &text, out);
-                    return;
-                }
                 out.push(Node::Verbatim {
                     text,
                     listing: false,
@@ -3365,30 +2478,6 @@ impl Builder<'_> {
                 self.list(&e.body, out);
                 self.subequation = saved;
             }
-            "otherlanguage" | "otherlanguage*" => {
-                let l = self.arg_text(e.args.first()).unwrap_or_default();
-                let saved = std::mem::replace(&mut self.language, l.clone());
-                let mut body = vec![Node::Language(l)];
-                self.list(&e.body, &mut body);
-                self.language = saved.clone();
-                body.push(Node::Language(saved));
-                out.push(Node::Group(body));
-            }
-            "multicols" | "multicols*" => {
-                let n = self
-                    .arg_text(e.args.first())
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(2);
-                let pre = self.conv_arg(e.args.get(1));
-                let mut body = Vec::new();
-                self.list(&e.body, &mut body);
-                out.push(Node::MultiCols {
-                    n,
-                    pre,
-                    body,
-                    star: name.ends_with('*'),
-                });
-            }
             "thebibliography" => self.thebibliography(e, out),
             "tikzpicture" | "axis" | "pgfpicture" | "picture" => {
                 self.warn_once(
@@ -3409,7 +2498,7 @@ impl Builder<'_> {
         }
     }
 
-    fn theorem_env(&mut self, def: &TheoremDef, e: &Environment, out: &mut Vec<Node>) {
+    pub(crate) fn theorem_env(&mut self, def: &TheoremDef, e: &Environment, out: &mut Vec<Node>) {
         let note = match e.args.first().map(|x| &x.value) {
             Some(ArgValue::Nodes(_)) => Some(self.conv_arg(e.args.first())),
             _ => None,
@@ -3436,7 +2525,7 @@ impl Builder<'_> {
 
     // ---------------------------------------------------------------- lists
 
-    fn list_env(
+    pub(crate) fn list_env(
         &mut self,
         name: &str,
         kind: ListKind,
@@ -3517,7 +2606,12 @@ impl Builder<'_> {
         let mut items: Vec<Item> = Vec::new();
         let mut cur_body: Vec<NodeId> = Vec::new();
         // label, explicit, beamer: (cover of the item, alerted)
-        type Cur = Option<(Vec<Node>, bool, Option<crate::beamer::Cover>, bool)>;
+        type Cur = Option<(
+            Vec<Node>,
+            bool,
+            Option<crate::packages::beamer::Cover>,
+            bool,
+        )>;
         let mut cur_label: Cur = None;
         let flush =
             |b: &mut Self, items: &mut Vec<Item>, cur_body: &mut Vec<NodeId>, cur: &mut Cur| {
@@ -3531,7 +2625,8 @@ impl Builder<'_> {
                     }
                     if let Some(cv) = cover {
                         // a covered item: from its label to the end of its text (SPEC §5.10.2)
-                        let mark = |c| Node::Beamer(Box::new(crate::beamer::BNode::Cover(c)));
+                        let mark =
+                            |c| Node::Beamer(Box::new(crate::packages::beamer::BNode::Cover(c)));
                         label.insert(0, mark(Some(cv)));
                         nodes.push(mark(None));
                     }
@@ -3545,12 +2640,14 @@ impl Builder<'_> {
                 }
             };
         // the body, with beamer's `\uncover<..>{\item ..}` wrappers opened in place
-        let mut queue: std::collections::VecDeque<(NodeId, Option<crate::beamer::Cover>)> =
-            e.body.iter().map(|&id| (id, None)).collect();
+        let mut queue: std::collections::VecDeque<(
+            NodeId,
+            Option<crate::packages::beamer::Cover>,
+        )> = e.body.iter().map(|&id| (id, None)).collect();
         while let Some((id, wrap)) = queue.pop_front() {
             if self.beamer_on() {
                 if let Some(inner) = self.beamer_item_wrapper(id) {
-                    if let beamer::Wrapped::Shown(ids, cover) = inner {
+                    if let crate::packages::beamer::Wrapped::Shown(ids, cover) = inner {
                         for &i in ids.iter().rev() {
                             queue.push_front((i, cover.or(wrap)));
                         }
@@ -3626,7 +2723,7 @@ impl Builder<'_> {
         }
     }
 
-    fn item_label(
+    pub(crate) fn item_label(
         &mut self,
         kind: ListKind,
         depth: u8,
@@ -3682,7 +2779,7 @@ impl Builder<'_> {
     }
 
     /// Converts a label template text (possibly with `$\star$`) to nodes by reparsing it.
-    fn label_nodes(&mut self, text: &str) -> Vec<Node> {
+    pub(crate) fn label_nodes(&mut self, text: &str) -> Vec<Node> {
         // simple cases need no reparse
         if !text.contains(['\\', '$', '{']) {
             return vec![Node::Text(text.to_string())];
@@ -3691,43 +2788,10 @@ impl Builder<'_> {
         let _ = sm;
         let mut sink = DiagSink::new();
         let ex = folio_syntax::expand(&ast, &mut sink);
-        let mut sub = Builder {
-            ast: &ex.ast,
-            sink: &mut sink,
-            opts: self.opts.clone(),
-            counters: self.counters.clone(),
-            class: self.class.clone(),
-            settings: Settings::default(),
-            registry: PackageRegistry::new(),
-            labels: BTreeMap::new(),
-            toc: Vec::new(),
-            cur: None,
-            anchors: 0,
-            title: TitleData::default(),
-            icml: crate::classes::IcmlState::default(),
-            theorems: BTreeMap::new(),
-            boxes: boxes::BoxState::default(),
-            beamer: None,
-            theorem_style: String::new(),
-            format_undo: Vec::new(),
-            toc_off: false,
-            lst: listings::LstState::default(),
-            list_defaults: ListDefaults::default(),
-            new_lists: BTreeMap::new(),
-            list_depth: [0; 4],
-            column_types: BTreeMap::new(),
-            in_float: None,
-            float_pending_labels: Vec::new(),
-            float_has_caption: false,
-            sub_counter: 0,
-            in_minipage: 0,
-            appendix: false,
-            mainmatter: true,
-            language: self.language.clone(),
-            subequation: None,
-            warned: std::collections::BTreeSet::new(),
-            index: Vec::new(),
-        };
+        let mut sub = Builder::new(&ex.ast, &mut sink, self.opts.clone());
+        sub.counters = self.counters.clone();
+        sub.class = self.class.clone();
+        sub.language.clone_from(&self.language);
         let mut out = Vec::new();
         let children = ex.ast.root_children().to_vec();
         sub.list(&children, &mut out);
@@ -3738,7 +2802,7 @@ impl Builder<'_> {
 
     // ---------------------------------------------------------------- tabular
 
-    fn spec_tokens(&self, ids: &[NodeId], out: &mut Vec<SpecTok>, depth: u32) {
+    pub(crate) fn spec_tokens(&self, ids: &[NodeId], out: &mut Vec<SpecTok>, depth: u32) {
         for &id in ids {
             match self.ast.kind(id) {
                 NodeKind::Text(t) => {
@@ -3758,12 +2822,12 @@ impl Builder<'_> {
         let _ = depth;
     }
 
-    fn group_text(&self, g: &[NodeId]) -> String {
+    pub(crate) fn group_text(&self, g: &[NodeId]) -> String {
         self.src(g).trim().to_string()
     }
 
     /// Parses a column specification (array package syntax).
-    fn parse_colspec(&mut self, ids: &[NodeId]) -> (Vec<Column>, u8, Option<Vec<Node>>) {
+    pub(crate) fn parse_colspec(&mut self, ids: &[NodeId]) -> (Vec<Column>, u8, Option<Vec<Node>>) {
         let mut toks = Vec::new();
         self.spec_tokens(ids, &mut toks, 0);
         let toks = self.expand_coltypes(toks, 0);
@@ -3867,7 +2931,7 @@ impl Builder<'_> {
         (cols, rules, sep)
     }
 
-    fn expand_coltypes(&self, toks: Vec<SpecTok>, depth: u32) -> Vec<SpecTok> {
+    pub(crate) fn expand_coltypes(&self, toks: Vec<SpecTok>, depth: u32) -> Vec<SpecTok> {
         if depth > 8 {
             return toks;
         }
@@ -3941,7 +3005,7 @@ impl Builder<'_> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn tabular(&mut self, name: &str, e: &Environment) -> Option<Tabular> {
+    pub(crate) fn tabular(&mut self, name: &str, e: &Environment) -> Option<Tabular> {
         // argument layout: tabular [pos]{spec}; tabular* {w}[pos]{spec}; tabularx {w}[pos]{spec};
         // longtable [pos]{spec}; array [pos]{spec}
         let (kind, width, pos_i, spec_i) = match name {
@@ -4173,7 +3237,7 @@ impl Builder<'_> {
         })
     }
 
-    fn rule_of(&self, name: &str, c: &Command) -> Option<HRule> {
+    pub(crate) fn rule_of(&self, name: &str, c: &Command) -> Option<HRule> {
         Some(match name {
             "hline" => HRule::Hline,
             "toprule" => HRule::Top,
@@ -4208,7 +3272,7 @@ impl Builder<'_> {
 
     // ---------------------------------------------------------------- math
 
-    fn math_env(&mut self, name: &str, e: &Environment) -> MathEnv {
+    pub(crate) fn math_env(&mut self, name: &str, e: &Environment) -> MathEnv {
         self.beamer_scan_math(&e.body);
         let star = name.ends_with('*');
         let base = name.trim_end_matches('*');
@@ -4316,7 +3380,7 @@ fn a_off(args: &[Arg]) -> usize {
 }
 
 #[derive(Clone, Debug)]
-enum SpecTok {
+pub(crate) enum SpecTok {
     Char(char),
     Group(Vec<NodeId>),
     #[allow(dead_code)] // a command in a column spec (kept for diagnostics)
@@ -4776,7 +3840,7 @@ fn replace_constants(src: &str) -> String {
 
 impl Builder<'_> {
     /// A size or heading definition that replaces a native table (§5.8).
-    fn native_table_definition(&mut self, name: &str, body: &[NodeId]) {
+    pub(crate) fn native_table_definition(&mut self, name: &str, body: &[NodeId]) {
         let find = |ids: &[NodeId], names: &[&str]| {
             ids.iter().copied().find(|&n| {
                 matches!(self.ast.kind(n), NodeKind::Command(c) if names.contains(&self.s(c.name)))
@@ -4866,7 +3930,7 @@ impl Builder<'_> {
     }
 
     /// `\abovedisplayskip 7\p@ ...` in a `\normalsize` definition: preamble lengths.
-    fn display_skips(&mut self, body: &[NodeId]) {
+    pub(crate) fn display_skips(&mut self, body: &[NodeId]) {
         let src = replace_constants(&self.src(body));
         let mut prev: BTreeMap<String, String> = BTreeMap::new();
         let mut pending: Option<String> = None;

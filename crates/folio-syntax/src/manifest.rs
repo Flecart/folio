@@ -8,8 +8,9 @@
 //!
 //! - the signature table loads [`PackageSpec::sig`] (and [`PackageSpec::requires`]) on
 //!   `\usepackage` and reports W0003 for a name that is not [`PackageSpec::is_native`];
-//! - folio-doc's `PackageRegistry` has a module for exactly the entries with
-//!   [`PackageSpec::module`];
+//! - folio-doc implements exactly the entries with [`PackageSpec::module`]: each is
+//!   listed by one of its `packages::MODULES` (its handlers, load hook and layout,
+//!   ADR-0008) or is a built-in whose loading only records its options;
 //! - the §5.8 splicer executes a package file only if [`execute_policy`] is
 //!   [`Execute::IfFound`], which is the policy of every name *not* listed here.
 //!
@@ -211,7 +212,7 @@ pub const PACKAGES: &[PackageSpec] = &[
         ],
         true,
     ),
-    // book-class families (folio-doc bookclasses.rs, SPEC §5.7), laid out as book /
+    // book-class families (folio-doc packages/bookclass/, SPEC §5.7), laid out as book /
     // report / article plus their own data; never executed
     class("memoir", sig!("memoir"), &["book", "report"], true),
     class("scrbook", sig!("koma"), &["book", "report"], true),

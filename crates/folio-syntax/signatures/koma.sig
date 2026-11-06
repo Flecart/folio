@@ -1,5 +1,5 @@
 # KOMA-Script classes scrbook, scrreprt, scrartcl (native book-family module folio-doc
-# bookclasses.rs, SPEC §5.7); scrbook/scrreprt also load report.sig (and book.sig).
+# packages/bookclass/, SPEC §5.7); scrbook/scrreprt also load report.sig (and book.sig).
 # Layout and font commands are accepted and have no effect unless the spec says so.
 \KOMAoptions                   m @lenient
 \KOMAoption                    m m @lenient
