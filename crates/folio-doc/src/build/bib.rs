@@ -21,6 +21,8 @@ pub(crate) fn is_cite_command(name: &str) -> bool {
             | "citealt"
             | "citealp"
             | "citenum"
+            | "citen"
+            | "citeonline"
             | "Citet"
             | "Citep"
             | "Citealt"

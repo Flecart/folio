@@ -1126,8 +1126,20 @@ impl Engine<'_> {
             c.list_depth += 1;
             r
         };
+        // the extra margin of the item in progress (`Item::indent`)
+        let mut extra = Scaled::ZERO;
         for (i, it) in items.iter().enumerate() {
             self.par_end();
+            let indent = it
+                .indent
+                .as_ref()
+                .map_or(Scaled::ZERO, |l| self.dimen_of(&l.0));
+            {
+                let c = self.ctx_last();
+                c.left += indent - extra;
+                c.width -= indent - extra;
+            }
+            extra = indent;
             let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
             if i == 0 {
                 if nobreak {
@@ -1135,7 +1147,9 @@ impl Engine<'_> {
                     self.addvspace(add(outer_parskip, neg(parsep)));
                 } else {
                     self.addpenalty(-51);
-                    self.addvspace(first_topsep);
+                    if !opts.no_top {
+                        self.addvspace(first_topsep);
+                    }
                     self.addvspace(neg(parsep));
                 }
             } else {
@@ -1156,11 +1170,11 @@ impl Engine<'_> {
                 hbox_to(vec![LNode::glue(fil()), lb.into_hlist()], labelwidth)
             };
             let row = vec![
-                LNode::glue(Glue::fixed(itemindent)),
+                LNode::glue(Glue::fixed(itemindent - extra)),
                 LNode::glue(Glue::fixed(-labelwidth)),
                 LNode::glue(Glue::fixed(-labelsep)),
                 label_box.into_hlist(),
-                LNode::glue(Glue::fixed(labelsep)),
+                LNode::glue(Glue::fixed(labelsep + extra)),
             ];
             let lbox = hbox_nat(row);
             if let Some(c) = self.ctx.last_mut() {
@@ -1883,6 +1897,7 @@ impl Engine<'_> {
                 FloatKind::Figure => 0,
                 FloatKind::Table => 1,
                 FloatKind::Listing => 2,
+                FloatKind::Algorithm => 3,
             },
             vbox: b,
             wide,

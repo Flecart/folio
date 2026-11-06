@@ -420,7 +420,12 @@ impl Parser<'_> {
                 true
             }
             Existence::MustExist => {
-                if existing.is_none() {
+                // counter representations (`\thetheorem`, hyperref's `\theHsection`) and
+                // internal macros (`\@makefntext`) come from code folio does not run as
+                // TeX (\newtheorem, native classes and packages): their redefinition is
+                // no error (§4.1)
+                let internal = ns == Ns::Command && (name.starts_with("the") || name.contains('@'));
+                if existing.is_none() && !internal {
                     self.emit(
                         Diagnostic::new(codes::NOT_DEFINED, format!("{what} is not defined"))
                             .with_primary(span, "defined anyway")
@@ -475,6 +480,7 @@ impl Parser<'_> {
         match form {
             DefForm::Let => self.parse_let(cmd_sym, global, span, out),
             DefForm::NewIf => self.parse_newif(cmd_sym, span, out),
+            DefForm::UrlDef => self.parse_urldef(cmd_sym, global, span, level, out),
             DefForm::MathOperator => self.parse_mathop(cmd_sym, global, span, level, out),
             DefForm::Def | DefForm::Gdef | DefForm::Edef | DefForm::Xdef => {
                 self.parse_def(form, cmd_sym, global, span, level, out);
@@ -496,11 +502,79 @@ impl Parser<'_> {
             | DefForm::NewDocumentEnvironment
             | DefForm::RenewDocumentEnvironment
             | DefForm::ProvideDocumentEnvironment
-            | DefForm::DeclareDocumentEnvironment => {
+            | DefForm::DeclareDocumentEnvironment
+            | DefForm::NewEnviron
+            | DefForm::RenewEnviron => {
                 self.parse_newenv(form, cmd_sym, global, span, level, out);
             }
         }
         let _ = ctx;
+    }
+
+    /// environ: each `\BODY` of a `\NewEnviron` body becomes parameter `n`.
+    fn replace_body(&mut self, nodes: &[NodeId], n: u8, depth: u8) {
+        for id in nodes.iter().copied() {
+            if self.ast.command_name(id) == Some("BODY") {
+                let span = self.ast.span(id);
+                self.ast.node_mut(id).kind = NodeKind::Param { number: n, depth };
+                let _ = span;
+                continue;
+            }
+            let mut kids: Vec<NodeId> = Vec::new();
+            match self.ast.kind(id) {
+                NodeKind::Group(g) => kids.clone_from(g),
+                NodeKind::Command(c) => {
+                    for a in &c.args {
+                        if let Some(v) = a.nodes() {
+                            kids.extend_from_slice(v);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            self.replace_body(&kids, n, depth);
+        }
+    }
+
+    /// A body that is just another command with arguments, none of them given
+    /// (`\renewcommand\cite{\citep}`): the entry of that command, as an alias (§4.2).
+    fn alias_entry(
+        &self,
+        name: &str,
+        sig: &Signature,
+        body: &[NodeId],
+        span: Span,
+    ) -> Option<Entry> {
+        if !sig.is_empty() {
+            return None;
+        }
+        let mut real = body
+            .iter()
+            .filter(|&&n| !matches!(self.ast.kind(n), NodeKind::Space | NodeKind::Comment(_)));
+        let (Some(&only), None) = (real.next(), real.next()) else {
+            return None;
+        };
+        let NodeKind::Command(c) = self.ast.kind(only) else {
+            return None;
+        };
+        let given = c.args.iter().any(|a| match &a.value {
+            // a written `{}` is given; an argument missing at the end of the body is not
+            ArgValue::Nodes(v) => !v.is_empty() || a.span.is_some(),
+            ArgValue::Verbatim(_) | ArgValue::Bool(true) => true,
+            ArgValue::Absent | ArgValue::Bool(false) => false,
+        });
+        let target = self.ast.str(c.name);
+        if given || target == name {
+            return None;
+        }
+        let t = self.table.command(target)?;
+        if t.kind != EntryKind::Command || t.sig.is_empty() || t.unsupported.is_some() {
+            return None;
+        }
+        let mut a = (**t).clone();
+        a.alias = Some(t.alias.clone().unwrap_or_else(|| target.into()));
+        a.origin = Origin::User(span);
+        Some(a)
     }
 
     fn register_command(
@@ -514,21 +588,44 @@ impl Parser<'_> {
     ) {
         let mut e = Entry::command(sig, Origin::User(span));
         // An argument whose parameter is only ever used in math (in both the text and the
-        // math parse of the body) is parsed in math mode, and vice versa (§4.2).
+        // math parse of the body) is parsed in math mode, and vice versa; one used only in
+        // label or key-value arguments (`\ref{#1}`) is lenient (§4.2).
         for (i, (&tm, &mm)) in t.param_modes.iter().zip(math_modes).enumerate() {
-            if tm == 2 && mm == 2 {
+            if tm & 3 == 2 && mm & 3 == 2 {
                 e.math_args |= 1 << i;
-            } else if tm == 1 && mm == 1 {
+            } else if tm & 3 == 1 && mm & 3 == 1 {
                 e.text_args |= 1 << i;
+            }
+            if tm & 12 == 4 && mm & 12 == 4 {
+                e.lenient_args |= 1 << i;
             }
         }
         if crate::ast::native_redefinition(&self.ast, name, &t.nodes) || self.is_structural(name) {
             // keeps the built-in signature (§5.8; structural built-ins, §4.1)
             return;
         }
-        if !t.dangling.is_empty() || !t.closers.is_empty() {
-            self.report_unsupported(Unsupported::UnbalancedBody, name, span);
-            e.unsupported = Some(Unsupported::UnbalancedBody);
+        if let Some(a) = self.alias_entry(name, &e.sig, &t.nodes, span) {
+            self.table
+                .define(Ns::Command, name, Some(Arc::new(a)), global);
+            return;
+        }
+        // A body that only opens environments (`\newcommand\be{\begin{equation}}`) or only
+        // closes them (`\ee`): the use opens a region that the closer's use ends (D-002).
+        match (t.dangling.as_slice(), t.closers.is_empty()) {
+            ([], true) => {}
+            ([.., inner], true) => {
+                e.opens = t.dangling.iter().map(|d| d.name.clone()).collect();
+                e.body = BodyMode {
+                    math: inner.math,
+                    align: inner.align,
+                    inherit: false,
+                };
+            }
+            ([], false) => e.closes.clone_from(&t.closers),
+            _ => {
+                self.report_unsupported(Unsupported::UnbalancedBody, name, span);
+                e.unsupported = Some(Unsupported::UnbalancedBody);
+            }
         }
         self.table
             .define(Ns::Command, name, Some(Arc::new(e)), global);
@@ -704,6 +801,7 @@ impl Parser<'_> {
         out.push(self.def_node(d, span.start, t.end));
     }
 
+    #[allow(clippy::too_many_lines)] // the begin/end templates of three definition families
     fn parse_newenv(
         &mut self,
         form: DefForm,
@@ -714,6 +812,7 @@ impl Parser<'_> {
         out: &mut Vec<NodeId>,
     ) {
         let xparse = form.is_xparse();
+        let environ = matches!(form, DefForm::NewEnviron | DefForm::RenewEnviron);
         let star = if xparse {
             false
         } else {
@@ -736,22 +835,44 @@ impl Parser<'_> {
                 None
             };
             let n = nargs.unwrap_or(0) as usize;
-            let sig = Signature::newcommand(n, default.as_ref().map(|d| d.1.clone()));
+            let mut sig = Signature::newcommand(n, default.as_ref().map(|d| d.1.clone()));
             let mut defaults = vec![None; n];
             if let (Some((nodes, _)), Some(slot)) = (default, defaults.first_mut()) {
                 *slot = Some(nodes);
+            }
+            if environ {
+                // `\BODY` is one more argument: the environment's body (§4.1)
+                sig.args.push(crate::signature::ArgSpec {
+                    kind: crate::signature::ArgKind::Body,
+                    long: true,
+                });
+                defaults.push(None);
             }
             (sig, None, defaults, nargs)
         };
         let n = sig.len().min(9) as u8;
         let begin = self.parse_template(n, &TemplateKind::EnvBegin, span);
-        let end = self.parse_template(
-            n,
-            &TemplateKind::EnvEnd {
-                chain: &begin.dangling,
-            },
-            span,
-        );
+        let end = if environ {
+            // `\NewEnviron{name}[n][default]{code}[final code]`
+            let ids = begin.nodes.clone();
+            self.replace_body(&ids, n, 0);
+            let nodes = self.parse_default().map(|d| d.0).unwrap_or_default();
+            super::defs::Template {
+                nodes,
+                param_modes: [0; 9],
+                end: begin.end,
+                dangling: Vec::new(),
+                closers: Vec::new(),
+            }
+        } else {
+            self.parse_template(
+                n,
+                &TemplateKind::EnvEnd {
+                    chain: &begin.dangling,
+                },
+                span,
+            )
+        };
         if end.closers.len() != begin.dangling.len() || !begin.closers.is_empty() {
             self.emit(
                 Diagnostic::new(
@@ -904,6 +1025,42 @@ impl Parser<'_> {
             end_body: Vec::new(),
             level,
             effective,
+        };
+        out.push(self.def_node(d, span.start, body.end));
+    }
+
+    /// url's `\urldef{\cmd}\url{text}`: `\cmd` is a parameterless macro whose body is
+    /// the next command with its (verbatim) argument.
+    fn parse_urldef(
+        &mut self,
+        cmd: crate::ast::Sym,
+        global: bool,
+        span: Span,
+        level: u8,
+        out: &mut Vec<NodeId>,
+    ) {
+        let Some((name, nspan)) = self.parse_def_name() else {
+            self.invalid_def(span, "expected a command name after `\\urldef`");
+            return;
+        };
+        let body = self.parse_template(0, &TemplateKind::Command { math: false }, span);
+        let sig = Signature::newcommand(0, None);
+        self.register_command(&name, sig.clone(), nspan, global, &body, &[0; 9]);
+        let d = Definition {
+            form: DefForm::Def,
+            cmd,
+            star: false,
+            global,
+            name: self.ast.intern(&name),
+            signature: sig,
+            nargs: None,
+            sig_text: None,
+            defaults: Vec::new(),
+            body: body.nodes,
+            math_body: None,
+            end_body: Vec::new(),
+            level,
+            effective: true,
         };
         out.push(self.def_node(d, span.start, body.end));
     }

@@ -11,11 +11,13 @@ Space
 Group:
   Font(Family(Sans))
   Text "sans"
+  ItalicCorr
 Text ","
 Space
 Group:
   Font(Family(Mono))
   Text "typewriter"
+  ItalicCorr
 Text ","
 Space
 Math display=false nodes=3

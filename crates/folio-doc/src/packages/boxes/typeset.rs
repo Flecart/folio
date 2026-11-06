@@ -336,6 +336,7 @@ impl Engine<'_> {
             FloatKind::Figure => "figure",
             FloatKind::Table => "table",
             FloatKind::Listing => "lstlisting",
+            FloatKind::Algorithm => "algorithm",
         };
         let mut position = String::from("auto");
         let opts = self.doc.settings.caption.clone();

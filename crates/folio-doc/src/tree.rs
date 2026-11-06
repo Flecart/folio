@@ -259,6 +259,9 @@ pub struct ListOpts {
     pub item_sep: Option<String>,
     /// `topsep=..`
     pub top_sep: Option<String>,
+    /// The list starts a minipage or float body (`\@minipagetrue`): `\addvspace` adds
+    /// no `\topsep` above it.
+    pub no_top: bool,
 }
 
 /// One `\item`.
@@ -270,6 +273,9 @@ pub struct Item {
     pub explicit: bool,
     /// The item's content.
     pub body: Vec<Node>,
+    /// Extra left margin of the item's text, all its lines (the label stays where the
+    /// list puts it): algorithmic's nested blocks (SPEC §5.8).
+    pub indent: Option<LengthExpr>,
 }
 
 /// A float kind.
@@ -281,6 +287,8 @@ pub enum FloatKind {
     Table,
     /// `lstlisting` with a caption (not a float, but captioned).
     Listing,
+    /// `algorithm` (algorithm.sty's float, SPEC §5.8).
+    Algorithm,
 }
 
 /// Horizontal alignment of a tabular column.

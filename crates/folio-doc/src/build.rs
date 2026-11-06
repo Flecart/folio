@@ -314,6 +314,7 @@ pub fn default_name(name: &str, class: &str) -> &'static str {
         "partname" => "Part",
         "proofname" => "Proof",
         "lstlistingname" => "Listing",
+        "ALG@name" => "Algorithm",
         _ => {
             let _ = class;
             ""
@@ -613,6 +614,45 @@ impl Builder<'_> {
             anchor: anchor.clone(),
         });
         anchor
+    }
+
+    /// The body of a float of `kind` (its captions numbered in the float's counter).
+    pub(crate) fn float_body(&mut self, kind: FloatKind, e: &Environment) -> Vec<Node> {
+        let saved = (
+            self.in_float.replace(kind),
+            std::mem::take(&mut self.float_pending_labels),
+            std::mem::replace(&mut self.float_has_caption, false),
+        );
+        // subfigure letters restart in every float (SPEC §5.4)
+        let saved_sub = std::mem::replace(&mut self.sub_counter, 0);
+        let saved_mc = std::mem::replace(&mut self.pkg.boxes.main_caption, false);
+        let mut body = Vec::new();
+        self.list(&e.body, &mut body);
+        self.sub_counter = saved_sub;
+        self.pkg.boxes.main_caption = saved_mc;
+        for (key, _) in std::mem::take(&mut self.float_pending_labels) {
+            self.bind_label(&key);
+        }
+        self.in_float = saved.0;
+        self.float_pending_labels = saved.1;
+        self.float_has_caption = saved.2;
+        body
+    }
+
+    /// `\def\@currentlabel{value}`: a following `\label` refers to `value` (of
+    /// `counter`), at the anchor of the last `\refstepcounter`.
+    pub(crate) fn set_current_label(&mut self, value: String, counter: &str) {
+        let anchor = self
+            .cur
+            .as_ref()
+            .map(|c| c.anchor.clone())
+            .unwrap_or_default();
+        self.cur = Some(CurLabel {
+            value,
+            counter: counter.to_string(),
+            name: String::new(),
+            anchor,
+        });
     }
 
     pub(crate) fn bind_label(&mut self, key: &str) {
@@ -1040,12 +1080,10 @@ impl Builder<'_> {
             let mut inner = vec![Node::Font(decl)];
             let body = self.conv_arg(a(0));
             inner.extend(body);
-            if matches!(
-                decl,
-                FontDecl::Shape(Shape::Italic | Shape::Slanted) | FontDecl::Emph
-            ) {
-                inner.push(Node::ItalicCorr);
-            }
+            // `\check@icr`: every text font command ends with the italic correction of
+            // its last character (dropped before `.` and `,`, `\nocorrlist`), upright
+            // fonts too (`\textbf{if}`: 1.09pt)
+            inner.push(Node::ItalicCorr);
             out.push(Node::Group(inner));
             return;
         }
@@ -1376,7 +1414,7 @@ impl Builder<'_> {
             }
             "cite" | "citep" | "citet" | "citeauthor" | "citeyear" | "citealt" | "citealp"
             | "textcite" | "parencite" | "autocite" | "fullcite" | "Citet" | "Citep"
-            | "citenum" | "nocite" => {
+            | "citenum" | "citen" | "citeonline" | "nocite" => {
                 if name == "nocite" {
                     return;
                 }
@@ -1504,9 +1542,10 @@ impl Builder<'_> {
                 n: 1,
                 top: Vec::new(),
             }),
-            "centering" => out.push(Node::Par(ParDecl::Centering)),
-            "raggedright" => out.push(Node::Par(ParDecl::RaggedRight)),
-            "raggedleft" => out.push(Node::Par(ParDecl::RaggedLeft)),
+            "centering" | "center" => out.push(Node::Par(ParDecl::Centering)),
+            "raggedright" | "flushleft" => out.push(Node::Par(ParDecl::RaggedRight)),
+            "raggedleft" | "flushright" => out.push(Node::Par(ParDecl::RaggedLeft)),
+            "endcenter" | "endflushleft" | "endflushright" | "extracolsep" => {}
             "markboth" => {
                 let l = self.arg_text(a(0)).unwrap_or_default();
                 let r = self.arg_text(a(1)).unwrap_or_default();
@@ -2108,6 +2147,7 @@ impl Builder<'_> {
             FloatKind::Figure => ("figure", self.name("figurename")),
             FloatKind::Table => ("table", self.name("tablename")),
             FloatKind::Listing => ("lstlisting", self.name("lstlistingname")),
+            FloatKind::Algorithm => ("algorithm", self.name("ALG@name")),
         };
         let text = self.conv_arg(c.args.get(long_i));
         let short = match c.args.get(short_i).map(|x| &x.value) {
@@ -2131,7 +2171,7 @@ impl Builder<'_> {
         out.push(Node::ParBreak);
         out.push(Node::Anchor(anchor.clone()));
         let toc_title = short.unwrap_or_else(|| text.clone());
-        if kind != FloatKind::Listing && !self.toc_off {
+        if matches!(kind, FloatKind::Figure | FloatKind::Table) && !self.toc_off {
             self.toc.push(TocEntry {
                 list: if kind == FloatKind::Figure {
                     ListOf::Figures
@@ -2318,24 +2358,7 @@ impl Builder<'_> {
                     FloatKind::Table
                 };
                 let placement = self.arg_text(e.args.first()).unwrap_or_default();
-                let saved = (
-                    self.in_float.replace(kind),
-                    std::mem::take(&mut self.float_pending_labels),
-                    std::mem::replace(&mut self.float_has_caption, false),
-                );
-                // subfigure letters restart in every float (SPEC §5.4)
-                let saved_sub = std::mem::replace(&mut self.sub_counter, 0);
-                let saved_mc = std::mem::replace(&mut self.pkg.boxes.main_caption, false);
-                let mut body = Vec::new();
-                self.list(&e.body, &mut body);
-                self.sub_counter = saved_sub;
-                self.pkg.boxes.main_caption = saved_mc;
-                for (key, _) in std::mem::take(&mut self.float_pending_labels) {
-                    self.bind_label(&key);
-                }
-                self.in_float = saved.0;
-                self.float_pending_labels = saved.1;
-                self.float_has_caption = saved.2;
+                let body = self.float_body(kind, e);
                 out.push(Node::Float {
                     kind,
                     placement,
@@ -2637,6 +2660,7 @@ impl Builder<'_> {
                         label,
                         explicit,
                         body: nodes,
+                        indent: None,
                     });
                 } else {
                     cur_body.clear();
@@ -3709,6 +3733,8 @@ fn is_silent_command(name: &str) -> bool {
             | "DeclareFontEncodingDefaults"
             | "DeclareSymbolFont"
             | "DeclareMathAlphabet"
+            | "DeclareTextFontCommand"
+            | "DeclareOldFontCommand"
             | "DeclareErrorFont"
             | "SetSymbolFont"
             | "SetMathAlphabet"

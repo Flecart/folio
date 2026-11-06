@@ -1,0 +1,224 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages algorithm,algorithmicx,algpseudocode
+Space
+Float Algorithm [h]:
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.8pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
+  ParBreak
+  NoIndent
+  Group:
+    Font(Series(Bold))
+    Text "Algorithm 1"
+  Space
+  Text "Euclid's"
+  Space
+  Text "algorithm"
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Anchor("@a1")
+  Label("alg:euclid")
+  Space
+  ParBreak
+  Group:
+    Space
+    List Itemize inline=false
+      Item "Input:"
+        Text "integers"
+        Space
+        Math display=false nodes=3
+        Space
+      Item ""
+        Group:
+          Font(Series(Bold))
+          Text "procedure"
+          ItalicCorr
+        ControlSpace
+        Group:
+          Font(Shape(SmallCaps))
+          Text "Euclid"
+          ItalicCorr
+        Text "("
+        Math display=false nodes=3
+        Text ")"
+        HFill(2)
+        Math display=false nodes=1
+        Space
+        Text "the"
+        Space
+        Text "g.c.d."
+        ControlSpace
+        Text "of"
+        Space
+        Math display=false nodes=1
+        Space
+        Text "and"
+        Space
+        Math display=false nodes=1
+        Space
+      Item "2:"
+        HSpace { len: LengthExpr("1.5em*1"), star: true }
+        Math display=false nodes=5
+        Space
+      Item ""
+        HSpace { len: LengthExpr("1.5em*1"), star: true }
+        Group:
+          Font(Series(Bold))
+          Text "while"
+          ItalicCorr
+        ControlSpace
+        Math display=false nodes=4
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "do"
+          ItalicCorr
+        Space
+      Item ""
+        Math display=false nodes=1
+        Space
+        Text "swap"
+        Space
+      Item "4:"
+        HSpace { len: LengthExpr("1.5em*2"), star: true }
+        Math display=false nodes=3
+        Text ";"
+        Space
+        Math display=false nodes=3
+        Label("line:swap")
+        Space
+      Item ""
+        HSpace { len: LengthExpr("1.5em*1"), star: true }
+        Group:
+          Font(Series(Bold))
+          Text "if"
+          ItalicCorr
+        ControlSpace
+        Math display=false nodes=3
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "then"
+          ItalicCorr
+        Space
+      Item "6:"
+        HSpace { len: LengthExpr("1.5em*2"), star: true }
+        Group:
+          Font(Series(Bold))
+          Text "return"
+          ItalicCorr
+        Group:
+        Space
+        Math display=false nodes=6
+        Space
+      Item ""
+        HSpace { len: LengthExpr("1.5em*1"), star: true }
+        Group:
+          Font(Series(Bold))
+          Text "else"
+          ItalicCorr
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "if"
+          ItalicCorr
+        ControlSpace
+        Math display=false nodes=3
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "then"
+          ItalicCorr
+        Space
+      Item "8:"
+        HSpace { len: LengthExpr("1.5em*2"), star: true }
+        Group:
+          Font(Series(Bold))
+          Text "return"
+          ItalicCorr
+        Group:
+        Space
+        Math display=false nodes=1
+        Space
+      Item ""
+        HSpace { len: LengthExpr("1.5em*1"), star: true }
+        Group:
+          Font(Series(Bold))
+          Text "else"
+          ItalicCorr
+      Item "10:"
+        HSpace { len: LengthExpr("1.5em*2"), star: true }
+        Group:
+          Font(Series(Bold))
+          Text "return"
+          ItalicCorr
+        Group:
+        Space
+        Math display=false nodes=1
+        Space
+        Space
+  Space
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+Space
+Text "Line"
+Tie
+Ref { kind: Ref, keys: ["line:swap"], text: None }
+Space
+Text "of"
+Space
+Text "Algorithm"
+Tie
+Ref { kind: Ref, keys: ["alg:euclid"], text: None }
+Space
+Text "continues:"
+Space
+ParBreak
+Group:
+  Space
+  Space
+  List Itemize inline=false
+    Item "11:"
+      Group:
+        Font(Series(Bold))
+        Text "function"
+        ItalicCorr
+      ControlSpace
+      Group:
+        Font(Shape(SmallCaps))
+        Text "Twice"
+        ItalicCorr
+      Space
+    Item "12:"
+      HSpace { len: LengthExpr("1.5em*1"), star: true }
+      Math display=false nodes=4
+      Space
+    Item "13:"
+      Group:
+        Font(Series(Bold))
+        Text "for"
+        ItalicCorr
+      ControlSpace
+      Math display=false nodes=3
+      Space
+      Text "to"
+      Space
+      Math display=false nodes=1
+      ControlSpace
+      Group:
+        Font(Series(Bold))
+        Text "do"
+        ItalicCorr
+      Space
+    Item "14:"
+      HSpace { len: LengthExpr("1.5em*1"), star: true }
+      Text "skip"
+      Space
+Space
+label alg:euclid = 1 (algorithm)
+label line:swap = 4 (ALG@line)

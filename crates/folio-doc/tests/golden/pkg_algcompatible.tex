@@ -1,0 +1,20 @@
+\documentclass{article}
+% SPEC §5.8: algcompatible (algorithmic's commands as an algorithmicx language:
+% 1em blocks, comments in braces), noend
+\usepackage[noend]{algcompatible}
+\begin{document}
+Before.
+\begin{algorithmic}[1]
+\REQUIRE $n \ge 0$
+\STATE $s \gets 0$
+\FOR[sum]{$i = 1$ to $n$}
+\IF{$i$ is odd}
+\STATE $s \gets s + i$ \COMMENT{odd only}
+\ELSE
+\STATE skip
+\ENDIF
+\ENDFOR
+\WHILE{$s > 10$} \STATE $s \gets s - 10$ \ENDWHILE
+\end{algorithmic}
+After.
+\end{document}

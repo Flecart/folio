@@ -133,53 +133,71 @@ Float Figure [b]:
   Anchor("@a2")
   Caption "Figure 1" "A wide figure"
 Space
-Group:
+Float Algorithm [t]:
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.8pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
   ParBreak
+  NoIndent
+  Group:
+    Font(Series(Bold))
+    Text "Algorithm 1"
+  Space
+  Text "An"
+  Space
+  Text "algorithm"
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
   Anchor("@a3")
-  Caption "Figure 2" "An algorithm"
   ParBreak
   Group:
     Space
-    ParBreak
-    NoIndent
-    Math display=false nodes=3
-    Space
-    ParBreak
-    NoIndent
-    Group:
-      Font(Series(Bold))
-      Text "for"
-    Space
-    Math display=false nodes=3
-    Space
-    Text "to"
-    Space
-    Math display=false nodes=1
-    Space
-    Group:
-      Font(Series(Bold))
-      Text "do"
-    ParBreak
-    NoIndent
-    Math display=false nodes=5
-    ParBreak
-    NoIndent
-    Group:
-      Font(Series(Bold))
-      Text "end"
-      Space
-      Text "for"
-    Space
-    ParBreak
-    NoIndent
-    Group:
-      Font(Series(Bold))
-      Text "return"
-    Space
-    Math display=false nodes=1
-    Space
+    List Itemize inline=false
+      Item ""
+        Math display=false nodes=3
+        Space
+      Item ""
+        Group:
+          Font(Series(Bold))
+          Text "for"
+          ItalicCorr
+        ControlSpace
+        Math display=false nodes=3
+        Space
+        Text "to"
+        Space
+        Math display=false nodes=1
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "do"
+          ItalicCorr
+      Item ""
+        Math display=false nodes=5
+      Item ""
+        Group:
+          Font(Series(Bold))
+          Text "end"
+          ItalicCorr
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "for"
+          ItalicCorr
+      Item ""
+        Group:
+          Font(Series(Bold))
+          Text "return"
+          ItalicCorr
+        Group:
+        Space
+        ControlSpace
+        Math display=false nodes=1
+        Space
   ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
 Space
 toc Contents 1 "1" "Introduction"
 toc Figures 1 "1" "A wide figure"
-toc Figures 1 "2" "An algorithm"

@@ -10,7 +10,7 @@
 \ifboolexpr \ifboolexpe         m m m @transparent @lenient
 \whileboolexpr                  m m @lenient
 \ifdef \ifndef \ifundef \ifdefempty \ifdefvoid \ifdefmacro \ifdefparam \ifdefprotected \ifdefltxprotect \ifdefcounter \ifdeflength \ifdefdimen  m m m @name=1 @transparent
-\ifcsdef \ifcsndef \ifcsundef \ifcsempty \ifcsvoid \ifcsmacro \ifcsparam \ifcsprotected \ifcsltxprotect \ifcscounter \ifcslength \ifcsdimen  m m m @transparent @targ=1
+\ifcsdef \ifcsndef \ifcsundef \ifcsempty \ifcsvoid \ifcsmacro \ifcsparam \ifcsprotected \ifcsltxprotect \ifcscounter \ifcslength \ifcsdimen  m m m @transparent @targ=1 @larg=1
 \ifdefstring \ifdefstrequal \ifcsstring  m m m m @name=1 @transparent
 \ifstrequal \ifdefequal \ifcsequal  m m m m @transparent
 \ifstrempty \ifblank \ifnumodd \ifltxcounter  m m m @transparent
@@ -18,8 +18,8 @@
 \ifnumequal \ifnumgreater \ifnumless \ifdimequal \ifdimgreater \ifdimless  m m m m @transparent
 \ifinlist \xifinlist \ifinlistcs \xifinlistcs  m m m m @transparent
 \ifrmnum                        m m m @transparent
-\csdef \csgdef \csedef \csxdef  m m
-\csuse                          m
+\csdef \csgdef \csedef \csxdef  m m @larg=1
+\csuse                          m @lenient
 \csletcs                        m m
 \cslet                          m m @name=2
 \letcs                          m m @name=1

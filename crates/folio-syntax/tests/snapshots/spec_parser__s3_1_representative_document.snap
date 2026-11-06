@@ -41,6 +41,7 @@ Root @0..344
       Text "See" @137..140
       Tilde @140..141
       Command \ref @141..152
+        arg *: false
         arg {}:
           Text "sec:i" @146..151
       Space @152..153

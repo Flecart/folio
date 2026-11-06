@@ -25,6 +25,7 @@ Space
 Group:
   Font(Series(Bold))
   Text "bold"
+  ItalicCorr
 Space
 Group:
   Font(Shape(Italic))
@@ -34,13 +35,16 @@ Space
 Group:
   Font(Family(Mono))
   Text "mono"
+  ItalicCorr
 Space
 Group:
   Font(Family(Sans))
   Text "sans"
+  ItalicCorr
 Space
 Group:
   Font(Shape(SmallCaps))
   Text "Caps"
+  ItalicCorr
 Text "."
 Space

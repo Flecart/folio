@@ -229,3 +229,28 @@ U.S. Dept. \newblock Other.
     let d = &r.labels["DoW_AI_2026"];
     assert_eq!(folio_doc::tree::plain_text(&d.short), "U.S. Dept");
 }
+
+#[test]
+fn s7_1_shipped_bbl_when_the_database_is_missing() {
+    // arXiv sources ship `<jobname>.bbl` without the `.bib`: it is used
+    let dir = std::env::temp_dir().join(format!("folio-s7-1-bbl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bbl =
+        "\\begin{thebibliography}{1}\n\\bibitem{k} A. Author. Shipped.\n\\end{thebibliography}\n";
+    std::fs::write(dir.join("paper.bbl"), bbl).unwrap();
+    let (doc, _) = build(
+        r"\documentclass{article}
+\begin{document}
+\cite{k}
+\bibliographystyle{plain}
+\bibliography{nowhere}
+\end{document}",
+    );
+    let dirs = folio_doc::SearchDirs::single(&dir);
+    let loc = folio_bib::Locator::new();
+    let s = folio_doc::bib::prepare_job(&doc, &dirs, &loc, "paper").unwrap();
+    assert!(s.text.contains("Shipped."), "{}", s.text);
+    let s = folio_doc::bib::prepare_job(&doc, &dirs, &loc, "other").unwrap();
+    assert!(!s.text.contains("Shipped."));
+    let _ = std::fs::remove_dir_all(&dir);
+}

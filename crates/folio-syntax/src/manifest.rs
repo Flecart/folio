@@ -247,7 +247,10 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("wrapfig", sig!("wrapfig"), &[]),
     native("subfigure", sig!("subfigure"), &[]),
     native("algorithm", sig!("algorithm"), &["float"]),
-    native("algorithmic", sig!("algorithmic"), &[]),
+    native("algorithmic", sig!("algorithmic"), &["ifthen"]),
+    native("algorithmicx", sig!("algorithmicx"), &["ifthen"]),
+    native("algpseudocode", None, &["algorithmicx"]),
+    native("algcompatible", None, &["algorithmicx"]),
     module("stfloats"),
     native("todonotes", sig!("todonotes"), &[]),
     native("caption", sig!("caption"), &[]),
@@ -278,6 +281,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("lastpage"),
     // ---- references, bibliography, index, units
     native("natbib", sig!("natbib"), &[]),
+    native("cite", sig!("cite"), &[]),
     // ICML's style: a package module with class data (folio-doc classes.rs, SPEC §5.7)
     native(
         "icml2026",
@@ -314,6 +318,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     ignored("beamerbasearticle"),
     ignored("pgfpages"),
     module("xparse"),
+    native("environ", sig!("environ"), &[]),
     module("calc"),
     // a module (no runtime effect beyond the expander, §4.4) with a signature file
     PackageSpec {
@@ -352,8 +357,9 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("avant"),
     // ---- never executed: unwanted (line numbers) or far outside the subset (§5.8)
     ignored("lineno"),
-    ignored("environ"),
-    ignored("expl3"),
+    // programming-layer libraries: loading one is silent (the code using them is
+    // judged on its own, §5.8)
+    module("expl3"),
     ignored("l3keys2e"),
     ignored("pgf"),
     ignored("pgfcore"),
@@ -361,11 +367,11 @@ pub const PACKAGES: &[PackageSpec] = &[
     ignored("pgfrcs"),
     ignored("pgfsys"),
     ignored("xkeyval"),
-    ignored("kvsetkeys"),
-    ignored("kvdefinekeys"),
-    ignored("ltxcmds"),
-    ignored("infwarerr"),
-    ignored("pdftexcmds"),
+    module("kvsetkeys"),
+    module("kvdefinekeys"),
+    module("ltxcmds"),
+    module("infwarerr"),
+    module("pdftexcmds"),
     ignored("atbegshi"),
     ignored("everyshi"),
     ignored("eso-pic"),

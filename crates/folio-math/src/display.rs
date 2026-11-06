@@ -93,6 +93,10 @@ pub enum AlignKind {
     Gather,
     /// `multline`.
     Multline,
+    /// The kernel's `eqnarray` (not amsmath's): three fields `rcl`, the middle one in
+    /// text style, `2\arraycolsep` apart, centred, a number per row, `\jot` between
+    /// rows (SPEC §5.6).
+    EqnArray,
 }
 
 impl AlignKind {
@@ -104,6 +108,7 @@ impl AlignKind {
             "alignat" | "xalignat" | "xxalignat" => AlignKind::AlignAt,
             "gather" => AlignKind::Gather,
             "multline" => AlignKind::Multline,
+            "eqnarray" => AlignKind::EqnArray,
             _ => return None,
         })
     }
@@ -488,7 +493,13 @@ impl MathLayout<'_, '_> {
                 b.display = true;
                 let inner = b.list(cell);
                 warnings.append(&mut b.warnings);
-                let mut l = vec![Item::Style(StyleCode::D)];
+                // eqnarray's middle field is `${##}$`: text style
+                let style = if kind == AlignKind::EqnArray && k == 1 {
+                    StyleCode::T
+                } else {
+                    StyleCode::D
+                };
+                let mut l = vec![Item::Style(style)];
                 let odd_col = k % 2 == 1
                     && matches!(
                         kind,
@@ -530,6 +541,54 @@ impl MathLayout<'_, '_> {
         let z = dp.display_width;
         let mut row_boxes: Vec<BoxNode> = Vec::with_capacity(rows.len());
         match kind {
+            AlignKind::EqnArray => {
+                // \halign to\displaywidth: \tabskip\@centering | \hskip\@centering
+                // $\displaystyle##$ | \hskip2\arraycolsep\hfil${##}$\hfil |
+                // \hskip2\arraycolsep$\displaystyle##$\hfil \tabskip\@centering |
+                // \hb@xt@\z@{\hss##} (the number)
+                let sep = Scaled::pt(10);
+                let mut colw = [Scaled::ZERO; 3];
+                for fs in &fields {
+                    for (k, b) in fs.iter().enumerate().take(3) {
+                        let w = if k == 0 { b.width } else { b.width + sep };
+                        colw[k] = colw[k].max(w);
+                    }
+                }
+                let total: Scaled = colw.iter().copied().sum();
+                let side = Scaled(((z - total).0 / 2).max(0));
+                for (ri, fs) in fields.iter().enumerate() {
+                    let mut list = vec![Node::glue(Glue::fixed(side))];
+                    for (k, &w) in colw.iter().enumerate() {
+                        let cell = match fs.get(k) {
+                            Some(b) => {
+                                let fb = b.clone().into_hlist();
+                                let l = match k {
+                                    0 => vec![Node::glue(Glue::fil()), fb],
+                                    1 => vec![
+                                        Node::kern(sep),
+                                        Node::glue(Glue::fil()),
+                                        fb,
+                                        Node::glue(Glue::fil()),
+                                    ],
+                                    _ => vec![Node::kern(sep), fb, Node::glue(Glue::fil())],
+                                };
+                                hpack_to(l, w)
+                            }
+                            None => BoxNode {
+                                width: w,
+                                ..BoxNode::default()
+                            },
+                        };
+                        list.push(cell.into_hlist());
+                    }
+                    list.push(Node::glue(Glue::fixed(side)));
+                    if let Some(t) = numbers.get(ri).cloned().flatten() {
+                        list.push(Node::kern(-t.width));
+                        list.push(t.into_hlist());
+                    }
+                    row_boxes.push(hpack_nat(list));
+                }
+            }
             AlignKind::Gather => {
                 for (ri, fs) in fields.iter().enumerate() {
                     let w0 = fs.first().map_or(Scaled::ZERO, |b| b.width);
@@ -805,7 +864,18 @@ impl MathLayout<'_, '_> {
             params.above_display_skip,
             GlueKind::AboveDisplaySkip,
         ));
-        if kind == AlignKind::Multline {
+        let (bs, ls, lsl) = if kind == AlignKind::EqnArray {
+            (
+                params.baseline_skip,
+                params.line_skip,
+                params.line_skip_limit,
+            )
+        } else {
+            (bs, ls, lsl)
+        };
+        if kind == AlignKind::EqnArray {
+            // `$$\halign`: no \@display@init glue
+        } else if kind == AlignKind::Multline {
             // \mmeasure@'s \halign already ran \@display@init's first-row
             // \everycr, so the real one gets \penalty\@eqpen
             v.push(Node::Penalty(10000));
@@ -826,6 +896,10 @@ impl MathLayout<'_, '_> {
                     params.above_display_skip,
                     GlueKind::AboveDisplaySkip,
                 ));
+            } else if ri > 0 && kind == AlignKind::EqnArray {
+                // \@eqncr: \noalign{\penalty\@eqpen\vskip\jot}
+                v.push(Node::Penalty(10000));
+                v.push(Node::glue(Glue::fixed(params.jot)));
             } else if ri > 0 {
                 v.push(Node::Penalty(10000));
             }

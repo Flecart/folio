@@ -37,7 +37,13 @@ fn split_opts(s: &str) -> Vec<String> {
 }
 
 impl Expander<'_> {
-    fn text_of_arg(&mut self, c: &Command, i: usize, env: &EnvRef, cx: &super::Ctxt) -> String {
+    pub(super) fn text_of_arg(
+        &mut self,
+        c: &Command,
+        i: usize,
+        env: &EnvRef,
+        cx: &super::Ctxt,
+    ) -> String {
         let Some(n) = c.args.get(i).and_then(Arg::nodes) else {
             return String::new();
         };

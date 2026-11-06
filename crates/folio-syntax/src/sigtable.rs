@@ -33,6 +33,7 @@
 //! | `@alignarg=...` | these braced arguments are alignment bodies (rows split at `\\`) |
 //! | `@transparent` | arguments do not open a definition scope (§4.3) |
 //! | `@lenient` | arguments are key-value/code strings: no §2.2 mode errors inside |
+//! | `@larg=1,2` | only these (1-based) arguments are such strings (labels, keys) |
 //! | `@name=N` | argument N is a command name (parsed without lookup) |
 //! | `@mathenv` / `@align` | environment body is math / an alignment |
 //! | `@verbatim` / `@comment` | environment body is read raw (§2.5) |
@@ -116,6 +117,12 @@ pub enum DefForm {
     ProvideDocumentEnvironment,
     /// `\DeclareDocumentEnvironment`
     DeclareDocumentEnvironment,
+    /// url's `\urldef{\cmd}\url{text}`: `\cmd` stands for the `\url`
+    UrlDef,
+    /// environ's `\NewEnviron`: the body is `\BODY`
+    NewEnviron,
+    /// environ's `\RenewEnviron`
+    RenewEnviron,
     /// `\def`
     Def,
     /// `\gdef`
@@ -145,6 +152,9 @@ impl DefForm {
             "declaredoccommand" => DefForm::DeclareDocumentCommand,
             "newenvironment" => DefForm::NewEnvironment,
             "renewenvironment" => DefForm::RenewEnvironment,
+            "newenviron" => DefForm::NewEnviron,
+            "urldef" => DefForm::UrlDef,
+            "renewenviron" => DefForm::RenewEnviron,
             "newdocenv" => DefForm::NewDocumentEnvironment,
             "renewdocenv" => DefForm::RenewDocumentEnvironment,
             "providedocenv" => DefForm::ProvideDocumentEnvironment,
@@ -170,6 +180,8 @@ impl DefForm {
                 | DefForm::RenewDocumentEnvironment
                 | DefForm::ProvideDocumentEnvironment
                 | DefForm::DeclareDocumentEnvironment
+                | DefForm::NewEnviron
+                | DefForm::RenewEnviron
         )
     }
 
@@ -194,8 +206,10 @@ impl DefForm {
             DefForm::NewCommand
             | DefForm::NewDocumentCommand
             | DefForm::NewEnvironment
-            | DefForm::NewDocumentEnvironment => Existence::MustNotExist,
+            | DefForm::NewDocumentEnvironment
+            | DefForm::NewEnviron => Existence::MustNotExist,
             DefForm::RenewCommand
+            | DefForm::RenewEnviron
             | DefForm::RenewDocumentCommand
             | DefForm::RenewEnvironment
             | DefForm::RenewDocumentEnvironment => Existence::MustExist,
@@ -440,9 +454,11 @@ pub struct Entry {
     pub opt_space: bool,
     /// Only meaningful in math (informational for later stages).
     pub math_only: bool,
-    /// Arguments are key-value or code strings: the mode errors of §2.2 (`&`, `#`, `^`,
-    /// `_` out of place) are not reported inside them.
-    pub lenient: bool,
+    /// Bit `i` set: argument `i` is a key-value, label or code string, in which the mode
+    /// errors of §2.2 (`&`, `#`, `^`, `_` out of place) are not reported (`@lenient`: all
+    /// arguments, `@larg=..`: these; for user macros, the parameters used only in such
+    /// arguments, §4.2).
+    pub lenient_args: u64,
     /// §9.3 construct reported on use.
     pub unsupported: Option<Unsupported>,
     /// Environment body mode.
@@ -453,9 +469,16 @@ pub struct Entry {
     pub defines: Option<DefineHook>,
     /// Argument index that is a command *name* (parsed without lookup).
     pub name_arg: Option<usize>,
-    /// For user environments: the environments the begin code leaves open (outermost
-    /// first), see D-002. Empty for ordinary environments.
+    /// For user environments and commands: the environments the begin code (the body)
+    /// leaves open (outermost first), see D-002. Empty for ordinary entries.
     pub opens: Vec<Box<str>>,
+    /// For user commands: the environments the body closes without opening them
+    /// (`\newcommand\ee{\end{equation}}`, D-002).
+    pub closes: Vec<Box<str>>,
+    /// For a user command whose body is another command without its arguments
+    /// (`\renewcommand\cite{\citep}`, `\def\m{\mathbf}`): that command. A use is parsed
+    /// with its signature and stands for it (§4.2).
+    pub alias: Option<Box<str>>,
     /// `@if=EXPR`: a boolean conditional of a class or package, declared at its load
     /// with the value of `EXPR` over the class options (see [`option_value`]).
     pub option_if: Option<Box<str>>,
@@ -475,13 +498,15 @@ impl Entry {
             transparent: false,
             opt_space: false,
             math_only: false,
-            lenient: false,
+            lenient_args: 0,
             unsupported: None,
             body: BodyMode::default(),
             verbatim: None,
             defines: None,
             name_arg: None,
             opens: Vec::new(),
+            closes: Vec::new(),
+            alias: None,
             option_if: None,
             origin,
         }
@@ -628,7 +653,8 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
             "@alignarg" => entry.align_args = parse_index_list(val)?,
             "@transparent" => entry.transparent = true,
             "@optspace" => entry.opt_space = true,
-            "@lenient" => entry.lenient = true,
+            "@lenient" => entry.lenient_args = u64::MAX,
+            "@larg" => entry.lenient_args = parse_index_list(val)?,
             "@mathenv" => entry.body.math = true,
             "@align" => entry.body.align = true,
             "@verbatim" => entry.verbatim = Some(VerbatimKind::Raw),

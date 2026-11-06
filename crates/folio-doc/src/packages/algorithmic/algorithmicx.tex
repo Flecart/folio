@@ -1,0 +1,14 @@
+% folio's algorithmicx (SPEC §5.8): the macro layer, spliced after \usepackage. The
+% layout is native (packages/algorithmic): \FolioAlgLine starts a numbered line,
+% \FolioAlgOpen / \FolioAlgClose open and close a block, \FolioAlgItem{label} is an
+% unnumbered line with a label, \FolioAlgEnd{text} an end line (none with `noend').
+\newcommand\algorithmicindent{1.5em}
+\newcommand\alglinenumber[1]{\footnotesize #1:}
+\newcommand\algorithmiccomment[1]{\hfill\(\triangleright\) #1}
+\newcommand\Comment[1]{\algorithmiccomment{#1}}
+\newcommand\State{\FolioAlgLine}
+\newcommand\BState{\FolioAlgLine}
+\newcommand\Statex{\FolioAlgItem{}}
+\newcommand\algbackskip{}
+\newcommand\algbackskipbegin{}
+\newcommand\algbackskipend{}

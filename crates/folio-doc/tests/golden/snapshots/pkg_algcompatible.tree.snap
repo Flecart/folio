@@ -1,0 +1,93 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages algcompatible,algorithmicx
+Space
+Text "Before."
+Space
+ParBreak
+Group:
+  Space
+  List Itemize inline=false
+    Item "Require:"
+      Math display=false nodes=3
+      Space
+    Item "1:"
+      Math display=false nodes=3
+      Space
+    Item "2:"
+      Group:
+        Font(Series(Bold))
+        Text "for"
+        ItalicCorr
+      ControlSpace
+      Math display=false nodes=3
+      Space
+      Text "to"
+      Space
+      Math display=false nodes=1
+      ControlSpace
+      Group:
+        Font(Series(Bold))
+        Text "do"
+        ItalicCorr
+      ControlSpace
+      Text "\u{f07b}sum\u{f07d}"
+      Space
+    Item "3:"
+      HSpace { len: LengthExpr("1em*1"), star: true }
+      Group:
+        Font(Series(Bold))
+        Text "if"
+        ItalicCorr
+      ControlSpace
+      Math display=false nodes=1
+      Space
+      Text "is"
+      Space
+      Text "odd"
+      ControlSpace
+      Group:
+        Font(Series(Bold))
+        Text "then"
+        ItalicCorr
+      Space
+    Item "4:"
+      HSpace { len: LengthExpr("1em*2"), star: true }
+      Math display=false nodes=5
+      Space
+      Text "\u{f07b}odd"
+      Space
+      Text "only\u{f07d}"
+      Space
+    Item "5:"
+      HSpace { len: LengthExpr("1em*1"), star: true }
+      Group:
+        Font(Series(Bold))
+        Text "else"
+        ItalicCorr
+    Item "6:"
+      HSpace { len: LengthExpr("1em*2"), star: true }
+      Text "skip"
+      Space
+    Item "7:"
+      Group:
+        Font(Series(Bold))
+        Text "while"
+        ItalicCorr
+      ControlSpace
+      Math display=false nodes=4
+      ControlSpace
+      Group:
+        Font(Series(Bold))
+        Text "do"
+        ItalicCorr
+      Space
+    Item "8:"
+      HSpace { len: LengthExpr("1em*1"), star: true }
+      Math display=false nodes=6
+      Space
+Space
+Text "After."
+Space

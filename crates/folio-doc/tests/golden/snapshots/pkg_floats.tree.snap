@@ -46,11 +46,25 @@ Tie
 Ref { kind: Ref, keys: ["sa"], text: None }
 Text "."
 Space
-Group:
+Float Algorithm []:
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.8pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
   ParBreak
+  NoIndent
+  Group:
+    Font(Series(Bold))
+    Text "Algorithm 1"
+  Space
+  Text "Algo"
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
   Anchor("@a5")
-  Caption "Figure 3" "Algo"
   Text "Step."
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
 Space
 ParBreak
 Anchor("@a6")
@@ -63,5 +77,4 @@ label fb = 1 (figure)
 label sa = 1a (subfigure)
 toc Figures 1 "1" "Both"
 toc Figures 1 "2" "Wrapped"
-toc Figures 1 "3" "Algo"
 toc Tables 1 "1" "Free caption"

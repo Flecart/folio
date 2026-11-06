@@ -100,6 +100,8 @@ pub(crate) enum Stop {
     End,
     Align,
     RowEnd,
+    /// A command whose body closes what an opener region's command opened (D-002).
+    Closer,
 }
 
 /// Parse context: mode and terminators.
@@ -188,7 +190,8 @@ struct TemplateFrame {
     env_base: usize,
     brace_base: u32,
     nparams: u8,
-    /// Per parameter: bit 0 = used in text mode, bit 1 = used in math mode.
+    /// Per parameter: bit 0 = used in text mode, bit 1 = used in math mode, bit 2 = used
+    /// in a lenient (label, key-value) argument, bit 3 = used elsewhere.
     param_modes: [u8; 9],
     dangling: Vec<OpenInfo>,
     closers: Vec<Box<str>>,
@@ -221,6 +224,12 @@ pub(crate) struct Parser<'s> {
     limit: Option<usize>,
     /// Depth of nested [`Parser::parse_seq`] calls (the root list is 1).
     seq_depth: u32,
+    /// Open regions of commands whose body opens environments (`\be`, D-002): the
+    /// brace depth and environment count at the use, where the closing command (or an
+    /// `\end` of the innermost environment opened) ends it, and that environment.
+    openers: Vec<(u32, usize, Box<str>)>,
+    /// The `\end` that ended the innermost opener region, as a closer node.
+    region_end: Option<NodeId>,
     /// Containment fences (SPEC §10), innermost last: the lexer stops at the innermost.
     fences: Vec<Fence>,
     /// `\begin{document}` has been parsed (or synchronised to).
@@ -331,6 +340,8 @@ impl<'s> Parser<'s> {
             pkgs: Vec::new(),
             limit: None,
             seq_depth: 0,
+            openers: Vec::new(),
+            region_end: None,
             fences: Vec::new(),
             doc_begun: false,
             false_conds: 0,
@@ -987,7 +998,7 @@ impl<'s> Parser<'s> {
             if (depth as usize) <= level {
                 let frame = &mut self.template[depth as usize];
                 if let Some(m) = frame.param_modes.get_mut(number as usize - 1) {
-                    *m |= if ctx.math() { 2 } else { 1 };
+                    *m |= if ctx.math() { 2 } else { 1 } | if ctx.lenient() { 4 } else { 8 };
                 }
                 let n = frame.nparams;
                 if number > n && self.silent == 0 {
@@ -1140,6 +1151,9 @@ impl<'s> Parser<'s> {
                 return Ok(());
             }
             EntryKind::RowEnd if ctx.has(Ctx::ALIGN) => return Err(Stop::RowEnd),
+            EntryKind::Command if !entry.closes.is_empty() && self.at_opener_level() => {
+                return Err(Stop::Closer);
+            }
             _ => {}
         }
         if let Some(u) = entry.unsupported {
@@ -1200,6 +1214,9 @@ impl<'s> Parser<'s> {
                 let node = self.normal_command(name, span, &entry, ctx);
                 out.push(node);
                 self.after_command(&entry, node);
+                if !entry.opens.is_empty() && (entry.body.math || entry.body.align) {
+                    return self.opener_region(&entry, ctx, out);
+                }
                 if name == "FolioPackage" || name == "FolioEndPackage" {
                     self.package_marker(name, node);
                     if name == "FolioPackage" {
@@ -1211,6 +1228,45 @@ impl<'s> Parser<'s> {
             }
         }
         Ok(())
+    }
+
+    /// The material after a command whose body leaves a math or alignment environment
+    /// open (`\newcommand\be{\begin{eqnarray}}`): parsed in that environment's mode up
+    /// to the command that closes it (`\ee`), which stays in `out` (D-002). The expander
+    /// moves the material into the environment.
+    fn opener_region(
+        &mut self,
+        entry: &Entry,
+        ctx: Ctx,
+        out: &mut Vec<NodeId>,
+    ) -> Result<(), Stop> {
+        if self.in_template() {
+            return Ok(());
+        }
+        let bctx = Ctx::mode(entry.body.math, ctx.lenient());
+        let inner = entry.opens.last().cloned().unwrap_or_default();
+        self.openers
+            .push((self.brace_depth, self.envs.len(), inner));
+        let stop = if entry.body.align {
+            let (rows, stop) = self.parse_rows(bctx);
+            out.push(rows);
+            stop
+        } else {
+            self.parse_seq(bctx, out)
+        };
+        self.openers.pop();
+        out.extend(self.region_end.take());
+        match stop {
+            Stop::Closer => Ok(()),
+            other => Err(other),
+        }
+    }
+
+    /// At the brace and environment depth of the innermost opener region.
+    fn at_opener_level(&self) -> bool {
+        self.openers
+            .last()
+            .is_some_and(|o| o.0 == self.brace_depth && o.1 == self.envs.len())
     }
 
     /// `\FolioPackage{name}{options}` / `\FolioEndPackage{name}` (§5.8).
@@ -1514,6 +1570,7 @@ impl<'s> Parser<'s> {
         self.in_branch += u32::from(test);
         let args = self.parse_args(entry, ctx, span);
         self.in_branch -= u32::from(test);
+        let name = entry.alias.as_deref().unwrap_or(name);
         self.command_node(name, args, true, entry.transparent, span)
     }
 
@@ -1601,6 +1658,12 @@ impl<'s> Parser<'s> {
             return Ok(());
         };
         let full = self.sp(span.start, end);
+        if self.at_opener_level() && self.openers.last().is_some_and(|o| *o.2 == *name) {
+            // `\be .. \end{eqnarray}`: the environment's own end closes the region
+            let sym = self.ast.intern(&name);
+            self.region_end = Some(self.push(NodeKind::Closer(sym), full));
+            return Err(Stop::Closer);
+        }
         if let Some(f) = self.template.last() {
             if self.envs.len() <= f.env_base {
                 // closes an environment opened outside the body (D-002)
@@ -1700,7 +1763,8 @@ impl<'s> Parser<'s> {
         let scoped = !entry.transparent;
         while i < specs.len() {
             let math = entry.arg_mode(i).unwrap_or(ctx.math());
-            let actx = Ctx::mode(math, ctx.lenient() || entry.lenient);
+            let lenient = entry.lenient_args & (1u64 << i.min(63)) != 0;
+            let actx = Ctx::mode(math, ctx.lenient() || lenient);
             match &specs[i].kind {
                 ArgKind::Mandatory => {
                     if entry.name_arg == Some(i) {
