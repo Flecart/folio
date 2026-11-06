@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages afterpage,algorithm,caption,float,placeins,subcaption,wrapfig
+packages afterpage,algorithm,capt-of,caption,float,placeins,subcaption,wrapfig
 Space
 Float Figure [H]:
   Par(Centering)

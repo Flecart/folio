@@ -7,7 +7,7 @@ Slide 1.1 ""
   Anchor("frame.1.1")
   Anchor("frame.1")
   Group:
-    Box VBox { top: false }:
+    Box VBox { top: false, to: None }:
     VFill
     Par(Centering)
     NoIndent

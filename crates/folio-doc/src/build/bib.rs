@@ -60,7 +60,11 @@ impl Builder<'_> {
     ) -> bool {
         match name {
             "bibliographystyle" => {
-                self.settings.bib.style = self.arg_text(c.args.first());
+                let st = self.arg_text(c.args.first());
+                if self.settings.bib.style.is_none() {
+                    self.settings.bib.style.clone_from(&st);
+                }
+                self.settings.bib.punct_style = st;
             }
             "bibliography" => {
                 let files = self.arg_text(c.args.first()).unwrap_or_default();

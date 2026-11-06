@@ -207,6 +207,14 @@ impl Builder<'_> {
                     self.settings.caption.push((kind.clone(), it.key, v));
                 }
             }
+            "DeclareCaptionFont" => {
+                // \DeclareCaptionFont{name}{code}: a font key value of its own
+                let name = self.arg_text(args.first()).unwrap_or_default();
+                let code = self.arg_src(args.get(1)).unwrap_or_default();
+                self.settings
+                    .caption
+                    .push((format!("#font:{name}"), String::new(), code));
+            }
             "captionof" => {
                 // \captionof*{kind}[short]{text}: a caption outside a float
                 let kind = match self.arg_text(args.get(1)).as_deref() {
@@ -325,6 +333,10 @@ impl Builder<'_> {
                     kind: BoxKind::Adjust(Box::new(keys)),
                     body,
                 });
+            }
+            // without wrapfig the environment is undefined (W0002): its body is text
+            "wrapfigure" | "wraptable" if !self.settings.packages.contains_key("wrapfig") => {
+                return false;
             }
             "wrapfigure" | "wraptable" => {
                 let kind = if name == "wrapfigure" {

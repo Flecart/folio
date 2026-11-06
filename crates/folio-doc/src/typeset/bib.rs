@@ -47,11 +47,14 @@ pub(crate) enum SepSpace {
 }
 
 /// natbib's options processed in declaration order (`\ProcessOptions`), then the
-/// `\bibstyle@<style>` punctuation unless an option set `nobibstyle`.
+/// `\bibstyle@<style>` punctuation unless an option set `nobibstyle` or the document
+/// called `\setcitestyle`/`\bibpunct` (natbib's `\NAT@@setcites` gobbles `\bibstyle`),
+/// then those calls in order (`cite_style`: `(key, value)` pairs).
 pub(crate) fn natbib_config(
     opts: Option<&[String]>,
     style: Option<&str>,
     author_year: bool,
+    cite_style: &[(String, String)],
 ) -> NatCfg {
     let mut c = NatCfg {
         sep_after: String::new(),
@@ -131,7 +134,7 @@ pub(crate) fn natbib_config(
         c.sep = ";".into();
         bibstyle = false;
     }
-    if has("nobibstyle") {
+    if has("nobibstyle") || !cite_style.is_empty() {
         bibstyle = false;
     }
     if bibstyle {
@@ -149,6 +152,51 @@ pub(crate) fn natbib_config(
             _ => {}
         }
     }
+    for (k, v) in cite_style {
+        match (k.as_str(), v.as_str()) {
+            ("round", _) => round(&mut c),
+            ("square", _) => square(&mut c),
+            ("angle", _) => {
+                c.open = "<".into();
+                c.close = ">".into();
+            }
+            ("curly", _) => {
+                c.open = "{".into();
+                c.close = "}".into();
+            }
+            ("semicolon" | "colon", _) => c.sep = ";".into(),
+            ("comma", _) => c.sep = ",".into(),
+            ("authoryear", _) => c.numbers = false,
+            ("numbers", _) => {
+                c.numbers = true;
+                c.sup = false;
+            }
+            ("super", _) => {
+                c.numbers = true;
+                c.sup = true;
+            }
+            // acmart's \setcitestyle also takes the sorting options
+            ("sort", _) => c.sort = true,
+            ("nosort", _) => c.sort = false,
+            ("compress", _) => c.compress = true,
+            ("nocompress", _) => c.compress = false,
+            ("sort&compress", _) => {
+                c.sort = true;
+                c.compress = true;
+            }
+            ("open", v) => c.open = v.into(),
+            ("close", v) => c.close = v.into(),
+            ("citesep", v) => c.sep = v.into(),
+            ("aysep", v) => c.aysep = v.into(),
+            ("yysep", v) => c.yysep = v.into(),
+            // \bibpunct's fourth argument: n numbers, s superscripts, else author-year
+            ("mode", v) => {
+                c.numbers = v == "n" || v == "s";
+                c.sup = v == "s";
+            }
+            _ => {}
+        }
+    }
     // a \bibitem without an author-year label makes natbib numerical
     if !author_year {
         c.numbers = true;
@@ -161,8 +209,9 @@ impl Engine<'_> {
         let s = &self.doc.settings;
         let mut c = natbib_config(
             s.packages.get("natbib").map(Vec::as_slice),
-            s.bib.style.as_deref(),
+            s.bib.punct_style.as_deref(),
             s.bib.author_year || s.bib.labels.is_empty(),
+            &s.bib.cite_style,
         );
         if let Some(o) = s.packages.get("cite").filter(|_| !c.natbib) {
             // cite.sty (SPEC §7.1): sorted, ranges compressed, `,` + a thin space
@@ -585,6 +634,12 @@ impl Engine<'_> {
         self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
         let em = self.em();
         self.st_mut().sloppy = Some(em.mul_int(3));
+        // thebibliography (kernel and natbib): \clubpenalty4000 \widowpenalty4000
+        for k in ["#clubpenalty", "#widowpenalty"] {
+            self.st_mut()
+                .lengths
+                .insert(k.into(), Glue::fixed(Scaled(4000)));
+        }
         let author_year = cfg.natbib && !cfg.numbers;
         // label width: the widest `[n]` (\settowidth\labelwidth{\@biblabel{widest}})
         let label_sep = self.register("labelsep").map_or(em.div_int(2), |g| g.width);
@@ -675,24 +730,67 @@ mod tests {
     #[test]
     fn s7_1_natbib_bibstyle_punctuation() {
         // no options: \bibstyle{abbrvnat} gives [Author, Year; ...] with commas
-        let c = natbib_config(Some(&[]), Some("abbrvnat"), true);
+        let c = natbib_config(Some(&[]), Some("abbrvnat"), true, &[]);
         assert_eq!(
             (c.open.as_str(), c.close.as_str(), c.sep.as_str()),
             ("[", "]", ",")
         );
         assert!(!c.numbers);
         // round,authoryear: nobibstyle, round, semicolon
-        let c = natbib_config(Some(&o(&["round", "authoryear"])), Some("plainnat"), true);
+        let c = natbib_config(
+            Some(&o(&["round", "authoryear"])),
+            Some("plainnat"),
+            true,
+            &[],
+        );
         assert_eq!((c.open.as_str(), c.sep.as_str()), ("(", ";"));
         // numbers
-        let c = natbib_config(Some(&o(&["numbers"])), Some("plainnat"), true);
+        let c = natbib_config(Some(&o(&["numbers"])), Some("plainnat"), true, &[]);
         assert!(c.numbers);
         assert_eq!(c.open, "[");
         // labels without author-year force numbers
-        let c = natbib_config(Some(&[]), Some("plain"), false);
+        let c = natbib_config(Some(&[]), Some("plain"), false, &[]);
         assert!(c.numbers);
         // no natbib: LaTeX's [1, 2]
-        let c = natbib_config(None, Some("plain"), false);
+        let c = natbib_config(None, Some("plain"), false, &[]);
         assert!(c.numbers && !c.natbib);
+    }
+
+    #[test]
+    fn s7_1_setcitestyle_overrides_bibstyle() {
+        let kv = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            v.iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect()
+        };
+        // any \setcitestyle gobbles \bibstyle{abbrvnat}: natbib's defaults stay (round, ;)
+        let c = natbib_config(Some(&[]), Some("abbrvnat"), true, &kv(&[("aysep", ",")]));
+        assert_eq!((c.open.as_str(), c.sep.as_str()), ("(", ";"));
+        let c = natbib_config(
+            Some(&[]),
+            Some("abbrvnat"),
+            true,
+            &kv(&[("square", ""), ("citesep", ";"), ("yysep", ";")]),
+        );
+        assert_eq!(
+            (c.open.as_str(), c.sep.as_str(), c.yysep.as_str()),
+            ("[", ";", ";")
+        );
+        // \bibpunct{[}{]}{,}{n}{}{,}
+        let c = natbib_config(
+            Some(&[]),
+            Some("plainnat"),
+            true,
+            &kv(&[
+                ("open", "["),
+                ("close", "]"),
+                ("citesep", ","),
+                ("mode", "n"),
+                ("aysep", ""),
+                ("yysep", ","),
+            ]),
+        );
+        assert!(c.numbers);
+        assert_eq!(c.open, "[");
     }
 }

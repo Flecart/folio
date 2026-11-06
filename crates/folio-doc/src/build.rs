@@ -87,6 +87,9 @@ pub(crate) struct Builder<'a> {
     pub(crate) list_depth: [u8; 4],
     /// Converting the argument of `\title` or `\author` (where `\thanks` marks a note).
     pub(crate) in_title_arg: bool,
+    /// The keys of a kernel `list` environment (from its declarations) for the next
+    /// [`Self::list_env`], which then reads no options from the arguments.
+    pub(crate) list_preset: Option<ListPreset>,
     pub(crate) column_types: BTreeMap<char, (usize, Vec<NodeId>)>,
     pub(crate) in_float: Option<FloatKind>,
     pub(crate) float_pending_labels: Vec<(String, Span)>,
@@ -137,6 +140,7 @@ impl<'a> Builder<'a> {
             new_lists: BTreeMap::new(),
             list_depth: [0; 4],
             in_title_arg: false,
+            list_preset: None,
             column_types: BTreeMap::new(),
             in_float: None,
             float_pending_labels: Vec::new(),
@@ -212,6 +216,75 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
         citations: BTreeMap::new(),
         index: b.index,
     }
+}
+
+/// A kernel `list`'s keys (from its declarations) and its default label.
+pub(crate) type ListPreset = (Vec<(String, String)>, Option<String>);
+
+/// The list parameters a kernel `list` environment's declarations set, as enumitem
+/// keys: `\setlength{\leftmargin}{1cm}`, `\setlength\rightmargin{..}`,
+/// `\leftmargin=1cm` (`leftmargin`, `rightmargin`, `itemsep`, `topsep`, `labelsep`).
+pub(crate) fn list_decls(src: &str) -> Vec<(String, String)> {
+    const NAMES: [&str; 5] = ["leftmargin", "rightmargin", "itemsep", "topsep", "labelsep"];
+    let mut out = Vec::new();
+    let group = |s: &str| -> Option<(String, usize)> {
+        // `{x}` or `\x`: the text and the bytes used
+        let t = s.trim_start();
+        let skip = s.len() - t.len();
+        if let Some(r) = t.strip_prefix('{') {
+            let mut depth = 1;
+            for (i, c) in r.char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some((r[..i].trim().to_string(), skip + i + 2));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        } else if let Some(r) = t.strip_prefix('\\') {
+            let n = r
+                .find(|c: char| !c.is_ascii_alphabetic())
+                .unwrap_or(r.len());
+            Some((format!("\\{}", &r[..n]), skip + 1 + n))
+        } else {
+            None
+        }
+    };
+    let mut rest = src;
+    while let Some(i) = rest.find('\\') {
+        rest = &rest[i + 1..];
+        let n = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(rest.len());
+        let (cmd, after) = rest.split_at(n);
+        if cmd == "setlength" {
+            if let Some((reg, used)) = group(after) {
+                if let Some((val, used2)) = group(&after[used..]) {
+                    let reg = reg.trim_start_matches('\\');
+                    if NAMES.contains(&reg) {
+                        out.push((reg.to_string(), val));
+                    }
+                    rest = &after[used + used2..];
+                    continue;
+                }
+            }
+        } else if NAMES.contains(&cmd) {
+            // `\leftmargin=1cm` / `\leftmargin 1cm`: up to the next command or brace
+            let v = after.trim_start().trim_start_matches('=');
+            let end = v.find(['\\', '}', '{']).unwrap_or(v.len());
+            let val = v[..end].trim();
+            if !val.is_empty() {
+                out.push((cmd.to_string(), val.to_string()));
+            }
+        }
+        rest = after;
+    }
+    out
 }
 
 /// Text with interword spaces as nodes.
@@ -1430,8 +1503,37 @@ impl Builder<'_> {
             "nonfrenchspacing" => self.settings.french_spacing = false,
             "flushbottom" => self.settings.flush_bottom = Some(true),
             "raggedbottom" => self.settings.flush_bottom = Some(false),
+            // \fontsize{10}{12pt}(\selectfont); LaTeX 2.09's \@setsize\normalsize{12pt}\xpt\@xpt
+            "fontsize" | "@setsize" => {
+                let (sz, skip) = if name == "fontsize" {
+                    (a(0), a(1))
+                } else {
+                    (a(3), a(1))
+                };
+                let dim = |b: &Self, x: Option<&folio_syntax::ast::Arg>| -> Option<i32> {
+                    let v = replace_constants(&b.arg_src(x)?);
+                    let v = v.trim();
+                    let v = if v.ends_with(|c: char| c.is_ascii_digit() || c == '.') {
+                        format!("{v}pt")
+                    } else {
+                        v.to_string()
+                    };
+                    folio_layout::Scaled::parse(&v).map(|s| s.0)
+                };
+                if let (Some(size), Some(skip)) = (dim(self, sz), dim(self, skip)) {
+                    out.push(Node::Font(FontDecl::Exact { size, skip }));
+                }
+            }
             "today" => {
                 let t = today(&self.language, self.opts.today);
+                self.push_text(out, &t);
+            }
+            // the name strings used in text (`\textbf{\abstractname}` in a style's
+            // own abstract; SPEC §5.7)
+            "contentsname" | "listfigurename" | "listtablename" | "figurename" | "tablename"
+            | "abstractname" | "refname" | "bibname" | "indexname" | "chaptername"
+            | "appendixname" | "partname" | "proofname" => {
+                let t = self.name(&name);
                 self.push_text(out, &t);
             }
             "LaTeX" | "LaTeXe" => out.push(Node::Logo(Logo::LaTeX)),
@@ -1557,7 +1659,17 @@ impl Builder<'_> {
                 });
             }
             "caption" => {
-                if !self.beamer_caption(c, out) {
+                if self.beamer_caption(c, out) {
+                } else if self.in_float.is_none() {
+                    // LaTeX: "\caption outside float"; its recovery gobbles \@caption, so the
+                    // text is set as ordinary text, without a label or a number
+                    self.sink.emit(
+                        Diagnostic::new(codes::DOC_CAPTION_OUTSIDE, "`\\caption` outside a float")
+                            .with_primary(span, "set as text"),
+                    );
+                    let text = self.conv_arg(args.last());
+                    out.push(Node::Group(text));
+                } else {
                     self.caption(c, out);
                 }
             }
@@ -1718,11 +1830,14 @@ impl Builder<'_> {
             // ---- boxes
             "mbox" | "hbox" | "text" => {
                 let body = self.conv_arg(a(0));
+                // \hbox to <dim>{..} (`@boxspec`): the content's own glue fills the width
+                let width = (name == "hbox")
+                    .then(|| self.arg_src(a(1)))
+                    .flatten()
+                    .and_then(|s| s.strip_prefix("to ").map(|w| LengthExpr(w.trim().into())));
+                let pos = if width.is_some() { 's' } else { 'c' };
                 out.push(Node::Box {
-                    kind: BoxKind::Make {
-                        width: None,
-                        pos: 'c',
-                    },
+                    kind: BoxKind::Make { width, pos },
                     body,
                 });
             }
@@ -1795,6 +1910,9 @@ impl Builder<'_> {
                 out.push(Node::Box {
                     kind: BoxKind::VBox {
                         top: name == "vtop",
+                        to: self
+                            .arg_src(a(1))
+                            .and_then(|s| s.strip_prefix("to ").map(|w| LengthExpr(w.trim().into()))),
                     },
                     body,
                 });
@@ -2535,6 +2653,14 @@ impl Builder<'_> {
                 self.list_env(&name, kind, inline, e, out);
                 return;
             }
+            // \begin{list}{default label}{declarations} (SPEC §5.7)
+            "list" if e.args.len() >= 2 => {
+                let label = self.arg_src(e.args.first()).unwrap_or_default();
+                let decls = self.arg_src(e.args.get(1)).unwrap_or_default();
+                self.list_preset = Some((list_decls(&decls), Some(label)));
+                self.list_env(&name, ListKind::Itemize, false, e, out);
+                return;
+            }
             _ => {}
         }
         if let Some(def) = self.theorems.get(&name).cloned() {
@@ -2787,7 +2913,16 @@ impl Builder<'_> {
         // an enumerate's other optional argument is its mini template (`[(i)]`)
         let mut beamer_spec: Option<String> = None;
         let mut mini: Option<String> = None;
-        for (i, a) in e.args.iter().enumerate() {
+        let preset = self.list_preset.take();
+        let mut label_tpl: Option<String> = None;
+        let args: &[folio_syntax::ast::Arg] = if let Some((k, l)) = preset {
+            keys.extend(k);
+            label_tpl = l;
+            &[]
+        } else {
+            &e.args
+        };
+        for (i, a) in args.iter().enumerate() {
             let Some(o) = self.arg_src(Some(a)) else {
                 continue;
             };
@@ -2810,7 +2945,6 @@ impl Builder<'_> {
             inline,
             ..ListOpts::default()
         };
-        let mut label_tpl: Option<String> = None;
         let mut start: Option<i64> = None;
         for (k, v) in &keys {
             match k.as_str() {
@@ -2822,6 +2956,7 @@ impl Builder<'_> {
                     opts.no_sep = true;
                 }
                 "leftmargin" => opts.left_margin = Some(v.clone()),
+                "rightmargin" => opts.right_margin = Some(v.clone()),
                 "style" => opts.next_line = v == "nextline",
                 "font" => opts.label_font = parse_font_decls(v),
                 "labelsep" => opts.label_sep = Some(v.clone()),

@@ -945,7 +945,10 @@ impl Engine<'_> {
                         dots.push(Node::Kern(crate::tree::LengthExpr("0.04cm".into())));
                     }
                     cols.push(Node::Box {
-                        kind: crate::tree::BoxKind::VBox { top: true },
+                        kind: crate::tree::BoxKind::VBox {
+                            top: true,
+                            to: None,
+                        },
                         body: vec![
                             Node::NoIndent,
                             Node::Group(title),

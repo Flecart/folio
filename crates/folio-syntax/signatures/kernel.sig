@@ -131,7 +131,7 @@
 \newcount \newdimen \newskip \newtoks \newbox \newwrite \newread \newmuskip \newinsert  m @defcmd=1::
 \setbox                        -
 \penalty \kern \hskip \vskip \mskip \mkern \raise \lower \moveleft \moveright
-\hbox \vbox \vtop              m @targ=all
+\hbox \vbox \vtop              m @targ=all @boxspec
 \vcenter                       m
 
 # ---- spacing -------------------------------------------------------------------

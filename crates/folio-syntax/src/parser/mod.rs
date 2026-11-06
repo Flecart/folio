@@ -102,6 +102,8 @@ pub(crate) enum Stop {
     RowEnd,
     /// A command whose body closes what an opener region's command opened (D-002).
     Closer,
+    /// `\egroup` closing a box body opened by `\bgroup` (`@boxspec`).
+    Egroup,
 }
 
 /// Parse context: mode and terminators.
@@ -122,6 +124,8 @@ impl Ctx {
     const RIGHT: u16 = 1 << 7;
     const COND: u16 = 1 << 8;
     const LENIENT: u16 = 1 << 9;
+    /// A `\bgroup`..`\egroup` box body: `\egroup` ends the list.
+    const EGROUP: u16 = 1 << 10;
 
     fn text() -> Ctx {
         Ctx {
@@ -953,6 +957,7 @@ impl<'s> Parser<'s> {
                             .with_primary(span, "expected a command name"),
                     );
                 }
+                TokenKind::ControlWord("egroup") if ctx.has(Ctx::EGROUP) => return Stop::Egroup,
                 TokenKind::ControlWord(name) => {
                     if let Err(stop) = self.control(name, t, ctx, out) {
                         return stop;
@@ -1766,6 +1771,11 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_args_inner(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
+        if entry.box_spec {
+            if let Some(args) = self.box_args(entry, ctx, cmd_span) {
+                return args;
+            }
+        }
         let mut args = Vec::with_capacity(entry.sig.args.len());
         let specs = &entry.sig.args;
         let mut i = 0;
@@ -1860,6 +1870,74 @@ impl<'s> Parser<'s> {
             i += 1;
         }
         args
+    }
+
+    /// `\hbox to <dim>{..}`, `\hbox spread <dim>\bgroup..\egroup` (`@boxspec`, SPEC §3.2):
+    /// the body, then the specification (`to 2cm`) as a `[..]` argument. `None` (and
+    /// nothing consumed) without a specification or `\bgroup`.
+    fn box_args(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Option<Vec<Arg>> {
+        let (pos, st) = self.raw_pos();
+        let s = self.src.get(pos..)?;
+        let t = s.trim_start();
+        let lead = s.len() - t.len();
+        let kw = ["to", "spread"].into_iter().find(|k| {
+            t.starts_with(k) && !t[k.len()..].starts_with(|c: char| c.is_ascii_alphabetic())
+        });
+        let after = kw.map_or(0, str::len);
+        let rest = &t[after..];
+        let brace = rest.find('{');
+        let bgroup = rest.find("\\bgroup");
+        let stop = match (brace, bgroup) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => return None,
+        };
+        let dim = rest[..stop].trim();
+        let is_bgroup = bgroup == Some(stop);
+        if kw.is_none() && !(is_bgroup && dim.is_empty()) {
+            return None;
+        }
+        if kw.is_some() && (dim.is_empty() || dim.len() > 60 || dim.contains(['}', '$', '#'])) {
+            return None;
+        }
+        let spec = kw.map(|k| format!("{k} {dim}"));
+        self.reset_to(pos + lead + after + stop, st);
+        let math = entry.arg_mode(0).unwrap_or(ctx.math());
+        let actx = Ctx::mode(math, ctx.lenient());
+        let body = if is_bgroup {
+            let open = self.bump();
+            let start = open.start;
+            self.table.push_scope();
+            let mut nodes = Vec::new();
+            let stop = self.parse_seq(actx.with(Ctx::EGROUP), &mut nodes);
+            self.table.pop_scope();
+            let end = if stop == Stop::Egroup {
+                let t = self.bump();
+                t.start + 7
+            } else {
+                self.raw_pos().0 as u32
+            };
+            Arg {
+                shape: ArgShape::Brace,
+                value: ArgValue::Nodes(nodes),
+                math,
+                span: Some(self.sp(start, end)),
+            }
+        } else {
+            self.parse_mandatory(actx, !entry.transparent, cmd_span)
+        };
+        let mut args = vec![body];
+        if let Some(spec) = spec {
+            let sym = self.ast.intern(&spec);
+            args.push(Arg {
+                shape: ArgShape::Bracket,
+                value: ArgValue::Verbatim(sym),
+                math: false,
+                span: None,
+            });
+        }
+        Some(args)
     }
 
     /// Greedy arguments of an unknown command (§3.3).

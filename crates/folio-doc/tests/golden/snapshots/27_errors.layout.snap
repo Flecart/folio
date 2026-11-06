@@ -2,8 +2,8 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 1 iterations 2 converged true
-page 1 lines 6 text 052a0023c2d63f0d
-  first "Undefined control sequence: . Missing dollar: x^2 here. Overfull: to"
+page 1 lines 6 text 9fda1de0d219ae22
+  first "Undefined control sequence: . Missing dollar: x^2 here. Overfull: This text is far too wide for the box it is in"
   last  "1"
 diag Error E0101 x1
 diag Error E0103 x1

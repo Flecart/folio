@@ -802,7 +802,7 @@ fn icml(o: &[String]) -> ClassModule {
             "xcolor",
             "algorithm",
             "algorithmic",
-            "natbib",
+            "natbib[round]", // icml2026.sty: \setcitestyle{authoryear,round,citesep={;},..}
             "url",
             "caption",
         ],
@@ -810,6 +810,7 @@ fn icml(o: &[String]) -> ClassModule {
             ("", "skip", "0.1in"),
             ("", "font", "small"),
             ("", "labelfont", "it,small"),
+            ("", "labelsep", "period"),
             ("table", "position", "above"),
             ("figure", "position", "below"),
         ],

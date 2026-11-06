@@ -43,6 +43,8 @@ pub(crate) struct CaptionOpts {
     /// The caption is above the float body (`position=auto` with nothing before it,
     /// or `position=top`): the skips swap.
     pub top: bool,
+    /// `labelsep`: the text after the label (`colon` `:`, `period` `.`, `space`/`none`).
+    pub label_sep: Option<&'static str>,
 }
 
 /// A 16.16 fixed-point ratio `a / b`.
@@ -348,12 +350,27 @@ impl Engine<'_> {
                 "skip" | "aboveskip" => o.skip = Some(self.glue_of(val)),
                 "font" | "font+" | "labelfont" | "textfont" => {
                     for f in val.split(',') {
-                        if let Some(d) = caption_font(f.trim()) {
+                        let f = f.trim();
+                        if let Some(d) = caption_font(f) {
                             o.font.push(d);
+                        } else if let Some((_, _, code)) = opts
+                            .iter()
+                            .rev()
+                            .find(|(k, _, _)| *k == format!("#font:{f}"))
+                        {
+                            o.font.extend(declared_font(code));
                         }
                     }
                 }
                 "position" => position = val.clone(),
+                "labelsep" => {
+                    o.label_sep = match val.trim() {
+                        "colon" => Some(":"),
+                        "period" => Some("."),
+                        "space" | "none" | "quad" | "newline" | "endash" => Some(""),
+                        _ => o.label_sep,
+                    };
+                }
                 _ => {}
             }
         }
@@ -949,6 +966,56 @@ fn sub(a: Glue, b: Glue) -> Glue {
 }
 
 /// A caption `font=` value as declarations.
+/// The font declarations of a `\DeclareCaptionFont` code: `\fontsize{a}{b}\selectfont`
+/// and the size/shape/series commands (`\small`, `\itshape`, `\bfseries`).
+fn declared_font(code: &str) -> Vec<FontDecl> {
+    let mut out = Vec::new();
+    let pt = |v: &str| -> Option<i32> {
+        let v = v.trim();
+        let v = if v.ends_with(|c: char| c.is_ascii_digit() || c == '.') {
+            format!("{v}pt")
+        } else {
+            v.to_string()
+        };
+        Scaled::parse(&v).map(|s| s.0)
+    };
+    for cmd in code.split('\\').skip(1) {
+        let n = cmd
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(cmd.len());
+        let (name, rest) = cmd.split_at(n);
+        if name == "fontsize" {
+            let g: Vec<&str> = rest
+                .split(['{', '}'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if let (Some(a), Some(b)) =
+                (g.first().and_then(|a| pt(a)), g.get(1).and_then(|b| pt(b)))
+            {
+                out.push(FontDecl::Exact { size: a, skip: b });
+            }
+            continue;
+        }
+        let short = match name {
+            "itshape" => "it",
+            "slshape" => "sl",
+            "scshape" => "sc",
+            "upshape" => "up",
+            "bfseries" => "bf",
+            "mdseries" => "md",
+            "sffamily" => "sf",
+            "ttfamily" => "tt",
+            "rmfamily" => "rm",
+            n => n,
+        };
+        if let Some(d) = caption_font(short) {
+            out.push(d);
+        }
+    }
+    out
+}
+
 fn caption_font(v: &str) -> Option<FontDecl> {
     Some(match v {
         "scriptsize" => FontDecl::Size(Size::Script),

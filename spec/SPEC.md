@@ -186,6 +186,12 @@ not open scopes (`\AtBeginDocument`, `\ifthenelse`), that its arguments are key-
 code strings in which the mode errors of §2.2 are not reported (`\usepackage[sort&compress]`),
 that an argument names a new command or environment (`\newtheorem`, `\newcounter`,
 `\newlength`), and, for environments, that the body is math, an alignment, or verbatim.
+TeX's box specifications are part of the box primitives' syntax (`@boxspec`):
+`\hbox to <dim>{..}`, `\vbox to <dim>{..}`, `\vtop spread <dim>{..}` (the dimension is
+read up to the body's `{`), and a body delimited by `\bgroup`..`\egroup` in the same list
+(`\hbox to 0pt\bgroup\hss x\hss\egroup`, as conference styles write their title boxes).
+`\hbox to w` sets its content's glue to `w`; `\vbox to h` sets its list's glue to `h`;
+`spread` is read and ignored (natural size).
 
 **§3.3 Unknown commands.** If a command has no known signature, the parser MUST:
 1. emit a warning (`unknown command \foo`);
@@ -455,6 +461,11 @@ Cite, Footnote, Link, Image, Box{kind, width}, Kern/HSpace, LineBreak, Color.
 **§5.3 Fonts.** NFSS semantics: the axes family/series/shape/size/encoding. `\textbf`,
 `\bfseries`, `\emph` (toggles italic/upright), and the size commands `\tiny..\Huge`, which
 use the class's size table. Declarations (`\bfseries`) last until the end of the group.
+`\fontsize{s}{b}\selectfont` (a bare number is in points) and LaTeX 2.09's
+`\@setsize\name{b}\Npt\@Npt` select the exact size `s` (`N`) with `\baselineskip` `b`
+until the end of the group; `\DeclareCaptionFont{name}{code}` makes such code a value of
+caption's `font` keys. The name strings (`\abstractname`, `\refname`, `\figurename`, ...)
+print their class's (or the document's `\renewcommand`ed) text where they are used.
 The text font commands (`\textbf{..}`, `\textit`, `\textrm`, `\emph`, ...) end with the
 italic correction of their last character (`\check@icr`), upright fonts included, except
 before `.` and `,`.
@@ -978,6 +989,11 @@ Details (P3):
   in vertical mode) above and below; with amsthm both are `\topsep` alone
   (`\thm@preskip`, `\thm@postskip`), and `proof` is a trivlist with `\topsep` = 6pt plus
   6pt.
+  The kernel's `\begin{list}{label}{declarations}` is a list whose items without
+  `[..]` get `label`; its declarations set `\leftmargin`, `\rightmargin` (the text is
+  narrowed on both sides), `\itemsep`, `\topsep` and `\labelsep` (`\setlength{\x}{v}`,
+  `\setlength\x{v}` or `\x=v`); other declarations are ignored. Styles define their
+  abstracts and bibliographies this way (`acl.sty`: a list 0.6cm in on both sides).
 - **Contents.** `\renewcommand{\addcontentsline}[3]{}` (an empty body), or `\let` to a
   `\@gobble..` macro or `\relax`, stops headings and captions from writing contents
   entries until `\addcontentsline` is defined or `\let` to another macro again; the
@@ -1136,7 +1152,8 @@ Details (P3):
     is at the first wrapped baseline lowered by `\intextsep`. As wrapfig's
     `\WF@putfigmaybe`, the page is broken before the paragraph when the figure (plus
     1.5`\baselineskip` + 2`\intextsep`) does not fit in the room left and less than
-    2.5`\baselineskip` is left.
+    2.5`\baselineskip` is left. Without `\usepackage{wrapfig}` the environments are
+    undefined (W0002) and their body is ordinary text, as in LaTeX after the error.
   - *caption*: `\captionsetup[kind]{..}` keys `font` (sizes, `it`, `bf`, `sc`, `sf`,
     ...), `labelfont`/`textfont` (as `font`), `skip`, `position`; with `position=auto`
     a caption with no box before it in its float is at the top, and `\abovecaptionskip`
@@ -1887,7 +1904,11 @@ The bibliography is computed in-process by `folio-bib`, an exact port of BibTeX 
 biblatex uses the `.bbl` biber produces, if present (phase 2: native).
 
 - **Commands.** `\bibliographystyle{s}` names the style (`s.bst`, found with kpathsea's
-  `BSTINPUTS`); the last one in the document wins. `\bibliography{a,b}` names the
+  `BSTINPUTS`); BibTeX reads the *first* one (a later `\bibstyle` in the `.aux` is
+  its error), while natbib's punctuation comes from the *last* (every `\bibstyle` of the
+  `.aux` runs `\bibstyle@<s>`); a style package that calls `\bibliographystyle` in
+  the preamble (`acl.sty`) therefore fixes the `.bst` for a document that names another
+  one later. `\bibliography{a,b}` names the
   databases (`a.bib`, `b.bib`, `BIBINPUTS`, current directory first) in order and marks
   where `thebibliography` is typeset. Without `\bibliographystyle` there is no generated
   bibliography (error); a missing style or database file is an error and that file is
@@ -1940,7 +1961,13 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   `round`, `square`, `angle`, `curly`, `comma`, `semicolon`); unless one of them selects
   `nobibstyle`, `\bibliographystyle{plain|abbrv|alpha|unsrt}` gives `[`,`]`,`,`
   numerical and `{plain,abbrv,unsrt}nat` gives `[`,`]`,`,` author–year
-  (`\bibstyle@..`). If a `\bibitem` has no author–year label, citations are numerical.
+  (`\bibstyle@..`). Any `\setcitestyle{keys}` or `\bibpunct{o}{c}{sep}{mode}{ay}{yy}`
+  call also turns the `\bibstyle` punctuation off (natbib's `\NAT@@setcites` gobbles
+  `\bibstyle`), and its keys apply in order after the options: `round`, `square`,
+  `angle`, `curly`, `semicolon`, `comma`, `authoryear`, `numbers`, `super`,
+  `open=`, `close=`, `citesep=`, `aysep=`, `yysep=` (and acmart's `sort`, `compress`,
+  `sort&compress`); ICLR's and ICML's styles set `round` this way.
+  If a `\bibitem` has no author–year label, citations are numerical.
   Author–year: `\citet` is `Short (Year[, post])`, `\citep` is
   `(pre Short, Year; Short, Year[, post])` with the years of consecutive citations of
   one author merged (`Knuth, 1984, 1986`), `\citealt`/`\citealp` drop the parentheses,

@@ -1763,7 +1763,10 @@ impl Builder<'_> {
         // \vbox{}\vfill, then the centred boxes
         let mut v = vec![
             Node::Box {
-                kind: BoxKind::VBox { top: false },
+                kind: BoxKind::VBox {
+                    top: false,
+                    to: None,
+                },
                 body: Vec::new(),
             },
             Node::VFill,

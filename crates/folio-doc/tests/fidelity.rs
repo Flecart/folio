@@ -413,3 +413,34 @@ fn s5_9_pagecolor_from_its_page_on() {
     let bg: Vec<bool> = p.iter().map(has_background).collect();
     assert_eq!(bg, [false, true, true, false]);
 }
+
+/// The glyphs of a list, recursively (cmr letters are ASCII).
+fn glyphs(list: &[L], s: &mut String) {
+    for n in list {
+        match n {
+            L::Glyph(g) => s.push(char::from(u8::try_from(g.ch).unwrap_or(b'?'))),
+            L::HList(b) | L::VList(b) => glyphs(&b.list, s),
+            _ => {}
+        }
+    }
+}
+
+/// floats.md §F.4: the `h` test of `\@addtocurcol` measures the page with its
+/// footnotes (`\@specialoutput` adds `\ht\footins + \skip\footins` and the page depth
+/// to `\@pageht`). Here the figure fits beside the text but not beside the text and the
+/// footnote, so it goes to the next page and the text after it stays on page 1
+/// (checked against pdflatex).
+#[test]
+fn s6_3_floats_here_test_counts_footnotes() {
+    let src = format!(
+        "\\documentclass{{article}}\\begin{{document}}Before\\footnote{{\\rule{{1pt}}{{200pt}}}}.\n\n\
+         \\begin{{figure}}[h]\\rule{{1cm}}{{380pt}}\\end{{figure}}\n{PARAS}{PARAS}\\end{{document}}"
+    );
+    let Some(p) = pages(&src) else {
+        return;
+    };
+    let mut first = String::new();
+    glyphs(&p[0].content.list, &mut first);
+    assert!(first.contains("Alpha"), "{first}");
+    assert_eq!(p.len(), 2);
+}

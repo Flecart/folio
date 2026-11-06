@@ -866,13 +866,19 @@ impl Engine<'_> {
     /// `\footnote`: the mark in the text and the insertion (SPEC §6.3 item 3).
     pub(crate) fn footnote(&mut self, mark: &str, body: &[Node], minipage: bool) {
         // with hyperref the mark links to the footnote text (`Hfootnote.<n>`, SPEC §8)
-        self.footnotes += 1;
+        // an empty mark: a note without a mark or a number (acmart's copyright block)
+        let unmarked = mark.is_empty();
+        if !unmarked {
+            self.footnotes += 1;
+        }
         let dest = format!("Hfootnote.{}", self.footnotes);
-        let linked = self.doc.settings.hyperref && !minipage;
+        let linked = self.doc.settings.hyperref && !minipage && !unmarked;
         if linked {
             self.link_open(&format!("#{dest}"), super::links::LinkKind::Internal);
         }
-        self.fn_mark(mark);
+        if !unmarked {
+            self.fn_mark(mark);
+        }
         if linked {
             self.link_close(super::links::LinkKind::Internal);
         }
@@ -941,7 +947,9 @@ impl Engine<'_> {
         if let Some(d) = dest {
             self.anchor(d);
         }
-        self.push_node(mb.into_hlist());
+        if !mark.is_empty() {
+            self.push_node(mb.into_hlist());
+        }
         self.nodes(&inner[2..]);
         self.push_node(LNode::Rule(Rule {
             width: Some(Scaled::ZERO),
@@ -1280,11 +1288,24 @@ impl Engine<'_> {
                     self.push_item(HItem::Sf(1000));
                 }
             }
-            BoxKind::VBox { top } => {
+            BoxKind::VBox { top, to } => {
                 // SPEC §5.7: the current \hsize, the surrounding paragraph settings
                 let w = self.line_width();
                 let list = self.vlist_in(body, w, false);
-                let mut b = vbox_nat(list);
+                let mut b = match to {
+                    // \vbox to <dim>: the list's glue set to the height
+                    Some(h) => {
+                        let h = self.dimen_of(&h.0);
+                        folio_layout::vpack(
+                            list,
+                            folio_layout::PackSpec::Exactly(h),
+                            Scaled::MAX_DIMEN,
+                            &super::quiet(),
+                        )
+                        .node
+                    }
+                    None => vbox_nat(list),
+                };
                 b.width = w;
                 let b = if *top {
                     align_vbox(b, 't')

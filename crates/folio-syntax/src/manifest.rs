@@ -185,7 +185,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     // AAMAS's acmart fork (aamas.cls), laid out as acmart sigconf
     class(
         "aamas",
-        sig!("acmart"),
+        sig!("aamas"),
         &[
             "amsmath", "amsfonts", "amssymb", "graphicx", "xcolor", "hyperref", "natbib",
             "booktabs", "geometry",
@@ -262,6 +262,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("stfloats"),
     native("todonotes", sig!("todonotes"), &[]),
     native("caption", sig!("caption"), &[]),
+    // capt-of: only `\captionof`, which the caption module implements
+    native("capt-of", sig!("caption"), &[]),
     native("subcaption", sig!("subcaption"), &["caption"]),
     native("float", sig!("float"), &[]),
     module("subfig"),

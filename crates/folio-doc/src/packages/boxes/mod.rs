@@ -24,6 +24,7 @@ pub(crate) const MODULE: Module = Module {
         "comment",
         "nicefrac",
         "caption",
+        "capt-of",
     ],
     commands: &[(
         &[
@@ -36,6 +37,7 @@ pub(crate) const MODULE: Module = Module {
             "excludecomment",
             "listofalgorithms",
             "captionsetup",
+            "DeclareCaptionFont",
             "captionof",
             "newblock",
             "nicefrac",

@@ -104,6 +104,15 @@ AGENTS.md; this file is the human's queue.)
       whose class folio has no module for (moderncv, exam, tikzposter, ...) or whose class
       code ran only in part now goes to pdflatex under `auto`. Keep, or make it a warning
       only?
+- [ ] **Your archived paper copies are stale** (papers agent, 2026-11-06): six of the
+      archived paper variants no longer compile with pdflatex against the current shared
+      body (packages the body now uses are not loaded, a duplicate definition, an old path),
+      and one copy needs its project root next to it. Fix them if you still want them as
+      references; folio was measured on the seven papers that build.
+- [ ] **Decide: a native ACL style module?** `acl.sty` runs in the class-author subset
+      now with its title box, abstract, captions and bibliography right; its `\And` author
+      separator (a box split across macros, D-050) and the review-mode line numbers
+      (`lineno`) are not. A native module (like ICML's) would fix both; worth it for *ACL papers?
 - [ ] **Link clicking in a real viewer** (pdf.js / Okular / Evince) on one of your papers:
       the tests check link targets with mutool, not a click in a browser.
 

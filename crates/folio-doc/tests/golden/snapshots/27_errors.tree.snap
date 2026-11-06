@@ -21,12 +21,7 @@ Text "here."
 Space
 Text "Overfull:"
 Space
-Box Make { width: None, pos: 'c' }:
-  Text "t"
-Text "o"
-Space
-Text "2cm"
-Group:
+Box Make { width: Some(LengthExpr("2cm")), pos: 's' }:
   Text "This"
   Space
   Text "text"
@@ -53,12 +48,7 @@ Group:
 Space
 Text "Underfull:"
 Space
-Box Make { width: None, pos: 'c' }:
-  Text "t"
-Text "o"
-Space
-Text "10cm"
-Group:
+Box Make { width: Some(LengthExpr("10cm")), pos: 's' }:
   Text "a"
 Space
 Text "Reference"

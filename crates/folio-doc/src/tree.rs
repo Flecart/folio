@@ -125,6 +125,14 @@ pub enum FontDecl {
     Shape(Shape),
     /// Change the size (and `\baselineskip`).
     Size(Size),
+    /// `\fontsize{size}{skip}\selectfont` (and LaTeX 2.09's `\@setsize`): an exact size
+    /// and `\baselineskip`, in sp.
+    Exact {
+        /// The font size.
+        size: i32,
+        /// The `\baselineskip`.
+        skip: i32,
+    },
     /// `\normalfont`: roman, medium, upright (size unchanged).
     Normal,
     /// `\em`: toggles italic/upright.
@@ -247,6 +255,8 @@ pub struct ListOpts {
     pub no_sep: bool,
     /// `leftmargin=*` (`Some("*")`) or an explicit length.
     pub left_margin: Option<String>,
+    /// `rightmargin=..` (a kernel `list`'s `\rightmargin`).
+    pub right_margin: Option<String>,
     /// `style=nextline` for description lists.
     pub next_line: bool,
     /// `font=..` for description labels.
@@ -653,6 +663,8 @@ pub enum BoxKind {
     VBox {
         /// `\vtop`: the baseline is that of the first box.
         top: bool,
+        /// `\vbox to <dim>`: the height the box's glue is set to.
+        to: Option<LengthExpr>,
     },
     /// `\scalebox`/`\resizebox` (horizontal and vertical factors ×1000).
     Scale(i32, i32),
@@ -777,6 +789,13 @@ pub struct TitleData {
     pub abstract_body: Option<Vec<Node>>,
     /// `\keywords`.
     pub keywords: Option<Vec<Node>>,
+    /// aamas's `\acmConference[short]{name}{date}{venue}{editors}`: name, date, venue,
+    /// editors (the bibstrip and the copyright block, SPEC §5.7).
+    pub acm_conference: Vec<Vec<Node>>,
+    /// `\copyrightyear`.
+    pub copyright_year: Option<String>,
+    /// `\acmYear`.
+    pub acm_year: Option<String>,
 }
 
 /// The pre- and post-note of a citation (`\cite[pre][post]{..}`).
@@ -1310,8 +1329,12 @@ impl Document {
 pub struct BibRequest {
     /// Cite keys in source order (`*` for `\nocite{*}`).
     pub cites: Vec<String>,
-    /// The last `\bibliographystyle`.
+    /// The first `\bibliographystyle`: BibTeX reads the first `\bibstyle` of the
+    /// `.aux` (a later one is its error "Illegal, another \bibstyle command").
     pub style: Option<String>,
+    /// The last `\bibliographystyle`: natbib runs every `\bibstyle` of the `.aux`, so
+    /// the last one's punctuation (`\bibstyle@<style>`) is in force.
+    pub punct_style: Option<String>,
     /// The `\bibliography{a,b}` databases.
     pub files: Vec<String>,
     /// Byte range of the `\bibliography` command in the source.
@@ -1320,6 +1343,10 @@ pub struct BibRequest {
     pub labels: BTreeMap<String, BibLabel>,
     /// Every `\bibitem` had a natbib author–year label.
     pub author_year: bool,
+    /// natbib's `\setcitestyle` keys and `\bibpunct` arguments, in order, as
+    /// `(key, value)` (`\bibpunct`: `open`, `close`, `citesep`, `mode`, `aysep`,
+    /// `yysep`); they override `\bibliographystyle`'s punctuation (SPEC §7.1).
+    pub cite_style: Vec<(String, String)>,
 }
 
 /// The label of one `\bibitem` (SPEC §7.1).

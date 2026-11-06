@@ -1365,6 +1365,11 @@ impl<'a> Engine<'a> {
                 st.size_sp = None;
                 st.lengths.remove("baselineskip");
             }
+            FontDecl::Exact { size, skip } => {
+                st.size_sp = Some(size);
+                st.lengths
+                    .insert("baselineskip".into(), Glue::fixed(Scaled(skip)));
+            }
             FontDecl::Normal => {
                 st.family = Family::Roman;
                 st.series = Series::Medium;

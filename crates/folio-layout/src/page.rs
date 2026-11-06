@@ -225,6 +225,29 @@ impl PageBuilder {
         self.total
     }
 
+    /// `\pagedepth`: the depth of the last box on the current page.
+    pub fn page_depth(&self) -> Scaled {
+        self.depth
+    }
+
+    /// The room the current page's insertions take: per class with material, its
+    /// `\skip` plus the inserted height (what LaTeX's `\@specialoutput` adds to
+    /// `\@pageht` as `\ht\footins + \skip\footins`).
+    pub fn inserts_height(&self) -> Scaled {
+        self.ins
+            .iter()
+            .filter(|(_, r)| r.height > Scaled::ZERO)
+            .map(|(n, r)| {
+                let skip = self
+                    .params
+                    .inserts
+                    .get(n)
+                    .map_or(Scaled::ZERO, |c| c.skip.width);
+                skip + r.height
+            })
+            .fold(Scaled::ZERO, |a, b| a + b)
+    }
+
     /// Float hook: reserves `h` of the current page's goal (e.g. for a top
     /// float). Takes effect immediately if the page has started, else when
     /// it starts.

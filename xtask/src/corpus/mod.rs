@@ -76,6 +76,9 @@ cargo xtask corpus <SET|all> <fetch|build-ref|run|report|all> [IDS..] [options]
                                                   [--bin FILE (default: snapshot of target/release/folio)]
   report      target/corpus/report.md + results.json + sbs/ (always over every set)
   all         fetch, build-ref, run, report
+cargo xtask corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE]
+              the run metrics for any two PDFs (private papers): pages, similarity (and in
+              column order), visual flags per page; side-by-sides of the worst pages
 cargo xtask arxiv <cmd> ..  is  cargo xtask corpus arxiv <cmd> ..
 Cache: $FOLIO_CORPUS_CACHE/<SET> or ~/.cache/folio/corpus/<SET>";
 
@@ -110,6 +113,9 @@ pub fn main(args: &[String]) -> Result<()> {
     if matches!(set.as_str(), "help" | "-h" | "--help") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if set == "compare" {
+        return compare(rest);
     }
     let Some((cmd, rest)) = rest.split_first() else {
         return Err(USAGE.into());
@@ -1019,6 +1025,72 @@ fn visual_chunked(
         }
     }
     out
+}
+
+/// `corpus compare REF CAND [--sbs DIR] [--json FILE]`: the metrics `run` records, for
+/// two PDFs outside any set (the maintainer's private papers stay out of the cache and
+/// the repo). Prints one summary line and the flagged pages.
+fn compare(args: &[String]) -> Result<()> {
+    let mut files = Vec::new();
+    let (mut sbs, mut out) = (None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--sbs" => sbs = Some(PathBuf::from(it.next().ok_or("--sbs needs a directory")?)),
+            "--json" => out = Some(PathBuf::from(it.next().ok_or("--json needs a file")?)),
+            s if s.starts_with('-') => return Err(format!("compare: unknown option `{s}`")),
+            s => files.push(PathBuf::from(s)),
+        }
+    }
+    let [rpdf, cpdf] = files.as_slice() else {
+        return Err("usage: corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE]".into());
+    };
+    let tmp = std::env::temp_dir().join(format!("folio-compare-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let rex = text_extract(rpdf, &tmp)?;
+    let cex = text_extract(cpdf, &tmp)?;
+    let (ow, cw) = (metrics::words(&rex.raw), metrics::words(&cex.raw));
+    let total = (ow.len() + cw.len()).max(1) as f64;
+    let floor = (1.0 - MAX_EDITS / total).max(0.30);
+    let sim = metrics::text_ratio(&ow, &cw, floor).0;
+    let cols = match (column_text(&rex.bbox), column_text(&cex.bbox)) {
+        (Some(oc), Some(cc)) => {
+            Some(metrics::text_ratio(&metrics::words(&oc), &metrics::words(&cc), floor).0)
+        }
+        _ => None,
+    };
+    let (rn, cn) = (pdf_pages(rpdf).unwrap_or(0), pdf_pages(cpdf).unwrap_or(0));
+    let sbs_dir = sbs.unwrap_or_else(|| tmp.join("sbs"));
+    let v = visual_chunked(
+        (rpdf, &rex, rn),
+        (cpdf, &cex, cn),
+        &tmp.join("render"),
+        &sbs_dir,
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+    println!(
+        "pages {rn}/{cn}  words {}/{}  similarity {sim:.3}{}  blank {}/{}  flags {}",
+        ow.len(),
+        cw.len(),
+        cols.map_or(String::new(), |c| format!("  columns {c:.3}")),
+        blank_pages(&rex.raw),
+        blank_pages(&cex.raw),
+        v.cell()
+    );
+    for (n, fl) in &v.pages {
+        let f: Vec<String> = fl
+            .iter()
+            .map(|f| format!("{} {}", f.kind.name(), f.detail))
+            .collect();
+        println!("  p{n}: {}", f.join("; "));
+    }
+    if let Some(o) = out {
+        let mut j = v.to_json();
+        j["similarity"] = json!(sim);
+        j["similarity_cols"] = json!(cols);
+        write_json(&o, &j)?;
+    }
+    Ok(())
 }
 
 fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -> Result<Value> {

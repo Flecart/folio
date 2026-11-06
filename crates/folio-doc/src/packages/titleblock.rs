@@ -257,6 +257,15 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
             .names
             .insert("@journal".into(), j.trim().to_string());
     }
+    if name == "acmConference" && args.len() >= 5 {
+        b.title.acm_conference = (1..5).map(|i| b.conv_arg(a(i))).collect();
+    }
+    if name == "copyrightyear" {
+        b.title.copyright_year = b.arg_text(a(0));
+    }
+    if name == "acmYear" {
+        b.title.acm_year = b.arg_text(a(0));
+    }
     if name == "acmSubmissionID" {
         let id = b.arg_text(a(0)).unwrap_or_default();
         b.settings.names.insert("@acmSubmissionID".into(), id);

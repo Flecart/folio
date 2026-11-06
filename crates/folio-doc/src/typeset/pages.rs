@@ -611,7 +611,8 @@ impl Loop<'_> {
         if !self.fired.is_empty() || !self.pb.pages().is_empty() {
             return Scaled::ZERO;
         }
-        self.pb.page_total()
+        // \@specialoutput: \ht\@holdpg + \@pagedp + \ht\footins + \skip\footins
+        self.pb.page_total() + self.pb.page_depth() + self.pb.inserts_height()
     }
 
     fn contribute(&mut self, n: LNode) {

@@ -2,10 +2,10 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 2 iterations 2 converged true
-page 1 lines 73 text bec0718e5be7ca6b
+page 1 lines 73 text bb31d46e2ebb8e03
   first "An ICML Paper"
   last  "054"
-page 2 lines 58 text e8ddffb3f57d422d
+page 2 lines 58 text 02148db8aeed8509
   first "A Running Title"
   last  "109"
 diag Warning W0301 x1

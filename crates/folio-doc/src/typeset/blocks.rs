@@ -1216,10 +1216,14 @@ impl Engine<'_> {
         self.st_mut().lengths.insert("parskip".into(), parsep);
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().align = ParDecl::Justified;
+        let rightmargin = opts
+            .right_margin
+            .as_ref()
+            .map_or(Scaled::ZERO, |r| self.dimen_of(r));
         let (old_w, old_l) = {
             let c = self.ctx_last();
             let r = (c.width, c.left);
-            c.width -= leftmargin;
+            c.width -= leftmargin + rightmargin;
             c.left += leftmargin;
             c.list_depth += 1;
             r
@@ -2125,7 +2129,8 @@ impl Engine<'_> {
                 K::Article | K::Els => Node::Group(if c.sub {
                     vec![label]
                 } else {
-                    vec![label, Node::Text(":".into())]
+                    let sep = copts.label_sep.unwrap_or(":");
+                    vec![label, Node::Text(sep.into())]
                 }),
             };
             nodes.push(lab);

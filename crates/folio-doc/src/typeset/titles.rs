@@ -316,6 +316,113 @@ impl Engine<'_> {
             self.vskip(Glue::fixed(pt("6")));
             run(self, "KEYWORDS", k);
         }
+        self.aamas_bibstrip(t);
+    }
+
+    /// aamas.cls (not `nonacm`): `\@mkbibcitation` after the keywords (`\medskip\small`,
+    /// **ACM Reference Format:**, then authors. year. title. In *name, venue, date*,
+    /// IFAAMAS, N pages.) and the copyright block of `\footnotetextcopyrightpermission`
+    /// (an unmarked footnote: *name, editors, date, venue*. © year IFAAMAS and the
+    /// CC-BY licence). SPEC §5.7.
+    fn aamas_bibstrip(&mut self, t: &TitleData) {
+        let opts = &self.doc.class.options;
+        if self.doc.settings.class_style.module != Some("aamas")
+            || opts.iter().any(|o| o == "nonacm")
+            || t.acm_conference.len() < 4
+        {
+            return;
+        }
+        let year = t
+            .acm_year
+            .clone()
+            .or_else(|| t.copyright_year.clone())
+            .unwrap_or_default();
+        let flat = |v: &[Node]| -> Vec<Node> {
+            v.iter()
+                .map(|n| match n {
+                    Node::LineBreak { .. } => Node::Space,
+                    n => n.clone(),
+                })
+                .collect()
+        };
+        let italic = |v: Vec<Node>| -> Node {
+            let mut g = vec![Node::Font(FontDecl::Shape(Shape::Italic))];
+            g.extend(v);
+            Node::Group(g)
+        };
+        let comma = |parts: &[&Vec<Node>]| -> Vec<Node> {
+            let mut out = Vec::new();
+            for (i, p) in parts.iter().enumerate() {
+                if i > 0 {
+                    out.push(Node::Text(",".into()));
+                    out.push(Node::Space);
+                }
+                out.extend(flat(p));
+            }
+            out
+        };
+        let c = &t.acm_conference; // name, date, venue, editors
+        let mut authors = Vec::new();
+        if opts.iter().any(|o| o == "anonymous") {
+            authors = words("Anonymous Author(s)");
+        } else {
+            for (i, a) in t.authors.iter().enumerate() {
+                if i > 0 {
+                    authors.push(Node::Text(",".into()));
+                    authors.push(Node::Space);
+                }
+                authors.extend(flat(a));
+            }
+        }
+        // \medskip = 6pt plus 2pt minus 2pt
+        self.par_end();
+        self.vskip(Glue::new(pt("6"), pt("2"), pt("2")));
+        self.push_state();
+        self.size_cmd(Size::Small);
+        self.noindent();
+        self.push_state();
+        self.font_decl(FontDecl::Series(Series::Bold));
+        self.nodes(&words("ACM Reference Format:"));
+        self.pop_state();
+        self.par_end();
+        self.vpush(LNode::Penalty(10_000));
+        self.noindent();
+        let mut p = authors;
+        p.push(Node::Text(".".into()));
+        p.push(Node::Space);
+        p.extend(words(&format!("{year}.")));
+        p.push(Node::Space);
+        p.extend(flat(t.title.as_deref().unwrap_or(&[])));
+        p.push(Node::Text(".".into()));
+        p.push(Node::Space);
+        p.push(Node::Text("In".into()));
+        p.push(Node::Space);
+        p.push(italic(comma(&[&c[0], &c[2], &c[1]])));
+        p.push(Node::Text(",".into()));
+        p.push(Node::Space);
+        p.extend(words("IFAAMAS,"));
+        p.push(Node::Space);
+        p.push(Node::Ref {
+            kind: crate::tree::RefKind::PageRef,
+            keys: vec!["LastPage".into()],
+            text: None,
+        });
+        p.push(Node::Tie);
+        p.push(Node::Text("pages.".into()));
+        self.nodes(&p);
+        // the copyright block, in the first column's footnotes
+        let mut note = vec![italic(comma(&[&c[0], &c[3], &c[1], &c[2]]))];
+        note.push(Node::Text(".".into()));
+        note.push(Node::Space);
+        let year = t.copyright_year.clone().unwrap_or(year);
+        note.extend(words(&format!(
+            "\u{a9} {year} International Foundation for Autonomous Agents and Multiagent \
+             Systems (www.ifaamas.org). This work is licenced under the Creative Commons \
+             Attribution 4.0 International (CC-BY 4.0) licence."
+        )));
+        self.footnote("", &note, false);
+        self.par_end();
+        self.pop_state();
     }
 
     /// revtex4-2's front matter (`aps`): the title in `\large\bfseries`, the authors in
