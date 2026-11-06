@@ -37,6 +37,16 @@ fn cases() -> Vec<Case> {
         }
         let f: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(f.len(), 4, "bad case line: {line}");
+        // A key file from the maintainer's private papers (gitignored, AGENTS.md
+        // "Private data") exists only in the maintainer's checkout: skip its case where
+        // it is absent (CI, worktrees), like the private `.bib` inputs below.
+        if f[3]
+            .strip_prefix('@')
+            .is_some_and(|file| !dir().join(file).exists())
+        {
+            eprintln!("skip {}: key file not present (private, gitignored)", f[0]);
+            continue;
+        }
         let keys = if let Some(file) = f[3].strip_prefix('@') {
             std::fs::read_to_string(dir().join(file))
                 .expect("key file")
