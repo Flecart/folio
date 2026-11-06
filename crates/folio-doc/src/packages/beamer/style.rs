@@ -11,7 +11,7 @@
 use crate::color::ColorTable;
 use crate::keyval;
 use crate::tree::{Family, FontDecl, Series, Shape, Size};
-use folio_layout::Color;
+use folio_layout::{Color, Scaled};
 use std::collections::BTreeMap;
 
 /// One `\setbeamercolor` entry.
@@ -26,9 +26,10 @@ struct ColorEntry {
 /// One `\setbeamerfont` entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct FontEntry {
-    /// `None`: not set; `Some(None)`: set to nothing (`size={}`).
+    /// `None`: not set; `Some(None)`: set to nothing (`size={}`); a `Size` or an
+    /// exact `size*`.
     #[allow(clippy::option_option)]
-    size: Option<Option<Size>>,
+    size: Option<Option<FontDecl>>,
     series: Option<Series>,
     shape: Option<Shape>,
     family: Option<Family>,
@@ -50,35 +51,38 @@ fn list(v: &str) -> Vec<String> {
         .collect()
 }
 
-fn size_of(v: &str) -> Option<Size> {
+/// A `size=` value; beamer's `\Tiny` is `\@setfontsize\Tiny{4}{5}` and `\TINY` 3/4pt
+/// whatever the class size (beamerbasefont.sty).
+fn size_of(v: &str) -> Option<FontDecl> {
     let v = keyval::strip_braces(v.trim()).trim();
+    let exact = |a: i32, b: i32| FontDecl::Exact {
+        size: Scaled::pt(a).0,
+        skip: Scaled::pt(b).0,
+    };
     match v.trim_start_matches('\\') {
-        "Tiny" => Some(Size::Tiny),
+        "Tiny" => Some(exact(4, 5)),
+        "TINY" => Some(exact(3, 4)),
         "" => None,
-        n => Size::from_command(n),
+        n => Size::from_command(n).map(FontDecl::Size),
     }
 }
 
-/// `size*={a}{b}`: the size class nearest to `a` pt (folio's sizes are the class's).
-fn abs_size(v: &str) -> Option<Size> {
-    let a = v.trim().trim_start_matches('{');
-    let a: f64 = a.split('}').next()?.trim().parse().ok()?;
-    let table = [
-        (5.0, Size::Tiny),
-        (7.0, Size::Script),
-        (8.0, Size::Footnote),
-        (9.0, Size::Small),
-        (10.5, Size::Normal),
-        (12.0, Size::Large1),
-        (14.4, Size::Large2),
-        (17.28, Size::Large3),
-        (20.74, Size::Huge1),
-        (24.88, Size::Huge2),
-    ];
-    table
-        .iter()
-        .min_by(|x, y| (x.0 - a).abs().total_cmp(&(y.0 - a).abs()))
-        .map(|t| t.1)
+/// `size*={a}{b}`: `\fontsize{a}{b}\selectfont`, an exact size and `\baselineskip`.
+fn abs_size(v: &str) -> Option<FontDecl> {
+    let mut parts = v
+        .trim()
+        .split('}')
+        .map(|p| p.trim().trim_start_matches('{').trim())
+        .filter(|p| !p.is_empty());
+    let a = Scaled::parse(&format!("{}pt", parts.next()?))?;
+    let b = parts
+        .next()
+        .and_then(|b| Scaled::parse(&format!("{b}pt")))
+        .unwrap_or(a.xn_over_d(6, 5));
+    Some(FontDecl::Exact {
+        size: a.0,
+        skip: b.0,
+    })
 }
 
 impl Styles {
@@ -161,10 +165,23 @@ impl Styles {
             return (None, None);
         }
         let e = e.clone();
-        for u in &e.uses {
-            let (f, b) = self.color_in(u, t, depth + 1);
-            define(t, &format!("{u}.fg"), f);
-            define(t, &format!("{u}.bg"), b);
+        if !e.uses.is_empty() {
+            // `\usebeamercolor{u}` leaves `u.fg`/`u.bg` at the current `fg`/`bg` (normal
+            // text's) when `u` has none: sidebartab's `sidebar.bg!70!..` mixes with white
+            let (nf, nb) = if name == "normal text" {
+                (None, None)
+            } else {
+                self.color_in("normal text", t, depth + 1)
+            };
+            for u in &e.uses {
+                let (f, b) = self.color_in(u, t, depth + 1);
+                define(t, &format!("{u}.fg"), f.or(nf).or(Some(Color::BLACK)));
+                define(
+                    t,
+                    &format!("{u}.bg"),
+                    b.or(nb).or(Some(Color::Gray(65_536))),
+                );
+            }
         }
         let (mut fg, mut bg) = (None, None);
         for p in &e.parents {
@@ -208,7 +225,7 @@ impl Styles {
             self.font_in(p, out, depth + 1);
         }
         if let Some(Some(s)) = e.size {
-            out.push(FontDecl::Size(s));
+            out.push(s);
         }
         if let Some(f) = e.family {
             out.push(FontDecl::Family(f));
@@ -284,8 +301,46 @@ mod tests {
             vec![FontDecl::Series(Series::Bold), FontDecl::Size(Size::Large2)]
         );
         s.set_font("item projected", "size*={7}{8}", false);
-        assert_eq!(s.font("item projected"), vec![FontDecl::Size(Size::Script)]);
+        assert_eq!(
+            s.font("item projected"),
+            vec![FontDecl::Exact {
+                size: Scaled::pt(7).0,
+                skip: Scaled::pt(8).0
+            }]
+        );
         s.set_font("block title", "size={}", false);
         assert!(s.font("block title").is_empty());
+        // beamerbasefont.sty: \Tiny is 4pt on 5pt whatever the class size
+        s.set_font("sidebar", "size=\\Tiny", false);
+        assert_eq!(
+            s.font("sidebar"),
+            vec![FontDecl::Exact {
+                size: Scaled::pt(4).0,
+                skip: Scaled::pt(5).0
+            }]
+        );
+    }
+
+    // SPEC §5.10.4: a `use=` colour without a background lends the current one
+    // (normal text's): sidebartab's tab is `white!70!` the structure colour
+    #[test]
+    fn s5_10_4_use_without_background_takes_the_current_one() {
+        let mut s = Styles::default();
+        let mut t = ColorTable::new();
+        t.define_model("blue", "rgb", "0,0,1");
+        s.set_color("normal text", "fg=black,bg=white", false);
+        s.set_color("structure", "fg=blue", false);
+        s.set_color("sidebar", "", false);
+        s.set_color("shaded", "use=structure,fg=structure.fg", false);
+        s.set_color(
+            "tab",
+            "parent=shaded,use={sidebar,shaded},bg=sidebar.bg!70!shaded.fg",
+            false,
+        );
+        let (_, bg) = s.color("tab", &t);
+        let mut t2 = t.clone();
+        t2.define_model("w", "gray", "1");
+        assert_eq!(bg, Some(t2.eval("w!70!blue").unwrap()));
+        assert!(matches!(bg, Some(Color::Rgb(..))));
     }
 }

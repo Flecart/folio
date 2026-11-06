@@ -6,7 +6,9 @@
 //! positions. The page box is the whole paper and goes through the ordinary page builder
 //! as one page. Covered material (`\pause`, `\uncover`) is bracketed by
 //! [`PageMarker::Cover`] markers; a pass over the finished page box hides it
-//! ([`hide_covered`]).
+//! ([`hide_covered`]). The navigation inserts (`Nav`) are set here at layout from the
+//! whole document; the sidebar's vertical navigation builds beamer's entry boxes
+//! (`sidebar_entry`).
 
 use super::inline::HItem;
 use super::{vbox_nat, Ctx, CtxKind, Engine, PageMarker, VItem};
@@ -159,6 +161,10 @@ impl Engine<'_> {
         }
         self.push_state();
         self.st_mut().align = ParDecl::RaggedRight;
+        // \beamer@typesetheadorfoot: `\textwidth=\paperwidth\hsize=\textwidth`
+        for k in ["textwidth", "hsize", "linewidth"] {
+            self.st_mut().lengths.insert(k.into(), Glue::fixed(width));
+        }
         // beamer sets a head or foot line in its font (`\tiny` by default)
         let font: Vec<Node> = self
             .doc
@@ -226,7 +232,7 @@ impl Engine<'_> {
         let th = if s.title.is_empty() {
             Scaled::ZERO
         } else {
-            let l = self.beamer_vlist(&s.title, frame_w, true);
+            let l = self.beamer_vlist(&s.title, tw, true);
             let b = vbox_nat(l);
             b.height + b.depth + self.dimen_of("0.25em")
         };
@@ -319,14 +325,16 @@ impl Engine<'_> {
         let mut frame: NodeList = Vec::new();
         if !s.title.is_empty() {
             self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
-            // after `\vbox{}`: the title box gets interline glue (\lineskip when taller)
-            let mut l = self.beamer_vlist(&s.title, frame_w, true);
+            // after `\vbox{}`: the title box gets interline glue (\lineskip when taller);
+            // it is part of the frame box, at \textwidth after the left margin
+            let mut l = self.beamer_vlist(&s.title, tw, true);
             let em = self.dimen_of("0.25em");
             l.push(LNode::kern(em));
             let mut b = vbox_nat(l);
             b.height += b.depth;
             b.depth = Scaled::ZERO;
-            b.width = frame_w;
+            b.width = tw;
+            b.shift = g.left;
             frame.push(b.into_vlist());
         }
         // the body: \vskip-\parskip\vbox{} then the material, at \textwidth
@@ -395,8 +403,25 @@ impl Engine<'_> {
                     }
                 }
                 if !nodes.is_empty() && w > Scaled::ZERO {
-                    let sb = self.beamer_vlist(nodes, w, false);
-                    l.extend(sb);
+                    // the template in the sidebar's font (`\usebeamerfont{sidebar right}`)
+                    self.push_state();
+                    for d in bd.font(side) {
+                        self.font_decl(*d);
+                    }
+                    let mut sb = self.beamer_vlist(nodes, w, false);
+                    self.pop_state();
+                    // `\vbox to\sidebarheight{template \vfil}`: its `\vfill` reaches the
+                    // bottom of the page
+                    sb.push(LNode::glue(fill_glue(Order::Fil, 65_536)));
+                    let mut b = vpack(
+                        sb,
+                        PackSpec::Exactly(ph - hh),
+                        Scaled::MAX_DIMEN,
+                        &super::quiet(),
+                    )
+                    .node;
+                    b.width = w;
+                    l.push(b.into_vlist());
                 }
                 if l.len() > 1 {
                     let mut o = overlay(l, w);
@@ -538,6 +563,34 @@ impl Engine<'_> {
         hb.width = w;
         hb.height = h;
         hb.depth = d;
+        // a box wider than \textwidth: `\hbox to\textwidth{\hskip0pt minus\beamer@leftmargin
+        // box \hskip0pt minus\beamer@rightmargin}` (rounded: `\hss box \hss`), so a
+        // frame-wide title bar reaches into the margins (beamerbasecolor.sty)
+        let tw = self.register("textwidth").map_or(w, |g| g.width);
+        if w > tw {
+            let over = w - tw;
+            let left = if b.round[0] || b.round[1] {
+                over.div_int(2)
+            } else {
+                let lm = self
+                    .register("beamer@leftmargin")
+                    .map_or(Scaled::ZERO, |g| g.width);
+                let rm = self
+                    .register("beamer@rightmargin")
+                    .map_or(Scaled::ZERO, |g| g.width);
+                let shrink = lm + rm;
+                if shrink > Scaled::ZERO {
+                    over.min(shrink).xn_over_d(lm.0, shrink.0)
+                } else {
+                    Scaled::ZERO
+                }
+            };
+            let l = vec![LNode::kern(-left), hb.into_hlist()];
+            hb = hpack(l, PackSpec::Natural, &super::quiet()).node;
+            hb.width = tw;
+            hb.height = h;
+            hb.depth = d;
+        }
         if self.cur_par().is_some() || self.in_hbox() {
             self.push_node(hb.into_hlist());
         } else {
@@ -970,61 +1023,148 @@ impl Engine<'_> {
                 self.push_node(hb.into_hlist());
             }
             Nav::Vertical(width) => {
+                // beamer's \insertverticalnavigation (beamerbasenavigation.sty) with the
+                // sidebar theme's entry templates: every section and subsection, each a
+                // `beamercolorbox[wd=w, leftskip=3pt|5pt, rightskip=1ex plus1fil, vmode]`
+                // holding `\vbox{} title\par \vbox{} \vskip-1.5ex`, in its font (over the
+                // sidebar's), the current one in its colour (a tab with its bg), the others
+                // shaded; a section entry is a `\vbox{\vskip1ex ..}`
                 let w = self.dimen_of(&width.0);
-                let (sfg, sbg) = bd.color("section in sidebar");
-                let (sfs, _) = bd.color("section in sidebar shaded");
-                let (bfg, _) = bd.color("subsection in sidebar");
-                let (bfs, _) = bd.color("subsection in sidebar shaded");
-                let mut v: Vec<Node> = Vec::new();
-                for (k, s) in secs.iter().enumerate() {
-                    let on = Some(k) == cur.0;
-                    v.push(Node::VSkip {
-                        len: crate::tree::LengthExpr("1ex".into()),
-                        add: false,
-                    });
-                    let mut line = vec![
-                        Node::NoIndent,
-                        Node::HSpace {
-                            len: crate::tree::LengthExpr("3pt".into()),
-                            star: true,
-                        },
-                        Node::Font(FontDecl::Size(Size::Tiny)),
-                    ];
-                    if let Some(c) = if on { sfg } else { sfs.or(shaded(sfg)) } {
-                        line.push(Node::Color(crate::tree::ColorDecl::Text(c)));
-                    }
-                    line.extend(s.title.iter().cloned());
-                    let _ = sbg;
-                    v.push(Node::Group(line));
-                    v.push(Node::ParBreak);
-                    if !on {
-                        continue;
-                    }
-                    for (j, sub) in s.subsections.iter().enumerate() {
-                        let son = cur.1 == Some(j);
-                        let mut line = vec![
-                            Node::NoIndent,
-                            Node::HSpace {
-                                len: crate::tree::LengthExpr("5pt".into()),
-                                star: true,
-                            },
-                            Node::Font(FontDecl::Size(Size::Tiny)),
-                        ];
-                        if let Some(c) = if son { bfg } else { bfs.or(shaded(bfg)) } {
-                            line.push(Node::Color(crate::tree::ColorDecl::Text(c)));
-                        }
-                        line.extend(sub.title.iter().cloned());
-                        v.push(Node::Group(line));
-                        v.push(Node::ParBreak);
-                    }
-                }
+                let sec_font: Vec<FontDecl> = bd.font("section in sidebar").to_vec();
+                let sub_font: Vec<FontDecl> = bd.font("subsection in sidebar").to_vec();
+                let col = |n: &str| bd.color(n);
+                let (sfg, sbg) = col("section in sidebar");
+                let (sfs, _) = col("section in sidebar shaded");
+                let (bfg, bbg) = col("subsection in sidebar");
+                let (bfs, _) = col("subsection in sidebar shaded");
+                let (_, side_bg) = col("sidebar");
+                let side_bg = side_bg.or(col("sidebar right").1).or(col("sidebar left").1);
                 self.par_end();
-                let l = self.vlist_in(&v, w, true);
-                for n in l {
-                    self.vpush(n);
+                let mut v: NodeList = Vec::new();
+                let mut prev_depth: Option<Scaled> = None;
+                for (k, s) in secs.iter().enumerate() {
+                    let on = Some(k) == cur.0 && cur.1.is_none();
+                    let fg = if on { sfg } else { sfs.or(shaded(sfg)) };
+                    let bg = if on {
+                        sbg.filter(|b| Some(*b) != side_bg)
+                    } else {
+                        None
+                    };
+                    let ex = self.dimen_of("1ex");
+                    let entry = self.sidebar_entry(&sec_font, "3pt", &s.head, w, fg, bg);
+                    let mut b = vbox_nat(vec![LNode::kern(ex), entry.into_vlist()]);
+                    b.width = w;
+                    self.sidebar_push(&mut v, b, &mut prev_depth);
+                    for (j, sub) in s.subsections.iter().enumerate() {
+                        let son = Some(k) == cur.0 && cur.1 == Some(j);
+                        let fg = if son { bfg } else { bfs.or(shaded(bfg)) };
+                        let bg = if son {
+                            bbg.filter(|b| Some(*b) != side_bg)
+                        } else {
+                            None
+                        };
+                        let b = self.sidebar_entry(&sub_font, "5pt", &sub.head, w, fg, bg);
+                        self.sidebar_push(&mut v, b, &mut prev_depth);
+                    }
                 }
+                let mut b = vbox_nat(v);
+                b.width = w;
+                self.vpush(b.into_vlist());
             }
         }
+    }
+
+    /// One entry of the vertical navigation: `\beamer@sidebarformat` (see above).
+    fn sidebar_entry(
+        &mut self,
+        font: &[FontDecl],
+        leftskip: &str,
+        title: &[Node],
+        w: Scaled,
+        fg: Option<Color>,
+        bg: Option<Color>,
+    ) -> BoxNode {
+        self.push_state();
+        for d in font {
+            self.font_decl(*d);
+        }
+        let set = |name: &str, value: &str| Node::SetLength {
+            name: name.into(),
+            value: crate::tree::LengthExpr(value.into()),
+            add: false,
+        };
+        let mut nodes = vec![
+            Node::Par(ParDecl::RaggedRight),
+            set("leftskip", leftskip),
+            set("rightskip", "1ex plus 1fil"),
+        ];
+        let mut t = Vec::new();
+        if let Some(c) = fg {
+            t.push(Node::Color(crate::tree::ColorDecl::Text(c)));
+        }
+        t.extend(title.iter().cloned());
+        nodes.push(Node::Group(t));
+        nodes.push(Node::ParBreak);
+        let lines = self.vlist_in(&nodes, w, true);
+        let bs = self.baselineskip().width;
+        let ex = self.dimen_of("1.5ex");
+        self.pop_state();
+        // \vbox{} lines \vbox{}: each baseline \baselineskip below the one before
+        let mut l: NodeList = Vec::new();
+        let mut y = Scaled::ZERO;
+        let mut prev = Scaled::ZERO;
+        for n in lines {
+            match &n {
+                LNode::HList(h) => {
+                    let g = (bs - prev - h.height).max(Scaled::pt(1));
+                    l.push(LNode::kern(g));
+                    y += g + h.height + h.depth;
+                    prev = h.depth;
+                    l.push(n);
+                }
+                LNode::Whatsit(_) => l.push(n),
+                LNode::Glyph(_)
+                | LNode::Ligature(_)
+                | LNode::VList(_)
+                | LNode::Rule(_)
+                | LNode::Glue(_)
+                | LNode::Kern(_)
+                | LNode::Penalty(_)
+                | LNode::Disc(_)
+                | LNode::Math(_)
+                | LNode::Mark(_)
+                | LNode::Insert(_)
+                | LNode::Image(_) => {}
+            }
+        }
+        let g = bs - prev;
+        l.push(LNode::kern(g));
+        l.push(LNode::kern(-ex));
+        let total = y + g - ex;
+        if let Some(c) = bg {
+            l.insert(0, fill(c, rect(Scaled::ZERO, -total, w, Scaled::ZERO)));
+        }
+        let mut b = vbox_nat(l);
+        b.width = w;
+        b.height = total;
+        b.depth = Scaled::ZERO;
+        b
+    }
+
+    /// Appends an entry box of the vertical navigation as an `\hbox` in its vbox
+    /// (interline glue at the sidebar font's `\baselineskip`, else `\lineskip`).
+    fn sidebar_push(&mut self, v: &mut NodeList, b: BoxNode, prev: &mut Option<Scaled>) {
+        if let Some(d) = *prev {
+            let bs = self.baselineskip().width;
+            let g = bs - d - b.height;
+            v.push(LNode::kern(if g < Scaled::ZERO {
+                Scaled::pt(1)
+            } else {
+                g
+            }));
+        }
+        *prev = Some(b.depth);
+        v.push(b.into_vlist());
     }
 
     /// The navigation position of the slide being set (from its markers in the doc).

@@ -190,3 +190,94 @@ fn s5_11_beamer_overlays_hide_and_show() {
         pt(pics[0].width)
     );
 }
+
+/// The page positions (left, from the top, in pt) of the first point of every `Fill`.
+#[allow(clippy::many_single_char_names, clippy::cast_precision_loss)]
+fn fill_points(list: &[L], b: &BoxNode, h0: i64, v0: i64, vert: bool, out: &mut Vec<(f64, f64)>) {
+    let (mut h, mut v) = (h0, v0);
+    for n in list {
+        match n {
+            L::HList(c) | L::VList(c) => {
+                let is_h = matches!(n, L::HList(_));
+                if vert {
+                    if is_h {
+                        v += i64::from(c.height.0);
+                        fill_points(&c.list, c, h + i64::from(c.shift.0), v, false, out);
+                        v += i64::from(c.depth.0);
+                    } else {
+                        fill_points(&c.list, c, h + i64::from(c.shift.0), v, true, out);
+                        v += i64::from((c.height + c.depth).0);
+                    }
+                } else {
+                    if is_h {
+                        fill_points(&c.list, c, h, v + i64::from(c.shift.0), false, out);
+                    } else {
+                        let top = v + i64::from(c.shift.0) - i64::from(c.height.0);
+                        fill_points(&c.list, c, h, top, true, out);
+                    }
+                    h += i64::from(c.width.0);
+                }
+            }
+            L::Glue(g) => {
+                let w = i64::from(b.glue_set.set_width(&g.spec).0);
+                if vert {
+                    v += w;
+                } else {
+                    h += w;
+                }
+            }
+            L::Kern(k) => {
+                if vert {
+                    v += i64::from(k.width.0);
+                } else {
+                    h += i64::from(k.width.0);
+                }
+            }
+            L::Glyph(g) if !vert => h += i64::from(g.width.0),
+            L::Whatsit(w) => {
+                if let Whatsit::Fill(f) = &**w {
+                    if let Some(folio_layout::PathSeg::MoveTo(x, y)) = f.segments.first() {
+                        let px = (h + i64::from(x.0)) as f64 / 65536.0;
+                        let py = (v - i64::from(y.0)) as f64 / 65536.0;
+                        out.push((px, py));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// SPEC §5.11 *Size* (D-130): an `overlay` picture takes no room and is drawn when its
+// page is composed, its `current page` node the media box: the square lands in the
+// page's corner wherever the picture is read
+#[test]
+fn s5_11_overlay_pictures_are_drawn_on_the_page() {
+    let pic = "\\begin{tikzpicture}[remember picture,overlay]\
+               \\fill (current page.south west) rectangle ++(1cm,1cm);\\end{tikzpicture}";
+    for pre in [
+        "",
+        "Some text.\\par Another paragraph of text.\\par\\vspace{3cm}Here ",
+    ] {
+        let Some((p, _)) = pages(&doc(&format!("{pre}{pic}After."))) else {
+            return;
+        };
+        let pb = &p[0];
+        let mut pts = Vec::new();
+        fill_points(
+            &pb.content.list,
+            &pb.content,
+            i64::from(pb.x.0),
+            i64::from(pb.y.0),
+            true,
+            &mut pts,
+        );
+        assert_eq!(pts.len(), 1, "{pts:?}");
+        let (x, y) = pts[0];
+        assert!(
+            close(x, 0.0) && close(y, pt(pb.height)),
+            "{pts:?} {}",
+            pt(pb.height)
+        );
+    }
+}

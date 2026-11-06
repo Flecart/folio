@@ -77,12 +77,12 @@ Theorem "Theorem 1":
 Space
 Float Figure [t]:
   Par(Centering)
-  Box Par { width: LengthExpr("0.45\\linewidth"), pos: 'c', minipage: true }:
+  Box Par { width: LengthExpr("0.45\\linewidth"), pos: 'b', minipage: true }:
     Image { path: "figure.pdf", opts: [("width", "\\linewidth")] }
     Anchor("@a4")
     Caption "(a)" "PDF"
   Space
-  Box Par { width: LengthExpr("0.45\\linewidth"), pos: 'c', minipage: true }:
+  Box Par { width: LengthExpr("0.45\\linewidth"), pos: 'b', minipage: true }:
     Par(Centering)
     Picture opts=0 statements=1
     Anchor("@a5")

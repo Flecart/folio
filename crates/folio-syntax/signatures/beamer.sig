@@ -36,6 +36,7 @@
 \hyperlink                      d<> m m d<> @targ=1,2,3
 \label                          d<> m @targ=all @lenient
 \footnote                       d<> o m @targ=2,3
+\section \subsection \subsubsection  d<> s o m @targ=all
 # ---- title data -----------------------------------------------------------------------
 \title \author \subtitle \institute \date  o m @targ=all @optspace
 \subject \keywords \logo \titlegraphic  m @targ=all
@@ -112,6 +113,7 @@
 \ExecuteOptionsBeamer           m
 \ProcessOptionsBeamer           s
 \translate                      o m @targ=all
+\ExampleInline \BeispielInline  m @targ=all
 \donotcoloroutermaths \donotcolorouterdisplaymaths \beamerbasecolorhook
 \beamerdefaultslideinframe
 # helpers of folio's shipped theme files (folio-doc beamer/themes/)

@@ -1,7 +1,9 @@
 //! TikZ pictures in the typesetter (SPEC §5.11): coordinates, node boxes and shapes,
 //! paths, arrow tips and the bounding box, lowered to an hbox of `Whatsit::Fill` and
 //! `Whatsit::Stroke` paths and placed text boxes (ADR-0006, ADR-0015). Entry point:
-//! `Engine::tikz_picture` (the `Node::Tikz` arm of the typesetter).
+//! `Engine::tikz_picture` (the `Node::Tikz` arm of the typesetter) and
+//! `Engine::place_tikz_overlays` (`overlay` pictures, drawn when their page is composed
+//! in `typeset/pages.rs`, D-130).
 //!
 //! Geometry is in points, y upwards (pgf's canvas). The box is the picture's bounding
 //! box as pgf computes it: every path point and Bézier control point, half the line
@@ -420,12 +422,44 @@ fn arc_segs(c: Pt, rx: Pt, ry: Pt, a0: f64, a1: f64, out: &mut Vec<Seg>, first: 
 impl Engine<'_> {
     /// A TikZ picture (SPEC §5.11): an inline box.
     pub(crate) fn tikz_picture(&mut self, p: &Picture) {
-        let b = self.picture_box(p);
+        let b = self.picture_box(p, None);
         self.push_node(b.into_hlist());
         self.push_item(HItem::Sf(1000));
     }
 
-    fn picture_box(&mut self, p: &Picture) -> BoxNode {
+    /// Draws the `overlay` pictures of a composed page at their places (SPEC §5.11):
+    /// pgf's `remember picture, overlay` with the `current page` node, here the media
+    /// box in the picture's coordinates. Each picture waited as a
+    /// [`PageMarker::TikzOverlay`] marker in an empty box and is typeset now, in the
+    /// state it was read in.
+    pub(crate) fn place_tikz_overlays(&mut self, pb: &mut folio_layout::PageBox) {
+        if self.tikz_overlays.is_empty() {
+            return;
+        }
+        let mut at = Vec::new();
+        overlay_marks_v(&pb.content, i64::from(pb.x.0), i64::from(pb.y.0), &mut at);
+        let (pw, ph) = (pb.width.to_pt_f64(), pb.height.to_pt_f64());
+        let mut boxes = Vec::new();
+        for (id, h, v) in at {
+            let Some(&super::PageMarker::TikzOverlay(k)) = self.markers.get(id.0 as usize) else {
+                continue;
+            };
+            let Some((pic, st)) = self.tikz_overlays.get(k).cloned() else {
+                continue;
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let (x, y) = (h as f64 / 65536.0, ph - v as f64 / 65536.0);
+            let page = [(-x, -y), (pw - x, ph - y)];
+            let b = self.with_state(st, |e| e.picture_box(&pic, Some(page)));
+            boxes.push((id, b));
+        }
+        replace_marks(&mut pb.content.list, &mut boxes);
+    }
+
+    /// `page`: an `overlay` picture placed on its page, whose media box (`current
+    /// page`) is at these corners of the picture's coordinates; `None` with `overlay`
+    /// defers the picture to the composition of its page.
+    fn picture_box(&mut self, p: &Picture, page: Option<[Pt; 2]>) -> BoxNode {
         let mut pic = Pic {
             nodes: HashMap::new(),
             paints: Vec::new(),
@@ -442,16 +476,29 @@ impl Engine<'_> {
                 _ => {}
             }
         }
+        if overlay && page.is_none() {
+            // it takes no room; drawn when the page is composed
+            let k = self.tikz_overlays.len();
+            self.tikz_overlays.push((p.clone(), self.st().clone()));
+            let m = self.marker(super::PageMarker::TikzOverlay(k));
+            return BoxNode {
+                list: vec![m],
+                ..BoxNode::default()
+            };
+        }
         self.tikz_apply(&mut gs, &p.opts, false, &pic);
-        if overlay {
-            // drawn relative to the page in pgf (`remember picture`): not drawn
-            self.warn_once(
-                "tikz-overlay",
-                "TikZ `overlay` pictures are not drawn (SPEC §5.11)".into(),
-            );
-            return BoxNode::default();
+        if let Some([lo, hi]) = page {
+            pic.nodes.insert("current page".into(), bb_node(lo, hi));
         }
         self.tikz_stmts(&p.body, &gs, &mut pic);
+        if page.is_some() {
+            // the paints about the picture's origin, in a box of no size
+            let mut b = self.tikz_emit(pic.paints, (0.0, 0.0), (0.0, 0.0), 0.0);
+            b.width = Scaled::ZERO;
+            b.height = Scaled::ZERO;
+            b.depth = Scaled::ZERO;
+            return b;
+        }
         let [lo, hi] = pic.bb.unwrap_or([(0.0, 0.0), (0.0, 0.0)]);
         let base = match baseline {
             None => lo.1,
@@ -2304,6 +2351,122 @@ impl MathEnv for Env<'_, '_> {
 }
 
 /// Values for tests.
+/// The markers of a vbox at `(left, top)` (sp, from the page's top-left corner) with
+/// the point where each sits (`vlist_out`'s positions).
+fn overlay_marks_v(
+    b: &BoxNode,
+    left: i64,
+    top: i64,
+    out: &mut Vec<(folio_layout::MarkerId, i64, i64)>,
+) {
+    let mut v = top;
+    for n in &b.list {
+        match n {
+            LNode::HList(c) => {
+                v += i64::from(c.height.0);
+                overlay_marks_h(c, left + i64::from(c.shift.0), v, out);
+                v += i64::from(c.depth.0);
+            }
+            LNode::VList(c) => {
+                overlay_marks_v(c, left + i64::from(c.shift.0), v, out);
+                v += i64::from((c.height + c.depth).0);
+            }
+            LNode::Rule(r) => {
+                v += i64::from((r.height.unwrap_or_default() + r.depth.unwrap_or_default()).0);
+            }
+            LNode::Image(i) => v += i64::from((i.height + i.depth).0),
+            LNode::Glue(g) => v += i64::from(b.glue_set.set_width(&g.spec).0),
+            LNode::Kern(k) => v += i64::from(k.width.0),
+            LNode::Whatsit(w) => {
+                if let Whatsit::Marker(id) = &**w {
+                    out.push((*id, left, v));
+                }
+            }
+            LNode::Glyph(_)
+            | LNode::Ligature(_)
+            | LNode::Disc(_)
+            | LNode::Math(_)
+            | LNode::Penalty(_)
+            | LNode::Mark(_)
+            | LNode::Insert(_) => {}
+        }
+    }
+}
+
+/// [`overlay_marks_v`] for an hbox whose reference point is `(left, base)`.
+fn overlay_marks_h(
+    b: &BoxNode,
+    left: i64,
+    base: i64,
+    out: &mut Vec<(folio_layout::MarkerId, i64, i64)>,
+) {
+    let mut h = left;
+    for n in &b.list {
+        match n {
+            LNode::Glyph(g) => h += i64::from(g.width.0),
+            LNode::Ligature(l) => h += i64::from(l.glyph.width.0),
+            LNode::HList(c) => {
+                overlay_marks_h(c, h, base + i64::from(c.shift.0), out);
+                h += i64::from(c.width.0);
+            }
+            LNode::VList(c) => {
+                let top = base + i64::from(c.shift.0) - i64::from(c.height.0);
+                overlay_marks_v(c, h, top, out);
+                h += i64::from(c.width.0);
+            }
+            LNode::Rule(r) => h += i64::from(r.width.unwrap_or_default().0),
+            LNode::Image(i) => h += i64::from(i.width.0),
+            LNode::Glue(g) => h += i64::from(b.glue_set.set_width(&g.spec).0),
+            LNode::Kern(k) => h += i64::from(k.width.0),
+            LNode::Math(m) => h += i64::from(m.width.0),
+            LNode::Disc(d) => {
+                let tmp = BoxNode {
+                    list: d.replace.clone(),
+                    glue_set: b.glue_set,
+                    ..BoxNode::default()
+                };
+                overlay_marks_h(&tmp, h, base, out);
+            }
+            LNode::Whatsit(w) => {
+                if let Whatsit::Marker(id) = &**w {
+                    out.push((*id, h, base));
+                }
+            }
+            LNode::Penalty(_) | LNode::Mark(_) | LNode::Insert(_) => {}
+        }
+    }
+}
+
+/// Replaces each marker of `boxes` in `list` (recursively) by its picture box.
+fn replace_marks(list: &mut [LNode], boxes: &mut Vec<(folio_layout::MarkerId, BoxNode)>) {
+    if boxes.is_empty() {
+        return;
+    }
+    for n in list.iter_mut() {
+        match n {
+            LNode::HList(c) | LNode::VList(c) => replace_marks(&mut c.list, boxes),
+            LNode::Whatsit(w) => {
+                let Whatsit::Marker(id) = &**w else { continue };
+                if let Some(i) = boxes.iter().position(|(m, _)| m == id) {
+                    let (_, b) = boxes.swap_remove(i);
+                    *n = b.into_hlist();
+                }
+            }
+            LNode::Glyph(_)
+            | LNode::Ligature(_)
+            | LNode::Rule(_)
+            | LNode::Glue(_)
+            | LNode::Kern(_)
+            | LNode::Penalty(_)
+            | LNode::Disc(_)
+            | LNode::Math(_)
+            | LNode::Mark(_)
+            | LNode::Insert(_)
+            | LNode::Image(_) => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

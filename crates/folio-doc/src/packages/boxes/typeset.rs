@@ -330,8 +330,10 @@ impl Engine<'_> {
         v
     }
 
-    /// The caption options for a caption of `kind` (SPEC §5.8).
-    pub(crate) fn caption_opts(&mut self, kind: FloatKind) -> CaptionOpts {
+    /// The caption options for a caption of `kind` (SPEC §5.8); `sub`: a subcaption
+    /// (`\caption` in a `subfigure`), whose skip is subcaption's `skip=6pt` unless a
+    /// `\captionsetup[sub]` (or `[subfigure]`/`[subtable]`) sets it.
+    pub(crate) fn caption_opts(&mut self, kind: FloatKind, sub: bool) -> CaptionOpts {
         let mut o = CaptionOpts::default();
         let loaded = self.doc.settings.packages.contains_key("caption")
             || self.doc.settings.packages.contains_key("subcaption");
@@ -349,7 +351,18 @@ impl Engine<'_> {
         // `font=` replaces the earlier `font=` (`font+=` adds to it), `labelfont=` and
         // `textfont=` the earlier ones of their kind
         let mut main_font: Vec<FontDecl> = Vec::new();
+        let sub_kind = format!("sub{kname}");
+        let mut sub_skip = Some(Glue::fixed(Scaled::pt(6)));
         for (k, key, val) in &opts {
+            let for_sub = k == "sub" || *k == sub_kind;
+            if sub && for_sub && matches!(key.as_str(), "skip" | "aboveskip") {
+                sub_skip = Some(self.glue_of(val));
+                continue;
+            }
+            if sub && for_sub && key == "position" {
+                position = val.clone();
+                continue;
+            }
             if !(k.is_empty() || k == kname) {
                 continue;
             }
@@ -393,9 +406,15 @@ impl Engine<'_> {
             }
         }
         o.font.extend(main_font);
+        if sub {
+            o.skip = sub_skip;
+        }
         o.top = match position.as_str() {
             "top" | "above" | "t" => true,
             "bottom" | "below" | "b" => false,
+            // a subcaption first in its block still takes its skip above (pdflatex
+            // probe: `[t]` subfigure, caption first: height 0, skip, caption, body)
+            _ if sub => false,
             // position=auto: \prevdepth > -1pt means material precedes the caption
             _ => !self.has_material(),
         };

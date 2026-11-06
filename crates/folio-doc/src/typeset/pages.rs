@@ -1363,7 +1363,8 @@ fn compose(
                     PageMarker::NoTopFloats
                     | PageMarker::WrapFigure { .. }
                     | PageMarker::Leaders
-                    | PageMarker::Cover(_),
+                    | PageMarker::Cover(_)
+                    | PageMarker::TikzOverlay(_),
                 )
                 | None => {}
             }
@@ -1437,6 +1438,7 @@ fn compose(
             (head, foot)
         };
         let mut pb = compose_page(page, &layout, head, foot);
+        e.place_tikz_overlays(&mut pb);
         Engine::page_background(&mut pb, page_color);
         ruler_count = e.page_ruler(&mut pb, &layout, ruler_count);
         boxes.push(pb);

@@ -1,6 +1,8 @@
 //! Citations and the bibliography list (SPEC §7.1): LaTeX's `\cite` and
 //! `thebibliography`, and natbib's author–year and numerical citation commands with
-//! its package options and `\bibliographystyle` punctuation.
+//! its package options and `\bibliographystyle` punctuation; the size a style's own
+//! `\thebibliography` selects (`style_bib_font`) and its skips before the heading
+//! (`Engine::style_bib_preskip`).
 
 use super::{hbox_to, Engine};
 use crate::class;
@@ -204,7 +206,182 @@ pub(crate) fn natbib_config(
     c
 }
 
+/// The size a style's redefined `\thebibliography` selects (SPEC §7.1): the first size
+/// command of its begin code (`\ifx` operands skipped), a `\fontsize{a}{b}`, or a macro
+/// defined as LaTeX 2.09's `\@setsize\x{skip}\ypt\@ypt` (acl.sty's `\@normalsize`).
+fn style_bib_font(names: &std::collections::BTreeMap<String, String>) -> Option<FontDecl> {
+    let src = names.get("thebibliography")?;
+    let cmds = control_words(src);
+    let mut i = 0;
+    while i < cmds.len() {
+        let (name, rest) = &cmds[i];
+        if name == "ifx" {
+            i += 3;
+            continue;
+        }
+        if let Some(sz) = crate::tree::Size::from_command(name) {
+            return Some(FontDecl::Size(sz));
+        }
+        if name == "fontsize" || name == "@setsize" {
+            return setsize(name, rest);
+        }
+        if let Some(def) = names.get(name.as_str()) {
+            if let Some((n, r)) = control_words(def)
+                .into_iter()
+                .find(|(n, _)| n == "@setsize" || n == "fontsize")
+            {
+                return setsize(&n, &r);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The control words of `src`, each with the text after it.
+fn control_words(src: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = src;
+    while let Some(k) = rest.find('\\') {
+        let after = &rest[k + 1..];
+        let n = after
+            .find(|c: char| !(c.is_ascii_alphabetic() || c == '@'))
+            .unwrap_or(after.len());
+        if n > 0 {
+            out.push((after[..n].to_string(), after[n..].to_string()));
+        }
+        rest = &after[n.max(1).min(after.len())..];
+    }
+    out
+}
+
+/// `\fontsize{a}{b}` or `\@setsize\x{b}\apt\@apt` (`rest`: the text after the name;
+/// arguments braced or single control words, as printed).
+fn setsize(name: &str, rest: &str) -> Option<FontDecl> {
+    let mut args = Vec::new();
+    let mut r = rest;
+    while args.len() < 4 {
+        r = r.trim_start();
+        if let Some(inner) = r.strip_prefix('{') {
+            let e = inner.find('}')?;
+            args.push(inner[..e].trim().to_string());
+            r = &inner[e + 1..];
+        } else if let Some(after) = r.strip_prefix('\\') {
+            let n = after
+                .find(|c: char| !(c.is_ascii_alphabetic() || c == '@'))
+                .unwrap_or(after.len());
+            args.push(format!("\\{}", &after[..n]));
+            r = &after[n..];
+        } else {
+            break;
+        }
+    }
+    let pt = |v: &str| {
+        let v = crate::build::replace_constants(v);
+        let v = v.trim();
+        let v = if v.ends_with(|c: char| c.is_ascii_digit() || c == '.') {
+            format!("{v}pt")
+        } else {
+            v.to_string()
+        };
+        Scaled::parse(&v)
+    };
+    // \fontsize{size}{skip}; \@setsize\name{skip}\size\@size
+    let (a, b) = if name == "fontsize" {
+        (args.first()?, args.get(1)?)
+    } else {
+        (args.get(2)?, args.get(1)?)
+    };
+    Some(FontDecl::Exact {
+        size: pt(a)?.0,
+        skip: pt(b)?.0,
+    })
+}
+
 impl Engine<'_> {
+    /// The space a style's `\thebibliography` adds before its heading (SPEC §7.1): its
+    /// `\vskip`s of `\parskip`, `\baselineskip` (the body's before its size selection,
+    /// the new size's after) or a length, up to the `\section`; a negative last one is
+    /// taken back by the heading's `\addvspace` (`\@xaddvskip`). acl.sty:
+    /// `\vskip\parskip\vskip\baselineskip` (body) `..\vskip-\parskip\vskip-\baselineskip`
+    /// (new) leaves one body `\baselineskip` above `References`.
+    fn style_bib_preskip(&mut self) -> Option<Scaled> {
+        let names = &self.doc.settings.names;
+        let src = names.get("thebibliography")?;
+        let cmds = control_words(src);
+        let size = style_bib_font(names);
+        let body_bs = self.baselineskip().width;
+        let parskip = self.register("parskip").map_or(Scaled::ZERO, |g| g.width);
+        let new_bs = match size {
+            Some(d) => {
+                self.push_state();
+                self.font_decl(d);
+                let b = self.baselineskip().width;
+                self.pop_state();
+                b
+            }
+            None => body_bs,
+        };
+        let names = &self.doc.settings.names;
+        let mut skips: Vec<Scaled> = Vec::new();
+        let mut after_size = false;
+        let mut i = 0;
+        while i < cmds.len() {
+            let (name, rest) = &cmds[i];
+            match name.as_str() {
+                "section" | "chapter" | "list" => break,
+                "ifx" => {
+                    i += 3;
+                    continue;
+                }
+                "vskip" => {
+                    let r = rest.trim_start();
+                    let (neg, r) = match r.strip_prefix('-') {
+                        Some(r) => (true, r.trim_start()),
+                        None => (false, r),
+                    };
+                    let v = if let Some((n, _)) = r
+                        .strip_prefix('\\')
+                        .and_then(|_| control_words(r).into_iter().next())
+                    {
+                        match n.as_str() {
+                            "parskip" => Some(parskip),
+                            "baselineskip" => Some(if after_size { new_bs } else { body_bs }),
+                            _ => None,
+                        }
+                    } else {
+                        let d: String = r
+                            .chars()
+                            .take_while(|c| c.is_ascii_digit() || *c == '.')
+                            .collect();
+                        Scaled::parse(&format!("{d}pt"))
+                    };
+                    if let Some(v) = v {
+                        skips.push(if neg { -v } else { v });
+                    }
+                    if r.starts_with('\\') {
+                        i += 1; // the register's own control word
+                    }
+                }
+                n if crate::tree::Size::from_command(n).is_some()
+                    || n == "fontsize"
+                    || n == "@setsize"
+                    || names
+                        .get(n)
+                        .is_some_and(|d| d.contains("@setsize") || d.contains("fontsize")) =>
+                {
+                    after_size = true;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        let last = *skips.last()?;
+        let sum = skips.iter().fold(Scaled::ZERO, |a, b| a + *b);
+        let extra = if last < Scaled::ZERO { sum - last } else { sum };
+        (extra > Scaled::ZERO).then_some(extra)
+    }
+
     fn nat_cfg(&self) -> NatCfg {
         let s = &self.doc.settings;
         let mut c = natbib_config(
@@ -590,6 +767,11 @@ impl Engine<'_> {
             .get(name_key)
             .cloned()
             .unwrap_or_else(|| crate::build::default_name(name_key, "").to_string());
+        if let Some(k) = self.style_bib_preskip() {
+            // a kern: the heading's \addvspace adds its whole skip after it
+            self.par_end();
+            self.vpush(LNode::kern(k));
+        }
         self.node(&Node::Heading(Box::new(crate::tree::Heading {
             level: if book { 0 } else { 1 },
             number: None,
@@ -639,6 +821,11 @@ impl Engine<'_> {
         if let Some(sz) = self.doc.settings.class_style.bib_size {
             // the class's bibliography size (IEEEtran \footnotesize, llncs \small)
             self.font_decl(FontDecl::Size(sz));
+        }
+        if let Some(d) = style_bib_font(&self.doc.settings.names) {
+            // a style's own `\def\thebibliography` that selects a size (acl.sty:
+            // `\def\baselinestretch{1}` and its 2.09 `\@normalsize`, 10pt on 11pt)
+            self.font_decl(d);
         }
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);

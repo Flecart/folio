@@ -262,6 +262,8 @@ pub struct SlideGeom {
 pub struct NavSection {
     /// The short title.
     pub title: Vec<Node>,
+    /// The short title with its line breaks (`\\`), as the sidebar sets it.
+    pub head: Vec<Node>,
     /// The section number (starred sections share the previous number).
     pub number: u32,
     /// Shown in `\tableofcontents` (not starred).
@@ -279,6 +281,8 @@ pub struct NavSection {
 pub struct NavSub {
     /// The short title.
     pub title: Vec<Node>,
+    /// The short title with its line breaks (`\\`), as the sidebar sets it.
+    pub head: Vec<Node>,
     /// The subsection number.
     pub number: u32,
     /// Shown in `\tableofcontents`.

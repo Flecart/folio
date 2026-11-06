@@ -136,6 +136,9 @@ pub enum PageMarker {
     /// beamer covered material starts (`Some`) or ends (SPEC §5.10.2); the slide's own
     /// pass reads it.
     Cover(Option<crate::packages::beamer::Cover>),
+    /// An `overlay` TikZ picture (index into `Engine::tikz_overlays`): drawn when its
+    /// page is composed, relative to its place there (SPEC §5.11).
+    TikzOverlay(usize),
 }
 
 /// An item of a vertical list: a layout node, or (main list only) a float or a page
@@ -321,6 +324,9 @@ pub struct Engine<'a> {
     pub(crate) leader_box: Option<(FontId, Scaled, Scaled, folio_layout::MarkerId)>,
     /// The table behind every `Whatsit::Marker` this engine made (ADR-0006).
     pub(crate) markers: Vec<PageMarker>,
+    /// `overlay` TikZ pictures waiting for their page position (SPEC §5.11): the picture
+    /// and the state it was read in; a [`PageMarker::TikzOverlay`] marks the place.
+    pub(crate) tikz_overlays: Vec<(crate::packages::tikz::Picture, State)>,
     pub(crate) pending_parfill: Option<Glue>,
     pub(crate) pending_floats: Vec<usize>,
     /// An active `wrapfigure` (SPEC §5.8).
@@ -476,6 +482,7 @@ impl<'a> Engine<'a> {
             pending_vspace: Vec::new(),
             leader_box: None,
             markers: Vec::new(),
+            tikz_overlays: Vec::new(),
             pending_parfill: None,
             pending_floats: Vec::new(),
             wrap: None,
@@ -668,6 +675,15 @@ impl<'a> Engine<'a> {
     pub(crate) fn st_mut(&mut self) -> &mut State {
         let n = self.stack.len() - 1;
         &mut self.stack[n]
+    }
+
+    /// Runs `f` in a saved state `st` (an `overlay` picture drawn at page composition).
+    pub(crate) fn with_state<T>(&mut self, st: State, f: impl FnOnce(&mut Self) -> T) -> T {
+        let n = self.stack.len();
+        self.stack.push(st);
+        let r = f(self);
+        self.stack.truncate(n);
+        r
     }
 
     pub(crate) fn push_state(&mut self) {

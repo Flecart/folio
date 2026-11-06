@@ -164,6 +164,9 @@ pub(crate) struct Builder<'a> {
     pub(crate) appendix: bool,
     pub(crate) mainmatter: bool,
     pub(crate) language: String,
+    /// Sectioning commands redefined through `\@startsection` at another level
+    /// (`\renewcommand\paragraph{\@startsection{paragraph}{5}..}`, SPEC §5.8).
+    pub(crate) heading_levels: BTreeMap<String, i32>,
     pub(crate) subequation: Option<(String, u32)>,
     pub(crate) warned: std::collections::BTreeSet<String>,
     pub(crate) index: Vec<crate::tree::IndexEntry>,
@@ -217,6 +220,7 @@ impl<'a> Builder<'a> {
             appendix: false,
             mainmatter: true,
             language: "english".into(),
+            heading_levels: BTreeMap::new(),
             subequation: None,
             warned: std::collections::BTreeSet::new(),
             index: Vec::new(),
@@ -2543,15 +2547,19 @@ impl Builder<'_> {
         title: Vec<Node>,
         out: &mut Vec<Node>,
     ) {
-        let level = match name {
-            "part" => -1,
-            "chapter" => 0,
-            "section" => 1,
-            "subsection" => 2,
-            "subsubsection" => 3,
-            "paragraph" => 4,
-            _ => 5,
-        };
+        let level = self
+            .heading_levels
+            .get(name)
+            .copied()
+            .unwrap_or(match name {
+                "part" => -1,
+                "chapter" => 0,
+                "section" => 1,
+                "subsection" => 2,
+                "subsubsection" => 3,
+                "paragraph" => 4,
+                _ => 5,
+            });
         let plain = crate::tree::plain_text(&title);
         let numbered = !star
             && i64::from(level) <= self.counters.get("secnumdepth")
@@ -2686,6 +2694,17 @@ impl Builder<'_> {
         }));
         self.float_has_caption = true;
         self.flush_pending_labels();
+    }
+
+    /// subcaption's `\caption@ifcaption`: the subcaptions are set above their body
+    /// (`\captionsetup[sub]{position=top}`, or a global `position=top`).
+    fn sub_caption_top(&self) -> bool {
+        self.settings
+            .caption
+            .iter()
+            .rev()
+            .find(|(k, key, _)| key == "position" && (k.is_empty() || k == "sub"))
+            .is_some_and(|(_, _, v)| matches!(v.trim(), "top" | "above" | "t"))
     }
 
     pub(crate) fn parent_float_counter(&self, k: FloatKind) -> &'static str {
@@ -2871,10 +2890,16 @@ impl Builder<'_> {
                 });
             }
             "subfigure" | "subtable" => {
+                // subcaption's \subcaption@minipage: without a position the block is
+                // bottom-aligned (`[t]` only for `position=top` captions); `B`/`T` are
+                // read as `b`/`t` (SPEC §5.8)
                 let pos = self
                     .arg_text(e.args.first())
                     .and_then(|s| s.chars().next())
-                    .unwrap_or('c');
+                    .map_or_else(
+                        || if self.sub_caption_top() { 't' } else { 'b' },
+                        |c| c.to_ascii_lowercase(),
+                    );
                 let w = self
                     .arg_src(e.args.get(3).or(e.args.last()))
                     .unwrap_or_default();
@@ -4470,7 +4495,7 @@ impl BuilderAccess for Builder<'_> {
 // ------------------------------------------------- class-author subset (SPEC §5.8)
 
 /// The text of the kernel's size macros and registers (`\@xpt` → `10`, `\p@` → `pt`).
-fn kernel_constant(name: &str) -> Option<&'static str> {
+pub(crate) fn kernel_constant(name: &str) -> Option<&'static str> {
     Some(match name {
         "@vpt" | "vpt" => "5",
         "@vipt" | "vipt" => "6",
@@ -4493,7 +4518,7 @@ fn kernel_constant(name: &str) -> Option<&'static str> {
 }
 
 /// Replaces the kernel constants in printed source.
-fn replace_constants(src: &str) -> String {
+pub(crate) fn replace_constants(src: &str) -> String {
     let mut out = String::new();
     let mut rest = src;
     while let Some(i) = rest.find('\\') {
@@ -4609,6 +4634,20 @@ impl Builder<'_> {
             ..crate::class::SectionStyle::default()
         };
         self.settings.section_styles.insert(level, st);
+        // the level decides the numbering (`secnumdepth`) and the style used
+        let usual = match name {
+            "part" => -1,
+            "chapter" => 0,
+            "section" => 1,
+            "subsection" => 2,
+            "subsubsection" => 3,
+            "paragraph" => 4,
+            "subparagraph" => 5,
+            _ => level,
+        };
+        if level != usual {
+            self.heading_levels.insert(name.to_string(), level);
+        }
     }
 
     /// `\abovedisplayskip 7\p@ ...` in a `\normalsize` definition: preamble lengths.

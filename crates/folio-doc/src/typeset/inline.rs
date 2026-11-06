@@ -25,6 +25,8 @@ pub enum HItem {
     Tie(FontId),
     /// Set the space factor.
     Sf(i32),
+    /// `\spaceskip` and `\xspaceskip` (when set) for the next `Space` only.
+    Skips(Option<Glue>, Option<Glue>),
     /// A finished node.
     Node(LNode),
 }
@@ -86,6 +88,7 @@ pub fn build_hlist(fonts: &FontStore, items: Vec<HItem>, in_par: bool, french: b
         ..TextParams::default()
     };
     let mut b = HListBuilder::new(fonts, first, params);
+    let mut skips = false;
     for it in items {
         match it {
             HItem::Char(f, c) => {
@@ -95,6 +98,14 @@ pub fn build_hlist(fonts: &FontStore, items: Vec<HItem>, in_par: bool, french: b
             HItem::Space(f) => {
                 b.set_font(f);
                 b.space();
+                if skips {
+                    b.set_space_skips(None, None);
+                    skips = false;
+                }
+            }
+            HItem::Skips(a, x) => {
+                b.set_space_skips(a, x);
+                skips = true;
             }
             HItem::CtrlSpace(f) => {
                 b.set_font(f);
@@ -587,6 +598,16 @@ impl Engine<'_> {
             return;
         }
         let f = self.font();
+        // TeX §1041: a nonzero `\spaceskip` replaces the font's interword glue
+        // (`\xspaceskip` after a sentence); TikZ's `align` sets them in node text
+        let set = |g: Option<Glue>| g.filter(|g| *g != Glue::ZERO);
+        let (ss, xs) = (
+            set(self.register("spaceskip")),
+            set(self.register("xspaceskip")),
+        );
+        if ss.is_some() || xs.is_some() {
+            self.push_item(HItem::Skips(ss, xs));
+        }
         self.push_item(HItem::Space(f));
     }
 
@@ -1542,12 +1563,16 @@ pub fn align_vbox(mut b: BoxNode, pos: char) -> LNode {
     let total = b.height + b.depth;
     match pos {
         't' => {
-            // baseline of the first line: height of the first box
+            // \vtop: the height of the first item if it is a box or rule, else 0 (TeX
+            // §1087: glue first, as above a subcaption set first, puts the reference
+            // point at the top); anchors and marks are not items there
             let first = b
                 .list
                 .iter()
                 .find_map(|n| match n {
                     LNode::HList(x) | LNode::VList(x) => Some(x.height),
+                    LNode::Rule(r) => Some(r.height.unwrap_or(Scaled::ZERO)),
+                    LNode::Glue(_) | LNode::Kern(_) | LNode::Penalty(_) => Some(Scaled::ZERO),
                     _ => None,
                 })
                 .unwrap_or(Scaled::ZERO);

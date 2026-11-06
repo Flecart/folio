@@ -252,6 +252,12 @@ fn convert(c: Color, like: Color) -> Color {
 
 /// `p%` of `a` and `100-p%` of `b` (`b` converted to `a`'s model), as `\XC@mix`.
 fn mix(a: Color, b: Color, pct: i64) -> Color {
+    // xcolor mixes in the first colour's model, but a gray first colour takes the
+    // second's (`white!70!blue` is rgb 0.7,0.7,1; `black!15` stays gray)
+    let a = match (a, b) {
+        (Color::Gray(_), Color::Rgb(..) | Color::Cmyk(..)) => convert(a, b),
+        _ => a,
+    };
     let b = convert(b, a);
     let (x, y) = (comps(a), comps(b));
     let pa = pct.clamp(0, 100 * UNITY);
@@ -516,6 +522,10 @@ mod tests {
         assert_eq!(show(t.eval("-red").unwrap()), "0 1 1");
         assert_eq!(show(t.eval("ForestGreen").unwrap()), "0.91 0 0.88 0.12");
         assert_eq!(t.eval("red!50!black").unwrap(), rgb("0.5", "0", "0"));
+        // a gray colour so far takes the other colour's model (pdflatex probe)
+        assert_eq!(show(t.eval("white!70!blue").unwrap()), "0.7 0.7 1");
+        assert_eq!(show(t.eval("black!15!blue").unwrap()), "0 0 0.85");
+        assert_eq!(show(t.eval("black!15").unwrap()), "0.85");
     }
 
     #[test]
@@ -571,19 +581,25 @@ mod tests {
                 }
             }
 
-            // SPEC §5.9: `c!p!d` stays between `c` and `d` componentwise (same model),
-            // `c!100` is `c`, and `c!0!d` is `d` converted to c's model.
+            // SPEC §5.9: `c!p!d` stays between `c` and `d` componentwise (same model: c's,
+            // or d's when c is gray and d is not), `c!100` is `c`, and `c!0!d` is `d` in
+            // that model.
             #[test]
             fn s5_9_mix_is_between(a in name(), b in name(), p in 0u32..=100) {
                 let mut t = ColorTable::new();
                 t.load_options(&["dvipsnames".to_string()]);
-                let ca = t.eval(a).unwrap();
-                let cb = convert(t.eval(b).unwrap(), ca);
+                let a0 = t.eval(a).unwrap();
+                let b0 = t.eval(b).unwrap();
+                let ca = match (a0, b0) {
+                    (Color::Gray(_), Color::Rgb(..) | Color::Cmyk(..)) => convert(a0, b0),
+                    _ => a0,
+                };
+                let cb = convert(b0, ca);
                 let m = t.eval(&format!("{a}!{p}!{b}")).unwrap();
                 for ((x, y), z) in comps(ca).into_iter().zip(comps(cb)).zip(comps(m)) {
                     prop_assert!(z >= x.min(y) - 1 && z <= x.max(y) + 1, "{x} {y} {z}");
                 }
-                prop_assert_eq!(t.eval(&format!("{a}!100")).unwrap(), ca);
+                prop_assert_eq!(t.eval(&format!("{a}!100")).unwrap(), a0);
                 prop_assert_eq!(t.eval(&format!("{a}!0!{b}")).unwrap(), cb);
             }
 

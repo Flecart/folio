@@ -1353,7 +1353,17 @@ Details (P3):
     (`W0312`) is dropped with the caption package (its recovery gobbles the arguments),
     set as plain text without it (the kernel's).
   - *subcaption*: sub-captions only inside `subfigure`/`subtable`; letters restart in
-    every float.
+    every float. A sub-caption is the caption package's: `\small`, label `(a)` and a
+    space, `skip=6pt` (or `\captionsetup[sub]{skip=..}`) above it, strut-high first and
+    strut-deep last line, no `\belowcaptionskip` glue after a bottom sub-caption (so a
+    `[b]` block keeps the strut's depth); a sub-caption first in its block still takes its
+    skip above (`position=auto` is not applied to sub-captions; `[sub]{position=top}`
+    swaps). `subfigure` without a position is bottom-aligned (subcaption's
+    `\caption@ifcaption{[t]}{[b]}`; `[t]` with `position=top`), `B`/`T` are read as `b`/`t`.
+    A `[t]` block whose first item is glue (a caption first) has height 0 (TeX's `\vtop`).
+  - *Sectioning levels*: a sectioning command redefined through `\@startsection` takes
+    the level given there (`\renewcommand\paragraph{\@startsection{paragraph}{5}..}`):
+    the level decides `secnumdepth` numbering and which style is used.
   - *url*: `\url` may break after url.sty's `\UrlBreaks` (`.@\/!_|;>])?,&'+=#`, penalty
     700, `\binoppenalty`) and `\UrlBigBreaks` (`:`, and `-` with the `hyphens` option,
     penalty 500), never after the last character. `\urldef{\cmd}\url{text}` makes `\cmd`
@@ -1541,7 +1551,8 @@ the end of the build is kept in the settings for colour keys read at layout (tco
   (divided by 255 or 15 with xcolor's `\rdivide`: five decimals, plus 1sp when the sixth is
   ≥ 5), and `hsb`; `model1/model2` lists use the first. `\providecolor`, `\colorlet`.
 - Expressions: `[-]name[!p[!name]]…`. Each `!p!c` mixes p% of the colour so far with (100−p)%
-  of `c` converted to its model (a missing last name is `white`), with xcolor's arithmetic
+  of `c` converted to its model (a gray colour so far first takes `c`'s model:
+  `white!70!blue` is rgb 0.7,0.7,1, as xcolor computes it) (a missing last name is `white`), with xcolor's arithmetic
   (`⟨decimal⟩⟨dimen⟩` products, `\rrshift` re-reading the printed value); `-` takes the
   complement. Conversions use `\adjustUCRBG` = 1,1,1,1 and the NTSC gray weights. Postfix
   `!!` operators and `rgb:..` extended expressions are not supported (warning). `.` is black.
@@ -1644,8 +1655,11 @@ files are never executed.
   `x.fg`/`x.bg` available to the xcolor expressions, which also see `fg`/`bg` (the colour
   inherited so far, else `normal text`'s), and an empty value means no colour; `*`
   clears the entry first. `\setbeamerfont[*]{name}{size=,size*=,series=,shape=,family=,
-  parent=}` is the same model for fonts (parents first; `size*={a}{b}` takes the class
-  size nearest to a pt). `\usebeamercolor[fg|bg]{x}` sets the colour (and defines `fg`,
+  parent=}` is the same model for fonts (parents first; `size*={a}{b}` is
+  `\fontsize{a}{b}\selectfont`, `size=\Tiny` 4pt on 5pt and `\TINY` 3pt on 4pt as
+  beamerbasefont.sty defines them). A colour named in `use=` without a foreground or
+  background lends the current one (`normal text`'s) to `x.fg`/`x.bg` (sidebartab's
+  `sidebar.bg!70!..` mixes with white; D-131). `\usebeamercolor[fg|bg]{x}` sets the colour (and defines `fg`,
   `bg`), `\usebeamerfont{x}` the font. `\setbeamertemplate{x}{code}`,
   `\defbeamertemplate[*]{x}{name}{code}`, `\setbeamertemplate{x}[name]` and
   `\addtobeamertemplate{x}{pre}{post}` define templates; `headline`, `footline`,
@@ -1669,8 +1683,23 @@ files are never executed.
   left-aligned, in a box of 2.4375ex per entry of the longest list plus 1.825ex),
   `\insertsection/subsectionnavigationhorizontal{w}{l}{r}` (in a row, a fill in `l` or
   `r` aligns), `\insertnavigation{w}` (each section over one dot per frame) and
-  `\insertverticalnavigation{w}` (the sidebar's sections with the current one's
-  subsections); entries other than the current one are drawn at 50% of their colour.
+  `\insertverticalnavigation{w}` (beamer's sidebar entries: every section and
+  subsection, each a `beamercolorbox[wd=w,leftskip=3pt|5pt,rightskip=1ex plus1fil]`
+  holding `\vbox{}` the short title with its `\\` line breaks `\vbox{}\vskip-1.5ex`, in
+  the `section/subsection in sidebar` font and colour, the current one's background as a
+  tab, the others `.. shaded`; a section entry is preceded by `\vskip1ex`; consecutive
+  entries get the interline glue of the sidebar's font, `\lineskip` when they overlap);
+  entries other than the current one are drawn at 50% of their colour when no `shaded`
+  colour is set. The sidebar templates are set in the `sidebar left/right` font, in a
+  `\vbox to\paperheight{template\vfil}`; the head and foot lines with `\textwidth` =
+  `\hsize` = the paper width. A `beamercolorbox` wider than `\textwidth` reaches into the
+  margins (`\hbox to\textwidth{\hskip0pt minus\beamer@leftmargin box \hskip0pt
+  minus\beamer@rightmargin}`, centred when rounded), and the frame title is set at
+  `\textwidth` after the left margin, like the body. `\section<mode>[short]{title}` (and
+  `\subsection`, `\subsubsection`) take a mode specification; for another mode the
+  command is left out. `\ExampleInline{text}` (`\BeispielInline`) is beamer's
+  compatibility command: `Example:` in the document's language and the text, in the
+  `example text` colour.
   These are computed at layout from the whole document.
 - *§5.10.5 Themes.* `\usetheme`, `\usecolortheme`, `\usefonttheme` and `\useoutertheme`
   are replaced, before parsing and like local packages (§5.8), by a local
@@ -1770,7 +1799,9 @@ box, placed like `\includegraphics`.
   tips (classic tips do not count); `\useasboundingbox` fixes it. Its left edge is the
   box's left; the baseline is the box's bottom, or the `baseline` value (`(c)` evaluated
   after the picture, so `current bounding box` is known). `overlay` pictures take no
-  room and are not drawn (W0301).
+  room and are drawn when their page is composed: the place of the picture's origin on
+  the page is found then, the `current page` node is the media box in the picture's
+  coordinates, and the picture is typeset in the state it was read in (D-130).
 - *beamer.* `\only`, `\uncover`, `\visible`, `\invisible`, `\onslide` (with and without
   braces), `\alt`, `\temporal` and `\pause` around statements, `\draw<2->`/`\node<2>`
   (`\only`), and the keys `onslide=<s>{keys}` (any style used with a `<..>` value),
@@ -2135,7 +2166,13 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   its error), while natbib's punctuation comes from the *last* (every `\bibstyle` of the
   `.aux` runs `\bibstyle@<s>`); a style package that calls `\bibliographystyle` in
   the preamble (`acl.sty`) therefore fixes the `.bst` for a document that names another
-  one later. `\bibliography{a,b}` names the
+  one later. A style that redefines `\thebibliography` with a size selection (the first
+  size command of its begin code, `\ifx` operands skipped; `\fontsize{a}{b}`; or a macro
+  defined as LaTeX 2.09's `\@setsize\x{skip}\ypt\@ypt`, acl.sty's `\@normalsize`: 10pt
+  on 11pt) sets the bibliography in that size, and its `\vskip`s before the heading
+  (`\parskip`, `\baselineskip` — the body's before the size selection, the new size's
+  after — or a length) count, a negative last one taken back by the heading's
+  `\addvspace` (acl.sty leaves one body `\baselineskip` above `References`). `\bibliography{a,b}` names the
   databases (`a.bib`, `b.bib`, `BIBINPUTS`, current directory first) in order and marks
   where `thebibliography` is typeset. Without `\bibliographystyle` there is no generated
   bibliography (error); a missing style or database file is an error and that file is

@@ -142,6 +142,10 @@ const OVERLAY_WRAPPED: &[&str] = &[
     "hyperlink",
     "label",
     "footnote",
+    // `\section<article>{..}`: a mode specification (beamerbasesection.sty)
+    "section",
+    "subsection",
+    "subsubsection",
 ];
 
 fn ov_spec(a: Option<&Arg>) -> bool {
@@ -348,7 +352,8 @@ impl Builder<'_> {
                 self.command(id, &c2, out);
             } else {
                 match name {
-                    "includegraphics" | "color" | "label" | "footnote" => {}
+                    "includegraphics" | "color" | "label" | "footnote" | "section"
+                    | "subsection" | "subsubsection" => {}
                     "textcolor" => out.extend(self.conv_arg(c2.args.get(2))),
                     "hyperlink" => out.extend(self.conv_arg(c2.args.get(1))),
                     _ => out.extend(self.conv_arg(c2.args.first())),
@@ -862,6 +867,29 @@ impl Builder<'_> {
                 });
             }
             "translate" => out.extend(self.conv_arg(a(1))),
+            // beamerbasecompatibility.sty: `{\usebeamercolor[fg]{example text}Example: #1}`
+            // (`\translate{Example}`: the document's language)
+            "ExampleInline" | "BeispielInline" => {
+                let word = if name == "BeispielInline" {
+                    "Beispiel"
+                } else {
+                    match crate::language::Language::from_babel(&self.language) {
+                        crate::language::Language::German => "Beispiel",
+                        crate::language::Language::French => "Exemple",
+                        crate::language::Language::Italian => "Esempio",
+                        crate::language::Language::Spanish => "Ejemplo",
+                        _ => "Example",
+                    }
+                };
+                let mut g = Vec::new();
+                if let (Some(f), _) = self.bcolor("example text") {
+                    g.push(Node::Color(ColorDecl::Text(f)));
+                }
+                g.push(Node::Text(format!("{word}:")));
+                g.push(Node::Space);
+                g.extend(self.conv_arg(a(0)));
+                out.push(Node::Group(g));
+            }
             "lecture" => {
                 // \lecture[short]{title}{label}: \insertlecture
                 let t = self.conv_arg(a(1));
@@ -2796,6 +2824,7 @@ impl Builder<'_> {
                 }
                 st.subsection_no = 0;
                 st.sections.push(NavSection {
+                    head: short.clone(),
                     title: strip_breaks(short),
                     number: st.section_no,
                     in_toc: !star,
@@ -2816,6 +2845,7 @@ impl Builder<'_> {
                 }
                 if let Some(sec) = st.cur.0.and_then(|i| st.sections.get_mut(i)) {
                     sec.subsections.push(NavSub {
+                        head: short.clone(),
                         title: strip_breaks(short),
                         number: n,
                         in_toc: !star,
@@ -2902,8 +2932,12 @@ impl Builder<'_> {
         for &id in self.ast.root_children() {
             self.ast.walk(id, |x| {
                 if let folio_syntax::NodeKind::Command(c) = self.ast.kind(x) {
-                    let star =
-                        matches!(c.args.first().map(|a| &a.value), Some(ArgValue::Bool(true)));
+                    // `\section<mode>*`: the star follows the overlay specification
+                    let star = c
+                        .args
+                        .iter()
+                        .take(2)
+                        .any(|a| matches!(a.value, ArgValue::Bool(true)));
                     if self.ast.str(c.name) == "section" && !star {
                         n += 1;
                     }

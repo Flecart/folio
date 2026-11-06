@@ -585,3 +585,177 @@ fn s6_3_floats_here_test_counts_footnotes() {
     assert!(first.contains("Alpha"), "{first}");
     assert_eq!(p.len(), 2);
 }
+
+/// The boxes of `width` anywhere in a list.
+fn boxes_of_width(list: &[L], width: Scaled, out: &mut Vec<(Scaled, Scaled)>) {
+    for n in list {
+        if let L::HList(b) | L::VList(b) = n {
+            if (b.width.0 - width.0).abs() < 2 && matches!(n, L::VList(_)) {
+                out.push((b.height, b.depth));
+            }
+            boxes_of_width(&b.list, width, out);
+        }
+    }
+}
+
+/// SPEC §5.8: a subcaption is caption.sty's: `skip=6pt` above it and a strut-high,
+/// strut-deep box, no glue after a bottom caption; a `subfigure` without a position is
+/// bottom-aligned, and a `[t]` one whose caption comes first has height 0 (`\vtop`
+/// with glue first). Heights and depths of the blocks from a pdflatex probe
+/// (`\setbox0\hbox{\begin{subfigure}..}\typeout{\the\ht0/\the\dp0}` in a figure).
+#[test]
+fn s5_8_subcaption_skip_struts_and_block_alignment() {
+    let blk = |pos: &str, body: &str| {
+        format!("\\begin{{subfigure}}{pos}{{3cm}}\\centering {body}\\end{{subfigure}}\n\n")
+    };
+    let cap_below = "\\rule{1cm}{1cm}\\caption{x}";
+    let cap_above = "\\caption{x}\\rule{1cm}{1cm}";
+    let src = format!(
+        "\\documentclass{{article}}\\usepackage{{subcaption}}\\begin{{document}}\
+         \\begin{{figure}}[h]{}{}{}{}\\end{{figure}}\\end{{document}}",
+        blk("[b]", cap_below),
+        blk("", cap_below),
+        blk("[t]", cap_below),
+        blk("[t]", cap_above),
+    );
+    let Some(p) = pages(&src) else {
+        return;
+    };
+    let mut found = Vec::new();
+    boxes_of_width(
+        &p[0].content.list,
+        Scaled::parse("3cm").unwrap(),
+        &mut found,
+    );
+    let pt = |v: Scaled| f64::from(v.0) / 65536.0;
+    let got: Vec<(f64, f64)> = found.iter().map(|&(h, d)| (pt(h), pt(d))).collect();
+    let want = [
+        (42.15271, 3.30003),
+        (42.15271, 3.30003),
+        (28.45274, 17.0),
+        (0.0, 46.45274),
+    ];
+    assert_eq!(got.len(), 4, "{got:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!(
+            (g.0 - w.0).abs() < 0.02 && (g.1 - w.1).abs() < 0.02,
+            "{got:?}"
+        );
+    }
+}
+
+/// The widths of the glue items in a list, recursively.
+fn glues(list: &[L], out: &mut Vec<Scaled>) {
+    for n in list {
+        match n {
+            L::Glue(g) => out.push(g.spec.width),
+            L::HList(b) | L::VList(b) => glues(&b.list, out),
+            _ => {}
+        }
+    }
+}
+
+/// SPEC §6.1 (interword glue, TeX §1041): a nonzero `\spaceskip` replaces the font's
+/// interword glue (TikZ's `align` sets `.3333em` in node text).
+#[test]
+fn s6_1_spaceskip_replaces_the_font_glue() {
+    let Some(p) = pages(
+        "\\documentclass{article}\\begin{document}\\setlength{\\spaceskip}{10pt}aa bb cc\
+         \\end{document}",
+    ) else {
+        return;
+    };
+    let mut g = Vec::new();
+    glues(&text_block(&p[0]).list, &mut g);
+    assert_eq!(g.iter().filter(|w| near(**w, 10.0)).count(), 2, "{g:?}");
+}
+
+/// SPEC §5.8 (sectioning levels): `\paragraph` redefined at `\@startsection` level 5 is
+/// not numbered with `secnumdepth` 4.
+#[test]
+fn s5_8_startsection_level_decides_numbering() {
+    let (doc, _, _) = build(
+        "\\documentclass{article}\\makeatletter\\renewcommand\\paragraph{\\@startsection\
+         {paragraph}{5}{0pt}{0pt}{-0.5em}{\\normalfont\\bfseries}}\\makeatother\
+         \\setcounter{secnumdepth}{4}\\begin{document}\\section{S}\\paragraph{P}x\\end{document}",
+    );
+    let hs: Vec<_> = doc
+        .body
+        .iter()
+        .filter_map(|n| match n {
+            Node::Heading(h) => Some((h.level, h.number.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hs.len(), 2, "{hs:?}");
+    assert_eq!(hs[1], (5, None), "{hs:?}");
+}
+
+/// SPEC §7.1: a style's `\thebibliography` that selects a size sets the bibliography in
+/// it: acl.sty's 2.09 `\@normalsize` (10pt on 11pt in an 11pt document, whose body is
+/// 10.95pt on 13.6pt), a plain `\small`.
+#[test]
+fn s7_1_style_thebibliography_size() {
+    let item = "\\bibitem{a} Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda \
+                mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma.";
+    let pitch = |def: &str, opt: &str| {
+        let src = format!(
+            "\\documentclass[{opt}]{{article}}\\makeatletter{def}\\makeatother\
+             \\begin{{document}}\\begin{{thebibliography}}{{9}}{item}\\end{{thebibliography}}\
+             \\end{{document}}"
+        );
+        let p = pages(&src)?;
+        let ys = baselines(text_block(&p[0]));
+        let n = ys.len();
+        Some(ys[n - 1] - ys[n - 2])
+    };
+    let acl = "\\def\\@normalsize{\\@setsize\\normalsize{11pt}\\xpt\\@xpt}\
+               \\def\\thebibliography#1{\\def\\baselinestretch{1}%\n\
+               \\ifx\\@currsize\\normalsize\\@normalsize\\else\\@currsize\\fi\
+               \\section*{References}\\list{}{}}\\let\\endthebibliography=\\endlist";
+    let Some(a) = pitch(acl, "11pt") else {
+        return;
+    };
+    assert!(near(a, 11.0), "{a:?}");
+    let small = "\\def\\thebibliography#1{\\small\\section*{References}\\list{}{}}\
+                 \\let\\endthebibliography=\\endlist";
+    let b = pitch(small, "10pt").unwrap();
+    assert!(near(b, 11.0), "{b:?}");
+    let c = pitch("", "11pt").unwrap();
+    assert!(near(c, 13.6), "{c:?}");
+}
+
+/// SPEC §7.1: the `\vskip`s a style's `\thebibliography` puts before its heading count,
+/// a negative last one taken back by the heading's `\addvspace`: acl.sty's
+/// `\vskip\parskip\vskip\baselineskip` (body) .. `\vskip-\parskip\vskip-\baselineskip`
+/// (new size) leaves one body `\baselineskip` (13.6pt at 11pt) above `References`.
+#[test]
+fn s7_1_style_thebibliography_skips_before_the_heading() {
+    let heading = |skips: bool| {
+        let (a, b) = if skips {
+            (
+                "\\vskip\\parskip\\vskip\\baselineskip",
+                "\\vskip-\\parskip\\vskip-\\baselineskip",
+            )
+        } else {
+            ("", "")
+        };
+        let src = format!(
+            "\\documentclass[11pt]{{article}}\\makeatletter\
+             \\def\\@normalsize{{\\@setsize\\normalsize{{11pt}}\\xpt\\@xpt}}\
+             \\def\\thebibliography#1{{{a}\\def\\baselinestretch{{1}}\
+             \\ifx\\@currsize\\normalsize\\@normalsize\\else\\@currsize\\fi{b}\
+             \\section*{{References}}\\list{{}}{{}}}}\\let\\endthebibliography=\\endlist\
+             \\makeatother\\begin{{document}}Body.\\par\
+             \\begin{{thebibliography}}{{9}}\\bibitem{{a}} A.\\end{{thebibliography}}\\end{{document}}"
+        );
+        let p = pages(&src)?;
+        let ys = baselines(text_block(&p[0]));
+        Some(ys[1] - ys[0])
+    };
+    let Some(with) = heading(true) else {
+        return;
+    };
+    let without = heading(false).unwrap();
+    assert!(near(with - without, 13.6), "{with:?} {without:?}");
+}

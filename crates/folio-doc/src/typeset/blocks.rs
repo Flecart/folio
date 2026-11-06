@@ -2120,7 +2120,7 @@ impl Engine<'_> {
         let mut below = self.register("belowcaptionskip").unwrap_or(Glue::ZERO);
         // caption package (SPEC §5.8): \captionsetup keys, and position=auto puts the
         // skip between the caption and the float body
-        let copts = self.caption_opts(c.kind);
+        let copts = self.caption_opts(c.kind, c.sub);
         if let Some(g) = copts.skip {
             above = g;
         }
@@ -2134,12 +2134,13 @@ impl Engine<'_> {
         // caption.sty's \caption@makecaption: a zero rule between the caption and the
         // float body, next to the skip on that side (so no interline glue), and a box with
         // \strut-high first and \strut-deep last line (SPEC §5.8)
-        let pkg = self.doc.settings.packages.contains_key("caption") && !c.sub;
-        if !c.sub {
-            self.vskip(above);
-            if pkg && !copts.top {
-                self.set_ctx_prev_depth(None);
-            }
+        // a subcaption is caption.sty's too (subcaption loads it): its `skip` (6pt) and
+        // struts, so a `[b]` subfigure's last baseline is the caption's strut depth above
+        // the box bottom (SPEC §5.8)
+        let pkg = self.doc.settings.packages.contains_key("caption") || c.sub;
+        self.vskip(above);
+        if pkg && !copts.top {
+            self.set_ctx_prev_depth(None);
         }
         let strut = |e: &mut Self| {
             let bs = e.baselineskip().width;
@@ -2261,11 +2262,13 @@ impl Engine<'_> {
             self.pop_state();
         }
         self.pop_state();
-        if !c.sub {
+        // a bottom subcaption ends its block: no glue after it, so a `[b]` subfigure
+        // keeps the strut's depth
+        if !c.sub || copts.top {
             self.vskip(below);
-            if pkg && copts.top {
-                self.set_ctx_prev_depth(None);
-            }
+        }
+        if pkg && copts.top {
+            self.set_ctx_prev_depth(None);
         }
     }
 

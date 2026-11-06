@@ -143,6 +143,13 @@ impl<'a> HListBuilder<'a> {
         self.space_factor
     }
 
+    /// Sets `\spaceskip` and `\xspaceskip` for the interword glue that follows
+    /// (`None`: the font's glue).
+    pub fn set_space_skips(&mut self, space: Option<Glue>, xspace: Option<Glue>) {
+        self.params.space_skip = space;
+        self.params.xspace_skip = xspace;
+    }
+
     /// Sets the space factor (e.g. `\@` or after a box).
     pub fn set_space_factor(&mut self, sf: i32) {
         self.space_factor = sf;

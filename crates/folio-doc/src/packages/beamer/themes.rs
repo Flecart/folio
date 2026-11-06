@@ -287,6 +287,9 @@ pub const LAYOUT_FONTS: &[&str] = &[
     "frametitle",
     "title in sidebar",
     "author in sidebar",
+    "sidebar",
+    "sidebar left",
+    "sidebar right",
 ];
 
 #[cfg(test)]
@@ -312,6 +315,44 @@ mod tests {
         let c = crate::testing::compile(&doc("trigon", "\\titleframe"));
         if let Some(n) = c.pages() {
             assert_eq!(n, 5, "{:?}", c.codes());
+        }
+    }
+
+    // SPEC §5.10.4: the vertical navigation lists every section and every subsection
+    // (short titles with their line breaks), `\section<article>` is left out of the
+    // presentation, `\ExampleInline` prints `Example:` before its text
+    #[test]
+    fn s5_10_4_sidebar_navigation_and_mode_sections() {
+        let c = crate::testing::compile(
+            "\\documentclass{beamer}\\useoutertheme{sidebar}\\begin{document}\
+             \\section{One}\\subsection[Alpha\\protect\\\\ part]{Alpha}\\begin{frame}x\\end{frame}\
+             \\section{Two}\\subsection{Beta}\\begin{frame}y \\ExampleInline{zed}\\end{frame}\
+             \\section<article>{Gone}\\section<presentation>*{Kept}\\begin{frame}w\\end{frame}\
+             \\end{document}",
+        );
+        let Some(r) = c.resolved() else {
+            return;
+        };
+        let mut first = String::new();
+        glyphs(&r.laid.pages[0].content.list, &mut first);
+        for w in ["One", "Alpha", "part", "Two", "Beta", "Kept"] {
+            assert!(first.contains(w), "{w} in {first}");
+        }
+        assert!(!first.contains("Gone"), "{first}");
+        let mut second = String::new();
+        glyphs(&r.laid.pages[1].content.list, &mut second);
+        assert!(second.contains("Example:zed"), "{second}");
+    }
+
+    fn glyphs(list: &[folio_layout::Node], s: &mut String) {
+        for n in list {
+            match n {
+                folio_layout::Node::Glyph(g) => {
+                    s.push(char::from(u8::try_from(g.ch).unwrap_or(b'?')));
+                }
+                folio_layout::Node::HList(b) | folio_layout::Node::VList(b) => glyphs(&b.list, s),
+                _ => {}
+            }
         }
     }
 
