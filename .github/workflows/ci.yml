@@ -22,13 +22,17 @@ jobs:
       - name: TeX Live
         # Every TFM, PK, .bst and pattern file a test needs must be present: with
         # FOLIO_REQUIRE_TEXLIVE=1 a missing input fails the test instead of skipping (R5).
+        # `dist check` also needs every file of dist/selection.txt (publisher .bst files:
+        # texlive-publishers; hyphenation patterns: the texlive-lang-* packages).
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             texlive-base texlive-binaries texlive-latex-base texlive-latex-recommended \
             texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra \
-            texlive-bibtex-extra texlive-lang-german texlive-lang-french cm-super lmodern \
-            poppler-utils texlive-binaries
+            texlive-bibtex-extra texlive-publishers cm-super lmodern poppler-utils \
+            texlive-lang-german texlive-lang-french texlive-lang-english \
+            texlive-lang-spanish texlive-lang-italian texlive-lang-portuguese \
+            texlive-lang-polish texlive-lang-european
           # tests never run mktexpk (ADR-0005): make the PK files they use up front
           mktexpk --mfmode ljfour --bdpi 600 --mag 1 --dpi 600 bbm10
           # the 11pt tests/dist document (dist check compares with TeX Live)
