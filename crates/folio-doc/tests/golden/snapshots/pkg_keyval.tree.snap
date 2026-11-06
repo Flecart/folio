@@ -1,0 +1,47 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages graphicx,kvoptions,xkeyval
+Space
+Text "Key=value"
+Space
+Text "options:"
+Space
+Group:
+  Font(Family(Mono))
+  Text "xkeyval"
+  ItalicCorr
+Space
+Text "and"
+Space
+Group:
+  Font(Family(Mono))
+  Text "kvoptions"
+  ItalicCorr
+Space
+Text "declare"
+Space
+Text "boolean"
+Space
+Text "switches"
+Space
+Text "that"
+Space
+Text "the"
+Space
+Text "expander"
+Space
+Text "decides;"
+Space
+Verbatim { text: "\\setkeys", listing: false, inline: true }
+Space
+Text "is"
+Space
+Text "accepted."
+ParBreak
+Tabular Tabular cols=2 rows=3
+  Row ["a", "b"] rules=2
+  Row ["c", "d"] rules=1
+  Row [] rules=1
+Space

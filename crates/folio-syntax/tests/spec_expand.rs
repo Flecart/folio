@@ -89,9 +89,62 @@ fn s4_1_def_undelimited() {
 
 #[test]
 fn s4_1_delimited_def_is_unsupported() {
-    let (p, e, _) = expand(r"\def\x#1.{[#1]}\x a.");
+    // a literal with no parameter, `#{`: still §9.3
+    let (p, e, _) = expand(r"\def\x.{[]}\x.");
     assert_eq!(codes(&p.diags), vec!["W0106", "W0001"]);
     assert!(e.needs_fallback);
+    let (p, _, _) = expand(r"\def\x#1#{[#1]}\x a{b}");
+    assert!(codes(&p.diags).contains(&"W0106"));
+    // a delimiter that comes from an argument at the use: §9.3 only when expanded
+    let (p, e, _) = expand(r"\def\m#1/#2{}\def\d#1{\m#1}");
+    assert!(p.diags.iter().all(|d| !d.is_error()) && !e.needs_fallback);
+    // inside a `\bgroup` a defined name keeps its meaning (folio does not scope by it)
+    let (p, _, _) = expand(r"\newcommand\r{R}\bgroup\def\r(#1){#1}\egroup\r");
+    assert!(codes(&p.diags).contains(&"W0106"));
+    // an end of line delimits only under `\obeylines` (a catcode trick)
+    let (p, _, _) = expand("\\def\\x#1\n{[#1]}");
+    assert!(codes(&p.diags).contains(&"W0106"));
+}
+
+#[test]
+fn s4_1_delimited_def_reads_to_its_delimiter() {
+    assert_eq!(ex(r"\def\x#1.{[#1]}\x a b. c"), "[a b] c");
+    assert_eq!(
+        ex(r"\def\x#1\stop{[#1]}\x a {b\stop} c\stop d"),
+        r"[a {b\stop} c]d"
+    );
+    assert_eq!(ex(r"\def\x#1,#2;{(#2/#1)}\x a,b;"), "(b/a)");
+    assert_eq!(ex(r"\def\x[#1]#2{(#1|#2)}\x[a]{b}"), "(a|b)");
+    assert_eq!(ex(r"\def\x(#1){<#1>}\x(a)"), "<a>");
+    // a comment and an escaped brace before the delimiter do not end the argument
+    assert_eq!(
+        ex("\\def\\x#1\\eal{[#1]}\\x a% \\eal\n\\{ \\eal"),
+        "[a% \\eal\n\\{ ]"
+    );
+}
+
+#[test]
+fn s4_1_delimited_def_parses_its_argument_in_the_body_mode() {
+    // `\bal..\eal` around an align: `&` and `\\` belong to the alignment (§4.2)
+    let src = r"\def\bal#1\eal{\begin{align}#1\end{align}}\bal x&=1\\ y&=2 \eal";
+    let (p, _, d) = expand(src);
+    assert!(
+        p.diags
+            .iter()
+            .chain(&d)
+            .all(|d| !d.is_error() && d.code.id != "W0106"),
+        "{}",
+        render(&p.sm, &p.diags)
+    );
+    assert!(expanded_source(src).contains(r"\begin{align}"));
+}
+
+#[test]
+fn s4_1_nested_def_parameters_are_not_delimiters() {
+    // `##1` is the parameter of a `\def` inside a macro body (TeX's doubled `#`)
+    let (p, _, _) = expand(r"\newcommand\x{\def\y##1{[##1]}\y{a}}\x");
+    assert!(!codes(&p.diags).contains(&"W0106"));
+    assert_eq!(ex(r"\newcommand\x{\def\y##1{[##1]}\y{a}}\x"), "[a]");
 }
 
 #[test]
@@ -489,6 +542,27 @@ fn s4_4_primitive_conditionals_are_unsupported() {
 }
 
 #[test]
+fn s4_4_mode_conditionals_follow_the_expansion_mode_d090() {
+    let src = r"\newcommand\vv{\ifmmode M\else T\fi}\vv $\vv$ \ifhmode H\fi\ifvmode V\fi";
+    let (p, e, d) = expand(src);
+    assert!(!e.needs_fallback, "{:?}", codes(&p.diags));
+    assert!(!codes(&d).contains(&"W0107"));
+    let out = expanded_source(src);
+    assert!(out.ends_with("T$M$ H"), "{out}");
+}
+
+#[test]
+fn s4_4_ifx_with_an_empty_argument() {
+    // `\ifx\relax#1\relax`: an empty #1 compares `\relax` with the next token (TeX)
+    let src = r"\newcommand\e[1]{\ifx\relax#1\relax E\else N\fi}\e{}\e{x}";
+    assert_eq!(ex(src), "EN");
+    assert_eq!(
+        ex(r"\newcommand\f[1]{\ifx#1\empty E\else N\fi}\f\empty\f{ab}"),
+        "EN"
+    );
+}
+
+#[test]
 fn s4_4_ifdefined_and_ifcsname() {
     assert_eq!(ex(r"\ifdefined\nope A\else B\fi"), "B");
     assert_eq!(ex(r"\ifdefined\section A\else B\fi"), "A");
@@ -632,7 +706,7 @@ fn s9_3_unsupported_constructs_have_specific_codes() {
         (r"\csname foo\endcsname", "W0103"),
         (r"\edef\x{y}", "W0104"),
         (r"\noexpand\x", "W0105"),
-        (r"\def\x#1;{}", "W0106"),
+        (r"\def\x;{}", "W0106"),
         (r"\ifcat a b\fi", "W0107"),
         (r"\output={}", "W0108"),
         (r"\vsplit", "W0109"),
@@ -651,6 +725,20 @@ fn s9_3_unsupported_constructs_have_specific_codes() {
     }
     let (p, _, _) = expand(r"\expandafter\x");
     insta::assert_snapshot!(render(&p.sm, &p.diags));
+}
+
+#[test]
+fn s9_3_constructs_in_macro_bodies_count_when_expanded() {
+    // an unused definition never needs the fallback
+    let (p, e, d) =
+        expand(r"\newcommand\x{\expandafter\y\csname z\endcsname}\def\w{\ifnum1>0 a\fi}");
+    let all: Vec<_> = codes(&p.diags).into_iter().chain(codes(&d)).collect();
+    assert!(all.iter().all(|c| !c.starts_with("W01")), "{all:?}");
+    assert!(!e.needs_fallback);
+    // used: reported by the expander, once per construct however often it is used
+    let (_, e, d) = expand(r"\newcommand\x{\expandafter\y\z}\x\x");
+    assert_eq!(codes(&d).iter().filter(|c| **c == "W0102").count(), 1);
+    assert!(e.needs_fallback);
 }
 
 #[test]
@@ -723,6 +811,84 @@ fn s5_8_options_are_processed() {
     );
     let out = ex(&format!("{p}\\other"));
     assert!(out.contains('F') && out.ends_with("extra"), "{out}");
+}
+
+#[test]
+fn s5_8_keyval_options_are_switches() {
+    // kvoptions: boolean options are `\if<prefix><key>`, set by `\ProcessKeyvalOptions`
+    let p = pkg(
+        "eccv",
+        "review,ID=42",
+        r"\RequirePackage{kvoptions}\SetupKeyvalOptions{family=eccv,prefix=eccv@}\DeclareBoolOption{review}\DeclareComplementaryOption{final}{review}\DeclareBoolOption[true]{mobile}\DeclareStringOption[none]{ID}\ProcessKeyvalOptions*\ifeccv@review R\fi\ifeccv@mobile M\fi",
+    );
+    let out = ex(&p);
+    assert!(out.contains('R') && out.contains('M'), "{out}");
+    let p = pkg(
+        "eccv",
+        "final",
+        r"\RequirePackage{kvoptions}\SetupKeyvalOptions{family=eccv,prefix=eccv@}\DeclareBoolOption{review}\DeclareComplementaryOption{final}{review}\ProcessKeyvalOptions*\ifeccv@review R\else F\fi",
+    );
+    let (_, e, d) = expand(&p);
+    assert!(
+        !e.needs_fallback && !codes(&d).contains(&"W0107"),
+        "{:?}",
+        codes(&d)
+    );
+    assert!(ex(&p).contains('F'));
+    // xkeyval: `\define@boolkey{fam}[mp]{key}[default]{code}`
+    let p = pkg(
+        "ccicons",
+        "copyright",
+        r"\RequirePackage{xkeyval}\define@boolkey{ccicons.sty}[ccicons@]{copyright}[true]{}\ProcessOptionsX\ifccicons@copyright C\fi",
+    );
+    assert!(ex(&p).contains('C'));
+}
+
+#[test]
+fn s4_4_expandafter_idioms_are_structural() {
+    // a negated `\ifcsname`
+    let src = r"\expandafter\ifx\csname foo\endcsname\relax U\else D\fi\def\foo{}\expandafter\ifx\csname foo\endcsname\relax U\else D\fi";
+    let (_, e, d) = expand(src);
+    assert!(!e.needs_fallback, "{:?}", codes(&d));
+    assert_eq!(ex(src), "UD");
+    // a definition by a literal `\csname` name
+    let src = r"\makeatletter\expandafter\def\csname my@x1\endcsname{X}\expandafter\let\csname my@y\endcsname=\section\@nameuse{my@x1}";
+    let (_, e, d) = expand(src);
+    assert!(!e.needs_fallback, "{:?}", codes(&d));
+    assert_eq!(ex(src), r"\makeatletter X");
+    // appending to a macro
+    let src = r"\def\u{a}\expandafter\def\expandafter\u\expandafter{\u b}\u";
+    let (_, e, _) = expand(src);
+    assert!(!e.needs_fallback);
+    assert_eq!(ex(src), "ab");
+}
+
+#[test]
+fn s9_3_undecidable_conditionals_of_package_code_are_skipped() {
+    let p = pkg("sty", "", r"\def\pm#1{\ifcsname#1\endcsname Y\else N\fi}");
+    let (_, e, d) = expand(&format!("{p}\\pm{{\\relax x}}"));
+    assert!(
+        !codes(&d).contains(&"W0107") && !e.needs_fallback,
+        "{:?}",
+        codes(&d)
+    );
+}
+
+#[test]
+fn s4_4_detokenize_is_text() {
+    let src = r"\newcommand\m{\detokenize{a_b c}}\m";
+    let (p, e, d) = expand(src);
+    assert!(!e.needs_fallback, "{:?} {:?}", codes(&p.diags), codes(&d));
+    assert!(p.diags.iter().chain(&d).all(|d| !d.is_error()));
+    assert_eq!(ex(src), "a_b c");
+}
+
+#[test]
+fn s4_4_kernel_switches_have_their_initial_values() {
+    let src = r"\makeatletter\if@tempswa T\else F\fi\if@filesw W\fi\if@twoside 2\else 1\fi";
+    let (_, e, d) = expand(src);
+    assert!(!e.needs_fallback && !codes(&d).contains(&"W0107"));
+    assert_eq!(ex(src), r"\makeatletter FW1");
 }
 
 #[test]

@@ -44,7 +44,7 @@
 //! | `@foreign` | environment body is code of its own language (TikZ): no §2.2 mode errors, unknown commands not reported |
 //! | `@unsupported=KIND` | §9.3 construct: `catcode expandafter csname edef noexpand delimiteddef primitiveif output box loop primitive` |
 //! | `@def=FORM` | a §4.1 definition form, parsed structurally |
-//! | `@kind=K` | `begin end else or fi left right middle rowend global limits nolimits usepackage documentclass iftrue iffalse ifprim ifdefined ifcsname ifx` |
+//! | `@kind=K` | `begin end else or fi left right middle rowend global limits nolimits usepackage documentclass iftrue iffalse ifprim ifmode ifdefined ifcsname ifx` |
 //! | `@defenv=N:SIG` | argument N names a new environment with signature SIG (no spaces); SIG `newcommand(A,D)` takes `\newcommand`'s signature from `[n]` in argument A and `[default]` in argument D |
 //! | `@if=EXPR` | a boolean conditional set when the class/package loads: `EXPR` is `true`, `false`, or alternatives `a\|b` of `+`-joined options, `!` negating (`!conference+!technote`) |
 //! | `@defcmd=N:PREFIX:SIG` | argument N names a new command `\PREFIXname` with signature SIG |
@@ -249,6 +249,9 @@ pub enum CondKind {
     False,
     /// A TeX primitive conditional on tokens or numbers (`\ifnum`, `\if`, ...): §9.3.
     Primitive,
+    /// `\ifmmode`, `\ifhmode`, `\ifvmode`: decided by the expander from the mode where
+    /// the conditional is expanded; text material counts as horizontal mode (§4.4, D-090).
+    Mode,
     /// `\ifdefined\cs`, decided structurally (§4.4).
     Defined,
     /// `\ifcsname name\endcsname`, decided structurally (§4.4).
@@ -719,6 +722,7 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
                     "iftrue" => EntryKind::Conditional(CondKind::True),
                     "iffalse" => EntryKind::Conditional(CondKind::False),
                     "ifprim" => EntryKind::Conditional(CondKind::Primitive),
+                    "ifmode" => EntryKind::Conditional(CondKind::Mode),
                     "ifdefined" => EntryKind::Conditional(CondKind::Defined),
                     "ifcsname" => EntryKind::Conditional(CondKind::Csname),
                     "ifx" => EntryKind::Conditional(CondKind::Ifx),

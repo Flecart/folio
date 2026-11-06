@@ -195,6 +195,8 @@ const FILES: &[(&str, &str)] = &[
         "theme-metropolis",
         include_str!("themes/theme-metropolis.sty"),
     ),
+    ("theme-focus", include_str!("themes/theme-focus.sty")),
+    ("theme-trigon", include_str!("themes/theme-trigon.sty")),
 ];
 
 /// The kind prefix of a `\use..theme` command (`usetheme` → `theme`).
@@ -292,6 +294,27 @@ pub const LAYOUT_FONTS: &[&str] = &[
 mod tests {
     use super::*;
 
+    // SPEC §5.10.5: focus makes a page for every section and subsection, trigon one per
+    // section and a title frame
+    #[test]
+    fn s5_10_5_contributed_themes_add_section_pages() {
+        let doc = |theme: &str, extra: &str| {
+            format!(
+                "\\documentclass{{beamer}}\\usetheme{{{theme}}}\\title{{T}}\\begin{{document}}{extra}\
+                 \\section{{A}}\\subsection{{a}}\\begin{{frame}}{{F}}x\\end{{frame}}\
+                 \\section{{B}}\\begin{{frame}}{{G}}y\\end{{frame}}\\end{{document}}"
+            )
+        };
+        let c = crate::testing::compile(&doc("focus", ""));
+        if let Some(n) = c.pages() {
+            assert_eq!(n, 5, "{:?}", c.codes());
+        }
+        let c = crate::testing::compile(&doc("trigon", "\\titleframe"));
+        if let Some(n) = c.pages() {
+            assert_eq!(n, 5, "{:?}", c.codes());
+        }
+    }
+
     #[test]
     fn s5_10_5_theme_files() {
         assert!(shipped("usetheme", "Warsaw").is_some());
@@ -307,6 +330,8 @@ mod tests {
             file_name("usetheme", "JD").as_deref(),
             Some("beamerthemeJD.sty")
         );
+        assert!(shipped("usetheme", "focus").is_some());
+        assert!(shipped("usetheme", "trigon").is_some());
         // every file is in the theme language's subset: no TeX conditionals or pgf
         for (k, t) in FILES {
             for bad in ["\\ifnum", "\\pgf", "\\expandafter", "\\csname"] {

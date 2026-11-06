@@ -1,0 +1,58 @@
+% folio's approximation of the focus theme (beamertheme-focus, Pierpaolo Africa): its
+% colours and templates in the subset folio builds natively; the section and subsection
+% pages are plain unnumbered frames whose upper part is a colour box (focus draws it with
+% TikZ), the progress bar of the footline is the frame number.
+\definecolor{main}{RGB}{64, 64, 64}
+\definecolor{background}{RGB}{239, 239, 239}
+\definecolor{alert}{RGB}{180, 0, 0}
+\definecolor{example}{RGB}{0, 110, 0}
+\setbeamercolor{normal text}{fg=main,bg=background}
+\setbeamercolor{alerted text}{fg=alert}
+\setbeamercolor{example text}{fg=example}
+\setbeamercolor{titlelike}{fg=background,bg=main}
+\setbeamercolor{frametitle}{parent=titlelike}
+\setbeamercolor{footline}{fg=background,bg=main}
+\setbeamercolor{block title}{bg=main!80!background,fg=background}
+\setbeamercolor{block body}{bg=main!10!background,fg=main}
+\setbeamercolor{block title alerted}{bg=alert,fg=background}
+\setbeamercolor{block body alerted}{bg=alert!10!background,fg=main}
+\setbeamercolor{block title example}{bg=example,fg=background}
+\setbeamercolor{block body example}{bg=example!10!background,fg=main}
+\setbeamercolor{itemize item}{fg=main}
+\setbeamercolor{itemize subitem}{fg=main}
+\setbeamercolor{enumerate item}{fg=main!70!black}
+\setbeamercolor{description item}{fg=main!70!black}
+\setbeamercolor{background canvas}{parent=normal text}
+\setbeamerfont{title}{size=\LARGE,series=\bfseries}
+\setbeamerfont{subtitle}{size=\large}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamerfont{sectiontitle}{size=\LARGE,series=\bfseries}
+\setbeamerfont{subsectiontitle}{size=\Large}
+\setbeamerfont{footline}{size=\scriptsize}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[square]
+\setbeamertemplate{headline}{}
+\setbeamertemplate{frametitle}{%
+  \begin{beamercolorbox}[wd=\paperwidth,leftskip=0.55cm,rightskip=0.55cm,sep=0.2cm]{frametitle}%
+    \usebeamerfont{frametitle}\strut\insertframetitle\strut
+  \end{beamercolorbox}}
+\setbeamertemplate{footline}{%
+  \begin{beamercolorbox}[wd=\paperwidth,leftskip=0.5em,rightskip=0.5em,sep=0.5ex]{footline}%
+    \usebeamerfont{footline}\insertframenumber\hfill\inserttotalframenumber
+  \end{beamercolorbox}}
+\setbeamertemplate{section page}{%
+  \vspace*{-2.5\baselineskip}%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=0.3\paperheight,dp=0.1\paperheight,leftskip=0.55cm,rightskip=0.55cm]{frametitle}%
+    \vfill{\LARGE\bfseries\insertsection\par}%
+  \end{beamercolorbox}\par
+  \vfill}
+\setbeamertemplate{subsection page}{%
+  \vspace*{-2.5\baselineskip}%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=0.3\paperheight,dp=0.1\paperheight,leftskip=0.55cm,rightskip=0.55cm]{frametitle}%
+    \vfill{\LARGE\bfseries\insertsection\par}%
+  \end{beamercolorbox}\par
+  \vspace{\baselineskip}%
+  {\leftskip=0.55cm\Large\insertsubsection\par}%
+  \vfill}
+\AtBeginSection{\frame[plain,noframenumbering]{\sectionpage}}
+\AtBeginSubsection{\frame[plain,noframenumbering]{\subsectionpage}}

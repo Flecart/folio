@@ -1613,7 +1613,7 @@ impl<'a> Builder<'a> {
             // the end of the proof (D-041)
             "/" | "@" | "-" | "relax" | "protect" | "nolinebreak" | "m@th"
             | "allowdisplaybreaks" | "displaybreak" | "boldmath" | "unboldmath" | "normalfont"
-            | "vspace" | "qedhere" => {}
+            | "vspace" | "qedhere" | "xspace" | "noalign" => {}
             "nobreak" => out.push(Item::Node(Node::Penalty(10000))),
             "allowbreak" => out.push(Item::Node(Node::Penalty(0))),
             "nonscript" => out.push(Item::NonScript),

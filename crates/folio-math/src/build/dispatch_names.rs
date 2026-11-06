@@ -76,6 +76,7 @@ const ARITY: &[(&str, usize)] = &[
     ("raisebox", 2), ("parbox", 2), ("rule", 2), ("resizebox", 3), ("scalebox", 2),
     ("rotatebox", 2), ("colorbox", 2), ("fcolorbox", 3),
     ("tag", 1), ("notag", 0), ("nonumber", 0), ("label", 1), ("qedhere", 0),
+    ("xspace", 0), ("noalign", 1),
     ("pmod", 1), ("pod", 1), ("mod", 1),
 ];
 
@@ -150,6 +151,7 @@ fn math_signatures() -> SignatureTable {
         "bm",
         "amsthm",
         "revtex4-2",
+        "xspace",
     ] {
         assert!(t.load_package(p), "{p}.sig loads");
     }

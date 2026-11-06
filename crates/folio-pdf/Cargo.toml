@@ -15,6 +15,8 @@ folio-fonts.workspace = true
 folio-data.workspace = true
 # zlib-format Flate: PDF streams, PNG IDAT inflate/re-deflate (ADR-0012)
 miniz_oxide = "0.8"
+# Adler-32 of the strips joined into one zlib stream (already in the tree via miniz_oxide)
+adler2 = { version = "2", default-features = false }
 
 [dev-dependencies]
 folio-testkit.workspace = true

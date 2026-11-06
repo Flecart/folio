@@ -1,0 +1,44 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages soul
+Space
+Text "soul's"
+Space
+Text "highlighted,"
+Space
+Text "underlined,"
+Space
+Text "struck"
+Space
+Text "and"
+Space
+Text "spaced"
+Space
+Text "words"
+Space
+Text "are"
+Space
+Text "set"
+Space
+Text "as"
+Space
+Text "text"
+Space
+Text "that"
+Space
+Text "breaks"
+Space
+Text "across"
+Space
+Text "lines;"
+Space
+Group:
+  Font(Shape(SmallCaps))
+  Text "Small"
+  Space
+  Text "Capitals"
+  ItalicCorr
+Text "."
+Space

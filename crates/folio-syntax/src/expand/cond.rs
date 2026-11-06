@@ -1,6 +1,8 @@
 //! Structural definedness and meaning tests (SPEC §4.4): `\ifdefined`, `\ifcsname`,
-//! `\ifx`, `\@ifundefined`, `\@ifpackageloaded`, `\IfFileExists`, `\@ifnextchar`,
-//! `\@ifstar`.
+//! `\ifx` (with TeX's token shifting for empty arguments), `\@ifundefined`,
+//! `\@ifpackageloaded`, `\IfFileExists`, `\@ifnextchar`, `\@ifstar`; and the
+//! reports of what the expander cannot decide (`W0107`) or meets in an expanded macro
+//! body (the parser's deferred §9.3 constructs, `report_deferred`).
 
 use super::{Bound, EnvRef, Expander, Item, Meaning};
 use crate::ast::{NodeId, NodeKind, UnsupportedHit};
@@ -160,6 +162,86 @@ impl Expander<'_> {
         }
     }
 
+    /// The meanings of the tokens `ids` stand for, up to `want` of them (spaces skipped,
+    /// a text run one character each, a parameter its argument's tokens); `None` if a
+    /// node is not a single-token operand (§4.4).
+    fn flat_meanings(
+        &self,
+        ids: &[NodeId],
+        env: &EnvRef,
+        depth: u32,
+        want: usize,
+        out: &mut Vec<TokMeaning>,
+    ) -> Option<()> {
+        for &id in ids {
+            if out.len() >= want {
+                return Some(());
+            }
+            match self.src.kind(id) {
+                NodeKind::Space | NodeKind::Comment(_) => {}
+                NodeKind::Text(t) => {
+                    for ch in self.src.str(*t).chars() {
+                        if out.len() < want {
+                            out.push(TokMeaning::Char(ch));
+                        }
+                    }
+                }
+                NodeKind::Param { number, depth: d } if depth < 8 => {
+                    let mut cur = env.clone();
+                    let mut found = false;
+                    while let Some(b) = cur.clone() {
+                        if b.level == *d {
+                            let Bound::Nodes(n, aenv) = b.args.get(*number as usize - 1)? else {
+                                return None;
+                            };
+                            self.flat_meanings(n, aenv, depth + 1, want, out)?;
+                            found = true;
+                            break;
+                        }
+                        if b.level < *d {
+                            break;
+                        }
+                        cur.clone_from(&b.parent);
+                    }
+                    if !found {
+                        return None;
+                    }
+                }
+                _ => out.push(self.operand_meaning(id, env, depth)?),
+            }
+        }
+        Some(())
+    }
+
+    /// `\ifx A B`: compares the first two tokens of the test (§4.4). When an empty
+    /// argument leaves fewer than two (`\ifx\relax#1\relax`), the next one comes from the
+    /// true branch, as in TeX; the result says how many of its nodes were used.
+    pub(super) fn decide_ifx(
+        &self,
+        c: &crate::ast::Conditional,
+        env: &EnvRef,
+    ) -> Option<(bool, usize)> {
+        let mut m = Vec::new();
+        self.flat_meanings(&c.test, env, 0, 2, &mut m)?;
+        let mut used = 0;
+        if m.len() < 2 {
+            let branch = c.branches.first()?;
+            for (i, &id) in branch.iter().enumerate() {
+                match self.src.kind(id) {
+                    NodeKind::Space | NodeKind::Comment(_) => {}
+                    NodeKind::Command(_) => {
+                        m.push(self.operand_meaning(id, env, 0)?);
+                        used = i + 1;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        let [a, b] = <[TokMeaning; 2]>::try_from(m).ok()?;
+        Some((self.meanings_equal(&a, &b), used))
+    }
+
     /// Decides a structural conditional (§4.4); `None` if undecidable.
     pub(super) fn decide_test(
         &mut self,
@@ -225,11 +307,29 @@ impl Expander<'_> {
     /// Reports a conditional the expander cannot decide (§9.3, `W0107`).
     pub(super) fn report_undecidable(&mut self, name: &str, span: Span) {
         let sym = self.sym(name);
+        // a conditional of package code (run while a package executes, or a package's
+        // macro used in the document) is skipped like the package's other constructs
+        // (§5.8): no fallback, no warning
+        if !self.pkgs.is_empty() || self.in_package_source(span) {
+            let pkg = match self.pkgs.last() {
+                Some(p) => p.name,
+                None => self.sym("<package>"),
+            };
+            self.out.stats.unsupported.push(UnsupportedHit {
+                kind: Unsupported::PrimitiveIf,
+                name: sym,
+                span,
+                package: Some(pkg),
+                deferred: false,
+            });
+            return;
+        }
         self.out.stats.unsupported.push(UnsupportedHit {
             kind: Unsupported::PrimitiveIf,
             name: sym,
             span,
             package: self.pkgs.last().map(|p| p.name),
+            deferred: false,
         });
         self.diags.push(
             Diagnostic::new(
@@ -240,6 +340,33 @@ impl Expander<'_> {
             .with_note(
                 "SPEC §4.4/§9.3: with --fallback=auto the document is compiled with an installed pdflatex",
             ),
+        );
+    }
+
+    /// Reports a §9.3 construct of a macro body that is being expanded in the document
+    /// (the parser deferred it, SPEC §9.3).
+    pub(super) fn report_deferred(&mut self, kind: Unsupported, name: crate::ast::Sym, span: Span) {
+        self.out.stats.unsupported.push(UnsupportedHit {
+            kind,
+            name,
+            span,
+            package: None,
+            deferred: false,
+        });
+        let n = self.src.str(name).to_owned();
+        let msg = match kind {
+            Unsupported::Catcode if n == "ExplSyntaxOn" || n == "ExplSyntaxOff" => {
+                "`\\ExplSyntaxOn` changes catcodes (expl3); this region needs the fallback engine"
+                    .to_owned()
+            }
+            _ => format!("`\\{n}` is not supported ({})", kind.describe()),
+        };
+        self.diags.push(
+            Diagnostic::new(kind.code(), msg)
+                .with_primary(span, "in a macro body expanded in the document")
+                .with_note(
+                    "SPEC §9.3: with --fallback=auto the document is compiled with an installed pdflatex",
+                ),
         );
     }
 

@@ -14,12 +14,19 @@
 //! - palette images with `tRNS` keep the copied index stream and get an
 //!   `/SMask` computed row by row;
 //! - gray+alpha and RGBA images are inflated and unfiltered one row at a
-//!   time, split into colour and alpha rows, refiltered with the row's
-//!   original PNG filter and deflated as they are produced; an alpha channel
-//!   that turns out to be fully opaque is dropped;
+//!   time and split into colour and alpha rows; fully transparent pixels take
+//!   the colour before them (`fill_transparent`, D-091); the rows are
+//!   refiltered with the row's original PNG filter and deflated; an alpha
+//!   channel that turns out to be fully opaque is dropped;
 //! - interlaced PNGs (rare) are inflated whole, their seven Adam7 passes put back
 //!   into rows, and then handled as above.
 //!
+//! Re-encoded streams are filtered and compressed in strips (`RowStream`,
+//! `Deflate`): raw deflate blocks ended by a sync flush, for large images on
+//! up to `MAX_STRIP_WORKERS` of the threads the other images leave free, joined into one zlib stream with the combined
+//! Adler-32; the output does not depend on the number of threads. Images of
+//! at least `LARGE_IMAGE` decoded bytes use deflate level 6 when the document has
+//! at most `MAX_BEST_IMAGES` of them, the others level 1.
 //! Images are independent, so they are encoded on worker threads (largest
 //! first); the results are written in image order, so the output does not
 //! depend on scheduling.
@@ -33,6 +40,19 @@ use std::sync::Mutex;
 /// about 20% larger than level 6 on the plots of the paper target, and
 /// four times faster; it is the speed of a decoder-bound copy.
 const RECOMPRESS_LEVEL: i32 = 1;
+
+/// Images of at least this many decoded bytes are recompressed at level 6:
+/// their strips are spread over the idle cores, so the better ratio costs no
+/// wall time (a 2935x2980 RGBA logo: 0.9 MB at level 1, 0.27 MB at level 6).
+/// The choice depends on the image only, so the output does not depend on the
+/// machine.
+const LARGE_IMAGE: usize = 4 << 20;
+
+/// A document with at most this many large images gets level 6 for them.
+const MAX_BEST_IMAGES: usize = 2;
+
+/// The most threads one image's strips are compressed on.
+const MAX_STRIP_WORKERS: usize = 4;
 
 /// A finished image `XObject`: its dictionary entries (without `/Length` and
 /// `/Filter`) and its stream data, plus an optional soft mask.
@@ -60,6 +80,9 @@ struct Png<'a> {
     palette: &'a [u8],
     trns: Option<&'a [u8]>,
     idat: Vec<&'a [u8]>,
+    /// Rows already inflated and unfiltered (filter byte 0 first), for the
+    /// deinterlaced image instead of `idat`.
+    rows: Option<&'a [u8]>,
 }
 
 fn be32(b: &[u8]) -> u32 {
@@ -80,6 +103,7 @@ fn parse(data: &[u8]) -> Option<Png<'_>> {
         palette: &[],
         trns: None,
         idat: Vec::new(),
+        rows: None,
     };
     let mut pos = 8;
     while pos + 8 <= data.len() {
@@ -180,12 +204,34 @@ fn deinterlace(png: &Png<'_>) -> Option<Vec<u8>> {
         (1, 0, 2, 2),
         (0, 1, 1, 2),
     ];
-    let z = png.idat.concat();
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&z).ok()?;
     let (w, h) = (png.width as usize, png.height as usize);
     let bits = channels(png.color_type) * usize::from(png.bit_depth);
     let bpp = bits.div_ceil(8);
     let rb = (w * bits).div_ceil(8);
+    // the passes' size, inflated straight into one buffer of that size
+    let size: usize = PASSES
+        .iter()
+        .map(|&(x0, y0, dx, dy)| {
+            let pw = w.saturating_sub(x0).div_ceil(dx);
+            let ph = h.saturating_sub(y0).div_ceil(dy);
+            if pw == 0 {
+                0
+            } else {
+                ph * ((pw * bits).div_ceil(8) + 1)
+            }
+        })
+        .sum();
+    let mut raw = vec![0u8; size];
+    let n = miniz_oxide::inflate::decompress_slice_iter_to_slice(
+        &mut raw,
+        png.idat.iter().copied(),
+        true,
+        false,
+    )
+    .ok()?;
+    if n < size {
+        return None;
+    }
     let mut out = vec![0u8; (rb + 1) * h];
     let mut pos = 0;
     for (x0, y0, dx, dy) in PASSES {
@@ -197,35 +243,60 @@ fn deinterlace(png: &Png<'_>) -> Option<Vec<u8>> {
         let prb = (pw * bits).div_ceil(8);
         let mut prev = vec![0u8; prb];
         for j in 0..ph {
-            let row = raw.get(pos..=pos + prb)?;
+            let row = raw.get_mut(pos..=pos + prb)?;
             pos += prb + 1;
-            let mut cur = row[1..].to_vec();
-            if !unfilter(row[0], &mut cur, &prev, bpp) {
+            let (ft, cur) = row.split_at_mut(1);
+            if !unfilter(ft[0], cur, &prev, bpp) {
                 return None;
             }
             let y = y0 + j * dy;
             let dst = &mut out[y * (rb + 1) + 1..(y + 1) * (rb + 1)];
+            if bits >= 8 {
+                let n = bits / 8;
+                for (px, d) in cur
+                    .chunks_exact(n)
+                    .zip(dst[x0 * n..].chunks_exact_mut(n).step_by(dx))
+                {
+                    d.copy_from_slice(px);
+                }
+                prev.copy_from_slice(cur);
+                continue;
+            }
             for i in 0..pw {
                 let x = x0 + i * dx;
-                if bits >= 8 {
-                    let n = bits / 8;
-                    dst[x * n..x * n + n].copy_from_slice(&cur[i * n..i * n + n]);
-                } else {
+                {
                     let per = 8 / bits;
                     let mask = (1u8 << bits) - 1;
                     let v = (cur[i / per] >> (8 - bits * (i % per + 1))) & mask;
                     dst[x / per] |= v << (8 - bits * (x % per + 1));
                 }
             }
-            prev = cur;
+            prev.copy_from_slice(cur);
         }
     }
     Some(out)
 }
 
 /// Encodes a PNG file natively; `None` for a file that cannot be decoded.
+#[cfg(test)]
 pub(crate) fn encode_png(data: &[u8]) -> Option<Encoded> {
+    encode_png_with(data, 0, false)
+}
+
+/// Encodes one PNG; `workers` extra threads compress its re-encoded streams
+/// (0: on this thread).
+pub(crate) fn encode_png_with(data: &[u8], workers: usize, best: bool) -> Option<Encoded> {
     let png = parse(data)?;
+    if png.interlaced && matches!(png.color_type, 4 | 6) {
+        // the alpha split re-encodes every row anyway: no recompression first
+        let rows = deinterlace(&png)?;
+        let flat = Png {
+            interlaced: false,
+            rows: Some(&rows),
+            ..png
+        };
+        return encode_parsed(&flat, workers, best);
+    }
     if png.interlaced {
         let rows = deinterlace(&png)?;
         let z = crate::objects::zlib_compress(&rows, 6);
@@ -234,12 +305,12 @@ pub(crate) fn encode_png(data: &[u8]) -> Option<Encoded> {
             idat: vec![&z],
             ..png
         };
-        return encode_parsed(&flat);
+        return encode_parsed(&flat, workers, best);
     }
-    encode_parsed(&png)
+    encode_parsed(&png, workers, best)
 }
 
-fn encode_parsed(png: &Png<'_>) -> Option<Encoded> {
+fn encode_parsed(png: &Png<'_>, workers: usize, best: bool) -> Option<Encoded> {
     let cs = color_space(png)?;
     let ct = png.color_type;
     let (w, h, bd) = (png.width, png.height, png.bit_depth);
@@ -274,17 +345,23 @@ fn encode_parsed(png: &Png<'_>) -> Option<Encoded> {
             smask: None,
         }),
         (3, Some(t)) => {
-            let alpha = decode(png, &mut |row, _, a| {
-                palette_alpha(row, t, png.bit_depth, a);
-            })?;
+            let (alpha, mut strips) = with_deflate(workers, decoded_size(png), best, |d| {
+                decode(png, d, &mut |row, _, a| {
+                    palette_alpha(row, t, png.bit_depth, a);
+                })
+            });
+            let smask = match alpha?.smask {
+                Some(a) => Some((smask_dict(w, h, 8), Deflate::assemble(&a, &mut strips)?)),
+                None => None,
+            };
             Some(Encoded {
                 dict: image_dict(w, h, bd, &cs, 1),
                 data: copy(),
                 flate: true,
-                smask: alpha.smask.map(|a| (smask_dict(w, h, 8), a)),
+                smask,
             })
         }
-        (4 | 6, _) => split_alpha(png, &cs),
+        (4 | 6, _) => split_alpha(png, &cs, workers, best),
         _ => None,
     }
 }
@@ -305,63 +382,288 @@ fn palette_alpha(row: &[u8], trns: &[u8], bd: u8, out: &mut [u8]) {
     }
 }
 
-/// A deflate stream of PNG-filtered rows.
-struct RowStream {
-    z: Box<miniz_oxide::deflate::core::CompressorOxide>,
-    out: Vec<u8>,
+/// Bytes of rows per independently compressed strip. Strips are raw deflate
+/// streams ended by a sync flush, so they concatenate into one zlib stream
+/// (as pigz does); 256 KiB keeps the loss at strip boundaries below 0.1%.
+const STRIP: usize = 256 * 1024;
+
+/// One strip: unfiltered rows, each after its PNG filter type byte, and the
+/// unfiltered row before them (zeros for the first strip).
+struct Strip {
+    id: usize,
+    rows: Vec<u8>,
     prev: Vec<u8>,
-    buf: Vec<u8>,
     bpp: usize,
+    last: bool,
+    level: i32,
+}
+
+/// A compressed strip: raw deflate data, the Adler-32 of its filtered bytes
+/// and their number.
+struct Done {
+    z: Vec<u8>,
+    adler: u32,
+    len: usize,
+}
+
+/// Filters, checksums and compresses strips of rows, on worker threads when
+/// there are any. Strips are numbered in submission order;
+/// [`Deflate::assemble`] puts one stream's strips back together after the
+/// workers are done.
+struct Deflate {
+    tx: Option<std::sync::mpsc::SyncSender<Strip>>,
+    next: std::cell::Cell<usize>,
+    done: std::sync::Arc<Mutex<Vec<Option<Done>>>>,
+    level: i32,
+}
+
+/// PNG-filters a strip in place (last row first, so every row is filtered
+/// against its unfiltered predecessor) and compresses it as raw deflate.
+fn compress_strip(s: &mut Strip) -> Done {
+    use miniz_oxide::deflate::core::{
+        compress_to_output, create_comp_flags_from_zip_params, CompressorOxide, TDEFLFlush,
+    };
+    let rb = s.prev.len();
+    let n = s.rows.len() / (rb + 1);
+    let mut tmp = vec![0u8; rb];
+    for i in (0..n).rev() {
+        let (before, this) = s.rows.split_at_mut(i * (rb + 1));
+        let prev = if i == 0 {
+            &s.prev[..]
+        } else {
+            &before[before.len() - rb..]
+        };
+        let ft = this[0];
+        filter(ft, &this[1..=rb], prev, s.bpp, &mut tmp);
+        this[1..=rb].copy_from_slice(&tmp);
+    }
+    // one compressor per thread, reset for every strip (its tables are large)
+    thread_local! {
+        static COMPRESSOR: std::cell::RefCell<Option<Box<CompressorOxide>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let mut z = Vec::with_capacity(s.rows.len() / 8 + 64);
+    let flush = if s.last {
+        TDEFLFlush::Finish
+    } else {
+        TDEFLFlush::Sync
+    };
+    COMPRESSOR.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let c = slot.get_or_insert_with(|| {
+            Box::new(CompressorOxide::new(create_comp_flags_from_zip_params(
+                s.level, -15, 0,
+            )))
+        });
+        c.reset();
+        c.set_format_and_level(miniz_oxide::DataFormat::Raw, s.level.clamp(0, 10) as u8);
+        compress_to_output(c, &s.rows, flush, |b| {
+            z.extend_from_slice(b);
+            true
+        });
+    });
+    Done {
+        z,
+        adler: adler2::adler32_slice(&s.rows),
+        len: s.rows.len(),
+    }
+}
+
+/// Runs `f` with a [`Deflate`] backed by `workers` threads (0: compress
+/// inline) at the level for an image of `bytes` decoded bytes, then returns
+/// its result and the compressed strips.
+fn with_deflate<R>(
+    workers: usize,
+    bytes: usize,
+    best: bool,
+    f: impl FnOnce(&Deflate) -> R,
+) -> (R, Vec<Option<Done>>) {
+    let level = if best && bytes >= LARGE_IMAGE {
+        6
+    } else {
+        RECOMPRESS_LEVEL
+    };
+    // only large images are worth the threads; a few workers and a short queue keep
+    // the strips in flight (and the peak memory) small
+    let workers = if bytes >= LARGE_IMAGE {
+        workers.min(MAX_STRIP_WORKERS)
+    } else {
+        0
+    };
+    let done = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let r = std::thread::scope(|s| {
+        let tx = if workers > 0 {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Strip>(workers);
+            let rx = std::sync::Arc::new(Mutex::new(rx));
+            for _ in 0..workers {
+                let rx = rx.clone();
+                let done = done.clone();
+                s.spawn(move || loop {
+                    let job = match rx.lock() {
+                        Ok(r) => r.recv(),
+                        Err(_) => break,
+                    };
+                    let Ok(mut strip) = job else { break };
+                    let d = compress_strip(&mut strip);
+                    drop(strip.rows);
+                    if let Ok(mut all) = done.lock() {
+                        store(&mut all, strip.id, d);
+                    }
+                });
+            }
+            Some(tx)
+        } else {
+            None
+        };
+        let d = Deflate {
+            tx,
+            next: std::cell::Cell::new(0),
+            done: done.clone(),
+            level,
+        };
+        f(&d)
+        // `d` (the sender) is dropped here: the workers finish the queue and exit
+    });
+    let strips = std::sync::Arc::try_unwrap(done)
+        .ok()
+        .and_then(|m| m.into_inner().ok())
+        .unwrap_or_default();
+    (r, strips)
+}
+
+fn store(all: &mut Vec<Option<Done>>, id: usize, d: Done) {
+    if all.len() <= id {
+        all.resize_with(id + 1, || None);
+    }
+    all[id] = Some(d);
+}
+
+impl Deflate {
+    /// Queues a strip; returns its number and, when it was compressed here, its
+    /// buffer for reuse.
+    fn submit(
+        &self,
+        rows: Vec<u8>,
+        prev: Vec<u8>,
+        bpp: usize,
+        last: bool,
+    ) -> (usize, Option<Vec<u8>>) {
+        let id = self.next.get();
+        self.next.set(id + 1);
+        let strip = Strip {
+            id,
+            rows,
+            prev,
+            bpp,
+            last,
+            level: self.level,
+        };
+        let back = match &self.tx {
+            Some(tx) => match tx.send(strip) {
+                Ok(()) => None,
+                // no worker left (one panicked): compress here
+                Err(e) => Some(self.store_now(e.0)),
+            },
+            None => Some(self.store_now(strip)),
+        };
+        (id, back)
+    }
+
+    fn store_now(&self, mut strip: Strip) -> Vec<u8> {
+        let d = compress_strip(&mut strip);
+        if let Ok(mut all) = self.done.lock() {
+            store(&mut all, strip.id, d);
+        }
+        let mut rows = strip.rows;
+        rows.clear();
+        rows
+    }
+
+    /// The zlib stream of `p`'s strips.
+    fn assemble(p: &Pending, strips: &mut [Option<Done>]) -> Option<Vec<u8>> {
+        let mut out = vec![0x78, 0x9C];
+        let mut adler = 1;
+        for &id in &p.ids {
+            let d = strips.get_mut(id)?.take()?;
+            out.extend_from_slice(&d.z);
+            adler = adler32_combine(adler, d.adler, d.len);
+        }
+        out.extend_from_slice(&adler.to_be_bytes());
+        Some(out)
+    }
+}
+
+/// A finished row stream whose strips may still be compressing.
+struct Pending {
+    ids: Vec<usize>,
+}
+
+const ADLER_MOD: u32 = 65521;
+
+/// The Adler-32 of two byte sequences joined, from their checksums and the
+/// second one's length (RFC 1950's sums are linear in the bytes).
+#[allow(clippy::cast_possible_truncation)] // reduced mod 65521 first
+fn adler32_combine(a1: u32, a2: u32, len2: usize) -> u32 {
+    let m = ADLER_MOD;
+    let rem = (len2 % m as usize) as u32;
+    let (first_a, first_b) = (a1 & 0xFFFF, a1 >> 16);
+    let (second_a, second_b) = (a2 & 0xFFFF, a2 >> 16);
+    // the second part was summed from 1: shift its sums by the first part's
+    let s1 = (first_a + second_a + m - 1) % m;
+    let shift = (u64::from(rem) * u64::from(first_a) % u64::from(m)) as u32;
+    let s2 = (shift + first_b + second_b + m - rem) % m;
+    (s2 << 16) | s1
+}
+
+/// A stream of PNG rows, filtered and compressed in strips.
+struct RowStream {
+    buf: Vec<u8>,
+    /// The last row submitted (unfiltered), for the next strip's first row.
+    prev: Vec<u8>,
+    bpp: usize,
+    ids: Vec<usize>,
 }
 
 impl RowStream {
     fn new(rowbytes: usize, bpp: usize) -> RowStream {
         RowStream {
-            z: Box::new(miniz_oxide::deflate::core::CompressorOxide::new(
-                miniz_oxide::deflate::core::create_comp_flags_from_zip_params(
-                    RECOMPRESS_LEVEL,
-                    15,
-                    0,
-                ),
-            )),
-            out: Vec::new(),
+            buf: Vec::with_capacity(STRIP + rowbytes + 1),
             prev: vec![0; rowbytes],
-            buf: vec![0; rowbytes + 1],
             bpp,
+            ids: Vec::new(),
         }
     }
 
-    /// Filters `row` with PNG filter `ft` (against the previous row) and
-    /// compresses it.
-    fn push(&mut self, ft: u8, row: &[u8]) {
-        self.buf[0] = ft;
-        filter(ft, row, &self.prev, self.bpp, &mut self.buf[1..]);
-        let out = &mut self.out;
-        miniz_oxide::deflate::core::compress_to_output(
-            &mut self.z,
-            &self.buf,
-            miniz_oxide::deflate::core::TDEFLFlush::None,
-            |b| {
-                out.extend_from_slice(b);
-                true
-            },
-        );
-        self.prev.copy_from_slice(row);
+    /// Queues `row`, to be PNG-filtered with filter type `ft` against the
+    /// previous row and compressed.
+    fn push(&mut self, d: &Deflate, ft: u8, row: &[u8]) {
+        self.buf.push(ft);
+        self.buf.extend_from_slice(row);
+        if self.buf.len() >= STRIP {
+            self.flush(d, false);
+        }
     }
 
-    fn finish(self) -> Vec<u8> {
-        let mut s = self;
-        let out = &mut s.out;
-        miniz_oxide::deflate::core::compress_to_output(
-            &mut s.z,
-            &[],
-            miniz_oxide::deflate::core::TDEFLFlush::Finish,
-            |b| {
-                out.extend_from_slice(b);
-                true
-            },
-        );
-        s.out
+    fn flush(&mut self, d: &Deflate, last: bool) {
+        let rb = self.prev.len();
+        let rows = std::mem::take(&mut self.buf);
+        let prev = if last {
+            std::mem::take(&mut self.prev)
+        } else {
+            let tail = rows.len().saturating_sub(rb);
+            std::mem::replace(&mut self.prev, rows[tail..].to_vec())
+        };
+        let (id, back) = d.submit(rows, prev, self.bpp, last);
+        self.ids.push(id);
+        if !last {
+            // the buffer comes back when the strip was compressed here
+            self.buf = back.unwrap_or_else(|| Vec::with_capacity(STRIP + rb + 1));
+        }
+    }
+
+    fn finish(mut self, d: &Deflate) -> Pending {
+        self.flush(d, true);
+        Pending { ids: self.ids }
     }
 }
 
@@ -488,15 +790,15 @@ type RowFn<'a> = dyn FnMut(&[u8], u8, &mut [u8]) + 'a;
 
 /// The result of streaming a PNG's rows.
 struct Decoded {
-    /// The compressed alpha rows, or `None` if every pixel is opaque.
-    smask: Option<Vec<u8>>,
+    /// The alpha rows, or `None` if every pixel is opaque.
+    smask: Option<Pending>,
 }
 
 /// Streams the unfiltered rows of a non-interlaced PNG to
 /// `each(row, ft, alpha)`, which fills `alpha` with the alpha bytes of the
-/// row. The alpha rows are compressed as they come; the result is `None` on a
-/// decoding error.
-fn decode(png: &Png<'_>, each: &mut RowFn<'_>) -> Option<Decoded> {
+/// row. The alpha rows are queued on `d` as they come; the result is `None`
+/// on a decoding error.
+fn decode(png: &Png<'_>, d: &Deflate, each: &mut RowFn<'_>) -> Option<Decoded> {
     let ch = channels(png.color_type);
     let bits = ch * usize::from(png.bit_depth);
     let bpp = bits.div_ceil(8);
@@ -513,6 +815,18 @@ fn decode(png: &Png<'_>, each: &mut RowFn<'_>) -> Option<Decoded> {
     // the row being inflated (filter byte first) and the previous row
     let mut cur = vec![0u8; rb + 1];
     let mut prev = vec![0u8; rb + 1];
+    if let Some(raw) = png.rows {
+        for row in raw.chunks_exact(rb + 1).take(png.height as usize) {
+            // re-encoded with the Up filter, which suits most images
+            each(&row[1..], 2, &mut arow);
+            opaque = opaque && arow.iter().all(|&v| v == 255);
+            alpha.push(d, 2, &arow);
+        }
+        let a = alpha.finish(d);
+        return Some(Decoded {
+            smask: (!opaque).then_some(a),
+        });
+    }
     let mut filled = 0usize;
     let mut state =
         miniz_oxide::inflate::stream::InflateState::new_boxed(miniz_oxide::DataFormat::Zlib);
@@ -537,7 +851,7 @@ fn decode(png: &Png<'_>, each: &mut RowFn<'_>) -> Option<Decoded> {
             }
             each(&cur[1..], ft, &mut arow);
             opaque = opaque && arow.iter().all(|&v| v == 255);
-            alpha.push(ft, &arow);
+            alpha.push(d, ft, &arow);
             std::mem::swap(&mut cur, &mut prev);
             filled = 0;
             rows += 1;
@@ -558,57 +872,93 @@ fn decode(png: &Png<'_>, each: &mut RowFn<'_>) -> Option<Decoded> {
             }
         }
     }
+    let a = alpha.finish(d);
     Some(Decoded {
-        smask: (!opaque).then(|| alpha.finish()),
+        smask: (!opaque).then_some(a),
     })
 }
 
+/// SPEC §8, D-091: the colour of a fully transparent pixel is never seen, so it
+/// becomes the colour of the pixel before it in the row (the pixel above for
+/// the leading ones). Logos and icons keep arbitrary colours under alpha 0;
+/// uniform runs compress to almost nothing.
+fn fill_transparent(crow: &mut [u8], prev: &[u8], alpha: &[u8], cb: usize, ab: usize) {
+    let mut seen = false;
+    for (x, a) in alpha.chunks_exact(ab).enumerate() {
+        let at = x * cb;
+        if a.iter().any(|&v| v != 0) {
+            seen = true;
+        } else if seen {
+            crow.copy_within(at - cb..at, at);
+        } else {
+            crow[at..at + cb].copy_from_slice(&prev[at..at + cb]);
+        }
+    }
+}
+
+/// The size of the decoded pixel data.
+fn decoded_size(png: &Png<'_>) -> usize {
+    let bits = channels(png.color_type) * usize::from(png.bit_depth);
+    (png.width as usize * bits).div_ceil(8) * png.height as usize
+}
+
 /// Gray+alpha and RGBA: separate colour and alpha streams.
-fn split_alpha(png: &Png<'_>, cs: &str) -> Option<Encoded> {
+fn split_alpha(png: &Png<'_>, cs: &str, workers: usize, best: bool) -> Option<Encoded> {
     let (w, h, bd) = (png.width, png.height, png.bit_depth);
     let nc = channels(png.color_type) - 1;
     let sz = usize::from(bd / 8);
-    let mut color = RowStream::new(w as usize * nc * sz, nc * sz);
-    let mut crow = vec![0u8; w as usize * nc * sz];
-    let alpha = decode(png, &mut |row, ft, a| {
-        match (nc, sz) {
-            (3, 1) => {
-                for ((px, c), av) in row
-                    .chunks_exact(4)
-                    .zip(crow.chunks_exact_mut(3))
-                    .zip(a.iter_mut())
-                {
-                    c[0] = px[0];
-                    c[1] = px[1];
-                    c[2] = px[2];
-                    *av = px[3];
+    let ((color, alpha), mut strips) = with_deflate(workers, decoded_size(png), best, |d| {
+        let mut color = RowStream::new(w as usize * nc * sz, nc * sz);
+        let mut crow = vec![0u8; w as usize * nc * sz];
+        let mut cprev = vec![0u8; w as usize * nc * sz];
+        let alpha = decode(png, d, &mut |row, ft, a| {
+            match (nc, sz) {
+                (3, 1) => {
+                    for ((px, c), av) in row
+                        .chunks_exact(4)
+                        .zip(crow.chunks_exact_mut(3))
+                        .zip(a.iter_mut())
+                    {
+                        c[0] = px[0];
+                        c[1] = px[1];
+                        c[2] = px[2];
+                        *av = px[3];
+                    }
+                }
+                (1, 1) => {
+                    for ((px, c), av) in row.chunks_exact(2).zip(crow.iter_mut()).zip(a.iter_mut())
+                    {
+                        *c = px[0];
+                        *av = px[1];
+                    }
+                }
+                _ => {
+                    let (cb, pb) = (nc * sz, (nc + 1) * sz);
+                    for ((px, c), av) in row
+                        .chunks_exact(pb)
+                        .zip(crow.chunks_exact_mut(cb))
+                        .zip(a.chunks_exact_mut(sz))
+                    {
+                        c.copy_from_slice(&px[..cb]);
+                        av.copy_from_slice(&px[cb..]);
+                    }
                 }
             }
-            (1, 1) => {
-                for ((px, c), av) in row.chunks_exact(2).zip(crow.iter_mut()).zip(a.iter_mut()) {
-                    *c = px[0];
-                    *av = px[1];
-                }
-            }
-            _ => {
-                let (cb, pb) = (nc * sz, (nc + 1) * sz);
-                for ((px, c), av) in row
-                    .chunks_exact(pb)
-                    .zip(crow.chunks_exact_mut(cb))
-                    .zip(a.chunks_exact_mut(sz))
-                {
-                    c.copy_from_slice(&px[..cb]);
-                    av.copy_from_slice(&px[cb..]);
-                }
-            }
-        }
-        color.push(ft, &crow);
-    })?;
+            fill_transparent(&mut crow, &cprev, a, nc * sz, sz);
+            color.push(d, ft, &crow);
+            std::mem::swap(&mut crow, &mut cprev);
+        });
+        (color.finish(d), alpha)
+    });
+    let alpha = alpha?;
     Some(Encoded {
         dict: image_dict(w, h, bd, cs, nc),
-        data: color.finish(),
+        data: Deflate::assemble(&color, &mut strips)?,
         flate: true,
-        smask: alpha.smask.map(|a| (smask_dict(w, h, bd), a)),
+        smask: match alpha.smask {
+            Some(a) => Some((smask_dict(w, h, bd), Deflate::assemble(&a, &mut strips)?)),
+            None => None,
+        },
     })
 }
 
@@ -627,13 +977,32 @@ pub(crate) fn encode_all(jobs: &[Option<Vec<u8>>], threads: usize) -> Vec<Option
     let results: Mutex<Vec<Option<Encoded>>> =
         Mutex::new(std::iter::repeat_with(|| None).take(jobs.len()).collect());
     let next = AtomicUsize::new(0);
-    let threads = threads.clamp(1, order.len().max(1));
+    let images = order.len().max(1);
+    let total = threads.max(1);
+    let threads = total.clamp(1, images);
+    // the threads the images leave free compress the strips of the large ones
+    let per_image = (total / threads).saturating_sub(1);
+    // level 6 for the large images of a document with only a few (a logo, a cover):
+    // their strips run on idle cores; with many, level 1 keeps the CPU time below the
+    // copy-less baseline. The choice depends on the document only, not the machine.
+    let large = order
+        .iter()
+        .filter(|&&i| {
+            jobs[i]
+                .as_deref()
+                .and_then(parse)
+                .is_some_and(|p| matches!(p.color_type, 4 | 6) && decoded_size(&p) >= LARGE_IMAGE)
+        })
+        .count();
+    let best = large <= MAX_BEST_IMAGES;
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| loop {
                 let k = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&i) = order.get(k) else { break };
-                let e = jobs[i].as_deref().and_then(encode_png);
+                let e = jobs[i]
+                    .as_deref()
+                    .and_then(|d| encode_png_with(d, per_image, best));
                 // a poisoned lock means another worker panicked; that panic
                 // propagates out of the scope anyway
                 if let Ok(mut r) = results.lock() {
@@ -743,6 +1112,77 @@ mod tests {
             assert_eq!(a[k], px[3]);
         }
         assert!(sd.contains("/DeviceGray"));
+    }
+
+    // SPEC §8, D-091: fully transparent pixels take the colour before them;
+    // every visible pixel and every alpha value is kept.
+    #[test]
+    fn s8_transparent_pixels_take_the_colour_before_them() {
+        // row 0: transparent, red, transparent; row 1: transparent, transparent, blue
+        let px: [[u8; 4]; 6] = [
+            [9, 9, 9, 0],
+            [255, 0, 0, 255],
+            [7, 7, 7, 0],
+            [5, 5, 5, 0],
+            [6, 6, 6, 0],
+            [0, 0, 255, 128],
+        ];
+        let mut raw = Vec::new();
+        for row in px.chunks(3) {
+            raw.push(0);
+            raw.extend(row.iter().flatten());
+        }
+        let p = make_png(3, 2, 8, 6, &raw, &[]);
+        let e = encode_png(&p).expect("encodes");
+        let rgb = unpredict(&inflate(&e.data), 9, 3);
+        let a = unpredict(&inflate(&e.smask.expect("alpha").1), 3, 1);
+        assert_eq!(a, [0, 255, 0, 0, 0, 128]);
+        // the leading pixel of row 0 takes the (zero) row above; the others the
+        // pixel before them
+        assert_eq!(&rgb[..9], &[0, 0, 0, 255, 0, 0, 255, 0, 0]);
+        assert_eq!(&rgb[9..], &[0, 0, 0, 255, 0, 0, 0, 0, 255]);
+    }
+
+    // SPEC §8: large images are compressed in strips on worker threads; the
+    // strips form one valid zlib stream, whatever the number of workers.
+    #[test]
+    fn s8_strips_form_one_stream() {
+        let (w, h) = (1100u32, 1000u32);
+        let mut raw = Vec::new();
+        for y in 0..h {
+            raw.push((y % 5) as u8);
+            for x in 0..w {
+                let v = (x * 7 + y * 13) as u8;
+                raw.extend_from_slice(&[v, v ^ 0x55, v.wrapping_mul(3), 255 - (x % 200) as u8]);
+            }
+        }
+        let p = make_png(w, h, 8, 6, &raw, &[]);
+        let one = encode_png_with(&p, 0, true).expect("encodes");
+        let four = encode_png_with(&p, 4, true).expect("encodes");
+        assert!(w as usize * h as usize * 4 > LARGE_IMAGE.max(2 * STRIP));
+        assert_eq!(one.data, four.data);
+        assert_eq!(inflate(&one.data).len(), (w as usize * 3 + 1) * h as usize);
+        let sm = four.smask.expect("alpha").1;
+        assert_eq!(inflate(&sm).len(), (w as usize + 1) * h as usize);
+    }
+
+    #[test]
+    #[ignore = "timing probe: FOLIO_PNG=file.png"]
+    fn time_png() {
+        let Ok(f) = std::env::var("FOLIO_PNG") else {
+            return;
+        };
+        let d = std::fs::read(f).expect("file");
+        for w in [0, 3, 7, 15] {
+            let t = std::time::Instant::now();
+            let e = encode_png_with(&d, w, true).expect("encodes");
+            eprintln!(
+                "workers {w}: {:?} {} + {}",
+                t.elapsed(),
+                e.data.len(),
+                e.smask.map_or(0, |s| s.1.len())
+            );
+        }
     }
 
     // SPEC §8: a fully opaque alpha channel is dropped.

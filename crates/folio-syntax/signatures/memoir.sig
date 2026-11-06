@@ -78,7 +78,7 @@
 \index                         o m @targ=2
 \onelineskip \stockwidth \stockheight \trimtop \trimedge \spinemargin \foremargin \uppermargin \lowermargin \headdrop
 # memoir.cls's documentation commands
-\cmd \cmdprint                 m
+\cmd \cmdprint                 m @name=1
 \cs \meta \marg \oarg \parg    m
 # memoir defines the abstract environment that book.sig removes
 {abstract}

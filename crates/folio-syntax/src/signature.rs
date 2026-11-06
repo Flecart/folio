@@ -60,6 +60,16 @@ pub enum ArgKind {
     Verbatim,
     /// `b`
     Body,
+    /// A TeX delimited parameter (`\def\bal#1\eal{..}`, SPEC §4.1): the material up to
+    /// the delimiter `delim` (a control word such as `\eal`, or characters such as `.`),
+    /// at brace depth 0; the delimiter is consumed. `lead` is literal text before the
+    /// parameter (`\def\x<#1|..`), skipped when present. Only `\def` creates it.
+    Until {
+        /// Literal text before the parameter (empty: none).
+        lead: Box<str>,
+        /// The delimiter after it.
+        delim: Box<str>,
+    },
 }
 
 /// The default value of an optional argument, as source text.
@@ -435,6 +445,7 @@ impl fmt::Display for Signature {
                 ArgKind::OptionalGroup { default: Some(d) } => write!(f, "G{{{}}}", d.text)?,
                 ArgKind::Verbatim => f.write_str("v")?,
                 ArgKind::Body => f.write_str("b")?,
+                ArgKind::Until { lead, delim } => write!(f, "u{{{lead}}}{{{delim}}}")?,
             }
             i += 1;
         }

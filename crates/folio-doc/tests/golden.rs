@@ -385,6 +385,8 @@ mod packages {
         pkg_listings_style => "pkg_listings_style",
         pkg_makecell => "pkg_makecell",
         pkg_imakeidx => "pkg_imakeidx",
+        pkg_keyval => "pkg_keyval",
+        pkg_soul => "pkg_soul",
         pkg_makeidx => "pkg_makeidx",
         pkg_multicol => "pkg_multicol",
         pkg_natbib => "pkg_natbib",
