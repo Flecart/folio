@@ -1283,6 +1283,8 @@ pub struct Settings {
     pub hyperref: bool,
     /// `\frenchspacing`.
     pub french_spacing: bool,
+    /// The class's interword glue for its roman fonts (`ClassModule::interword`).
+    pub interword: Option<[u16; 6]>,
     /// `\flushbottom` (`Some(true)`) or `\raggedbottom` (`Some(false)`), the last one
     /// given; `None`: the class default (SPEC §6.3 item 1).
     pub flush_bottom: Option<bool>,

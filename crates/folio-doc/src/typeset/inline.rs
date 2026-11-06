@@ -56,8 +56,9 @@ impl Par {
     }
 }
 
-/// Builds an hlist from recorded items.
-pub fn build_hlist(fonts: &FontStore, items: Vec<HItem>, in_par: bool) -> NodeList {
+/// Builds an hlist from recorded items; `french` is `\frenchspacing` (SPEC §6.1: the
+/// punctuation's space factor codes are 1000).
+pub fn build_hlist(fonts: &FontStore, items: Vec<HItem>, in_par: bool, french: bool) -> NodeList {
     let first = items
         .iter()
         .find_map(|i| match i {
@@ -74,8 +75,14 @@ pub fn build_hlist(fonts: &FontStore, items: Vec<HItem>, in_par: bool) -> NodeLi
             })
             .collect();
     }
+    let sfcodes = if french {
+        folio_layout::SfCodes::latex().french()
+    } else {
+        folio_layout::SfCodes::latex()
+    };
     let params = TextParams {
         hyphen_discs: in_par,
+        sfcodes,
         ..TextParams::default()
     };
     let mut b = HListBuilder::new(fonts, first, params);
@@ -300,7 +307,7 @@ impl Engine<'_> {
             }
             return;
         }
-        let list = build_hlist(&self.fonts, items, true);
+        let list = build_hlist(&self.fonts, items, true, self.doc.settings.french_spacing);
         // wrapfig (SPEC §5.8): narrowed lines and the figure before the first line
         let mut wrapped = false;
         if self.is_main() {
@@ -904,8 +911,8 @@ impl Engine<'_> {
             .register("footnotesep")
             .map_or_else(|| class::footnote_sep(size), |g| g.width);
         self.push_state();
-        self.st_mut().size = Size::Footnote;
-        self.st_mut().size_sp = None;
+        // \footnotesize: also drops a surrounding `\fontsize`/`\@setsize` baselineskip
+        self.font_decl(crate::tree::FontDecl::Size(Size::Footnote));
         self.st_mut().align = ParDecl::Justified;
         self.st_mut().family = crate::tree::Family::Roman;
         self.st_mut().series = crate::tree::Series::Medium;
@@ -932,13 +939,23 @@ impl Engine<'_> {
         c.no_indent_next = true;
         self.ctx.push(c);
         self.ensure_par();
-        let mb = hbox_to(
-            vec![
-                LNode::glue(Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_both()),
-                mark_box.into_hlist(),
-            ],
-            em.xn_over_d(18, 10),
+        // acmart's \@makefntext is \noindent\@makefnmark: the mark is not in a 1.8em box
+        let acm = matches!(
+            self.doc.settings.class_style.module,
+            Some("acmart" | "aamas")
         );
+        let mb = if acm && !minipage {
+            mark_box.into_hlist()
+        } else {
+            hbox_to(
+                vec![
+                    LNode::glue(Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_both()),
+                    mark_box.into_hlist(),
+                ],
+                em.xn_over_d(18, 10),
+            )
+            .into_hlist()
+        };
         self.push_node(LNode::Rule(Rule {
             width: Some(Scaled::ZERO),
             height: Some(fsep),
@@ -948,7 +965,7 @@ impl Engine<'_> {
             self.anchor(d);
         }
         if !mark.is_empty() {
-            self.push_node(mb.into_hlist());
+            self.push_node(mb);
         }
         self.nodes(&inner[2..]);
         self.push_node(LNode::Rule(Rule {
@@ -980,11 +997,29 @@ impl Engine<'_> {
             }
         }
         // \@makecol sets the footnotes in \normalcolor (SPEC §5.9)
-        let list = if self.doc.settings.colors.loaded {
+        let mut list = if self.doc.settings.colors.loaded {
             super::color::normal_color(list)
         } else {
             list
         };
+        if acm && mark.is_empty() {
+            // acmart's copyright block is manyfoot's `copyrightpermission` class, set
+            // after the footnotes: \skip\footins, then \copyrightpermissionfootnoterule
+            // (\kern-3pt \hrule width \columnwidth \kern2.6pt)
+            let skip = self.register("footins").map_or(Scaled::pt(7), |g| g.width);
+            let mut pre: NodeList = vec![
+                LNode::glue(Glue::fixed(skip)),
+                LNode::kern(-Scaled::pt(3)),
+                LNode::Rule(Rule {
+                    width: Some(width),
+                    height: Some(Scaled::from_decimal(0, "4")),
+                    depth: Some(Scaled::ZERO),
+                }),
+                LNode::kern(Scaled::from_decimal(2, "6")),
+            ];
+            pre.append(&mut list);
+            list = pre;
+        }
         let ins = make_insert(FOOTINS, list, Glue::fixed(fsep), strut_dp, 20_000);
         self.push_node(ins);
     }
@@ -1359,9 +1394,19 @@ impl Engine<'_> {
             .get("url")
             .is_some_and(|o| o.iter().any(|x| x.trim() == "hyphens"));
         self.push_state();
-        self.st_mut().family = crate::tree::Family::Mono;
-        self.st_mut().series = crate::tree::Series::Medium;
-        self.st_mut().shape = crate::tree::Shape::Upright;
+        // \urlstyle (url.sty): `tt` by default, `rm`/`sf`, or `same` (the current font)
+        match self.doc.settings.names.get("@urlstyle").map(String::as_str) {
+            Some("same") => {}
+            style => {
+                self.st_mut().family = match style {
+                    Some("rm") => crate::tree::Family::Roman,
+                    Some("sf") => crate::tree::Family::Sans,
+                    _ => crate::tree::Family::Mono,
+                };
+                self.st_mut().series = crate::tree::Series::Medium;
+                self.st_mut().shape = crate::tree::Shape::Upright;
+            }
+        }
         let f = self.font();
         let chars: Vec<char> = u.chars().collect();
         for (i, &c) in chars.iter().enumerate() {

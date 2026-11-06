@@ -78,6 +78,7 @@
 \centerline \leftline \rightline  m
 \enlargethispage               s m @targ=all
 \samepage \flushbottom \raggedbottom \onecolumn
+\frenchspacing \nonfrenchspacing
 \twocolumn                     o
 \maketitle \tableofcontents \listoffigures \listoftables
 \title \author                 o m

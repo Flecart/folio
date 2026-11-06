@@ -1,0 +1,11 @@
+\documentclass{article}
+\usepackage{footnote}
+\makesavenoteenv{tabular}
+\begin{document}
+Text with a note\footnote{The note.} and a table:
+\begin{savenotes}
+\begin{tabular}{l}
+cell\footnote{A note in a cell.}
+\end{tabular}
+\end{savenotes}
+\end{document}

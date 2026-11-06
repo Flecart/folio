@@ -56,8 +56,25 @@ pub(crate) const MODULE: Module = Module {
         environment,
     )],
     defined_environment: Some(defined_environment),
+    load: Some(load),
     ..Module::EMPTY
 };
+
+/// `\usepackage[font=small,skip=3pt]{caption}`: the options are a `\captionsetup` for
+/// every float kind, at this point of the preamble (also when caption is loaded again;
+/// SPEC §5.8).
+fn load(b: &mut Builder<'_>, l: &super::Load<'_>) {
+    if l.name != "caption" {
+        return;
+    }
+    for o in l.options {
+        if let Some((k, v)) = o.split_once('=') {
+            b.settings
+                .caption
+                .push((String::new(), k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+}
 
 fn command(b: &mut Builder<'_>, c: &Call<'_>, out: &mut Vec<Node>) -> bool {
     b.boxes_command(c.id, c.name, c.cmd, out)

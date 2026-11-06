@@ -1,5 +1,6 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 272
 ---
 class aamas 9pt ["sigconf", "anonymous"]
 packages amsfonts,amsmath,amssymb,amstext,booktabs,caption,float,geometry,graphicx,hyperref,microtype,natbib,setspace,url,xcolor
@@ -11,7 +12,7 @@ Space
 Space
 Space
 Space
-TitleBlock(TitleData { title: Some([Text("An"), Space, Text("acmart"), Space, Text("Paper")]), authors: [[Text("Ada"), Space, Text("Lovelace")], [Text("Charles"), Space, Text("Babbage")]], date: None, thanks: [], affils: [(0, [Text("Analytical"), Space, Text("Engines"), LineBreak { space: None, star: false }, Text("UK"), LineBreak { space: None, star: false }]), (1, [Text("Difference"), Space, Text("Engines"), LineBreak { space: None, star: false }, Text("London"), LineBreak { space: None, star: false }, Text("UK"), LineBreak { space: None, star: false }])], abstract_body: Some([Text("Short"), Space, Text("abstract"), Space, Text("text.")]), keywords: Some([Text("typesetting,"), Space, Text("compilers")]) })
+TitleBlock(TitleData { title: Some([Text("An"), Space, Text("acmart"), Space, Text("Paper")]), authors: [[Text("Ada"), Space, Text("Lovelace")], [Text("Charles"), Space, Text("Babbage")]], date: None, thanks: [], affils: [(0, [Text("Analytical"), Space, Text("Engines"), LineBreak { space: None, star: false }, Text("UK")]), (1, [Text("Difference"), Space, Text("Engines"), LineBreak { space: None, star: false }, Text("London"), Text(","), Space, Text("UK")])], abstract_body: Some([Text("Short"), Space, Text("abstract"), Space, Text("text.")]), keywords: Some([Text("typesetting,"), Space, Text("compilers")]) })
 Heading 1 Some("1") "Introduction"
 Space
 Text "Body"

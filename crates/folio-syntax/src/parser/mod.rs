@@ -1837,6 +1837,9 @@ impl<'s> Parser<'s> {
                         args.push(self.parse_mandatory(actx, scoped, cmd_span));
                     }
                 }
+                ArgKind::Optional { .. } if entry.name_arg == Some(i) => {
+                    args.push(self.parse_name_opt(actx));
+                }
                 ArgKind::Optional { .. } => {
                     if entry.opt_space {
                         self.skip_spaces(); // not a paragraph break
@@ -2474,6 +2477,46 @@ impl<'s> Parser<'s> {
             value: ArgValue::Verbatim(sym),
             math: false,
             span: Some(span),
+        }
+    }
+
+    /// An optional argument that names a command (titlesec's `\titleclass{..}{..}[\subsection]`):
+    /// `[\name]` read without lookup, so the named command takes no arguments.
+    fn parse_name_opt(&mut self, ctx: Ctx) -> Arg {
+        self.skip_comments();
+        let Some(ospan) = self.eat_char('[') else {
+            return Arg {
+                shape: ArgShape::Bracket,
+                value: ArgValue::Absent,
+                math: ctx.math(),
+                span: None,
+            };
+        };
+        self.skip_spaces();
+        let n = self.peek();
+        let name = match n.kind {
+            _ if self.is_document_begin(&n) => None,
+            TokenKind::ControlWord(w) => Some(w.to_owned()),
+            TokenKind::ControlSymbol(c) => Some(c.to_string()),
+            _ => None,
+        };
+        let mut nodes = Vec::new();
+        let mut end = ospan.end;
+        if let Some(name) = name {
+            self.bump();
+            let span = self.tok_span(&n);
+            end = span.end;
+            nodes.push(self.command_node(&name, Vec::new(), true, false, span));
+        }
+        self.skip_spaces();
+        if let Some(c) = self.eat_char(']') {
+            end = c.end;
+        }
+        Arg {
+            shape: ArgShape::Bracket,
+            value: ArgValue::Nodes(nodes),
+            math: ctx.math(),
+            span: Some(self.sp(ospan.start, end)),
         }
     }
 

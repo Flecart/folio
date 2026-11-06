@@ -1,0 +1,10 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 2 text bd40c3231eab1df9
+  first "Text before the float. Text after the float."
+  last  "1"
+page 2 lines 4 text 44fb651caccecc9f
+  first "a b"
+  last  "2"

@@ -4,7 +4,10 @@
 //! specifications (§3.2), `\fontsize`, `\@setsize` and `\DeclareCaptionFont` (§5.3), the
 //! kernel `list` environment and the name strings (§5.7), `\caption` outside a float,
 //! wrapfig's environments without the package, caption's `labelsep` (§5.8) and aamas's
-//! bibstrip (§5.7). Float placement with footnotes is in `tests/fidelity.rs`.
+//! bibstrip (§5.7), `\frenchspacing` (§6.1), `IEEEtran`'s interword glue (§5.7),
+//! acmart's sigconf data and addresses (§5.7),
+//! parskip, caption's package options and outside-float recovery, titlesec's
+//! `\titleclass` (§5.8). Float placement with footnotes is in `tests/fidelity.rs`.
 #![allow(clippy::unwrap_used)]
 
 use folio_doc::testing::{compile, compile_body};
@@ -169,4 +172,128 @@ Body.
     assert!(t.contains("ACM Reference Format:"), "{t}");
     assert!(t.contains("IFAAMAS"), "{t}");
     assert!(t.contains("A. Editor (eds.)"), "{t}");
+}
+
+#[test]
+fn s6_1_frenchspacing_drops_the_extra_space_after_sentences() {
+    let body = "Aa. Bb. Cc. Dd. Ee. Ff. Gg. Hh. Ii. Jj. Kk. Ll. Mm. Nn. Oo. Pp. Qq. Rr. \
+                Ss. Tt. Uu. Vv. Ww. Xx. Yy. Zz. Aa. Bb. Cc. Dd. Ee. Ff. Gg. Hh. Ii. Jj.";
+    let wide = compile_body("", body);
+    let french = compile_body("", &format!(r"\frenchspacing {body}"));
+    assert!(french.doc.settings.french_spacing);
+    assert!(french.codes().is_empty(), "{:?}", french.codes());
+    if let (Some(a), Some(b)) = (wide.lines(), french.lines()) {
+        // the narrower spaces fit more sentences on the first line
+        let words = |l: &str| l.split_whitespace().count();
+        assert!(words(&b[0]) > words(&a[0]), "{a:?} {b:?}");
+    }
+}
+
+#[test]
+fn s5_7_ieeetran_tunes_interword_glue_and_penalties() {
+    let doc = |o: &str| {
+        format!(
+            "\\documentclass[{o}]{{IEEEtran}}\n\\begin{{document}}\n{}\n\\end{{document}}\n",
+            "Some words of a sentence that goes on for a while to fill lines. ".repeat(12)
+        )
+    };
+    let tuned = compile(&doc("conference"));
+    let s = &tuned.doc.settings;
+    assert_eq!(s.interword, Some([350, 500, 230, 375, 550, 230]));
+    let has = |k: &str, v: &str| s.lengths.iter().any(|(n, e, _)| n == k && e.0 == v);
+    assert!(has("#hyphenpenalty", "750sp") && has("#clubpenalty", "1000sp"));
+    let plain = compile(&doc("conference,nofonttune"));
+    assert_eq!(plain.doc.settings.interword, None);
+    let soc = compile(&doc("journal,compsoc"));
+    assert_eq!(
+        soc.doc.settings.interword,
+        Some([280, 470, 210, 305, 520, 210])
+    );
+    if let (Some(a), Some(b)) = (tuned.lines(), plain.lines()) {
+        // 0.35em instead of Times' 0.25em: fewer words on the first line
+        let words = |l: &str| l.split_whitespace().count();
+        assert!(words(&a[0]) < words(&b[0]), "{a:?} {b:?}");
+    }
+}
+
+#[test]
+fn s5_7_acmart_sigconf_data() {
+    let c = compile(
+        "\\documentclass[sigconf,nonacm]{acmart}\n\\begin{document}\nText.\n\\end{document}\n",
+    );
+    let s = &c.doc.settings;
+    assert!(s.french_spacing);
+    let has = |k: &str, v: &str| s.lengths.iter().any(|(n, e, _)| n == k && e.0 == v);
+    assert!(has("@sloppy", "0"), "{:?}", s.lengths);
+    assert!(has("#clubpenalty", "10000sp") && has("#brokenpenalty", "10000sp"));
+    assert!(has("@fptop", "0pt") && has("@fpsep", "8pt"));
+    assert_eq!(s.names.get("@urlstyle").map(String::as_str), Some("rm"));
+    assert_eq!(
+        s.names.get("headrulewidth").map(String::as_str),
+        Some("0pt")
+    );
+}
+
+#[test]
+fn s5_7_acmart_address_and_email() {
+    let c = compile(
+        "\\documentclass[sigconf,nonacm]{acmart}\n\\title{T}\\author{A}\\affiliation{\\institution{I}\\streetaddress{S}\\city{C}\\country{D}}\\email{a@b.c}\n\\begin{document}\\maketitle\nText.\n\\end{document}\n",
+    );
+    let t = c.tree();
+    assert!(
+        t.contains(r#"Text("C"), Text(","), Space, Text("D")"#),
+        "{t}"
+    );
+    assert!(t.contains(r#"Url("a@b.c")"#), "{t}");
+    assert!(!t.contains(r#"Text("S")"#), "{t}");
+}
+
+#[test]
+fn s5_8_parskip_overrides_earlier_list_and_indent_values() {
+    let c = compile(
+        "\\documentclass{article}\n\\parindent 1em \\topsep 4pt\n\\usepackage{parskip}\n\\begin{document}\nText.\n\\end{document}\n",
+    );
+    let l = &c.doc.settings.lengths;
+    let last = |k: &str| {
+        l.iter()
+            .rev()
+            .find(|(n, _, _)| n == k)
+            .map(|(_, e, _)| e.0.clone())
+    };
+    assert_eq!(last("parindent").as_deref(), Some("0pt"));
+    assert_eq!(last("topsep").as_deref(), Some("0pt"));
+    assert!(last("parsep").is_some_and(|v| v.ends_with("plus 2pt")));
+}
+
+#[test]
+fn s5_8_caption_package_drops_a_caption_outside_a_float() {
+    let c = compile_body("caption", r"\caption{Gone words.} after");
+    assert!(c.codes().contains(&"W0312"), "{:?}", c.codes());
+    assert!(!c.plain().contains("Gone"), "{}", c.plain());
+}
+
+#[test]
+fn s5_8_caption_package_options_are_a_captionsetup() {
+    let c = compile(
+        "\\documentclass{article}\n\\usepackage[font=small,skip=3pt]{caption}\n\\begin{document}\nx\n\\end{document}\n",
+    );
+    let cap = &c.doc.settings.caption;
+    assert!(
+        cap.contains(&(String::new(), "font".into(), "small".into())),
+        "{cap:?}"
+    );
+    assert!(
+        cap.contains(&(String::new(), "skip".into(), "3pt".into())),
+        "{cap:?}"
+    );
+}
+
+#[test]
+fn s5_8_titleclass_names_its_upper_level() {
+    let c = compile_body(
+        "titlesec",
+        r"\titleclass{\subsubsubsection}{straight}[\subsection] Text.",
+    );
+    assert!(!c.codes().contains(&"E0107"), "{:?}", c.codes());
+    assert!(c.plain().contains("Text."), "{}", c.plain());
 }

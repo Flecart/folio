@@ -766,9 +766,11 @@ impl Engine<'_> {
             1000
         };
         let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
+        // parskip.sty patches \@startsection and \@xsect: both skips less \parskip
+        let parskip_adj = self.parskip_pkg();
         if !nobreak {
             self.addpenalty(-300);
-            self.addvspace(exg(style.before));
+            self.addvspace(add(exg(style.before), neg(parskip_adj)));
         }
         // the anchor goes into the heading (as hyperref's), not before it: a whatsit
         // in the vertical list would make the glue after it a legal page break
@@ -894,7 +896,7 @@ impl Engine<'_> {
         self.pop_state();
         // \nobreak \vskip afterskip \@afterheading
         self.vpush(LNode::Penalty(10_000));
-        self.vskip(exg(style.after));
+        self.vskip(add(exg(style.after), neg(parskip_adj)));
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
             c.no_indent_next = !style.indent_after;
@@ -2126,12 +2128,19 @@ impl Engine<'_> {
                     Node::Text(":".into()),
                 ]),
                 K::Ieee | K::Revtex => Node::Group(vec![label, Node::Text(".".into())]),
-                K::Article | K::Els => Node::Group(if c.sub {
-                    vec![label]
-                } else {
-                    let sep = copts.label_sep.unwrap_or(":");
-                    vec![label, Node::Text(sep.into())]
-                }),
+                K::Article | K::Els => {
+                    // caption package: the label in `labelfont`, the separator after it
+                    let mut v: Vec<Node> =
+                        copts.label_font.iter().map(|d| Node::Font(*d)).collect();
+                    v.push(label);
+                    let lab = Node::Group(v);
+                    Node::Group(if c.sub {
+                        vec![lab]
+                    } else {
+                        let sep = copts.label_sep.unwrap_or(":");
+                        vec![lab, Node::Text(sep.into())]
+                    })
+                }
             };
             nodes.push(lab);
             if ck == K::Ieee {
@@ -2141,7 +2150,13 @@ impl Engine<'_> {
                 nodes.push(Node::Space);
             }
         }
-        nodes.extend(c.text.iter().cloned());
+        if copts.text_font.is_empty() {
+            nodes.extend(c.text.iter().cloned());
+        } else {
+            let mut v: Vec<Node> = copts.text_font.iter().map(|d| Node::Font(*d)).collect();
+            v.extend(c.text.iter().cloned());
+            nodes.push(Node::Group(v));
+        }
         if c.sub {
             self.push_state();
             self.font_decl(FontDecl::Size(Size::Small));
@@ -2739,6 +2754,24 @@ impl Engine<'_> {
         Some(self.glue_of(&v))
     }
 
+    /// The document's `\parskip` when parskip.sty adjusts for it (v2: a non-zero
+    /// `\parskip`), else zero (§5.8).
+    pub(crate) fn parskip_pkg(&self) -> Glue {
+        if !self.doc.settings.parskip {
+            return Glue::ZERO;
+        }
+        let ps = self.stack[0]
+            .lengths
+            .get("parskip")
+            .copied()
+            .unwrap_or(Glue::ZERO);
+        if ps.width > Scaled::ZERO {
+            ps
+        } else {
+            Glue::ZERO
+        }
+    }
+
     /// The list parameters of `depth`: the class's, with a class or package's preamble
     /// `\topsep`, `\itemsep`, `\parsep`, `\partopsep` at the first level (§5.8).
     pub(crate) fn list_params_at(&mut self, depth: u8) -> class::ListParams {
@@ -2795,6 +2828,17 @@ impl Engine<'_> {
             return lp;
         }
         let mut lp = class::list_params(self.doc.class.size, depth);
+        if self.doc.settings.parskip && depth <= 3 {
+            // parskip.sty (v2, a non-zero \parskip): \@listi..\@listiii set \topsep and
+            // \itemsep to 0pt, \parsep to \parskip; \partopsep is 0pt
+            let ps = self.parskip_pkg();
+            if ps.width > Scaled::ZERO {
+                lp.top_sep = Glue::ZERO;
+                lp.item_sep = Glue::ZERO;
+                lp.par_top_sep = Glue::ZERO;
+                lp.par_sep = ps;
+            }
+        }
         if depth == 1 {
             if let Some(g) = self.preamble_length("topsep") {
                 lp.top_sep = g;

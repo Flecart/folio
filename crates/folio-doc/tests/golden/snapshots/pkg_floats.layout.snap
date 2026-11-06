@@ -1,8 +1,9 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 274
 ---
 pages 1 iterations 2 converged true
-page 1 lines 13 text c50e9aa88e72d3d0
+page 1 lines 12 text 82a73c1355b40fde
   first "Algorithm 1 Algo"
   last  "1"
 diag Warning W0001 x1

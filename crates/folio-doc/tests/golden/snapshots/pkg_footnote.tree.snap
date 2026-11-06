@@ -1,0 +1,31 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 272
+---
+class article 10pt []
+packages footnote
+Space
+Text "Text"
+Space
+Text "with"
+Space
+Text "a"
+Space
+Text "note"
+Footnote 1:
+  Text "The"
+  Space
+  Text "note."
+Space
+Text "and"
+Space
+Text "a"
+Space
+Text "table:"
+Space
+Group:
+  Space
+  Tabular Tabular cols=1 rows=1
+    Row ["cell"] rules=0
+  Space
+Space

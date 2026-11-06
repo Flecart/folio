@@ -406,6 +406,9 @@ mod packages {
         pkg_tikz => "pkg_tikz",
         pkg_titlesec => "pkg_titlesec",
         pkg_dirtytalk => "pkg_dirtytalk",
+        pkg_footnote => "pkg_footnote",
+        pkg_dblfloatfix => "pkg_dblfloatfix",
+        pkg_stfloats => "pkg_stfloats",
     }
 }
 

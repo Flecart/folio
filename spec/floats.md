@@ -243,6 +243,14 @@ Parameters: `dbltopnumber` (2), `\dbltopfraction` (0.7), `\dblfloatpagefraction`
   far. Then, with `sep` = `dbltextfloatsep` for the first and `dblfloatsep` for the others,
   `dbltoproom −= ht(F) + sep`, `colht −= ht(F) + sep` (both columns of the page get
   shorter), `dbltopnum −= 1`, and `F` joins the page's `dbltoplist`.
+- **Bottom double floats** (dblfloatfix, also with stfloats loaded): when `add_to_dbl(F)`
+  does not place `F` at the top (no `t`, `dbltopnum` used up, or it does not fit), `F` with
+  `b` goes to the page's `dblbotlist` if `dblbotnum` (`dblbotnumber`, 2, reset with
+  `dbltopnum`) is positive and it fits in the same `dbltoproom` (`!`: plus `dbltextmin`)
+  and is not blocked; `sep` is `dbltextfloatsep` for the first bottom float and
+  `dblfloatsep` for the others, and `dbltoproom`, `colht` shrink as for the top floats.
+  Composition puts them under the columns, each after its `sep`; clearing returns them
+  to the deferred list with the top ones.
 - Then each column starts with §F.5 (`\@floatplacement` uses the reduced `colht`), and
   a float column (§F.6) made there is a column of the page, not a page.
 - **Composition** (`\@combinedblfloats`): `\vbox to \textheight{F1 dblfloatsep F2 ..

@@ -34,11 +34,7 @@ Text "across"
 Space
 Text "lines;"
 Space
-Group:
-  Font(Shape(SmallCaps))
-  Text "Small"
-  Space
-  Text "Capitals"
-  ItalicCorr
-Text "."
+Text "Small"
+Space
+Text "Capitals."
 Space

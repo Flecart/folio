@@ -810,6 +810,28 @@ impl<'a> Engine<'a> {
         id
     }
 
+    /// The class's interword glue (`Settings::interword`, `IEEEtran`'s `\@IEEEtunefonts`):
+    /// `\fontdimen2` = nominal × size, `\fontdimen3` = (maximum − nominal) × size,
+    /// `\fontdimen4` = (nominal − minimum) × size. Font dimensions are global in TeX,
+    /// so the font keeps them wherever it is used (SPEC §5.7).
+    fn tune_interword(&mut self, id: FontId, bold: bool, size: i32) {
+        let Some(t) = self.doc.settings.interword else {
+            return;
+        };
+        let (r, max, min) = if bold {
+            (t[3], t[4], t[5])
+        } else {
+            (t[0], t[1], t[2])
+        };
+        let of = |k: u16| Scaled((f64::from(size) * f64::from(k) / 1000.0).round() as i32);
+        let f = self.fonts.get_mut(id);
+        if f.params.len() > 4 {
+            f.params[2] = of(r);
+            f.params[3] = of(max.saturating_sub(r));
+            f.params[4] = of(r.saturating_sub(min));
+        }
+    }
+
     /// Loads a TFM by name at `size` sp.
     pub(crate) fn raw_font(&mut self, tfm: &str, size: i32) -> Option<FontId> {
         let key = (tfm.to_string(), size);
@@ -854,6 +876,9 @@ impl<'a> Engine<'a> {
         let series = Self::series_name(series);
         let shape = Self::shape_name(shape);
         if let Some(id) = self.nfss_font(enc, fam, series, shape, size) {
+            if family == Family::Roman && matches!(shape, "n" | "it") {
+                self.tune_interword(id, series != "m", size);
+            }
             self.apply_mt(id, enc, fam, series, shape, family != Family::Mono);
             return id;
         }
@@ -1400,7 +1425,7 @@ impl<'a> Engine<'a> {
         self.group(nodes);
         let c = self.ctx.pop();
         let items = c.and_then(|c| c.par).map(|p| p.items).unwrap_or_default();
-        inline::build_hlist(&self.fonts, items, false)
+        inline::build_hlist(&self.fonts, items, false, self.doc.settings.french_spacing)
     }
 
     /// Typesets `nodes` as a vertical box of width `width` (a `\parbox`/`minipage`).

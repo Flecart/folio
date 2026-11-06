@@ -50,6 +50,7 @@ mod dirtytalk;
 pub(crate) mod exam;
 mod fancyhdr;
 mod fonts;
+mod footnote;
 mod glossaries;
 mod graphicx;
 mod hyperref;
@@ -215,6 +216,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &dirtytalk::MODULE,
     &physics::MODULE,
     &soul::MODULE,
+    &footnote::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

@@ -1,0 +1,36 @@
+---
+source: crates/folio-doc/tests/golden.rs
+assertion_line: 272
+---
+class article 10pt ["twocolumn"]
+packages stfloats
+Space
+Text "Text"
+Space
+Text "before"
+Space
+Text "the"
+Space
+Text "float."
+Space
+Float Table [b]:
+  Space
+  Par(Centering)
+  Tabular Tabular cols=2 rows=2
+    Row ["a", "b"] rules=0
+    Row ["c", "d"] rules=0
+  Space
+  ParBreak
+  Anchor("@a1")
+  Caption "Table 1" "A double-column table at the bottom of the page."
+  Space
+Space
+Text "Text"
+Space
+Text "after"
+Space
+Text "the"
+Space
+Text "float."
+Space
+toc Tables 1 "1" "A double-column table at the bottom of the page."

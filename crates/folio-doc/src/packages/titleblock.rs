@@ -177,6 +177,32 @@ fn els_keyval_address(src: &str) -> Option<String> {
 /// acmart's address parts: one line each.
 fn address_line(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let c = call.cmd;
+    if is_acm(b) {
+        // acmart's conference formats: institution and department on lines of their own,
+        // city, state and country run on, joined by `, ` (`\@ACM@addtoaddress`); the
+        // street address and postcode are not printed
+        match call.name {
+            "streetaddress" | "postcode" => {}
+            "city" | "state" | "country" => {
+                while matches!(out.last(), Some(Node::Space)) {
+                    out.pop();
+                }
+                if !matches!(out.last(), None | Some(Node::LineBreak { .. })) {
+                    out.push(Node::Text(",".into()));
+                    out.push(Node::Space);
+                }
+                out.extend(b.conv_arg(c.args.last()));
+            }
+            _ => {
+                out.extend(b.conv_arg(c.args.last()));
+                out.push(Node::LineBreak {
+                    space: None,
+                    star: false,
+                });
+            }
+        }
+        return true;
+    }
     out.extend(b.conv_arg(c.args.last()));
     out.push(Node::LineBreak {
         space: None,
@@ -266,11 +292,25 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     if name == "acmYear" {
         b.title.acm_year = b.arg_text(a(0));
     }
+    if name == "email" && is_acm(b) && !b.title.authors.is_empty() {
+        // acmart's conference formats: the address on a line of its own below the
+        // affiliation (`\nolinkurl`, in the class's `\urlstyle{rm}`)
+        let e = b.arg_text(args.last()).unwrap_or_default();
+        let who = b.title.authors.len() - 1;
+        b.title
+            .affils
+            .push((who, vec![Node::Url(e.trim().to_string())]));
+    }
     if name == "acmSubmissionID" {
         let id = b.arg_text(a(0)).unwrap_or_default();
         b.settings.names.insert("@acmSubmissionID".into(), id);
     }
     true
+}
+
+/// acmart or its aamas fork (the conference formats' title block).
+fn is_acm(b: &Builder<'_>) -> bool {
+    matches!(b.settings.class_style.module, Some("acmart" | "aamas"))
 }
 
 /// One `\author` per author (acmart, revtex, elsarticle).

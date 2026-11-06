@@ -146,6 +146,12 @@ pub struct ClassModule {
     pub page_style: &'static str,
     /// The font encoding the class selects.
     pub encoding: Option<&'static str>,
+    /// The class ends with `\frenchspacing`: no extra space after a sentence end.
+    pub french_spacing: bool,
+    /// The class sets the interword glue of its roman fonts (`\fontdimen2`..`4`, as
+    /// `IEEEtran`'s `\@IEEEtunefonts`): nominal, maximum and minimum space of the medium
+    /// and then the bold series, in thousandths of the font size (SPEC §5.7).
+    pub interword: Option<[u16; 6]>,
     /// Typesetter behaviour.
     pub style: ClassStyle,
 }
@@ -265,6 +271,12 @@ fn ieeetran(o: &[String]) -> ClassModule {
             lengths.push((k, v.into()));
         }
     }
+    // `\hyphenpenalty=750` (500 with compsoc), `\clubpenalty`/`\widowpenalty` 1000
+    // (IEEEtran.cls; pdflatex probe)
+    let hyphen = if has(o, "compsoc") { "500sp" } else { "750sp" };
+    lengths.push(("#hyphenpenalty", hyphen.into()));
+    lengths.push(("#clubpenalty", "1000sp".into()));
+    lengths.push(("#widowpenalty", "1000sp".into()));
     if a4 {
         // IEEEtran's a4paper: the same text block, centred on the A4 sheet
         lengths.push(("oddsidemargin", "-30.0pt".into()));
@@ -359,6 +371,17 @@ fn ieeetran(o: &[String]) -> ClassModule {
             "headings"
         },
         encoding: None,
+        // "The IEEE does not use extra spacing after punctuation" (IEEEtran.cls)
+        french_spacing: true,
+        // \@IEEEtunefonts (unless `nofonttune`): Times' interword space widened to the
+        // IEEE's; compsoc journals (Palatino) use smaller ratios
+        interword: if has(o, "nofonttune") {
+            None
+        } else if has(o, "compsoc") && !has(o, "conference") {
+            Some([280, 470, 210, 305, 520, 210])
+        } else {
+            Some([350, 500, 230, 375, 550, 230])
+        },
         style: ClassStyle {
             module: Some("IEEEtran"),
             title: TitleKind::Ieee,
@@ -541,6 +564,20 @@ fn acmart_sigconf() -> ClassModule {
             ("footskip", "12pt"),
             ("parindent", "10pt"),
             ("parskip", "0pt"),
+            // two columns but not `\sloppy`: acmart is amsart-based, not article's
+            // `\if@twocolumn ..\sloppy` (pdflatex probe: \tolerance 200, no emergency stretch)
+            ("@sloppy", "0"),
+            // \clubpenalty, \widowpenalty and \brokenpenalty are 10000 (pdflatex probe):
+            // no page break after a paragraph's first line, before its last or after a
+            // hyphenated line
+            ("#clubpenalty", "10000sp"),
+            ("#widowpenalty", "10000sp"),
+            ("#brokenpenalty", "10000sp"),
+            // amsart's float pages: the floats from the top, without fil between them
+            ("@fptop", "0pt"),
+            ("@fpsep", "8pt"),
+            ("@dblfptop", "0pt"),
+            ("@dblfpsep", "8pt"),
             ("topskip", "10pt"),
             ("maxdepth", "4pt"),
             ("footnotesep", "6.03513pt"),
@@ -570,6 +607,12 @@ fn acmart_sigconf() -> ClassModule {
             ("rmdefault", "LinuxLibertineT-TLF"),
             ("sfdefault", "LinuxBiolinumT-TLF"),
             ("ttdefault", "zi4"),
+            // `\urlstyle{rm}` (acmart.cls; sigplan's `sf` is not modelled)
+            ("@urlstyle", "rm"),
+            // its page styles, selected at \begin{document}, set both rules to 0pt; a
+            // later `\pagestyle{fancy}` keeps them
+            ("headrulewidth", "0pt"),
+            ("footrulewidth", "0pt"),
             ("topfraction", ".97"),
             ("dbltopfraction", ".97"),
             ("textfraction", ".03"),
@@ -588,9 +631,10 @@ fn acmart_sigconf() -> ClassModule {
                     s.abs = true;
                     s.before = (8250, 2000, 200);
                     s.after = (2750, 0, 0);
+                    // sigconf: \@secfont is \bfseries\Large (serif), \@subsecfont
+                    // \bfseries\Large, \@subsubsecfont \sffamily\itshape (acmart.cls)
                     s.size = Size::Large2;
                     s.bold = true;
-                    s.sans = true;
                     s.upper = true;
                     s.raggedright = true;
                 }),
@@ -601,9 +645,8 @@ fn acmart_sigconf() -> ClassModule {
                     s.abs = true;
                     s.before = (8250, 2000, 200);
                     s.after = (2750, 0, 0);
-                    s.size = Size::Large1;
+                    s.size = Size::Large2;
                     s.bold = true;
-                    s.sans = true;
                     s.raggedright = true;
                 }),
             ),
@@ -614,9 +657,28 @@ fn acmart_sigconf() -> ClassModule {
                     s.before = (5500, 2000, 200);
                     s.after = (3500, 0, 0);
                     s.size = Size::Normal;
+                    s.sans = true;
                     s.italic = true;
                     s.run_in = true;
                     s.num_suffix = String::new();
+                    // `\@adddotafter`, then the -3.5pt afterskip (3.5pt at 9pt: 0.389em)
+                    s.run_in_punct = true;
+                    s.run_in_space = Some(389);
+                }),
+            ),
+            (
+                4,
+                sec(|s| {
+                    // \paragraph: indented by \parindent, \@parfont (\itshape) with a dot
+                    s.abs = true;
+                    s.indent = crate::class::pt("10");
+                    s.before = (5500, 2000, 200);
+                    s.after = (3500, 0, 0);
+                    s.size = Size::Normal;
+                    s.italic = true;
+                    s.run_in = true;
+                    s.run_in_punct = true;
+                    s.run_in_space = Some(389);
                 }),
             ),
         ],
@@ -643,6 +705,9 @@ fn acmart_sigconf() -> ClassModule {
         ],
         page_style: "empty",
         encoding: Some("T1"),
+        // `\normalsize\normalfont\frenchspacing` ends acmart.cls (and aamas.cls)
+        french_spacing: true,
+        interword: None,
         style: ClassStyle {
             module: Some("acmart"),
             title: TitleKind::Acm,
@@ -748,6 +813,12 @@ fn icml(o: &[String]) -> ClassModule {
             ("itemsep", "2pt plus 1pt minus 0.5pt"),
             ("parsep", "2pt plus 1pt minus 0.5pt"),
             ("partopsep", "1pt plus 0.5pt minus 0.5pt"),
+            // `\leftmargin 2em \leftmargini\leftmargin \leftmarginii 2em ..`
+            ("leftmargini", "2em"),
+            ("leftmarginii", "2em"),
+            ("leftmarginiii", "1.5em"),
+            ("leftmarginiv", "1em"),
+            ("leftmarginv", ".5em"),
         ]),
         names: vec![
             ("rmdefault", "ptm"),
@@ -816,6 +887,8 @@ fn icml(o: &[String]) -> ClassModule {
         ],
         page_style: "fancy",
         encoding: None,
+        french_spacing: false,
+        interword: None,
         style: ClassStyle {
             module: Some("icml"),
             title: TitleKind::Article,
@@ -949,6 +1022,9 @@ fn llncs(o: &[String]) -> ClassModule {
         caption: &[],
         page_style: "empty",
         encoding: None,
+        // `\frenchspacing` after the title-page setup (llncs.cls)
+        french_spacing: true,
+        interword: None,
         style: ClassStyle {
             module: Some("llncs"),
             title: TitleKind::Llncs,
@@ -1084,6 +1160,8 @@ fn elsarticle(o: &[String]) -> ClassModule {
         caption: &[],
         page_style: "pprintTitle",
         encoding: None,
+        french_spacing: false,
+        interword: None,
         style: ClassStyle {
             module: Some("elsarticle"),
             title: TitleKind::Els,
@@ -1196,6 +1274,8 @@ fn revtex(o: &[String]) -> ClassModule {
         caption: &[],
         page_style: "empty",
         encoding: None,
+        french_spacing: false,
+        interword: None,
         style: ClassStyle {
             module: Some("revtex4-2"),
             title: TitleKind::Revtex,

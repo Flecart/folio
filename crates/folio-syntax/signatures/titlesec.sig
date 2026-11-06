@@ -2,3 +2,4 @@
 \titlespacing                  s m m m m o @targ=all
 \titlelabel                    m
 \titlerule                     o @targ=all
+\titleclass                    m o m o @name=4 @lenient

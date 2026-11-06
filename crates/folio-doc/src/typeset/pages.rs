@@ -218,6 +218,8 @@ pub enum OutPage {
         right: Col,
         /// Double-column top floats (`\@dbltoplist`).
         dbl: Vec<usize>,
+        /// Double-column bottom floats (dblfloatfix/stfloats `\@dblbotlist`).
+        dbl_bot: Vec<usize>,
         /// The `\@topnewpage` box.
         top: Option<BoxNode>,
         /// `\@colht` of both columns.
@@ -260,6 +262,12 @@ pub struct FloatState {
     pub dbltextmin: Scaled,
     /// Double-column top floats of the current page.
     pub dbltoplist: Vec<usize>,
+    /// dblfloatfix (or stfloats) is loaded: double-column floats may take `b`.
+    pub dbl_bottom: bool,
+    /// `\@dblbotnum`
+    pub dblbotnum: i32,
+    /// Double-column bottom floats of the current page (dblfloatfix's `\@dblbotlist`).
+    pub dblbotlist: Vec<usize>,
 }
 
 fn ht(f: &FloatBox) -> Scaled {
@@ -511,6 +519,8 @@ impl Placer<'_> {
     /// `\@dblfloatplacement` with `\@colht` = `colht` (at the start of a page).
     pub fn dbl_reset(&mut self) {
         self.s.dbltopnum = self.p.dbl_top_number;
+        // dblfloatfix: \c@dblbotnumber 2
+        self.s.dblbotnum = 2;
         self.s.dbltoproom = scale(self.colht, self.p.dbl_top_fraction);
         self.s.dbltextmin = self.colht - self.s.dbltoproom;
     }
@@ -521,17 +531,20 @@ impl Placer<'_> {
     /// height and separator. `blocked_by`: the floats re-deferred so far.
     pub fn add_dbl(&mut self, f: usize, blocked_by: &[usize]) -> bool {
         let fl = &self.floats[f];
-        if !fl.wide || !(fl.t || self.t_added.contains(&f)) {
+        if !fl.wide {
             return false;
+        }
+        if !(fl.t || self.t_added.contains(&f)) {
+            return self.add_dbl_bottom(f, blocked_by);
         }
         let num = self.relax(f, self.s.dbltopnum);
         if num <= 0 {
-            return false;
+            return self.add_dbl_bottom(f, blocked_by);
         }
         let h = ht(fl);
         let fits = self.s.dbltoproom > h || (fl.bang && self.s.dbltoproom + self.s.dbltextmin > h);
         if !fits || self.blocked(f, blocked_by) {
-            return false;
+            return self.add_dbl_bottom(f, blocked_by);
         }
         let sep = if self.s.dbltoplist.is_empty() {
             self.p.dbl_text_float_sep.width
@@ -542,6 +555,34 @@ impl Placer<'_> {
         self.colht -= h + sep;
         self.s.dbltopnum = num - 1;
         self.s.dbltoplist.push(f);
+        true
+    }
+}
+
+impl Placer<'_> {
+    /// dblfloatfix's second half of `\@addtodblcol` (floats.md §F.9): a deferred
+    /// double-column float with `b` that did not go to the top goes to the bottom of the
+    /// page being started if `\@dblbotnum` allows it and it fits in the double-column
+    /// room left (`\@dbltoproom`, shared with the top floats; plus `\@textmin` for `!`).
+    fn add_dbl_bottom(&mut self, f: usize, blocked_by: &[usize]) -> bool {
+        let fl = &self.floats[f];
+        if !self.s.dbl_bottom || !fl.b || self.s.dblbotnum <= 0 {
+            return false;
+        }
+        let h = ht(fl);
+        let fits = self.s.dbltoproom > h || (fl.bang && self.s.dbltoproom + self.s.dbltextmin > h);
+        if !fits || self.blocked(f, blocked_by) {
+            return false;
+        }
+        let sep = if self.s.dblbotlist.is_empty() {
+            self.p.dbl_text_float_sep.width
+        } else {
+            self.p.dbl_float_sep.width
+        };
+        self.s.dbltoproom -= h + sep;
+        self.colht -= h + sep;
+        self.s.dblbotnum -= 1;
+        self.s.dblbotlist.push(f);
         true
     }
 }
@@ -699,6 +740,7 @@ impl Loop<'_> {
             left,
             right: col,
             dbl: std::mem::take(&mut self.placer.s.dbltoplist),
+            dbl_bot: std::mem::take(&mut self.placer.s.dblbotlist),
             top: self.top_box.take(),
             colht: self.placer.colht,
             geom,
@@ -851,6 +893,7 @@ impl Loop<'_> {
                 }
                 // the first column: the double-column floats go to float pages
                 let mut d = std::mem::take(&mut self.placer.s.dbltoplist);
+                d.extend(std::mem::take(&mut self.placer.s.dblbotlist));
                 d.extend(std::mem::take(&mut self.placer.s.deferlist));
                 d.sort_unstable();
                 self.placer.s.deferlist = d;
@@ -864,6 +907,7 @@ impl Loop<'_> {
                         left: Col::Empty,
                         right: Col::Empty,
                         dbl: Vec::new(),
+                        dbl_bot: Vec::new(),
                         top: Some(top),
                         colht,
                         geom: Box::new(self.geom.clone()),
@@ -1024,6 +1068,9 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             left: None,
             top_box: None,
         };
+        lp.placer.s.dbl_bottom = ["dblfloatfix", "stfloats"]
+            .iter()
+            .any(|p| e.doc.settings.packages.contains_key(*p));
         lp.placer.reset();
         let mut next_geom = None;
         for it in items.by_ref() {
@@ -1206,11 +1253,22 @@ fn compose(
                 left,
                 right,
                 dbl,
+                dbl_bot,
                 top,
                 colht,
                 geom,
             } => {
-                let p = double_page(e, left, right, &dbl, top, colht, floats, &fp, &geom);
+                let p = double_page(
+                    e,
+                    left,
+                    right,
+                    (&dbl, &dbl_bot),
+                    top,
+                    colht,
+                    floats,
+                    &fp,
+                    &geom,
+                );
                 (p, geom, false)
             }
             OutPage::Floats { floats: fl, geom } => {
@@ -1555,7 +1613,7 @@ fn double_page(
     e: &Engine<'_>,
     left: Col,
     right: Col,
-    dbl: &[usize],
+    (dbl, dbl_bot): (&[usize], &[usize]),
     top: Option<BoxNode>,
     colht: Scaled,
     floats: &[FloatBox],
@@ -1597,7 +1655,8 @@ fn double_page(
         g.text_width,
     );
     let mut list: NodeList = Vec::new();
-    let has_dbl = top.is_some() || !dbl.is_empty();
+    let has_top = top.is_some() || !dbl.is_empty();
+    let has_dbl = has_top || !dbl_bot.is_empty();
     if let Some(t) = top {
         list.push(t.into_vlist());
         list.push(LNode::glue(p.dbl_float_sep));
@@ -1607,9 +1666,19 @@ fn double_page(
         list.push(LNode::glue(p.dbl_float_sep));
     }
     let body = if has_dbl {
-        list.push(LNode::glue(neg_glue(p.dbl_float_sep)));
-        list.push(LNode::glue(p.dbl_text_float_sep));
+        if has_top {
+            list.push(LNode::glue(neg_glue(p.dbl_float_sep)));
+            list.push(LNode::glue(p.dbl_text_float_sep));
+        }
         list.push(row.into_hlist());
+        for (i, &f) in dbl_bot.iter().enumerate() {
+            list.push(LNode::glue(if i == 0 {
+                p.dbl_text_float_sep
+            } else {
+                p.dbl_float_sep
+            }));
+            list.push(floats[f].vbox.clone().into_vlist());
+        }
         vpack(
             list,
             folio_layout::PackSpec::Exactly(g.text_height),
@@ -2188,6 +2257,22 @@ mod tests {
         p.dbl_reset();
         assert!(p.add_dbl(0, &[]));
         assert_eq!(p.s.dbltoplist, vec![0]);
+        assert_eq!(p.colht, Scaled::pt(550 - 100 - 20));
+    }
+
+    #[test]
+    fn s6_3_floats_f9_dblfloatfix_bottom_double_float() {
+        // `table*[b]`: only with dblfloatfix (or stfloats) at the bottom of the next page
+        let mut f = fb(100, false, true, false, false);
+        f.wide = true;
+        let fl = [f];
+        let mut p = placer(&fl);
+        p.dbl_reset();
+        assert!(!p.add_dbl(0, &[]));
+        p.s.dbl_bottom = true;
+        assert!(p.add_dbl(0, &[]));
+        assert_eq!(p.s.dblbotlist, vec![0]);
+        assert!(p.s.dbltoplist.is_empty());
         assert_eq!(p.colht, Scaled::pt(550 - 100 - 20));
     }
 

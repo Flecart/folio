@@ -291,7 +291,7 @@ codes! {
          it is skipped.");
     /// §5.7: `\caption` outside a float.
     DOC_CAPTION_OUTSIDE = ("W0312", Warning, "caption outside float",
-        "A `\\caption` outside a float (or `\\captionof`) is LaTeX's error: as after LaTeX's recovery, its text is set as ordinary text, without a label or a number (SPEC §5.7).");
+        "A `\\caption` outside a float (or `\\captionof`) is LaTeX's error: as after LaTeX's recovery, its text is set as ordinary text, without a label or a number; with the caption package loaded its recovery drops the caption (SPEC §5.7).");
     /// §6.1: an overfull box.
     DOC_OVERFULL = ("W0309", Warning, "overfull box",
         "A line or box is wider than its target width (SPEC §6.1).");

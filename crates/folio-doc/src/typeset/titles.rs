@@ -259,18 +259,30 @@ impl Engine<'_> {
         }
         self.vskip(Glue::fixed(pt("10.37")));
         let (mut authors, shared) = Self::authors_with_affils(t);
-        if self.doc.class.options.iter().any(|o| o == "anonymous") {
-            // acmart `anonymous`: the authors are hidden, the submission id is shown
-            let mut affil = Vec::new();
+        let anonymous = self.doc.class.options.iter().any(|o| o == "anonymous");
+        if anonymous {
+            // acmart `anonymous`: the authors are hidden; the submission id is a second
+            // line of the author name (`\@author{Anonymous Author(s)\\Submission Id: ..}`)
+            let mut who = words("Anonymous Author(s)");
             if let Some(id) = self.doc.settings.names.get("@acmSubmissionID") {
-                affil.push(words(&format!("Submission Id: {}", id.trim())));
+                who.push(Node::LineBreak {
+                    space: None,
+                    star: false,
+                });
+                who.extend(words(&format!("Submission Id: {}", id.trim())));
             }
-            authors = vec![(words("Anonymous Author(s)"), affil)];
+            authors = vec![(who, Vec::new())];
         }
         self.author_row(
             &authors,
             &|e: &mut Self| e.size_cmd(Size::Large3),
-            &|e: &mut Self| e.size_cmd(Size::Large1),
+            &|e: &mut Self| {
+                e.size_cmd(if anonymous {
+                    Size::Large3
+                } else {
+                    Size::Large1
+                });
+            },
         );
         for a in shared {
             self.push_state();
@@ -294,7 +306,9 @@ impl Engine<'_> {
         let run = |e: &mut Self, head: &str, body: &[Node]| {
             e.push_state();
             e.size_cmd(style.size);
-            e.font_decl(FontDecl::Family(Family::Sans));
+            if style.sans {
+                e.font_decl(FontDecl::Family(Family::Sans));
+            }
             e.font_decl(FontDecl::Series(Series::Bold));
             e.noindent();
             e.nodes(&words(head));
@@ -313,7 +327,8 @@ impl Engine<'_> {
             run(self, "ABSTRACT", a);
         }
         if let Some(k) = &t.keywords {
-            self.vskip(Glue::fixed(pt("6")));
+            // measured against pdflatex (sigconf): 9pt between the abstract and KEYWORDS
+            self.vskip(Glue::fixed(pt("9")));
             run(self, "KEYWORDS", k);
         }
         self.aamas_bibstrip(t);
@@ -640,7 +655,10 @@ impl Engine<'_> {
                 self.font_decl(FontDecl::Series(Series::Bold));
                 self.centered_par(&[Node::Text("Abstract".into())]);
                 self.pop_state();
+                // \vspace is `\vskip -0.12in \vskip\z@skip`: the quote's \addvspace
+                // adds to it (it does not replace a negative skip)
                 self.vskip(Glue::fixed(-pt("8.67")));
+                self.vskip(Glue::ZERO);
                 self.env(crate::tree::EnvKind::Quote, body);
                 self.vskip(Glue::fixed(pt("8.67")));
                 true

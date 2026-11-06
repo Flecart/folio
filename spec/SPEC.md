@@ -730,9 +730,28 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   option is kept. The rest is a class style the typesetter reads:
   - *title block*: IEEEtran (`\Huge` title, the author row in 11/13.4pt with
     `\IEEEauthorblockN`/`A` lines side by side), acmart (`\Huge` sans bold title, authors
-    in `\LARGE` with their `\affiliation`'s `\institution`/`\country`.. lines in
-    `\large`; the abstract and `\keywords` follow in the first column under `ABSTRACT`
-    and `KEYWORDS` headings), llncs (`\Large` bold title, authors joined with `and`,
+    in `\LARGE` with their `\affiliation`'s `\institution`/`\department` lines and the
+    `\city`, `\state`, `\country` run on one line joined by `, ` in `\large`, the
+    street address and postcode not printed, the `\email` on a line of its own; with
+    `anonymous` the author is *Anonymous Author(s)* with *Submission Id: n* as a second
+    `\LARGE` line; the abstract and `\keywords` follow in the first column under
+    `ABSTRACT` and `KEYWORDS` headings in the section font, 9pt apart). acmart's sigconf
+    data also has: `\frenchspacing`, no `\sloppy` although two-column (`\tolerance` 200),
+    `\clubpenalty`, `\widowpenalty` and `\brokenpenalty` 10000, `\urlstyle{rm}`,
+    `\headrulewidth` and `\footrulewidth` 0pt, float pages filled from the top
+    (`\@fptop` 0pt, `\@fpsep` 8pt), `\section`/`\subsection` in `\bfseries\Large`
+    serif, `\subsubsection` run-in `\sffamily\itshape` and `\paragraph` run-in
+    `\itshape` (indented) ending with a period, footnote marks without the 1.8em box
+    (`\@makefntext` is `\noindent\@makefnmark`), and the copyright block of aamas as
+    manyfoot's second footnote class: after the footnotes, `\skip\footins` and a
+    column-wide rule. IEEEtran and llncs also end with `\frenchspacing`. IEEEtran (and
+    ieeeconf, ieeecolor) also sets `\hyphenpenalty` 750 (500 with `compsoc`), `\clubpenalty`
+    and `\widowpenalty` 1000, and, unless `nofonttune`, widens the interword glue of its
+    roman fonts (`\@IEEEtunefonts`, upright and italic): `\fontdimen2`/`3`/`4` are 0.35,
+    0.50 − 0.35 and 0.35 − 0.23 of the font size for the medium series and 0.375,
+    0.55 − 0.375, 0.375 − 0.23 for bold (compsoc journals 0.28/0.47/0.21 and
+    0.305/0.52/0.21); a font dimension is global, so the font keeps the glue wherever it
+    is used. llncs (`\Large` bold title, authors joined with `and`,
     `\institute` lines in `\small`), elsarticle (`frontmatter`: `\Large` title, authors,
     `\address` lines in `\footnotesize\itshape`, the abstract between two rules, the
     `pprintTitle` page style with *Preprint submitted to Elsevier* and the date), revtex
@@ -930,6 +949,18 @@ Details (P3):
   references (moved out of the kernel, output unchanged), dirtytalk.
 - **dirtytalk.** `\say{text}` is the text in `` ``..'' ``, in `` `..' `` when nested; the
   `left`/`right`/`leftsub`/`rightsub` options replace the quotes.
+- **footnote.** `\makesavenoteenv`, `\savenotes`/`\spewnotes` are accepted and the
+  `savenotes` environment is its body (footnotes in tables already reach the page).
+- **parskip** (v2). At the `\usepackage`: `\parindent` 0pt and `\parskip`
+  .5`\baselineskip` plus 2pt; the first three list levels have `\topsep`, `\itemsep`,
+  `\partopsep` 0pt and `\parsep` = `\parskip`; the beforeskip and the display afterskip
+  of `\@startsection` headings are reduced by `\parskip`. Values set earlier in the
+  preamble (a style file's `\parindent 1em`, `\topsep`) are overridden, later ones win.
+- **caption** options of `\usepackage[font=small,skip=3pt]{caption}` are a `\captionsetup`
+  at that point (also when the package was loaded before, by a class or style); `font=`
+  replaces an earlier `font=`, `font+=` adds to it.
+- **titlesec**'s `\titleclass{\cmd}{class}[\upper]` is accepted: the optional argument
+  is a command name, read without its arguments (`@name` on an optional argument).
 - An unknown package, command or environment never stops page output: an unknown
   environment's body and an unknown command's last mandatory argument are typeset in the
   surrounding mode (D-007). Constructs recognised but not yet native (pgfplots axes,
@@ -1203,11 +1234,14 @@ Details (P3):
     2.5`\baselineskip` is left. Without `\usepackage{wrapfig}` the environments are
     undefined (W0002) and their body is ordinary text, as in LaTeX after the error.
   - *caption*: `\captionsetup[kind]{..}` keys `font` (sizes, `it`, `bf`, `sc`, `sf`,
-    ...), `labelfont`/`textfont` (as `font`), `skip`, `position`; with `position=auto`
+    ...), `labelfont` (the label) and `textfont` (the text) inside `font`, `skip`,
+    `position`; with `position=auto`
     a caption with no box before it in its float is at the top, and `\abovecaptionskip`
     and `\belowcaptionskip` swap; a zero rule between the caption and the float body
     (`\caption@rule`, next to the skip on that side) leaves no interline glue there.
-    `\captionof{kind}` numbers a caption outside a float.
+    `\captionof{kind}` numbers a caption outside a float; a `\caption` outside a float
+    (`W0312`) is dropped with the caption package (its recovery gobbles the arguments),
+    set as plain text without it (the kernel's).
   - *subcaption*: sub-captions only inside `subfigure`/`subtable`; letters restart in
     every float.
   - *url*: `\url` may break after url.sty's `\UrlBreaks` (`.@\/!_|;>])?,&'+=#`, penalty
@@ -1332,8 +1366,9 @@ Details (P3):
     to `zi4`; `upquote` is accepted.
   - **soul** is folio's TeX (`packages/soul/soul.tex`, D-092): `\hl`, `\ul`, `\st`,
     `\so` set their argument as ordinary text (it breaks across lines; no highlight,
-    underline, strike or letter spacing), `\caps` in small capitals; `\sethlcolor`,
-    `\setulcolor`, `\setstcolor`, `\setul`, `\soulregister` are accepted.
+    underline, strike or letter spacing), `\caps` too (soul's `\caps` letterspaces, it
+    does not change the font); `\sethlcolor`, `\setulcolor`, `\setstcolor`, `\setul`,
+    `\setuldepth`, `\resetul`, `\resetso`, `\soulregister`, `\soulaccent` are accepted.
 - **Document files (D-028).** A relative name in `\input`, `\include`, `\usepackage`
   (a local `.sty`/`.cls`), `\bibliography`, `\bibliographystyle`, `\includegraphics` and
   `\IfFileExists` is looked up in the *document directories*, in order: the project root
@@ -1666,7 +1701,8 @@ results are deterministic across platforms. Normative details:
   `\spaceskip`/`\xspaceskip` or the font glue, with the space factor scaling stretch by
   `sf/1000` and shrink by `1000/sf`, plus the extra space when `sf ≥ 2000`. Space factor
   codes are LaTeX's: 999 for capitals, 3000 `.?!`, 2000 `:`, 1500 `;`, 1250 `,`, 0 for
-  `)'` and `]`; `\frenchspacing` sets the punctuation to 1000.
+  `)'` and `]`; `\frenchspacing` sets the punctuation to 1000 (the last
+  `\frenchspacing`/`\nonfrenchspacing`, or the class's, holds for the whole document).
 
 **§6.2 Line breaking.** Knuth–Plass total-fit, with TeX's badness, demerits, `\tolerance`,
 `\pretolerance`, `\emergencystretch`, looseness, and Liang hyphenation using the TeX

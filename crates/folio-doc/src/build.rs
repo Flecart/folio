@@ -1499,6 +1499,12 @@ impl Builder<'_> {
             "pagenumbering" => {
                 out.push(Node::PageNumbering(self.arg_text(a(0)).unwrap_or_default()));
             }
+            // a preamble \urlstyle is the document's (url.sty, SPEC §5.8)
+            "urlstyle" if !self.pkg.boxes.in_body => {
+                if let Some(v) = self.arg_text(a(0)) {
+                    self.settings.names.insert("@urlstyle".into(), v.trim().to_string());
+                }
+            }
             "frenchspacing" => self.settings.french_spacing = true,
             "nonfrenchspacing" => self.settings.french_spacing = false,
             "flushbottom" => self.settings.flush_bottom = Some(true),
@@ -1661,14 +1667,18 @@ impl Builder<'_> {
             "caption" => {
                 if self.beamer_caption(c, out) {
                 } else if self.in_float.is_none() {
-                    // LaTeX: "\caption outside float"; its recovery gobbles \@caption, so the
-                    // text is set as ordinary text, without a label or a number
+                    // LaTeX: "\caption outside float"; the kernel's recovery gobbles
+                    // \@caption, so the text is set as ordinary text, without a label or a
+                    // number; caption.sty's (`\caption@withoptargs\@gobbletwo`) drops it
+                    let gobbled = self.settings.packages.contains_key("caption");
                     self.sink.emit(
                         Diagnostic::new(codes::DOC_CAPTION_OUTSIDE, "`\\caption` outside a float")
-                            .with_primary(span, "set as text"),
+                            .with_primary(span, if gobbled { "dropped" } else { "set as text" }),
                     );
-                    let text = self.conv_arg(args.last());
-                    out.push(Node::Group(text));
+                    if !gobbled {
+                        let text = self.conv_arg(args.last());
+                        out.push(Node::Group(text));
+                    }
                 } else {
                     self.caption(c, out);
                 }
@@ -2294,6 +2304,12 @@ impl Builder<'_> {
             self.settings.encoding = e.to_string();
         }
         self.settings.page_style = m.page_style.to_string();
+        if m.french_spacing {
+            self.settings.french_spacing = true;
+        }
+        if m.interword.is_some() {
+            self.settings.interword = m.interword;
+        }
         self.settings.class_style = m.style;
         for p in m.packages {
             let (name, opts) = match p.split_once('[') {

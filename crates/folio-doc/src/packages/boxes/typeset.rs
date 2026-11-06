@@ -38,8 +38,12 @@ pub(crate) struct WrapState {
 pub(crate) struct CaptionOpts {
     /// `skip`
     pub skip: Option<Glue>,
-    /// `font` (and `labelfont`/`textfont` approximated as the whole caption)
+    /// `font` (the whole caption)
     pub font: Vec<FontDecl>,
+    /// `labelfont` (the label, `Figure 1`)
+    pub label_font: Vec<FontDecl>,
+    /// `textfont` (the caption text)
+    pub text_font: Vec<FontDecl>,
     /// The caption is above the float body (`position=auto` with nothing before it,
     /// or `position=top`): the skips swap.
     pub top: bool,
@@ -342,6 +346,9 @@ impl Engine<'_> {
         };
         let mut position = String::from("auto");
         let opts = self.doc.settings.caption.clone();
+        // `font=` replaces the earlier `font=` (`font+=` adds to it), `labelfont=` and
+        // `textfont=` the earlier ones of their kind
+        let mut main_font: Vec<FontDecl> = Vec::new();
         for (k, key, val) in &opts {
             if !(k.is_empty() || k == kname) {
                 continue;
@@ -349,17 +356,28 @@ impl Engine<'_> {
             match key.as_str() {
                 "skip" | "aboveskip" => o.skip = Some(self.glue_of(val)),
                 "font" | "font+" | "labelfont" | "textfont" => {
+                    let mut decls = Vec::new();
                     for f in val.split(',') {
-                        let f = f.trim();
+                        let f = f
+                            .trim()
+                            .trim_start_matches('{')
+                            .trim_end_matches('}')
+                            .trim();
                         if let Some(d) = caption_font(f) {
-                            o.font.push(d);
+                            decls.push(d);
                         } else if let Some((_, _, code)) = opts
                             .iter()
                             .rev()
                             .find(|(k, _, _)| *k == format!("#font:{f}"))
                         {
-                            o.font.extend(declared_font(code));
+                            decls.extend(declared_font(code));
                         }
+                    }
+                    match key.as_str() {
+                        "font" => main_font = decls,
+                        "font+" => main_font.extend(decls),
+                        "labelfont" => o.label_font = decls,
+                        _ => o.text_font = decls,
                     }
                 }
                 "position" => position = val.clone(),
@@ -374,6 +392,7 @@ impl Engine<'_> {
                 _ => {}
             }
         }
+        o.font.extend(main_font);
         o.top = match position.as_str() {
             "top" | "above" | "t" => true,
             "bottom" | "below" | "b" => false,

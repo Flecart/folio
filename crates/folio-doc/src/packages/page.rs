@@ -66,7 +66,32 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
             s.fullpage = Some((margin.into(), head, foot));
             s.page_style = style.into();
         }
-        "parskip" => s.parskip = true,
+        "parskip" => {
+            s.parskip = true;
+            // at the \usepackage, so that earlier preamble values (a style file's
+            // `\parindent 1em`, `\topsep 4pt`) are overridden and later ones win:
+            // \parindent 0pt; \@listi's \topsep, \itemsep 0pt, \parsep \parskip, and
+            // \partopsep 0pt (parskip v2)
+            let size = b.class.size;
+            let normal = crate::tree::Size::Normal.index();
+            let bskip = b
+                .settings
+                .size_overrides
+                .get(&normal)
+                .map_or_else(|| crate::class::size_table(size)[normal].1 .0, |o| o.1);
+            let half = bskip / 2;
+            let s = &mut b.settings;
+            for (k, v) in [
+                ("parindent", "0pt".to_string()),
+                ("topsep", "0pt".to_string()),
+                ("itemsep", "0pt".to_string()),
+                ("partopsep", "0pt".to_string()),
+                ("parsep", format!("{half}sp plus 2pt")),
+            ] {
+                s.lengths
+                    .push((k.into(), crate::tree::LengthExpr(v), false));
+            }
+        }
         _ => {}
     }
 }
