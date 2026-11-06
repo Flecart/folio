@@ -171,6 +171,20 @@ pub fn tier_maps(map: &str, entries: &[Entry]) -> BTreeMap<Tier, String> {
     out
 }
 
+/// METAFONT's `mag` for a PK font at `dpi` (base 600), as TeX Live's on-the-fly
+/// generation chooses it: a resolution within 1 dpi of a half magstep
+/// (600 x 1.2^(m/2), rounded) is generated at that exact magstep, so the bundled
+/// `bbm10.657pk` matches a TeX Live installation's byte for byte; others use `dpi/600`.
+fn pk_mag(dpi: u32) -> String {
+    for m in 1..=40i32 {
+        let real = 600.0 * 1.2f64.powf(f64::from(m) / 2.0);
+        if (real.round() - f64::from(dpi)).abs() <= 1.0 {
+            return format!("magstep({}.{})", m / 2, (m % 2) * 5);
+        }
+    }
+    format!("{dpi}/600")
+}
+
 /// Generates the PK font `font` at `dpi` into `dst` with METAFONT and gftopk.
 fn make_pk(font: &str, dpi: u32, dst: &Path, epoch: u64) -> Result<()> {
     let tmp =
@@ -182,7 +196,8 @@ fn make_pk(font: &str, dpi: u32, dst: &Path, epoch: u64) -> Result<()> {
         .env("SOURCE_DATE_EPOCH", epoch.to_string())
         .env("FORCE_SOURCE_DATE", "1")
         .arg(format!(
-            "\\mode:=ljfour; mag:={dpi}/600; nonstopmode; input {font}"
+            "\\mode:=ljfour; mag:={}; nonstopmode; input {font}",
+            pk_mag(dpi)
         ))
         .stdout(std::process::Stdio::null());
     util::run(&mut mf)?;
@@ -450,6 +465,15 @@ pub fn license_texts(dir: &Path) -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pk_mag_snaps_to_half_magsteps_like_tex_live() {
+        assert_eq!(pk_mag(657), "magstep(0.5)"); // 11pt documents
+        assert_eq!(pk_mag(720), "magstep(1.0)");
+        assert_eq!(pk_mag(864), "magstep(2.0)");
+        assert_eq!(pk_mag(600), "600/600");
+        assert_eq!(pk_mag(650), "650/600");
+    }
 
     fn entry(tier: Tier, path: &str) -> Entry {
         Entry {
