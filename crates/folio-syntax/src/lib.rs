@@ -34,7 +34,9 @@ pub mod signature;
 pub mod sigtable;
 
 pub use ast::{Ast, Node, NodeId, NodeKind, Sym};
-pub use expand::{expand, expand_with, DocumentClass, ExpandOptions, Expansion, FileOracle};
+pub use expand::{
+    expand, expand_snippet, expand_with, DocumentClass, ExpandOptions, Expansion, FileOracle,
+};
 pub use lexer::{tokenize, LexConfig, Lexer, Token, TokenKind};
 pub use parser::{parse, parse_with, ParseOptions, MAX_NESTING};
 pub use printer::{print, print_nodes};

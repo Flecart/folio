@@ -3284,7 +3284,7 @@ impl Builder<'_> {
         let (sm, ast, _) = folio_syntax::parse_str(text);
         let _ = sm;
         let mut sink = DiagSink::new();
-        let ex = folio_syntax::expand(&ast, &mut sink);
+        let ex = folio_syntax::expand_snippet(&ast, &mut sink);
         let mut sub = Builder::new(&ex.ast, &mut sink, self.opts.clone());
         sub.counters = self.counters.clone();
         sub.class = self.class.clone();

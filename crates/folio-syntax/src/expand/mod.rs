@@ -136,6 +136,13 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
     done.unwrap_or_else(|| expand_here(ast, opts.take().unwrap_or_default(), sink))
 }
 
+/// Expands a small snippet the caller built itself (a list label, a caption template) on
+/// the current thread's stack, without [`expand_with`]'s thread. Only for text whose
+/// macro recursion the caller bounds: a document goes through [`expand_with`].
+pub fn expand_snippet(ast: &Ast, sink: &mut DiagSink) -> Expansion {
+    expand_here(ast, ExpandOptions::default(), sink)
+}
+
 /// [`expand_with`] on the current thread's stack.
 fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expansion {
     let mut out = Ast::new(ast.file);
