@@ -145,6 +145,11 @@ codes! {
     /// SPEC §3.1: blank line inside display math.
     PAR_IN_MATH = ("E0124", Error, "paragraph break in display math",
         "Display math and math environments may not contain blank lines.");
+    /// SPEC §10: a construct of the preamble is still open at `\begin{document}`.
+    DOCUMENT_SYNC = ("E0125", Error, "`\\begin{document}` inside an open construct",
+        "`\\begin{document}` is a synchronisation point (SPEC §10): every construct of the \
+         preamble still open there (a group, a definition body, a conditional) ends at it, \
+         so the document body is never swallowed by a preamble error.");
 
     // ---- E02xx: macro / expansion errors ---------------------------------------------
     /// SPEC §4.1: `\newcommand` of an existing command.
@@ -234,6 +239,12 @@ codes! {
         "A package or class file without a native module is executed in the class-author \
          subset (SPEC §5.8). This construct is outside the subset and was skipped; it does \
          not send the document to the fallback engine.");
+
+    /// §9.3: the document class has no native module and could not be executed whole.
+    UNSUPPORTED_CLASS = ("W0114", Warning, "unsupported document class",
+        "folio has no native module for the class and its `.cls` was not executed in the \
+         class-author subset (or only in part), so the layout is not the class's (SPEC \
+         §9.3). With `--fallback=auto` the document is compiled by the fallback engine.");
 
     // ---- E03xx / W03xx: document model, resolution and layout (SPEC §5–§7)
     /// §5: an image file could not be found or read.
@@ -349,12 +360,44 @@ codes! {
          TeX), but none was found on `PATH`. Folio compiles the document natively instead, \
          skipping those constructs. Install TeX Live (`texlive-latex-base`) to enable the \
          fallback, or pass `--fallback=never` to silence this warning.");
+    /// §8.1, ADR-0013: a data file is in a pack that is not cached, and fetching is off.
+    PACK_OFFLINE = ("W0803", Warning, "data pack not available offline",
+        "The file is in one of folio's on-demand data packs (SPEC §8.1, ADR-0013), which is \
+         not in the pack cache, and fetching is off (`--offline` or `FOLIO_OFFLINE=1`), or \
+         the pack index itself is not available yet. The message names the pack and the \
+         file. Compile once with the network, or run `folio fetch <doc>.tex` (or `folio \
+         fetch --locked` with a `folio.lock`) and compile offline afterwards.");
+    /// §8.1, ADR-0013: a pack could not be downloaded from any mirror.
+    PACK_FETCH = ("W0804", Warning, "data pack could not be fetched",
+        "Folio tried to download the named data pack from every mirror (`FOLIO_PACKS_URL`, \
+         else the built-in ones) and none answered (SPEC §8.1, ADR-0013). The document is \
+         compiled without the file. Check the network or the mirror list; `folio doctor` \
+         shows the mirrors in use.");
+    /// §8.1, ADR-0013: a pack or index failed verification.
+    PACK_INTEGRITY = ("E0805", Error, "data pack or index rejected",
+        "A downloaded data pack does not have the SHA-256 that the signed index gives it, \
+         or the index's Minisign signature is not from a trusted key, or the index is not \
+         the one this folio pins (SPEC §8.1, ADR-0013). Nothing unverified enters the \
+         cache; the document is compiled without the file. A mirror may be corrupt or \
+         compromised: try another one (`FOLIO_PACKS_URL`).");
+    /// §8.1, ADR-0013: the file is only in a TeX Live package left out of the packs.
+    PACK_EXCLUDED = ("W0806", Warning, "data file not redistributable as a pack",
+        "The file is part of TeX Live, but its package was left out of folio's data packs \
+         (SPEC §8.1, ADR-0013), because its licence is not on the redistribution \
+         allow-list (non-free, or unknown in TeX Live's database), or because it was not \
+         available when the index was built. The message gives the reason. Install TeX \
+         Live, which folio searches after the packs.");
 
     // ---- E09xx: internal errors (folio bugs, never the document's fault) -----------
     /// SPEC §10: an internal inconsistency, e.g. a stage reported a code that is not
     /// registered here. The message is kept, not dropped.
     INTERNAL = ("E0901", Error, "internal error",
         "Folio reached a state that is a bug in folio, not in the document (for example, a stage reported an unregistered diagnostic code). The original message is shown; please report it (SPEC §10).");
+    /// SPEC §9.3/§10: the document body has text but the native output has no page.
+    EMPTY_OUTPUT = ("E0902", Error, "no page for a document with text",
+        "The body of the document has text, yet folio produced no page. Errors are contained \
+         (SPEC §10), so this is a folio bug; with `--fallback=auto` and an installed pdflatex \
+         the document is compiled by the fallback engine instead (SPEC §9.3).");
 }
 
 /// Looks a code up by its identifier (e.g. `"E0101"`).

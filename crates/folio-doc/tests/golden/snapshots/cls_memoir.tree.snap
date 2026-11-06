@@ -1,0 +1,58 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class book 10pt []
+Space
+ClearPage { double: false }
+PageStyle { style: "empty", this_page: true }
+Space
+Text "Title"
+Space
+Text "page"
+Space
+ClearPage { double: true }
+Space
+ClearPage { double: true }
+PageNumbering("roman")
+ListOf(Contents)
+Space
+ClearPage { double: true }
+PageNumbering("arabic")
+Heading 0 Some("1") "Start"
+Space
+Text "Body"
+Space
+Text "text"
+Space
+Text "on"
+Space
+Text "page"
+Tie
+Ref { kind: PageRef, keys: ["x"], text: None }
+Text "."
+Label("x")
+Anchor("@a2")
+Space
+Heading 1 Some("1.1") "Inside"
+Space
+Text "More."
+Space
+Env FlushRight:
+  Group:
+    Font(Size(Small))
+    Text "A"
+    Space
+    Text "quote."
+    ParBreak
+    Text "Someone"
+Space
+ClearPage { double: true }
+Heading 0 None "End"
+Space
+Text "Done."
+Space
+Index
+label x = 1 (chapter)
+toc Contents 0 "1" "Start"
+toc Contents 1 "1.1" "Inside"
+toc Contents 0 "" "End"

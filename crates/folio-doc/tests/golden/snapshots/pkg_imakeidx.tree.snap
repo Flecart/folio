@@ -1,0 +1,14 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages imakeidx
+Space
+Text "Indexed"
+Anchor("@a1")
+Space
+Text "words"
+Anchor("@a2")
+Text "."
+Space
+Index

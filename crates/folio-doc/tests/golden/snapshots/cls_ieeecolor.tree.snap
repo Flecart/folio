@@ -1,0 +1,50 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class ieeecolor 10pt ["journal", "twoside", "web"]
+Space
+Space
+Space
+TitleBlock(TitleData { title: Some([Text("An"), Space, Text("ieeecolor"), Space, Text("Journal"), Space, Text("Paper")]), authors: [[Text("A."), Space, Text("Author")]], date: None, thanks: [] })
+Abstract:
+  Text "A"
+  Space
+  Text "short"
+  Space
+  Text "abstract."
+Space
+Heading 1 Some("I") "Introduction"
+Space
+Text "Text"
+Space
+Text "of"
+Space
+Text "the"
+Space
+Text "introduction"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "journal"
+Space
+Text "layout"
+Space
+Text "of"
+Space
+Text "the"
+Space
+Text "IEEEtran"
+Space
+Text "module."
+Space
+Text "Journal."
+Heading 1 Some("A") "Proof"
+Space
+Text "An"
+Space
+Text "appendix."
+Space
+toc Contents 1 "I" "Introduction"
+toc Contents 1 "A" "Proof"

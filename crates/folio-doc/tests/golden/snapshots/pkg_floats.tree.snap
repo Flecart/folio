@@ -22,6 +22,7 @@ Float Figure [H]:
   Caption "Figure 1" "Both"
   Label("fb")
 Space
+FloatBarrier
 Wrap(WrapFloat { kind: Figure, lines: None, side: 'r', overhang: None, width: LengthExpr("3cm"), body: [Text("W"), ParBreak, Anchor("@a4"), Caption(Caption { label: "Figure 2", text: [Text("Wrapped")], sub: false, kind: Figure })] })
 Space
 Text "Text"

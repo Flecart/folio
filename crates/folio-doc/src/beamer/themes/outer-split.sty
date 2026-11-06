@@ -1,0 +1,23 @@
+% beamer's split outer theme (beamerouterthemesplit.sty)
+\setbeamercolor{section in head/foot}{parent=palette quaternary}
+\setbeamercolor{subsection in head/foot}{parent=palette primary}
+\setbeamercolor{author in head/foot}{parent=section in head/foot}
+\setbeamercolor{title in head/foot}{parent=subsection in head/foot}
+\defbeamertemplate*{headline}{split theme}{%
+  \leavevmode
+  \begin{beamercolorbox}[wd=.5\paperwidth]{section in head/foot}%
+    \usebeamerfont{section in head/foot}\insertsectionnavigation{.5\paperwidth}%
+  \end{beamercolorbox}%
+  \begin{beamercolorbox}[wd=.5\paperwidth]{subsection in head/foot}%
+    \usebeamerfont{subsection in head/foot}\insertsubsectionnavigation{.5\paperwidth}%
+  \end{beamercolorbox}}
+\defbeamertemplate*{footline}{split theme}{%
+  \leavevmode
+  \begin{beamercolorbox}[wd=.5\paperwidth,ht=2.5ex,dp=1.125ex,leftskip=.3cm plus1fill,rightskip=.3cm]{author in head/foot}%
+    \usebeamerfont{author in head/foot}\insertshortauthor
+  \end{beamercolorbox}%
+  \begin{beamercolorbox}[wd=.5\paperwidth,ht=2.5ex,dp=1.125ex,leftskip=.3cm,rightskip=.3cm plus1fil]{title in head/foot}%
+    \usebeamerfont{title in head/foot}\insertshorttitle\hfill
+    \usebeamercolor[fg]{page number in head/foot}\usebeamerfont{page number in head/foot}%
+    \usebeamertemplate{page number in head/foot}%
+  \end{beamercolorbox}}

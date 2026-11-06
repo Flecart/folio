@@ -117,6 +117,19 @@ pub fn prepare_with(
     })
 }
 
+/// The `.bbl` text as a contained region of the document (SPEC §10): between
+/// `\FolioRegion{bbl}` and `\FolioEndRegion{bbl}`, so that a construct it leaves open
+/// (an unclosed `{` in a style's `\providecommand`) ends at its end instead of
+/// swallowing the rest of the document.
+pub fn contain(bbl: &str) -> String {
+    let sep = if bbl.is_empty() || bbl.ends_with('\n') {
+        ""
+    } else {
+        "%\n"
+    };
+    format!("\\FolioRegion{{bbl}}%\n{bbl}{sep}\\FolioEndRegion{{bbl}}")
+}
+
 /// What apsrev4-2's entries use, in folio's language (SPEC §7.1).
 const APS_DEFS: &str = "\\def\\BibitemOpen{}\\def\\BibitemShut#1{}\\def\\bibinfo#1#2{#2}\
 \\def\\bibfield#1#2{#2}\\def\\bibnamefont#1{#1}\\def\\bibfnamefont#1{#1}\\def\\citenamefont#1{#1}\

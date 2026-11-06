@@ -15,3 +15,10 @@ workspace = true
 # estimates.json. Hand-rolling a JSON reader is not worth it; serde_json is the
 # de-facto standard and has no transitive deps beyond serde/itoa/ryu/memchr.
 serde_json = "1"
+# zlib for the side-by-side PNGs of `conform --sbs` / `arxiv`; already in the
+# workspace (folio-pdf), so no new crate enters the lockfile.
+miniz_oxide = "0.8"
+# the pack format (canonical tar, gzip, SHA-256) and the index reader, shared with the
+# client so that the two cannot disagree (ADR-0013); without the `net` feature
+folio-packs.workspace = true
+folio-data.workspace = true

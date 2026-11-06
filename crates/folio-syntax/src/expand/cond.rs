@@ -76,7 +76,7 @@ impl Expander<'_> {
     }
 
     /// The meaning of a command name for `\ifx`.
-    fn meaning_of(&self, name: &str, builtin: bool, depth: u32) -> TokMeaning {
+    pub(super) fn meaning_of(&self, name: &str, builtin: bool, depth: u32) -> TokMeaning {
         if depth > 32 {
             return TokMeaning::Builtin(name.to_owned());
         }
@@ -241,6 +241,23 @@ impl Expander<'_> {
                 "SPEC §4.4/§9.3: with --fallback=auto the document is compiled with an installed pdflatex",
             ),
         );
+    }
+
+    /// `\@ifnextchar\cs{T}{F}`: the next item on `stack` (after spaces) is the command
+    /// `\name`.
+    pub(super) fn next_command_is(&mut self, name: &str, stack: &mut Vec<Item>) -> bool {
+        while let Some(Item::Node(id, ..)) = stack.last() {
+            if matches!(self.src.kind(*id), NodeKind::Space | NodeKind::Comment(_)) {
+                stack.pop();
+            } else {
+                break;
+            }
+        }
+        match stack.last() {
+            Some(Item::Node(id, ..)) => matches!(self.src.kind(*id),
+                NodeKind::Command(k) if self.src.str(k.name) == name),
+            _ => false,
+        }
     }
 
     /// `\@ifnextchar c{T}{F}` / `\@ifstar{T}{F}`: looks at the next item on `stack`

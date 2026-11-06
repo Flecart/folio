@@ -47,7 +47,8 @@ global mutable "catcode state".
 
 **§2.1 Encoding.** Source is UTF-8. On invalid UTF-8 the lexer MUST raise an error with the
 byte offset. `\usepackage[utf8]{inputenc}` is accepted and ignored. Any other inputenc
-encoding is transcoded once at load time. Recovery: each invalid byte is replaced by `?`,
+encoding is transcoded once at load time: the CLI reads a file (main file or `\input`
+file) that is not valid UTF-8 as ISO 8859-1, the `latin1` of 8-bit documents. Recovery: each invalid byte is replaced by `?`,
 so all byte offsets stay those of the file; every invalid sequence is reported (`E0001`),
 the first 20 individually. A leading byte-order mark is skipped.
 
@@ -88,19 +89,28 @@ after a comment counts (the comment ate the previous line end). Runs of whitespa
 to a single `Space` token.
 
 **§2.5 Verbatim.** `\verb<d>...<d>`, the `verbatim`/`lstlisting`/`minted`/`comment`
-environments, and any environment registered as verbatim by a package module are lexed
-raw up to their terminator. This is the only other lexer-mode change, and it is decided
+environments, any environment registered as verbatim by a package module, and a user
+environment whose begin code calls `\verbatim` (`\newenvironment{x}{\small\verbatim}
+{\endverbatim}`, also fancyvrb's `\Verbatim`/`\VerbatimEnvironment`) are lexed raw up to
+their terminator; the user environment's begin and end code run around the raw text. This is the only other lexer-mode change, and it is decided
 lexically from the command name: the parser, which knows the name, asks the lexer for the
 raw text and restarts lexing after it. Precisely:
 - A `v` argument (`\verb`, `\url`, `\lstinline`, xparse `v`) starts after optional blanks
   (D-011). If it starts with `{` it extends to the matching `}` (braces nest, `\` escapes
   the next character); otherwise its first character is the delimiter, which must not be
   a letter or whitespace, and the argument ends at the next occurrence on the same line.
-  A missing terminator is an error (`E0004`); the argument then ends at the line end.
+  A missing terminator is an error (`E0004`); the argument then ends at the line end, and
+  a braced one at the next blank line (no verbatim argument spans paragraphs, §10). A `}`
+  where the argument should start (`{\href }`) is a missing argument (`E0107`, not
+  reported at the end of a macro body, where TeX takes the argument from the text after
+  the use); the `}` is left to the group.
 - A verbatim environment first parses its arguments normally (`\begin{lstlisting}[..]`),
   then its body is the raw text up to the first exact `\end{name}`. A missing terminator is
-  an error (`E0005`) and the body runs to the end of the file. The body of `comment` is
-  discarded later.
+  an error (`E0005`) and the body runs to the `\begin{document}` (in the preamble) or the
+  `\end{document}` (§10). The body of `comment` is discarded later. An *opaque*
+  environment (signature flag `@opaque`: `tikzpicture`) is discarded like `comment`, but
+  `\begin{name}`/`\end{name}` nest inside it: a `tikzpicture` inside a `\node` does not
+  end the outer picture.
 - The registry of verbatim environments is part of the signature table (§3.2): package
   modules and signature files add to it.
 
@@ -144,8 +154,12 @@ Details:
 - Recovery: braces and `\end` are trusted most. A construct that is not closed when an
   enclosing `}` or a matching outer `\end{..}` arrives is reported as unclosed and the
   enclosing construct takes the terminator. A `\end{x}` that matches no open environment
-  closes the innermost one with a mismatch error (typo assumption); one with nothing open is
-  reported and ignored, as is an unmatched `}`.
+  closes the innermost one with a mismatch error (typo assumption), unless that
+  environment's own `\end` follows later in the file: then the `\end{x}` is stray and is
+  reported (`E0104`) and ignored, so that it cannot close a `figure` (and the next
+  `\end{figure}` the document) around it. One with nothing open is reported and ignored,
+  as is an unmatched `}`. Recovery never discards the document: see §10 *Error
+  containment*.
 - Nesting of groups, environments, math and arguments is limited to 96 levels (`E0117`);
   deeper material is kept flat, so no input can exhaust the parser's stack.
 
@@ -180,14 +194,20 @@ is offered as a fix-it. Unknown environments are treated the same way (`W0002`):
 arguments, body in the surrounding mode. Inside the arguments of an unknown command and the
 body of an unknown environment the mode errors of §2.2 (`&`, `#`, `^`, `_` out of place)
 are not reported, since such material often has its own syntax (TikZ, pgfplots). A control
-word that starts with `if` and has no signature is parsed as a conditional (§4.4).
+word that starts with `if` and has no signature is parsed as a conditional (§4.4) if a
+`\fi` closes it. Otherwise it is not a conditional but a macro of a package folio does not
+know (`\iftoggle{x}{..}{..}` without etoolbox): the parse is undone and it is an unknown
+command as above, and so is every later use of the name (§10).
 
 **§3.4 Argument grammar.** An `m` argument is either a braced group or a single item
 (`\frac12` → `\frac{1}{2}`): one character, or a control sequence *together with its own
 arguments* (`\sqrt\frac12` → `\sqrt{\frac{1}{2}}`, D-012). Whitespace (and comments) is
 skipped before `m`, `r`, `R` and `v` arguments and is never skipped before the optional
-kinds `o`, `O`, `d`, `D`, `s`, `t`, `e`, `g` (D-003); comments are skipped before every
-argument. `]` inside an optional argument is only allowed inside braces. An optional
+kinds `o`, `O`, `d`, `D`, `s`, `t`, `e`, `g` (D-003), except that a signature with the flag
+`@optspace` (`\ProvidesPackage`, `\ProvidesClass`, `\ProvidesFile`) skips blanks and one line
+end before its `o` arguments, as LaTeX's `\@ifnextchar` does (`\ProvidesPackage{x}` + line
+end + `[date]`); comments are skipped before every argument. `]` inside an optional argument
+is only allowed inside braces. An optional
 argument that is not closed at all is re-read up to the first `]` at brace level 0 after
 its `[` (comments and escaped characters skipped), which is where TeX's delimited scanning
 ends, with warning `E0108` (D-033); ICML's `\twocolumn[ .. % ]` relies on it. Every argument,
@@ -216,6 +236,17 @@ User macros are **AST-level, hygienic-by-position templates**, not token-list re
 
 "Defined" means: a built-in signature or a user definition is visible at that point.
 `\gdef` is `\def` with `\global`; `\edef`/`\xdef` are §9.3 and are treated as `\def`/`\gdef`.
+A `\newcommand` in a branch of a conditional or in an argument of a test command
+(`\ifthenelse`, `\ifbool`, `\@ifundefined`, ...: transparent commands named `if..`,
+`If..`, `@if..`) is not an `E0201` redefinition of the same name in another branch: only one
+branch runs. The parameter text of `\def` ends at a `}` or a blank line as well as at `{`:
+`\def\x}` at the end of a macro body (`\def\@pnumwidth}` in titletoc) takes its body from
+the text after the use, which folio does not model (an empty body, no error). The *structural*
+built-ins the grammar depends on — `\begin`, `\end`, `\else`, `\or`, `\fi`, `\left`,
+`\right`, `\middle`, `\global`, the definition forms, `\usepackage`, `\documentclass` and
+the built-in conditionals — cannot be redefined: a `\def`, `\let`, `\newcommand` or `\newif`
+of one keeps the built-in signature (it may still be executed by the expander), so no
+package or preamble can change how the document is parsed (§10).
 `\let\a\b` with `\b` a built-in makes `\a` an alias that expands to `\b`; with `\b`
 undefined, `\a` is undefined too. `\newif` requires a name starting with `if`; it defines
 `\if<name>`, `\<name>true` and `\<name>false` document-wide. `\DeclareMathOperator{\op}{t}`
@@ -271,7 +302,11 @@ the same scope rules.
 `\IfBooleanTF` and `\IfValueTF`/`\IfNoValueTF` inside NewDocumentCommand bodies;
 `\newif\iffoo` + `\footrue`/`\foofalse` + `\iffoo...\else...\fi` where the condition is a
 *declared boolean*; the constant conditionals `\iftrue`/`\iffalse` (common as block
-comments); and the structural definedness and meaning tests below. Other primitive
+comments); etoolbox's tests (below); and the structural definedness and meaning tests below.
+Primitive-conditional parsing (`\if..` up to `\fi`) applies only to the names declared as
+conditionals (the kernel's primitives, `\newif`) and to unknown `\if..` names that a `\fi`
+closes (§3.3); an `\if..` name with a signature (etoolbox's `\ifbool{x}{T}{F}`, a user
+`\newcommand\ifmine[2]`) is a macro with braced arguments and has no `\fi`. Other primitive
 conditionals (`\ifnum`, `\ifdim`, `\if`, `\ifcat`, `\ifcase`, ...) are §9.3.
 
 Details:
@@ -287,6 +322,17 @@ Details:
   `\isodd` and integer comparisons of literals, `\boolean`, `\not`, `\and`, `\or`
   (`\not` binds tightest, then `\and`). Tests that depend on counters or lengths
   (`\value`, `\lengthtest`) stay in the expanded tree for the document stage (P3).
+- *Class and engine booleans.* At `\documentclass` (and `\LoadClass`) the standard
+  classes' layout switches are declared booleans, set from the class options and whether
+  the class is a book: `\if@twocolumn` (`twocolumn`), `\if@twoside` (`twoside`, or a book
+  without `oneside`), `\if@openright` (`openright`, or a book without `openany`),
+  `\if@titlepage` (`titlepage`, or a class with chapters without `notitlepage`),
+  `\if@mainmatter` (true) and `\if@openbib`. A native class's signature file can declare
+  its own option booleans with `@if=EXPR` (IEEEtran's `\ifCLASSOPTIONcompsoc`,
+  `\ifCLASSOPTIONjournal`, `\ifCLASSINFOpdf`, ...), set from the class options. Loading
+  `ifpdf`, `ifxetex`, `ifluatex` or `iftex` declares their engine tests as for pdfTeX
+  producing PDF (`\ifpdf`, `\ifPDFTeX`, `\ifpdftex` true; `\ifxetex`, `\ifXeTeX`,
+  `\ifluatex`, `\ifLuaTeX` false).
 - *Defined* (at a point of the expansion) means: a built-in signature (the kernel and the
   signature files of the classes and packages loaded so far), a user definition or `\let`
   in scope, a `\newif` boolean (`\ifx`, `\xtrue`, `\xfalse`), a user environment
@@ -309,8 +355,28 @@ Details:
   trying `f` and `f.tex`); without an oracle every file is missing.
 - `\@ifnextchar c{T}{F}` looks at the next item of the expanded sequence, skipping
   spaces: T if it is text starting with `c` (or, for `[`, a left-over optional argument),
-  otherwise F; nothing is consumed. `\@ifstar{T}{F}` is the same test with `*`, and
-  consumes the star.
+  otherwise F; nothing is consumed; `\@ifnextchar\bgroup` is always F (D-042). With a
+  control sequence, `\@ifnextchar\cs{T}{F}` is T if the next item is the command `\cs`;
+  the test token is never expanded.
+- `\string\cs` is the text `\cs` (the command's parsed arguments, if any, follow as
+  content; a macro parameter is replaced by its argument first), so `\texttt{\string#1}`
+  prints a command's name instead of running it.
+  `\@ifstar{T}{F}` is the same test with `*`, and consumes the star. `\bgroup` and
+  `\egroup` are commands without arguments and without effect in the document.
+- etoolbox (a signature file, executed by the expander): `\newbool`/`\providebool`
+  (the boolean `\if<name>` of `\newif`), `\setbool{x}{true}`, `\booltrue`, `\boolfalse`,
+  `\ifbool{x}{T}{F}`, `\notbool`; toggles `\newtoggle`, `\providetoggle`, `\settoggle`,
+  `\toggletrue`, `\togglefalse`, `\iftoggle`, `\nottoggle`; `\ifdef{\cs}`, `\ifndef`,
+  `\ifundef` (`\relax` counts as undefined), `\ifcsdef{name}`, `\ifcsndef`, `\ifcsundef`,
+  `\ifdefempty`, `\ifcsempty`, `\ifdefvoid`, `\ifcsvoid`; `\ifstrequal{a}{b}`, `\ifstrempty`,
+  `\ifblank`; `\ifnumcomp{a}{<|=|>}{b}`, `\ifnumequal`, `\ifnumgreater`, `\ifnumless`,
+  `\ifnumodd` on integer literals; `\csdef`/`\csgdef`/`\csedef`/`\csxdef` (as `\@namedef`),
+  `\csuse`, `\eappto`/`\xappto` (as `\appto`), `\AfterPreamble`/`\AfterEndPreamble` (as
+  `\AtBeginDocument`), and `\newrobustcmd`/`\renewrobustcmd`/`\providerobustcmd` (as
+  `\newcommand`). Hooks and patches that act on token lists (`\AtBeginEnvironment`,
+  `\patchcmd`, `\pretocmd`, `\apptocmd`, `\preto`, `\robustify`, list macros) are accepted
+  and have no effect. A test the expander cannot decide stays in the tree (the document
+  stage renders its last argument, §3.3).
 - A control word that starts with `if` and has no signature is decided as a boolean if
   a `\newif` declared it by the time it is expanded (package code often uses a boolean
   before its declaration in the source order of definitions). A test the expander cannot
@@ -328,7 +394,9 @@ The expander turns `\newlength`, `\setlength`, `\addtolength`, `\settowidth`/`he
 `\newcounter`, `\setcounter`, `\addtocounter`, `\stepcounter` and `\refstepcounter` into
 assignment nodes holding the target, the (expanded) value, and the value parsed as a
 literal glue (`1.5pt plus 1fil`, `0.5\textwidth`, factors in 1/65536) or integer when it is
-one. Evaluation, including expressions, happens in the document stage (P3). TeX's register
+one. Evaluation, including expressions, happens in the document stage (P3); an
+assignment whose value folio cannot evaluate gives `W0301` and leaves the length as it
+was (D-040). TeX's register
 syntax is recognised by the expander for LaTeX's dimen and skip parameters (`\parindent`,
 `\textheight`, `\topsep`, ... and registers from `\newlength`/`\newskip`/`\newdimen`):
 `\reg [=] <glue>` is `\setlength`, `\advance\reg [by] <glue>` is `\addtolength`, where
@@ -367,8 +435,10 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   definition file `<enc><family>.fd` through kpathsea and interpreting its
   `\DeclareFontShape` size functions natively: plain names, `gen*`, `genb*`, `sub*`/`ssub*`,
   size ranges `<a-b>`, and shape macros the file defines with `\providecommand`
-  (`\EC@family`, `\EC@ttfamily`, ...). A single size not listed takes the nearest listed
-  size. `\DeclareFontFamily` code `\hyphenchar\font\m@ne` disables hyphenation (typewriter).
+  (`\EC@family`, `\EC@ttfamily`, ...). Control sequences in a size function take the
+  value a package module gives them, else the file's own plain `\def\name{text}` default
+  (t1zi4.fd's `\def\zifour@opt{0}`: `t1-zi4r-0`). A single size not listed takes the
+  nearest listed size. `\DeclareFontFamily` code `\hyphenchar\font\m@ne` disables hyphenation (typewriter).
 - Families: OT1 `cmr`/`cmss`/`cmtt`; T1 `cmr`/`cmss`/`cmtt` (EC/cm-super `ecrm1000`, ...),
   or `lmr`/`lmss`/`lmtt` with `lmodern`; TS1 (textcomp) for symbols outside the text
   encoding. `\bfseries` is `bx`; a missing `bx` shape tries `b`.
@@ -421,7 +491,10 @@ A label records the formatted value, the counter name (for the `\autoref`/`\cref
 `Section`, `Eq.`, `Fig.`, `Table`, plurals, cleveref's `capitalise` and ranges) and the
 current title (for `\nameref`). Refs keep the key and are resolved at layout, so forward
 references work in one pass. An undefined key prints `??` with warning `W0304`.
-`\pageref` is resolved by §7.
+`\pageref` is resolved by §7. With hyperref a reference links to its label's target; with
+several keys (`\cref{a,b}`, `\ref{a,b}`) each key has its own link, as cleveref's: the
+name with the first number of each group, then every further number (separators are not
+linked).
 
 **§5.6 Math.** The math AST has atoms with TeX's classes (ord, op, bin, rel, open, close,
 punct, inner). It covers fractions, radicals, scripts, `\left..\right`, `\middle`,
@@ -442,7 +515,14 @@ Normative details (implemented by `folio-math`):
   typeset by the document layer at the size of the style (amstext's `\mathchoice`);
   `\phantom`, `\smash`, `\sqrt[n]`, nested accents, `\pmb`, `\boldsymbol`,
   `\overrightarrow`, `\xrightarrow`, `\overbrace`, `\cong`, `\notin` and `\vdots` build the
-  boxes of their LaTeX definitions in the style in effect (`\mathpalette`).
+  boxes of their LaTeX definitions in the style in effect (`\mathpalette`). The old font
+  switches `\rm`, `\bf`, `\it`, `\sf`, `\tt`, `\cal`, `\mit` set the family of class-7
+  characters (`\fam`) for the rest of their group (`{\rm d}x` is `\mathrm{d}x`); `\bm` (bm)
+  is `\boldsymbol`; `\ensuremath{x}` is `x`; the text-mode boxes `\fbox`, `\framebox`,
+  `\raisebox`, `\parbox`, `\rule`, `\resizebox`, `\scalebox`, `\rotatebox`, `\colorbox`,
+  `\fcolorbox` are ord atoms holding the box the document layer typesets, as `\mbox`;
+  revtex's `\agt`/`\alt` are amssymb's `\gtrsim`/`\lesssim`; `\qedhere` is accepted and
+  the QED mark stays at the end of the proof (D-041).
 - Mathcodes and delcodes are the `\DeclareMathSymbol`/`\DeclareMathDelimiter`/
   `\DeclareMathAccent`/`\DeclareMathRadical` values of those files (generated tables);
   class-7 characters take the family of `\mathrm`, `\mathbf`, ... when one is active.
@@ -460,7 +540,14 @@ Normative details (implemented by `folio-math`):
   the same line or (if the formula is too wide, after squeezing its shrink) on its own
   line, `\abovedisplayskip`/`\belowdisplayskip` or the short skips by
   `\predisplaysize`, `\predisplaypenalty`/`\postdisplaypenalty`, and baseline-skip
-  glue relative to the line before. `equation` holding a `split` is amsmath's
+  glue relative to the line before. A display that starts in vertical mode starts a
+  paragraph first, as TeX's `$$` does: its `\parskip`, interline glue and a line holding
+  the indentation box come before the display (its `\predisplaysize` is the indent plus
+  2em); only an empty paragraph (`\noindent$$`) is dropped (§1145). LaTeX's own `\[`
+  and `displaymath` (without amsmath, which makes `\[` `equation*`) first do
+  `\nointerlineskip\makebox[.6\linewidth]{}`, so that line has no interline glue and
+  the long skips are used. `\vspace` inside math is dropped (D-037). `equation` holding a
+  `split` is amsmath's
   `\gather@split`. `align`, `flalign`, `alignat`, `gather` and `multline` follow
   amsmath's `\measure@`/`\calc@shift@align`/`\place@tag`, `\gather@` and `\multline@`:
   column pairs `rl`, `\eqnshift@` and `\alignsep@` from the free width, tags `\llap`ped
@@ -468,7 +555,7 @@ Normative details (implemented by `folio-math`):
   `\openup\jot` interline glue and `\interdisplaylinepenalty` (10000). The document layer
   supplies the equation numbers as boxes and `\intertext` paragraphs.
 
-**§5.7 Classes.** `article`, `report`, `book`, `amsart`, `beamer` (phase 3), and `memoir`
+**§5.7 Classes.** `article`, `report`, `book`, `amsart`, `beamer` (§5.10), and `memoir`
 (best effort) are *native class modules*. They provide the size tables, the sectioning
 hierarchy, the page geometry defaults and the title and abstract layout. Class options:
 `10pt/11pt/12pt`, `a4paper/letterpaper`, `twocolumn`, `twoside`, `draft`, `titlepage`.
@@ -483,12 +570,17 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
 - **Conference and journal classes** (`crates/folio-doc/src/classes.rs`,
   `typeset/titles.rs`; D-032) are native class modules, registered in the package manifest
   (kind `Class`, `module: true`, the class signature file and the packages the class
-  loads as `requires`) and never executed: IEEEtran (`conference`; 10pt Times, `ptm`/`phv`/
-  `pcr`), acmart (`sigconf`, `nonacm`: Linux Libertine/Biolinum through their `.fd`
+  loads as `requires`) and never executed: IEEEtran (`conference`, and `journal`, the
+  default without `conference`/`technote`/`peerreview`: a 696pt text block with its own head
+  and foot; 10pt Times, `ptm`/`phv`/`pcr`), the IEEE variants `ieeeconf` (laid out as
+  IEEEtran `conference` with ieeeconf.cls's page geometry) and `ieeecolor` (IEEEtran
+  `journal` with ieeecolor.cls's head geometry), acmart (`sigconf`, `nonacm`: Linux Libertine/Biolinum through their `.fd`
   files, inconsolata `zi4`, T1, with microtype, natbib `numbers,sort&compress,square`,
   hyperref `hidelinks`, caption `labelfont=bf,textfont=bf`), llncs, elsarticle
   (`preprint`, 10pt/12pt) and revtex4-2 (`aps,prl,twocolumn`, laid out as a two-column
-  article with revtex's parameters). Each module is data read off the class and checked
+  article with revtex's parameters; `reprint` is two-column too, `preprint` one; the
+  options `amsmath`, `amssymb`, `amsfonts` load those packages, manifest
+  `option_requires`). Each module is data read off the class and checked
   against pdflatex's values: the size table, `\textwidth`, `\textheight`, margins, head
   and foot, `\columnsep`, `\parindent`, `\parskip`, `\topskip`, `\maxdepth`,
   `\footnotesep`, `\skip\footins` and the `\footnoterule` width, list, display and float
@@ -551,7 +643,55 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   chapters clear the page (`\cleardoublepage` with `openright`), use the `plain` page
   style and allow no top floats on their first page. `\frontmatter`/`\mainmatter`/
   `\backmatter`, `\appendix` and `\part` (with the empty back page in two-sided books)
-  are as in the classes; a `\cleardoublepage` blank page has the current page style.
+  are as in the classes; a `\cleardoublepage` blank page has the current page style
+  (the `empty` style in the book families below). `book` uses `bk10/11/12.clo`: `\headsep`
+  .25in/.275in/.275in and `\footskip` .35in/.38in/30pt, so its `\topmargin` differs from
+  `report`'s.
+- **Book-class families** (`crates/folio-doc/src/bookclasses.rs`, `build/bookclass.rs`):
+  memoir, KOMA-Script (`scrbook`, `scrreprt`, `scrartcl`) and `amsbook` are native
+  modules (manifest kind `Class`, never executed) laid out as the standard class of
+  their family (`book`, `report`, `article`) plus their own defaults and data:
+  - *memoir*: 10pt, letterpaper, `twoside`, `openright`, `headings`; the default type
+    block is `1.14\lxvchars` wide (the `mem1x.clo` constant: 300pt, 324pt, 336pt; at most
+    `\paperwidth`−2in), `\headheight` is the `\baselineskip`, the rest as `book`. The
+    default chapter style and the `headings`/`plain` page styles are `book`'s; a
+    `\cleardoublepage` blank page is empty (`cleared`). `titlingpage`, `\book`,
+    `\tableofcontents*`, `\epigraph`, `\plainbreak`/`\fancybreak`, `\legend`,
+    `\clearforchapter`, `\appendixpage` and the class's documentation commands (`\cmd{\x}`,
+    `\cmdprint`, `\cs{x}` in typewriter type, `\meta{x}` as ⟨x⟩, `\marg`/`\oarg`/`\parg`)
+    are typeset. The page-layout commands are
+    applied in order (`\settypeblocksize{h}{w}{ratio}`, `\setlrmargins{spine}{edge}{ratio}`
+    with the block's width fixed, `\setlrmarginsandblock` with the width following,
+    `\setulmargins`, `\setulmarginsandblock`, `\setheadfoot`, `\setheaderspaces`; `*`
+    leaves a value to be computed, ratios are edge/spine and lower/upper) when
+    `\checkandfixthelayout` comes, which also sets `\textheight` to `\topskip` plus the
+    nearest whole number of `\baselineskip`s (`\settrimmedsize` sets the paper,
+    `\onelineskip` is the `\normalsize` `\baselineskip`); the even pages' left margin is the edge margin. The style commands
+    (`\chapterstyle`, `\makepagestyle` and its `\make..head/foot`, `\setsecheadstyle`..)
+    are accepted and have no effect (the defaults stay).
+  - *KOMA-Script*: 11pt, A4 (`fontsize=`, `paper=`); `scrbook` is `twoside`,
+    `open=right` with the `headings` style, `scrreprt`/`scrartcl` one-sided with `plain`.
+    The geometry is typearea's: the paper in `DIV` stripes (default 8, 10, 12 for 10, 11,
+    12pt; `DIV=n`, `BCOR=l`), the text `DIV`−3 stripes wide and, from `\topskip`, whole
+    `\baselineskip`s until at least `DIV`−3 stripes high (less head/foot with
+    `headinclude`/`footinclude`), the inner margin one stripe (one and a half on both
+    sides one-sided), the top margin one stripe; `\headheight` 1.25, `\headsep` 1.5,
+    `\footskip` 3.5 `\baselineskip`; `\parindent` 1em. Headings are `\sffamily\bfseries`
+    (`\Large`, `\large`, `\normalsize`, run-in paragraphs) with the standard skips and
+    `\enskip` after the number (`numbers=enddot` adds a dot); a chapter (without
+    `chapterprefix`) is one hanging block `1 Title` in `\huge` with `\vspace*` of 3.3
+    `\baselineskip` above and 1.725 below. Running heads are not uppercased
+    (`1 Title`, `1.1 Title`) and slanted; `headings` and `plain` put the page number in
+    the foot, at the outer edge (centred one-sided). `\addchap`/`\addsec`/`\addpart`
+    (unnumbered, in the contents; starred: not), `\minisec`, `\dictum` are typeset;
+    `\KOMAoptions`, `\setkomafont`/`\addtokomafont`, `\RedeclareSectionCommand`,
+    `\deffootnote`, title-page fields (`\subtitle`, `\publishers`, ..) and the other
+    layout commands are accepted without effect.
+  - *amsbook*: 10pt, letterpaper, `twoside`, `openright`; a centred 30pc by 50.5pc
+    block, `\headheight` 8pt, `\headsep` 14pt, `\footskip` 18pt, `\parindent` 18pt;
+    centred bold sections, run-in bold subsections and italic subsubsections.
+  A class built on these with its own `.cls` (kaobook on `scrbook`) runs its file in
+  the class-author subset on top of the module, when it is inside the subset.
 - `\maketitle` (a title page for report/book; without `\date` it prints `\today`, the
   build date: `SOURCE_DATE_EPOCH` under `FORCE_SOURCE_DATE=1`, else the current day), `abstract`, `\tableofcontents`,
   `\listoffigures`, `\listoftables` (`\l@section`, `\@dottedtocline` with aligned dot
@@ -569,6 +709,11 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   the vertical list with `\baselineskip` glue and starts no paragraph; in horizontal mode
   it is an inline box. Length assignments inside the box (`\hsize\textwidth`) are local
   to it, and only the preamble's `\setlength`s are document defaults.
+- `fullpage` sets 1in margins (1.5cm with `cm`) on all four sides with the head and foot
+  inside them: `\textwidth` is `\paperwidth`−2 margins, `\textheight` `\paperheight`−2
+  margins−`\headheight`−`\headsep`−`\footskip`; `plain` (default) and `empty` set the
+  head's room to 0 (`empty` the foot's too) and select that page style, `headings`/
+  `myheadings` keep it.
 - The `geometry` package computes the layout from `paper`, `margin`, `left`/`right`/
   `top`/`bottom`, `textwidth`/`textheight`, `headheight`, `headsep`, `footskip` and
   `bindingoffset` (mirrored on even pages with `twoside`); without layout options its
@@ -595,6 +740,11 @@ Details (P3):
   `\marginpar`, bibliographies) give warning `W0301` and are left out. `figure*`/`table*`
   are `figure`/`table` in one-column mode and double-column floats in two (§6.3 item 5);
   `multicols` inside a box is set in one column (`W0301`).
+- placeins' `\FloatBarrier` is `\clearpage` when floats wait on the bottom or deferred list,
+  else nothing (placeins's definition).
+- xspace's `\xspace` is an interword space unless the next item is punctuation
+  (`` ,.'/?;:!~-) ``), a space or tie, a group, `\footnote`/`\footnotemark`, a control
+  space, or the end of the enclosing argument (a closing brace).
 - **Class-author subset (P5c, D-025).** A `.sty` (`.cls` for `\documentclass`) with no native
   module — no `Package` module, no signature file, not on the loader's never-execute list
   (line numbers, `environ`, expl3/pgf/key-value internals, biblatex, ...) — is looked up
@@ -604,7 +754,14 @@ Details (P3):
   the start of a line) + `\FolioEndPackage{name}`. Its own `\RequirePackage`s are spliced
   the same way; each package at most once; a class's `\LoadClass` becomes
   `\documentclass`; native names stay in the `\usepackage`. A file with unbalanced braces
-  or expl3 code is not executed (ignored as above). Inside a region `@` is a letter
+  or expl3 code is not executed (ignored as above). A file that is found but not executed
+  (that, one over the size budget, or any file when the loader retries with fewer files
+  after the package code exceeded its limits) still loads the *native* packages it
+  requires: the names of its `\RequirePackage`/`\usepackage`s at brace level 0 (so not
+  those in option code) that have a module, found through the files it requires that have
+  none, are added after its `\usepackage` (after the `\documentclass` for a class) with
+  their options, each once (classicthesis's `hyperref`, `url`, `booktabs`); a native
+  class's `option_requires` are added the same way. Inside a region `@` is a letter
   (lexically, restored after it, as D-010).
   The subset, executed by the expander like document code, is:
   - identification: `\NeedsTeXFormat`, `\ProvidesPackage`/`Class`/`File` (no effect);
@@ -663,6 +820,83 @@ Details (P3):
   the spliced packages exceeds the recursion or node limits (§4.2), the document is
   re-read without the kpathsea packages, then without any, with a `W0113` note: a package
   the subset cannot run never makes a document worse than ignoring it.
+  A region is *contained* when it is parsed (§10): the parser stops at its
+  `\FolioEndPackage`, so a construct the package leaves open (an unclosed `{`, a
+  conditional without `\fi`, an environment without `\end`) ends there, and terminators
+  of constructs open outside it (`}`, `\end`, `\fi`) close nothing. A package with such an
+  unclosed construct cannot be read: it is dropped as a whole (its definitions are undone
+  and its code is not executed, as if its file were missing) with one `W0113` naming the
+  construct and its line in the package file. A region executed inside the document (a
+  package loaded from an `\AtBeginDocument` hook, as inconsolata loads upquote) typesets
+  nothing itself: the text that constructs outside the subset leave behind is discarded.
+  The lexical switches of a region (`@` a letter, `\ExplSyntaxOn`) end with it.
+  Diagnostics inside a region name the package file and its line, through the segment
+  table of the splice (§10).
+- **Lists and theorems** (`typeset/blocks.rs`). The first `\item` of a list right after a
+  heading (`\if@nobreak`) is LaTeX's `\@nbitem`: `\addvspace{\@outerparskip -
+  \parsep}` instead of the list's top skip, so the heading's after-skip (or, after a
+  `\label` there, nothing: `\lastskip` is 0) meets the item's `\parskip`. Theorems are
+  trivlists with the `\topsep`/`\partopsep` in effect at their depth (a class's or
+  package's list parameters): the kernel's `\newtheorem` skips `\topsep` (+ `\partopsep`
+  in vertical mode) above and below; with amsthm both are `\topsep` alone
+  (`\thm@preskip`, `\thm@postskip`), and `proof` is a trivlist with `\topsep` = 6pt plus
+  6pt.
+- **Contents.** `\renewcommand{\addcontentsline}[3]{}` (an empty body), or `\let` to a
+  `\@gobble..` macro or `\relax`, stops headings and captions from writing contents
+  entries until `\addcontentsline` is defined or `\let` to another macro again; the
+  headings of `\tableofcontents`, `\listoffigures` and `\listoftables` are the final
+  `\contentsname`, `\listfigurename` and `\listtablename`.
+- **fancyhdr.** Loading fancyhdr runs its `\f@nch@initialise`: `\fancyhead[l]{\slshape
+  \rightmark}`, `\fancyhead[r]{\slshape\leftmark}` (`[el,or]` and `[er,ol]` with
+  `twoside`) and `\fancyfoot[c]{\rmfamily\thepage}`, which `\fancyhead`, `\fancyfoot`
+  and `\fancyhf` then replace; a class module whose page style is `fancy` (ICML's)
+  starts from its style's own `\fancyhf{}\fancyfoot[C]{\thepage}`.
+- **listings** (`build/listings.rs`, `typeset/listings.rs`). Keys are resolved in document
+  order: the `\lstset` keys, then the listing's own; `style=s` inserts the keys of
+  `\lstdefinestyle{s}` where it occurs, and `language=[d]L` clears the keywords, comments
+  and strings and inserts `\lstdefinelanguage{L}`'s keys (case-insensitive), else
+  folio's copy of `lstlang1.sty`'s keyword, comment and string definitions for Python,
+  C, C++, Java, bash, TeX, Haskell and SQL. Supported keys: `keywords`, `morekeywords`
+  (all classes, `[n]` ignored), `deletekeywords`, `ndkeywords`, `directives` (C's
+  `#include` ..), `sensitive`, `comment`/`morecomment` (`[l]`, `[s]`, `[n]`),
+  `string`/`morestring` (`[b]` backslash escapes, `[d]` doubled delimiters, `[s]`),
+  `basicstyle`, `keywordstyle`, `commentstyle`, `stringstyle`, `identifierstyle`,
+  `numberstyle` (font switches, size commands and `\color[model]{spec}`),
+  `backgroundcolor`, `rulecolor`, `frame` (`none`, `single`, `lines`, `tb`, `leftline`,
+  `topline`, `bottomline`, `trbl` letters), `framerule` (.4pt), `framesep` (3pt),
+  `xleftmargin`, `xrightmargin`, `framexleftmargin`..`framexbottommargin`, `aboveskip`,
+  `belowskip` (`\medskipamount`), `numbers=left|right|none`, `numbersep` (10pt),
+  `firstnumber`, `stepnumber`, `columns=[c]fixed|flexible|fullflexible`, `basewidth`
+  (0.6em), `breaklines`, `breakindent` (20pt), `showstringspaces` (true: `␣` in
+  strings), `tabsize` (8), `gobble`, `firstline`/`lastline`/`linerange`,
+  `escapeinside`, `escapechar`, `mathescape` (their text is LaTeX), `caption`, `label`;
+  others are ignored. A line is split into pieces: a block comment or string open from
+  the line before continues; then escapes, the longest comment or string delimiter, an
+  identifier (letters, digits, `_`, `@`, `$`; a keyword if listed, compared
+  case-insensitively unless `sensitive`), any other character. Characters are set one by
+  one in the piece's style over `basicstyle`, without ligatures, a space being the font's
+  interword space; with fixed columns (not in `\lstinline`) an output unit of n characters (letters
+  then letters and digits, or other characters and digits) is `\hbox to
+  n·w{\hss c1\hss..cn\hss}` and a space one column, w = `basewidth` in
+  `basicstyle`'s font. `lstlisting` is `\penalty-50 \vskip aboveskip \penalty0`, the
+  caption (`\abovecaptionskip` 0, the class caption, `\nobreak\smallskip\nobreak`), the
+  lines and `\penalty-50 \vskip belowskip`, after which the paragraph is not indented.
+  Each line is an `\hbox to\linewidth` with the strut of `basicstyle`'s
+  `\baselineskip` (0.7, 0.3), the code from `xleftmargin`; with `breaklines` a line too
+  wide for `\linewidth − xleftmargin − xrightmargin` is cut at the last fitting space or
+  identifier boundary (any character if none fits), continuation lines indented by
+  `breakindent` plus the line's leading spaces. Line numbers are `numberstyle` boxes
+  `numbersep` left of the code (or right of the code area). Without a frame or
+  background lines are stacked with `\baselineskip` glue; with one they touch
+  (`\lineskip` 0 between them, breakpoints), each line drawing at its start, as filled
+  rectangles over its height and depth, the background from `xleftmargin −
+  framexleftmargin` to the code area's right end plus `framexrightmargin` (widened by
+  `framesep` on a side that has a rule) and the side rules outside it; the top and
+  bottom frame lines are boxes of `framesep + framerule` height (depth) with the
+  background, the side rules and the horizontal rule, the top one 1pt below the
+  previous baseline. `\lstinline[keys]|code|` sets the pieces in the paragraph.
+  `\lstinputlisting[keys]{file}` is spliced, like `\input`, as an `lstlisting` with the
+  file's lines.
 - **P5e package modules** (`crates/folio-doc/src/{keyval.rs,build/boxes.rs,typeset/boxes.rs}`):
   - *Key–value options* are parsed with one parser (`keyval.rs`): items split at commas
     at brace depth 0, `key=value` at the first `=` at depth 0, spaces trimmed, one pair
@@ -682,8 +916,18 @@ Details (P3):
     tight|minimal`, `boxsep`, `left`/`right`/`top`/`bottom` (and `*upper`, `*title`),
     `width`, `before skip`/`after skip`/`beforeafter skip` (and `balanced`),
     `nobeforeafter`, `sharp corners=..` and `rounded corners=..` (all, north, south,
-    east, west, northwest, .., downhill, uphill), `halign`, `breakable` (set unbroken);
-    skins and drawing keys are accepted. Defaults are `reset@core` with `size=normal`
+    east, west, northwest, .., downhill, uphill), `halign`, `breakable` (set unbroken),
+    `frame hidden` and `interior hidden` (not drawn; a frame around a hidden interior is
+    the ring between them, even-odd filled), `oversize` (the box is `\linewidth` plus its
+    rules, `boxsep` and `left`/`right` wide, moved left by the left ones, with the box's
+    final values); other skins and drawing keys are accepted. `\tcbsubtitle[opts]{text}`
+    is tcolorbox.sty's nested box: `sharp corners`, before and after skip
+    `0.5\baselineskip`, `colframe` of the box, `colback` its `colbacktitle` (if `title
+    filled`, else `colframe`), `colupper` its `coltitle`, `fontupper` its `fonttitle`, its
+    `boxsep`, `left`, `right`, `toptitle`, `bottomtitle` and `titlerule` as `boxrule`, no
+    side rules, `oversize`, then the box's `subtitle style` and `opts`. A box with plain
+    `before skip`/`after skip` is `\nointerlineskip`ped on both sides (`\addvspace{skip
+    − \parskip}`). Defaults are `reset@core` with `size=normal`
     (rules .5mm, boxsep 1mm, left/right 4mm, top/bottom 2mm, arc 1mm, auto outer arc,
     `beforeafter skip balanced=.5\baselineskip plus 2pt`, `colbacktitle=black!50!white`
     without `title filled`). The standard skin (`\tcb@drawcolorbox`) is a box of height
@@ -808,8 +1052,20 @@ Details (P3):
 - `\input{f}`, `\input f` and `\include{f}` are spliced into the source before parsing,
   recursively, from the document directories (trying `f` and `f.tex`), so that
   definitions and scopes run across files as in LaTeX; `\include` adds `\clearpage` before
-  and after. A missing file is warning `W0311`. Diagnostics in included files point into
-  the combined text.
+  and after. The `import` package's `\import{dir}{f}`, `\inputfrom`, `\includefrom` and
+  `\subimport{dir}{f}`, `\subinputfrom`, `\subincludefrom` (`dir` relative to the
+  importing file's directory) and subfiles' `\subfile{f}` (only the text between the
+  file's `\begin{document}` and `\end{document}` when it has a `\documentclass`) are
+  spliced the same way; inside them, names are tried relative to the imported file's
+  directory first. Before lookup a file name is *expanded*, as TeX expands what `\input`
+  reads: `\jobname` is the main file's name without `.tex`, and the parameterless macros
+  defined so far in source order (`\newcommand`, `\renewcommand`, `\providecommand`,
+  `\DeclareRobustCommand`, `\def`, `\gdef`, `\edef`, `\xdef`, also in spliced files)
+  are replaced by their bodies; braces are dropped. A name that still holds a command
+  then (a macro with parameters, a conditional) is not found. Splicing commands that a
+  macro expands to (a user wrapper around `\subfile`) are not seen, since splicing
+  precedes expansion (D-038). A missing file is warning `W0311`. Diagnostics in included
+  files point into the combined text.
 
 **§5.9 Colour (xcolor, colortbl).** Colours are evaluated when the document is built, in
 document order, into `ColorDecl` tree nodes holding a §6.6 `Color`; the named-colour table at
@@ -830,7 +1086,8 @@ the end of the build is kept in the settings for colour keys read at layout (tco
   `!!` operators and `rgb:..` extended expressions are not supported (warning). `.` is black.
 - Commands: `\color[model]{spec}` (a declaration until the group ends), `\textcolor`,
   `\normalcolor`, `\colorbox`, `\fcolorbox` (background over the `\fboxsep` area, frame in
-  the frame colour, text in the current colour), `\pagecolor`/`\nopagecolor` (D-024).
+  the frame colour, text in the current colour), `\pagecolor`/`\nopagecolor` (the background of the page the command lands on and of
+  the following pages, until the next one).
   Undefined colours are a warning and the command is ignored.
 - colortbl: a cell's background is `\cellcolor` in the cell, else `\rowcolor` in the row's
   first cell or the `\rowcolors{start}{odd}{even}` alternation (rows with cells, from 1),
@@ -840,6 +1097,143 @@ the end of the build is kept in the settings for colour keys read at layout (tco
   the content. `\arrayrulecolor` colours the table's rules. Overhang arguments are ignored.
 - Validation: on swatches of every model and mix form, and on the paper target's
   `\cellcolor[HTML]` tables, the colour operators are byte-identical to pdflatex's.
+
+**§5.10 beamer (presentations).** `beamer` is a native class module (ADR-0014; code in
+`folio-doc/src/beamer/`, `build/beamer.rs`, `typeset/beamer.rs`); beamer.cls and its theme
+files are never executed.
+- *§5.10.1 Slides and pages.* Every frame becomes one slide per overlay slide (below), and
+  every slide is one page of the paper size of `aspectratio` (43: 128×96 mm, the default;
+  169: 160×90; 1610: 160×100; 149: 140×90; 141: 148.5×105; 54: 125×100; 32: 135×90;
+  2013: 140×91). The class sets 11pt (`8pt`..`10pt`/`smaller` give 10pt, `12pt`.. 12pt),
+  the sans-serif family for all text (`\familydefault=\sfdefault`; the `serif` font theme
+  keeps roman), `\raggedright`, `\parindent` 0, beamer's list parameters (`\leftmargin`
+  2em at every level, `\labelsep` .5em, `\topsep` 3pt plus 2pt minus 2.5pt, `\itemsep`
+  3pt plus 2pt minus 3pt; nested: 2pt/0pt plus 1pt) and the `empty` page style, and loads
+  hyperref, xcolor, graphicx, amsmath, amssymb and amsthm. A slide page is composed of: the
+  `background canvas` colour; the headline box (its template's material at
+  `\paperwidth`); the frame box, `\vbox to \textheight` with `\textheight` = paper height −
+  headline − footline − 4pt (`plain`: the paper height), holding the frame title box
+  (`\vbox{}`, the `frametitle` template, `\vskip0.25em`) and the body; the footline at the
+  bottom; the sidebars from below the headline. The body is set at `\textwidth` = paper
+  width − sidebars − text margins (`\setbeamersize{text margin left/right}`, 1cm by
+  default) after an empty box (its first baseline is `\baselineskip` below the top), and
+  placed with beamer's skips: `c` (default) 0pt plus 1fill above and 1.5fill below, `t`
+  .2cm above, `b` fill above. Material outside frames is not typeset. Frame options:
+  `t`/`c`/`b`/`s`, `plain`, `fragile` (no effect: verbatim is read from the source),
+  `label=` (for `\againframe`), `noframenumbering`, `shrink`/`squeeze` (accepted),
+  `allowframebreaks` (one slide; the body may overflow). `\frame{..}` is the command
+  form. Each slide has the destinations `frame.N` and `frame.N.S`.
+- *§5.10.2 Overlays.* A frame is built for slide 1, then again for each slide while a
+  larger slide number has been seen in an overlay specification of this or an earlier
+  slide of the frame (beamer's loop). Counters are restored before each slide; only the
+  first slide reports diagnostics. A specification `<..>` has `|`-separated parts:
+  `[mode:]ranges` (ranges `n`, `n-`, `-n`, `n-m`, `*`, comma-separated; `+` is the value
+  of `beamerpauses`, which steps by one after the specification, `.` the value before the
+  last step, both with offsets `+(k)`), `action@ranges` (`alert@2`), or a mode name
+  (`beamer`, `presentation`, `handout`, `trans`, `article`, `all`): in presentation
+  (`beamer`) mode unprefixed and `beamer:`/`presentation:` parts apply; in handout and
+  trans mode only their own and `presentation:` parts, and a specification without one
+  is always on (one slide per frame); a mode-only specification is on in its modes.
+  `\only<s>{x}`, `\alt<s>{a}{b}`, `\temporal<s>{before}{during}{after}`, `\onslide*<s>`
+  and the frame's own specification choose material; `\uncover<s>{x}`, `\visible`,
+  `\invisible`, `\onslide<s>` and `\onslide+<s>` (until the next `\onslide`), `\pause[n]`
+  (`beamerpauses` + 1, or n; the rest of the frame from that slide on; ignored in handout
+  mode), `\item<s>` (also as the default `[<+->]` of a list or a frame, and
+  `\uncover<s>{\item ..}`) and the `*env` environments *cover* material: it keeps its
+  space and is not drawn (`\setbeamercovered{invisible}`, the default: glyphs, rules,
+  images and fills become kerns or empty boxes of their size), or is drawn with its
+  colours mixed with 85% white (`transparent`, `dynamic`). `\visible` and `\onslide+`
+  are always invisible. Overlay-aware commands (`\textbf<2>`, `\emph`, `\alert`,
+  `\structure`, `\color`, `\textcolor`, `\includegraphics`, `\hyperlink`, `\label`,
+  `\footnote`) apply only on the specification's slides. `\mode<m>{..}` (also with the group on the next line) keeps its material
+  only in mode m. A bare `\mode<m>` makes what follows, up to the next `\mode`, mode m's. Handout mode comes from the `handout` class option (also through
+  `\PassOptionsToClass`), trans mode from `trans`.
+- *§5.10.3 Local structure.* `\titlepage`/`\maketitle` set the inner theme's title page:
+  between `\vfill`s, centred colour boxes (`sep=8pt`) of `title` (with the subtitle at
+  .25em), then after 1em `author`, `institute`, `date` (`\today` when not given) and,
+  after .5em, `titlegraphic`; `\author`/`\institute` parts are joined by `\and` (a
+  1em space), `\inst{n}` is a superscript, and the short forms (optional arguments, else
+  the long ones without `\inst` marks and line breaks) feed the head and foot lines.
+  Blocks (`block`, `alertblock`, `exampleblock`; the theorem-like `theorem`, `corollary`,
+  `fact`, `lemma` (italic body), `definition(s)`, `example(s)` (example colours),
+  `problem`, `solution`, `proof`, titled with their name and the optional note in
+  parentheses, unnumbered unless `\setbeamertemplate{theorems}[numbered]`) are beamer's
+  `block begin`/`block end` templates: after `\medskipamount`, a `block title` colour box
+  and a `block body` colour box (`colsep*=.75ex` when the colours have backgrounds), then
+  `\smallskipamount`; the `rounded` style draws them 4bp beyond the text with rounded
+  corners (and a shadow with `shadow=true`). `columns` (`t`/`c`/`b`/`T`, `onlytextwidth`,
+  `totalwidth=`) sets its `column`s (or `\column{w}` sections) as minipages with
+  `\raggedright`, separated by `\hfill`; without `onlytextwidth` the row spans the text
+  width plus both margins with `\hfill` at its ends too. `itemize` marks are the inner
+  theme's (`triangle`: `\blacktriangleright` raised 1.25pt, 1.5pt below the first level;
+  `circle`, `ball`, `square`; `[text]`: a bullet) in the `itemize item` colour;
+  `enumerate` labels are `1.`, the nested `1.1`, or the number in a ball/circle/square,
+  or a mini template (`[(i)]`, `[a)]`: its first `1`/`a`/`A`/`i`/`I` is the counter);
+  nested lists use the `itemize/enumerate subbody` (`\small`) and `subsubbody`
+  (`\footnotesize`) fonts. `\alert{x}` is x in the `alerted text` colour. Figures and
+  tables in frames do not float; `\caption` is *Figure:* text, unnumbered.
+  `\tableofcontents[opts]` lists the sections (not starred) separated by `\vfill`, each
+  with its subsections .5em apart and indented 1.5em in `\small`, in the inner theme's
+  style (numbers in balls, circles or squares, or `sections numbered`); `currentsection`
+  shades the other sections (20% of their colour) and hides their subsections,
+  `currentsubsection` shades the other subsections, and `hideallsubsections`,
+  `hideothersubsections`, `sections={a-b}`, `firstsection=n` select.
+- *§5.10.4 Colours, fonts and templates.* `\setbeamercolor[*]{name}{fg=,bg=,parent=,use=}`
+  defines beamer colours: unset parts come from the parents in order, `use=` makes
+  `x.fg`/`x.bg` available to the xcolor expressions, which also see `fg`/`bg` (the colour
+  inherited so far, else `normal text`'s), and an empty value means no colour; `*`
+  clears the entry first. `\setbeamerfont[*]{name}{size=,size*=,series=,shape=,family=,
+  parent=}` is the same model for fonts (parents first; `size*={a}{b}` takes the class
+  size nearest to a pt). `\usebeamercolor[fg|bg]{x}` sets the colour (and defines `fg`,
+  `bg`), `\usebeamerfont{x}` the font. `\setbeamertemplate{x}{code}`,
+  `\defbeamertemplate[*]{x}{name}{code}`, `\setbeamertemplate{x}[name]` and
+  `\addtobeamertemplate{x}{pre}{post}` define templates; `headline`, `footline`,
+  `frametitle`, `sidebar left/right`, `background canvas`, `background`, `title page` and
+  `page number in head/foot` are built for each slide after its body. Predefined options
+  folio implements natively: item and enumerate marks, `sections/subsections in toc`,
+  `blocks` (`[rounded][shadow=true]`, `[default]`), `title page` (`rounded`, `shadow`),
+  `theorems`/`caption` `[numbered]`, `page number in head/foot` (`[totalframenumber]`,
+  `[framenumber]`), `footline` (`[frame number]`), `navigation symbols` (empty: off; the
+  symbols are never drawn). A `beamercolorbox[wd=,ht=,dp=,sep=,colsep=,colsep*=,
+  leftskip=,rightskip=,left,center,right,rounded,shadow,ignorebg]{colour}` is a `\vbox`
+  of width `wd` (default `\textwidth`) whose paragraphs are aligned by the fill parts of
+  the skips and padded by their natural widths and `sep`, with `ht`/`dp` forcing the
+  box's height and depth and the colour's background painted under it; in a paragraph it
+  is an inline box, otherwise a box of the vertical list. Inserts: `\insertframenumber`,
+  `\inserttotalframenumber` (the document's frames), `\insertframetitle`,
+  `\insertframesubtitle`, `\insertsection(head)`, `\insertsubsection(head)` and their
+  numbers, `\insert[short]title/author/institute/date`, `\insertsubtitle`,
+  `\insertlogo`, `\inserttitlegraphic`, `\insertslidenumber`, and the navigation:
+  `\insertsectionnavigation{w}` (sections stacked right-aligned, `\insertsubsectionnavigation`
+  left-aligned, in a box of 2.4375ex per entry of the longest list plus 1.825ex),
+  `\insertsection/subsectionnavigationhorizontal{w}{l}{r}` (in a row, a fill in `l` or
+  `r` aligns), `\insertnavigation{w}` (each section over one dot per frame) and
+  `\insertverticalnavigation{w}` (the sidebar's sections with the current one's
+  subsections); entries other than the current one are drawn at 50% of their colour.
+  These are computed at layout from the whole document.
+- *§5.10.5 Themes.* `\usetheme`, `\usecolortheme`, `\usefonttheme` and `\useoutertheme`
+  are replaced, before parsing and like local packages (§5.8), by a local
+  `beamer[color|font|outer]theme<name>.sty` next to the document (executed in the
+  class-author subset), else by the theme file folio ships (`folio-doc/src/beamer/themes/`):
+  the 28 presentation themes as the inner, outer, colour and font themes they combine,
+  beamer's 19 colour themes and 6 font themes as their `\setbeamercolor`/`\setbeamerfont`
+  statements, and the outer themes `default`, `infolines`, `split`, `shadow` (the frame title
+  on a horizontal shading drawn as 24 strips), `smoothbars`, `miniframes`, `sidebar`
+  (`tree` and `smoothtree` as `split`) as templates in the subset above. The base theme
+  `default` comes with the class. Inner themes are native choices: `default` (triangles,
+  plain blocks), `circles`, `rectangles` (squares), `rounded` (balls, rounded blocks and
+  title, `shadow=true`). Another theme is reported once (W0301) and the default is used.
+- *§5.10.6 Article mode.* With `beamerarticle` the document stays an article: frames are
+  their bodies, the frame title is `\paragraph*{title}\ \par`, blocks are paragraphs with
+  their title in bold (`alertblock`: bold italic, `exampleblock`: italic) between
+  `\medskipamount`s, theorems paragraphs with a bold head, `columns` is its material, overlay specifications are evaluated in the
+  `article` mode (`\mode<presentation>` material is left out), and the beamer commands
+  are accepted.
+- *§5.10.7 Notes.* `\note[itemize|enumerate]{text}` (in a frame: after each of its
+  slides; after a frame: after its last slide) is a page only with
+  `\setbeameroption{show notes}`: a plain slide with the date and short title, a
+  quarter-size copy of the slide's title and body at the right, and the notes in
+  `\small`. Without the option notes are dropped.
 
 ---
 
@@ -965,7 +1359,16 @@ expansion when the `microtype` package is loaded (below). Normative details:
    and `\footnoterule`, `\raggedbottom` by `\vskip 0pt plus .0001fil`, head box of
    `\headheight`, foot at `\footskip`). Bottom floats are added after the footnotes, as
    `\@combinefloats` runs after `\@makecol` has appended them, so they are below the
-   footnotes. After a heading (LaTeX's `\if@nobreak`) no break is allowed until the
+   footnotes; like `\@cflb`, every bottom float is followed by `\floatsep` and the last
+   by `-\floatsep`, so its depth counts in the column. The text is *unboxed* into the page
+   box (`\unvbox\@outputbox`): its glue is set again in the `\vbox to\@colht`. Under
+   `\flushbottom` (`\@textbottom` empty) the page's own glue (`\parskip`, display,
+   heading, list, float separation and `\intextsep` skips) stretches or shrinks so the
+   last line sits at the bottom of the text block, as TeX's `vpack` sets it (an
+   underfull page stretches its finite glue beyond badness 100); under `\raggedbottom`
+   the `.0001fil` takes the slack. The last `\flushbottom` or `\raggedbottom` of the
+   document (in a class-author `.sty` too) decides; without one, article's default is
+   `\flushbottom` with `twoside` or `twocolumn`, else `\raggedbottom`. After a heading (LaTeX's `\if@nobreak`) no break is allowed until the
    next paragraph: a `\label` or anchor in vertical mode is followed by `\nobreak`
    (`\@esphack`), a heading's own anchor is inside the heading, and a float placed
    `h` there is preceded by `\nobreak` (`\@addtocurcol`). A float placed `h` is set as
@@ -974,7 +1377,12 @@ expansion when the `microtype` package is loaded (below). Normative details:
    (LaTeX's `\@addtobot`), so the depth of the page's last line counts in its total.
    `\enlargethispage{l}` adds `l` to the goal of the current page and its text
    block grows by `l` (`\enlargethispage*` is the same). The end of the document is
-   `\vfil\penalty-10000`.
+   `\vfil\penalty-10000`. The main vertical list starts with `\prevdepth` 0pt (as after
+   `\begin{document}`), and `\clearpage`/`\cleardoublepage` (also a chapter's) leave it
+   at 0pt (their `\vbox{}`), so the first box after a `\vspace*` at the top of a page
+   gets its `\baselineskip` glue; `\vspace*{s}` is LaTeX's `\@vspacer` (an invisible
+   rule, `\nobreak`, `\vskip s`, `\vskip\z@skip`) and restores the `\prevdepth` from
+   before the rule.
 2. Floats use LaTeX's placement rules, made explicit and deterministic:
    the `htbp!H` specifiers, `\topfraction`, `\bottomfraction`, `\textfraction`,
    `\floatpagefraction`, the counters `topnumber`, `bottomnumber` and `totalnumber`, and
@@ -1150,7 +1558,8 @@ numbers); folio prints the converged values (D-005). A native index replaces mak
 `\index{sort@display!sub|encap}` entries are sorted case-insensitively, grouped by initial
 letter (`\indexspace`), merged per page, with `|textbf`/`|textit` encaps and
 `|see{..}`/`|seealso{..}`, and `\printindex` sets them as makeindex's default style writes
-`theindex`.
+`theindex`. imakeidx's and memoir's named indexes (`\makeindex[..]`, `\index[name]{..}`,
+`\printindex[name]`) all go to this one index.
 
 ### §7.1 Bibliography (BibTeX)
 
@@ -1316,9 +1725,13 @@ directory first) in an ordered list of **trees** (ADR-0010, `crates/folio-data`)
    it works on a system without TeX Live. Add-on trees installed next to it (siblings
    named `texmf-*` that are data trees, e.g. `texmf-extra` of `folio-fonts-extra`) follow
    it;
-2. the **system tree**: an installed TeX Live, as a fallback for the long tail. It is
+2. the **pack cache**: the on-demand *data packs* (ADR-0013) already in the cache, looked
+   up through the pinned *pack index* (below);
+3. the **system tree**: an installed TeX Live, as a fallback for the long tail. It is
    skipped with `--no-system-texmf` or `FOLIO_SYSTEM_TEXMF=never`, and when no TeX
-   installation is found.
+   installation is found;
+4. **fetch on demand** (the CLI only): a file that only an uncached pack has is a *pack
+   miss*; the CLI fetches the missing packs and compiles again (below).
 
 **The search rules** (folio's own implementation of the documented kpathsea behaviour,
 `crates/folio-data`; no kpathsea code or library is used):
@@ -1374,14 +1787,75 @@ the running binary, for relocatable installs); `/usr/share/folio/texmf`. An expl
 `--data-dir` or `$FOLIO_DATA` that is not a data tree is a fatal error; without a data
 tree folio uses the system tree alone (the behaviour before data trees). Font maps add
 up: `pdftex.map` comes from the first tree that has one, and when a font has no entry
-there, the `pdftex.map` of every later tree is added (pdfTeX's `\pdfmapfile{+...}`). The
+there, the `pdftex.map` of every later tree is looked up and added (pdfTeX's
+`\pdfmapfile{+...}`), except for a font that a data tree ships as PK bitmaps at the
+resolution needed (it is a bitmap font, with no map entry in any tree). *Companion
+files* are looked up in the data trees only when the file they belong to came from a
+data tree: a font's VF when its TFM did, and microtype's `mt-<family>.cfg` when
+`microtype.cfg` did (a data tree ships them together; a TFM from the system tree has
+its VF searched in every tree).
+
+*Laziness.* A tree's configuration and `ls-R` databases are read at the first lookup
+that reaches it, so the system tree is read only when a lookup misses the data trees:
+a document that the data trees satisfy reads no `texmf.cnf`, `ls-R` or `pdftex.map` of
+TeX Live. An `ls-R` is indexed in one pass through a fixed-size buffer and keeps no
+names, only a 40-bit hash of each name and its interned directory (a hash collision
+only adds a candidate directory, which the existence check drops); a `.map` file is
+indexed by the hash of its TFM names and its lines are read back from the file when
+their font is used.
+
+The
 process environment (`TEXINPUTS`, `TFMFONTS`, ...) overrides the paths of every tree, as
 in kpathsea. mktexpk runs only in the system tree (ADR-0005). Fonts, encodings, map files,
 PK fonts and BibTeX styles that no tree has are named, once per run, in warning `W0801`
 with how to get them; packages and `\IfFileExists` probes may miss by design.
 `--trace-files[=FILE]` (or `FOLIO_TRACE_FILES=FILE`) logs every lookup as a line
-`trace<TAB>format<TAB>name<TAB>tree<TAB>path` (`-` for a miss); `folio --version` and
+`trace<TAB>format<TAB>name<TAB>tree<TAB>path` (`-` for a miss; the tree is `bundle`, `pack` or `system`); `folio --version` and
 `folio doctor` print the data tree and the fallback tree and engine in use.
+
+**Data packs (ADR-0013).** A *pack* is a set of unmodified TeX Live run-time files (about
+one TeX Live package; big font packages are split by font stem), identified by the
+SHA-256 of its canonical tar. The *pack index* of an *index version* (immutable; one per
+TeX Live snapshot) maps every packed file to its pack and gives each pack's hash, size,
+licence and TeX Live origin; it also lists the TeX Live packages left out of the packs
+(non-redistributable or unknown licences) with the reason. Each folio release pins one
+index version and its SHA-256 (`folio --version`).
+- *Lookup.* The pack tier follows the data tree's paths and rules (the format's path
+  elements of `bundle_cnf_lines` without the current directory; a name with a directory
+  part matches a directory's tail; among several files of one name, the first directory in
+  byte order). It is read at the first lookup that misses the data trees. A file in a cached
+  pack is found at `<cache>/packs/<sha256>/<texmf path>`. A file in a pack that is not
+  cached is a pack miss only when the system tree does not have it either. A companion
+  file (VF, `mt-<family>.cfg`) of a file from a pack is looked up in the data trees and the
+  packs. `find_each` (map files) adds a cached pack's file after the data trees'. One
+  generated pack holds a `pdftex.map` of every packed package's map files (as `updmap`
+  writes it), found like the later trees' maps.
+- *Index and cache.* The index of the version in use (`folio.lock`'s `index` line in the
+  working directory, else the pinned one) is `$FOLIO_PACKS_INDEX`, else the cache's
+  `index/<version>.fpi`, else the one shipped beside the data tree
+  (`<share>/folio/packs/<version>.fpi`), else it is fetched when a lookup that no tree
+  answers needs it. The cache is `$FOLIO_CACHE`, else `$XDG_CACHE_HOME/folio`, else
+  `~/.cache/folio`. An index is accepted only with a valid Minisign signature by a trusted
+  key (built in, plus `FOLIO_PACKS_PUBKEY`) whose trusted comment names its version, and,
+  for the pinned version, with the pinned SHA-256; a pack only when its tar has the hash
+  the index gives. Rejected data never enters the cache: `E0805`.
+- *Fetching (CLI).* Fetching is on unless `--offline` or `FOLIO_OFFLINE=1`; `FOLIO_PACKS=never`
+  turns the pack tier off. The tier is also off when no index is on disk (cache, shipped,
+  or `$FOLIO_PACKS_INDEX`) and no trusted key is known (pin or `$FOLIO_PACKS_PUBKEY`): a
+  downloaded index could not be verified, so no download is tried. After a compile with pack misses, the CLI drops that run's output
+  and diagnostics, fetches every missing pack in parallel (from the mirrors of
+  `FOLIO_PACKS_URL`, else the built-in ones, in order; `https://` only unless
+  `FOLIO_PACKS_ALLOW_HTTP=1`) and compiles again, at most 6 rounds. The output therefore
+  never depends on what was cached before. A pack miss that remains is reported: `W0803`
+  (fetching off; it names the pack and the file), `W0804` (no mirror answered), `E0805`
+  (rejected); a file only in a left-out TeX Live package is `W0806` with the reason. The
+  libraries never download, write or spawn for packs (ADR-0005).
+- *Commands.* `folio fetch [--lock] <doc>.tex..` compiles each document with fetching on,
+  writes no PDF, and lists the packs it used (`--lock` records them, with the index
+  version and hash, in `./folio.lock`); `folio fetch --locked` installs exactly the packs
+  of `./folio.lock`. `folio cache list|verify|gc [--all]|dir`: `verify` re-hashes every
+  cached pack (by writing its canonical tar again), `gc` removes packs the index in use
+  and `./folio.lock` do not list.
 
 
 ### §8.2 Font embedding
@@ -1463,6 +1937,25 @@ specific message:
 - low-level `\vsplit` and `\lastbox`;
 - `\loop...\repeat`.
 
+**Unsupported document classes.** The class that takes effect is the first
+`\documentclass` (or `\LoadClass`) the expander meets, with the executed class files it
+was reached from. It is *supported* when the manifest gives it a module (§5.7) and it is
+named by the document or reached by executing class files (§5.8) none of whose
+constructs was skipped. It is *unsupported* (warning `W0114`, which says why) when it has
+no module (the class file is missing or not executed: folio lays the document out as
+`article`, W0302), when constructs of the class files it was reached from were skipped
+(W0113), or when the main file names a class but no `\documentclass` took effect (its
+code was dropped, §10). Under `--fallback=auto` an unsupported class sends the document
+to the fallback engine like the constructs above; natively (`never`, or no engine
+installed) `W0114` is reported. A *plain TeX* source is one whose main file (with its
+`\input`s) has no `\documentclass` outside comments.
+
+Errors are never a reason for the fallback: they are contained (§10) and the native
+output always has the document. The one exception is a safety net: if a document whose body
+has text comes out natively without a page (a folio bug, reported as `E0902`), `auto` hands it
+to the installed engine; natively (`never`, or no engine installed) the `E0902` error is
+reported. An empty native output is never written silently.
+
 In `--fallback=auto` mode, if any of these is hit the whole document is handed to an
 installed **`pdflatex`** (the first on `PATH`, or `$FOLIO_PDFLATEX`), and folio says so. A
 source without `\documentclass` (plain TeX, out of scope by §0) also takes the fallback,
@@ -1473,7 +1966,8 @@ document natively, exactly as with `--fallback=never`. Hits inside executed pack
 `FOLIO_FALLBACK=never` disables it); `--fallback=pdflatex` (or `FOLIO_FALLBACK=pdflatex`)
 hands every document to the engine and is a fatal error when it is not installed. The
 engine runs in the main file's directory with `-interaction=nonstopmode` and its output in
-a temporary directory: after the first run BibTeX runs once when the `.aux` names
+a temporary directory (holding the main directory's sub-directories, three levels deep, for
+`\include`'s `.aux` files): after the first run BibTeX runs once when the `.aux` names
 databases (with the document directories on `BIBINPUTS`/`BSTINPUTS`), and the engine runs
 again while its log asks for a rerun (at most 4 runs). The PDF is copied where folio would
 have written it; the auxiliary files are discarded.
@@ -1486,6 +1980,39 @@ Every message has: severity, code (`E0001`...), source span with a snippet, expl
 and a fix-it when one is known. Errors don't stop compilation unless they're fatal;
 folio recovers at the next paragraph or environment boundary and reports all errors at
 the end. Exit status is 0 (ok), 1 (errors), or 2 (fatal).
+
+**Error containment.** An error degrades locally; it never discards the document (D-007).
+The guarantee: a document whose body has text gets pages that carry the body, whatever
+errors its preamble, its packages or its bibliography have. Mechanisms:
+- *Regions.* Spliced text is parsed as a contained region: each executed package (§5.8)
+  and the `.bbl` (§7.1, between `\FolioRegion{bbl}` and `\FolioEndRegion{bbl}`). The lexer
+  stops at the region's end (a *fence*), so every construct opened inside ends there, and
+  the region's terminators do not close constructs opened outside. A package with an
+  unclosed construct is dropped as a whole (§5.8); the `.bbl` is kept (its open
+  constructs end at its end).
+- *`\begin{document}` is a synchronisation point.* Met inside a construct of the preamble
+  that is still open (a definition body or group without `}`, a conditional without `\fi`,
+  an environment, an argument), it ends them all (each is reported, plus `E0125`) and the
+  document starts there. No raw reader takes it either: a definition's name or parameter
+  text, an environment name, a verbatim argument or environment, a `\let` target or a
+  conditional's operand stop before it. Inside an `\iffalse` (commented-out text) it is
+  not a synchronisation point, unless the `\iffalse` is never closed.
+- *Speculative parses are undone.* An unknown `\if..` without `\fi` (§3.3) and an unclosed
+  `\iffalse` are parsed again from their start; definitions made meanwhile are rolled
+  back (the signature table keeps a journal of them).
+- *Body errors recover at the next boundary:* inline math at the paragraph end (`E0109`),
+  a verbatim argument at the line end or the next blank line (§2.5), a stray `\end` is
+  ignored (§3.1), an unclosed group or environment ends at the enclosing one's end.
+- *Structural built-ins are not redefinable* (§4.1).
+- *Locations.* Splices keep a segment table (where each byte range of the spliced text came
+  from: the main file, a package file); the renderer maps every label through it, so a
+  diagnostic in package code names the package file and its line, not the main file's.
+
+The invariant is tested at the pipeline level on every corpus document and on one
+document per error class (`crates/folio-cli/tests/containment.rs`: pages, and the
+fraction of the body's words in the PDF), and by property tests: random package-like
+text in a package region never changes the body, and random text in the preamble never
+loses it (`crates/folio-syntax/tests/props.rs`).
 
 Details:
 - All codes are registered, with their default severity, a title and the explanation, in

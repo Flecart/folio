@@ -5,3 +5,4 @@
 \tcbuselibrary                 m @targ=all
 {tcolorbox}                    o @targ=all @lenient
 \tcbox                         o m @targ=all @lenient
+\tcbsubtitle                    o m @targ=all

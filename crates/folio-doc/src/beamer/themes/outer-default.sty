@@ -1,0 +1,12 @@
+% folio's default outer theme: beamer's templates in the subset folio builds natively
+% (SPEC §5.10.5).
+\defbeamertemplate*{headline}{default}{}
+\defbeamertemplate*{footline}{default}{}
+\defbeamertemplate*{frametitle}{default}{%
+  \begin{beamercolorbox}[sep=0.3cm,left,wd=\beamer@framewidth]{frametitle}%
+    \usebeamerfont{frametitle}\vbox{}\vskip-1ex
+    \strut\insertframetitle\strut\par
+    \folio@framesubtitle
+    \vskip-1ex
+    \ifbeamercolorempty[bg]{frametitle}{\vskip-.3cm}{}%
+  \end{beamercolorbox}}

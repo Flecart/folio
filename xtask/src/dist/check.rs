@@ -82,6 +82,8 @@ fn run_folio(
         .env("SOURCE_DATE_EPOCH", "1700000000")
         .env("FORCE_SOURCE_DATE", "1")
         .env("FOLIO_FALLBACK", "never")
+        // the data tree alone (or TeX Live alone): no data packs, no network
+        .env("FOLIO_PACKS", "never")
         .arg("--quiet")
         .arg("--hermetic")
         .arg("-o")

@@ -229,3 +229,25 @@ Findings:
 ## Possible improvement (not needed)
 An option to ignore the process environment for fully hermetic trees. Today `TEXINPUTS`
 and similar variables still apply to the bundle tree, as in kpathsea.
+
+## Amendment (2026-11-05): the system tree is lazy
+With slimtex's mmapped `ls-R` and map caches gone (ADR-0011), a default install with TeX
+Live present read and indexed TeX Live's 5 MB `ls-R` and 5.4 MB `pdftex.map` on every
+run, even when the data tree had every file: the empty article went from 7.5 MB peak RSS
+(data tree only) to 17 MB. Now (SPEC §8.1):
+- a tree is initialised at the first lookup that reaches it; the system tree is reached
+  only by a lookup the data trees miss;
+- the later trees' `pdftex.map` are looked up only when a font misses the first map, and
+  not for a font a data tree ships as PK bitmaps (bbm);
+- a VF (and microtype's `mt-<family>.cfg`) is looked up in the data trees only when its
+  TFM (`microtype.cfg`) came from one, so the VF probe of every non-virtual font does not
+  reach TeX Live;
+- `ls-R` and `.map` files are indexed in one pass through a 64 KiB buffer, keeping only
+  name hashes, interned directories and line offsets (TeX Live's `ls-R`: about 2.7 MB of
+  index instead of 11 MB; its map: 0.8 MB instead of 7 MB).
+- Indexing on several threads was tried and rejected: the first thread a process spawns
+  takes glibc's allocator off its single-threaded fast path for the rest of the run,
+  which cost a long document (`99_stress`) 8% more than the parallel index saved.
+- No on-disk cache was added (ADR-0005). A TeX-Live-only run of the empty article stays
+  about 10 ms slower than alpha.1 with slimtex's mmapped caches (parsing 10 MB of text),
+  at the same peak RSS; on real documents the difference is within noise.

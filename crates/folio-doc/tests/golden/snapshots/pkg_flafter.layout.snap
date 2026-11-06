@@ -1,0 +1,10 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 2 text bd40c3231eab1df9
+  first "Text before the float. Text after the float."
+  last  "1"
+page 2 lines 2 text 0e5bd10694d880c9
+  first "Table 1: Not above its reference"
+  last  "2"

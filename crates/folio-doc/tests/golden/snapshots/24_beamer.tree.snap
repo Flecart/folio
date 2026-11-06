@@ -1,37 +1,105 @@
 ---
 source: crates/folio-doc/tests/golden.rs
 ---
-class article 10pt []
-Space
-Space
-ListOf(Contents)
-Space
-Heading 1 Some("1") "Lists"
-Space
-Space
-List Itemize inline=false
-  Item "•"
-    Text "<1->"
-    Space
-    Text "First"
-    Space
-  Item "•"
-    Text "<2->"
-    Space
-    Text "Second"
-    Space
-    Text "<2>"
-    Group:
-      Text "alert"
-    Space
-  Item "•"
-    Text "<3->"
-    Space
-    Text "Third"
-    Space
-Space
-Text "<3>"
-Group:
+class beamer 11pt []
+packages amsmath,amssymb,amsthm,geometry,graphicx,hyperref,xcolor
+Slide 1.1 ""
+  Anchor("frame.1.1")
+  Anchor("frame.1")
+  Group:
+    Box VBox { top: false }:
+    VFill
+    Par(Centering)
+    NoIndent
+    ColorBox Some(Gray(55706)):
+      Font(Size(Large2))
+      Text "Beamer"
+      Space
+      Text "Test"
+      ParBreak
+    ParBreak
+    VSkip { len: LengthExpr("1em"), add: false }
+    NoIndent
+    ColorBox None:
+      Text "folio"
+      ParBreak
+    ParBreak
+    NoIndent
+    ColorBox None:
+      Text "1970"
+      ParBreak
+    ParBreak
+    VSkip { len: LengthExpr("0.5em"), add: false }
+    ParBreak
+    VFill
+Slide 2.1 "Outline"
+  Anchor("frame.2.1")
+  Anchor("frame.2")
+  Beamer Toc(Toc { current: (None, None), shade_other_sections: false, shade_other_subsections: false, hide_all_subsections: false, hide_other_subsections: false, sections: None, first: None, reveal: None })
+Slide 3.1 "Overlays"
+  Anchor("frame.3.1")
+  Anchor("frame.3")
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Itemize inline=false
+      Item ""
+        Text "First"
+        Space
+      Item ""
+        Text "Second"
+        Space
+        Group:
+          Text "alert"
+        Space
+        Beamer Cover(None)
+      Item ""
+        Text "Third"
+        Space
+        Beamer Cover(None)
+  Space
+  Space
+Slide 3.2 "Overlays"
+  Anchor("frame.3.2")
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Itemize inline=false
+      Item ""
+        Text "First"
+        Space
+      Item ""
+        Text "Second"
+        Space
+        Group:
+          Color(Text(Rgb(48497, 6554, 6554)))
+          Text "alert"
+        Space
+      Item ""
+        Text "Third"
+        Space
+        Beamer Cover(None)
+  Space
+  Space
+Slide 3.3 "Overlays"
+  Anchor("frame.3.3")
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Itemize inline=false
+      Item ""
+        Text "First"
+        Space
+      Item ""
+        Text "Second"
+        Space
+        Group:
+          Text "alert"
+        Space
+      Item ""
+        Text "Third"
+        Space
+  Space
   Text "Only"
   Space
   Text "on"
@@ -39,36 +107,105 @@ Group:
   Text "slide"
   Space
   Text "three."
-Space
-Space
-Heading 1 Some("2") "Blocks"
-Space
-Space
-Space
-Group:
-  Text "0.5"
-Space
-Text "Content"
-Space
-Text "Danger"
-Space
-Group:
-  Text "0.5"
-Space
-Math display=false nodes=7
-Space
-Group:
-  Text "Theorem"
   Space
-  Text "in"
+Slide 4.1 "Blocks and columns"
+  Anchor("frame.4.1")
+  Anchor("frame.4")
   Space
-  Text "beamer."
-Space
-Space
-Space
-Space
-Verbatim { text: "\nint x = 42;\n", listing: false, inline: false }
-Space
-Space
+  ParBreak
+  Group:
+    NoIndent
+    HSpace { len: LengthExpr("-717619sp"), star: true }
+    Box Make { width: Some(LengthExpr("\\textwidth+1435238sp")), pos: 's' }:
+      HFill(2)
+      Box Par { width: LengthExpr("0.5\\textwidth"), pos: 'c', minipage: true }:
+        Par(RaggedRight)
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(9830, 9830, 34406)):
+            Font(Size(Large1))
+            Text "Block"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(59965, 59965, 62423)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Text "Content"
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(36373, 4916, 4916)):
+            Font(Size(Large1))
+            Text "Alert"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(62620, 59474, 59474)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Text "Danger"
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+      HFill(2)
+      Box Par { width: LengthExpr("0.5\\textwidth"), pos: 'c', minipage: true }:
+        Par(RaggedRight)
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(0, 24576, 0)):
+            Font(Size(Large1))
+            Text "Example"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(58982, 61440, 58982)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Math display=false nodes=7
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(9830, 9830, 34406)):
+            Font(Size(Large1))
+            Text "Theorem"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(59965, 59965, 62423)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Font(Shape(Italic))
+            Text "Theorem"
+            Space
+            Text "in"
+            Space
+            Text "beamer."
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+      HFill(2)
+  ParBreak
+  Space
+Slide 5.1 "Verbatim"
+  Anchor("frame.5.1")
+  Anchor("frame.5")
+  Space
+  Verbatim { text: "\nint x = 42;\n", listing: false, inline: false }
+  Space
 toc Contents 1 "1" "Lists"
 toc Contents 1 "2" "Blocks"

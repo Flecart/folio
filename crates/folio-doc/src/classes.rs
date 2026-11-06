@@ -156,6 +156,8 @@ pub type Setup = fn(&[String]) -> ClassModule;
 /// The registered class modules, by manifest name.
 pub const CLASSES: &[(&str, Setup)] = &[
     ("IEEEtran", ieeetran),
+    ("ieeeconf", ieeeconf),
+    ("ieeecolor", ieeecolor),
     ("acmart", acmart),
     ("aamas", aamas),
     ("llncs", llncs),
@@ -248,6 +250,21 @@ fn ieeetran(o: &[String]) -> ClassModule {
         ("abovedisplayshortskip", "0pt plus 4pt"),
         ("belowdisplayshortskip", "6.74997pt plus 4pt minus 2pt"),
     ]);
+    // the journal layout (the default without `conference`/`technote`/`peerreview`):
+    // a taller text block, the header lower and the footer closer (pdflatex probe)
+    let journal = !["conference", "technote", "peerreview", "peerreviewca"]
+        .iter()
+        .any(|k| has(o, k));
+    if journal {
+        for (k, v) in [
+            ("textheight", "696pt"),
+            ("topmargin", "-52.93199pt"),
+            ("headsep", "21.342pt"),
+            ("footskip", "25.80774pt"),
+        ] {
+            lengths.push((k, v.into()));
+        }
+    }
     if a4 {
         // IEEEtran's a4paper: the same text block, centred on the A4 sheet
         lengths.push(("oddsidemargin", "-30.0pt".into()));
@@ -503,6 +520,46 @@ fn acmart(o: &[String]) -> ClassModule {
             table_name: None,
         },
     }
+}
+
+/// `ieeeconf.cls` (IEEE conference proceedings, a fork of `IEEEtran` 1.x): `IEEEtran`'s
+/// conference layout with its own page geometry (pdflatex probe, `letterpaper`).
+fn ieeeconf(o: &[String]) -> ClassModule {
+    let mut o = o.to_vec();
+    o.push("conference".into());
+    let mut m = ieeetran(&o);
+    for (k, v) in [
+        ("textwidth", "505.89pt"),
+        ("textheight", "684pt"),
+        ("columnsep", "14.45377pt"),
+        ("oddsidemargin", "-18.06749pt"),
+        ("evensidemargin", "-18.06749pt"),
+        ("topmargin", "-22pt"),
+        ("headheight", "0pt"),
+        ("headsep", "0pt"),
+        ("footskip", "28.90755pt"),
+    ] {
+        m.lengths.push((k, v.into()));
+    }
+    m
+}
+
+/// `ieeecolor.cls` (the IEEE Transactions colour journal template, built on `IEEEtran`):
+/// `IEEEtran`'s journal layout with its header geometry (pdflatex probe, `journal,web`).
+fn ieeecolor(o: &[String]) -> ClassModule {
+    let o: Vec<String> = o.iter().filter(|x| *x != "conference").cloned().collect();
+    let mut m = ieeetran(&o);
+    for (k, v) in [
+        ("oddsidemargin", "-23.12692pt"),
+        ("evensidemargin", "-23.12692pt"),
+        ("topmargin", "-42pt"),
+        ("headheight", "6pt"),
+        ("headsep", "18pt"),
+        ("footskip", "28.90755pt"),
+    ] {
+        m.lengths.push((k, v.into()));
+    }
+    m
 }
 
 /// aamas.cls (AAMAS 2026) is a fork of acmart whose `sigconf` layout is acmart's: the
@@ -913,7 +970,9 @@ fn elsarticle(o: &[String]) -> ClassModule {
 fn revtex(o: &[String]) -> ClassModule {
     ClassModule {
         size: 10,
-        twocolumn: !has(o, "onecolumn") && (has(o, "twocolumn") || has(o, "prl")),
+        twocolumn: !has(o, "onecolumn")
+            && !has(o, "preprint")
+            && (has(o, "twocolumn") || has(o, "prl") || has(o, "reprint")),
         paper: "letterpaper",
         sizes: [
             ("5", "6"),
@@ -1031,7 +1090,10 @@ mod tests {
         {
             assert!(
                 matches!(p.name, "article" | "report" | "book" | "amsart")
-                    || CLASSES.iter().any(|(n, _)| *n == p.name),
+                    || CLASSES.iter().any(|(n, _)| *n == p.name)
+                    || crate::bookclasses::lookup(p.name, &[]).is_some()
+                    // beamer is its own module (SPEC §5.10, `beamer/`)
+                    || p.name == "beamer",
                 "manifest class {} has no module",
                 p.name
             );
@@ -1050,7 +1112,13 @@ mod tests {
                 assert!(s >= last && b >= s, "{name} {s}/{b}");
                 last = s;
             }
-            assert!(m.style.module == Some(name), "{name}");
+            // the IEEE variants are laid out (and cite) as IEEEtran
+            let style = if matches!(*name, "ieeeconf" | "ieeecolor") {
+                "IEEEtran"
+            } else {
+                name
+            };
+            assert!(m.style.module == Some(style), "{name}");
         }
         let ieee = ieeetran(&["conference".into()]);
         assert!(ieee.twocolumn);

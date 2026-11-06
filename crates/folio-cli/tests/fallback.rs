@@ -16,6 +16,7 @@ fn folio(dir: &Path, path: &str, args: &[&str]) -> (Option<i32>, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_folio"))
         .current_dir(dir)
         .env("PATH", path)
+        .env("FOLIO_PACKS", "never") // no downloads in tests (ADR-0005, ADR-0013)
         .env_remove("FOLIO_FALLBACK")
         .env_remove("FOLIO_PDFLATEX")
         .args(args)
@@ -74,5 +75,32 @@ fn s9_3_fallback_runs_the_installed_engine() {
     assert_eq!(code, Some(0), "{err}");
     let pdf = std::fs::read(d.join("doc.pdf")).unwrap();
     assert!(String::from_utf8_lossy(&pdf).contains("pdfTeX"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// SPEC §9.3: a class with no module and no file is unsupported: natively W0114 (and the
+// native PDF); under `auto` without an engine W0802 names the fallback it would take.
+#[test]
+fn s9_3_unsupported_class_needs_the_fallback() {
+    let d = workdir(
+        "class",
+        "\\documentclass{nosuchclassfolio}\n\\begin{document}\nHello.\n\\end{document}\n",
+    );
+    let (_, err) = folio(&d, "/nonexistent", &["--fallback=never"]);
+    assert!(
+        err.contains("W0114") && err.contains("nosuchclassfolio"),
+        "{err}"
+    );
+    assert!(d.join("doc.pdf").is_file());
+    let (_, err) = folio(&d, "/nonexistent", &[]);
+    assert!(err.contains("W0802") && err.contains("W0114"), "{err}");
+    // a native class is supported: no W0114
+    std::fs::write(
+        d.join("doc.tex"),
+        "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n",
+    )
+    .unwrap();
+    let (_, err) = folio(&d, "/nonexistent", &[]);
+    assert!(!err.contains("W0114") && !err.contains("W0802"), "{err}");
     let _ = std::fs::remove_dir_all(&d);
 }

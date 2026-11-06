@@ -1,0 +1,13 @@
+\documentclass{article}
+\usepackage{beamerarticle}
+\begin{document}
+\section{Article mode}
+\begin{frame}{A frame title}
+  \begin{itemize}
+  \item<2-> An item with a specification
+  \end{itemize}
+  \begin{block}{A block}Block text.\end{block}
+  \only<article>{Only in the article.}
+  \only<beamer>{Only on slides.}
+\end{frame}
+\end{document}

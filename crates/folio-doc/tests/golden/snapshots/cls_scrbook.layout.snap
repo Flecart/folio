@@ -1,0 +1,15 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 5 iterations 2 converged true
+page 1 lines 5 text e0702817055bc827
+  first "Contents"
+  last  "i"
+page 2 lines 0 text cbf29ce484222325
+page 3 lines 7 text ad90a9c357c40256
+  first "1 Start"
+  last  "1"
+page 4 lines 0 text cbf29ce484222325
+page 5 lines 3 text 9edb60e17edba3c8
+  first "Unnumbered"
+  last  "3"

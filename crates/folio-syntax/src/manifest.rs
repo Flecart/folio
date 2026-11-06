@@ -56,6 +56,9 @@ pub struct PackageSpec {
     pub sig: Option<Sig>,
     /// Packages whose signatures it loads too.
     pub requires: &'static [&'static str],
+    /// (option, package): a native package the class or package loads when given the
+    /// option (revtex's `amsmath`, `amssymb`); the §5.8 loader adds its `\usepackage`.
+    pub option_requires: &'static [(&'static str, &'static str)],
     /// folio-doc implements it (a package module, or class support).
     pub module: bool,
     /// The §5.8 loader policy.
@@ -63,6 +66,12 @@ pub struct PackageSpec {
 }
 
 impl PackageSpec {
+    /// The same entry with [`PackageSpec::option_requires`].
+    const fn option_requires(mut self, v: &'static [(&'static str, &'static str)]) -> Self {
+        self.option_requires = v;
+        self
+    }
+
     /// `true` if folio handles it natively: it has a module or a signature file.
     pub const fn is_native(&self) -> bool {
         self.module || self.sig.is_some()
@@ -85,6 +94,7 @@ const fn module(name: &'static str) -> PackageSpec {
         kind: Kind::Package,
         sig: None,
         requires: &[],
+        option_requires: &[],
         module: true,
         execute: Execute::Never,
     }
@@ -101,6 +111,7 @@ const fn native(
         kind: Kind::Package,
         sig,
         requires,
+        option_requires: &[],
         module: true,
         execute: Execute::Never,
     }
@@ -118,6 +129,7 @@ const fn class(
         kind: Kind::Class,
         sig,
         requires,
+        option_requires: &[],
         module,
         execute: Execute::Never,
     }
@@ -130,6 +142,7 @@ const fn ignored(name: &'static str) -> PackageSpec {
         kind: Kind::Package,
         sig: None,
         requires: &[],
+        option_requires: &[],
         module: false,
         execute: Execute::Never,
     }
@@ -142,6 +155,7 @@ pub const PACKAGES: &[PackageSpec] = &[
         kind: Kind::Kernel,
         sig: sig!("kernel"),
         requires: &[],
+        option_requires: &[],
         module: false,
         execute: Execute::Never,
     },
@@ -152,6 +166,10 @@ pub const PACKAGES: &[PackageSpec] = &[
     class("amsart", None, &[], true),
     // native conference and journal class modules (folio-doc classes.rs), never executed
     class("IEEEtran", sig!("ieeetran"), &[], true),
+    // IEEE variants laid out by the IEEEtran module: ieeeconf.cls (conference
+    // proceedings) and ieeecolor.cls (Transactions colour template)
+    class("ieeeconf", sig!("ieeetran"), &[], true),
+    class("ieeecolor", sig!("ieeetran"), &[], true),
     class(
         "acmart",
         sig!("acmart"),
@@ -178,10 +196,28 @@ pub const PACKAGES: &[PackageSpec] = &[
         &["natbib", "graphicx"],
         true,
     ),
-    class("revtex4-2", sig!("revtex"), &["natbib"], true),
+    class("revtex4-2", sig!("revtex"), &["natbib"], true).option_requires(&[
+        ("amsmath", "amsmath"),
+        ("amssymb", "amssymb"),
+        ("amsfonts", "amsfonts"),
+    ]),
     // no class support (built as article, DOC_UNKNOWN_CLASS) and never executed
-    class("beamer", None, &[], false),
-    class("memoir", None, &[], false),
+    // beamer: a native class module (folio-doc `beamer/`, ADR-0014), never executed
+    class(
+        "beamer",
+        sig!("beamer"),
+        &[
+            "hyperref", "xcolor", "graphicx", "amsmath", "amsthm", "amssymb",
+        ],
+        true,
+    ),
+    // book-class families (folio-doc bookclasses.rs, SPEC §5.7), laid out as book /
+    // report / article plus their own data; never executed
+    class("memoir", sig!("memoir"), &["book", "report"], true),
+    class("scrbook", sig!("koma"), &["book", "report"], true),
+    class("scrreprt", sig!("koma"), &["report"], true),
+    class("scrartcl", sig!("koma"), &[], true),
+    class("amsbook", sig!("book"), &["report"], true),
     // ---- AMS
     native("amsmath", sig!("amsmath"), &["amstext"]),
     native("amstext", sig!("amstext"), &[]),
@@ -218,7 +254,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("float", sig!("float"), &[]),
     module("subfig"),
     module("afterpage"),
-    module("placeins"),
+    native("placeins", sig!("placeins"), &[]),
+    module("flafter"),
     // ---- tables
     native("booktabs", sig!("booktabs"), &[]),
     native("array", sig!("array"), &[]),
@@ -257,6 +294,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("cleveref", sig!("cleveref"), &[]),
     native("siunitx", sig!("siunitx"), &[]),
     native("makeidx", sig!("makeidx"), &[]),
+    native("imakeidx", sig!("imakeidx"), &[]),
+    module("fullpage"),
     native("nicefrac", sig!("nicefrac"), &[]),
     // ---- verbatim and code
     native("listings", sig!("listings"), &[]),
@@ -264,12 +303,25 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("verbatim"),
     // ---- programming
     native("ifthen", sig!("ifthen"), &[]),
+    // engine tests: declared booleans set as for pdfTeX (expand/kernel.rs, §4.4)
+    module("iftex"),
+    module("ifpdf"),
+    module("ifxetex"),
+    module("ifluatex"),
+    // beamer's article mode (ADR-0014): the beamer commands, frames unwrapped
+    native("beamerarticle", sig!("beamer"), &["xcolor", "amsthm"]),
+    ignored("beamerbasearticle"),
+    ignored("pgfpages"),
     module("xparse"),
     module("calc"),
-    module("etoolbox"),
+    // a module (no runtime effect beyond the expander, §4.4) with a signature file
+    PackageSpec {
+        sig: sig!("etoolbox"),
+        ..module("etoolbox")
+    },
     module("keyval"),
     module("kvoptions"),
-    module("xspace"),
+    native("xspace", sig!("xspace"), &[]),
     module("fixltx2e"),
     // ---- fonts and encodings
     native("textcomp", sig!("textcomp"), &[]),
@@ -282,7 +334,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("lmodern"),
     module("csquotes"),
     module("upgreek"),
-    module("bm"),
+    native("bm", sig!("bm"), &[]),
     module("latexsym"),
     module("fontawesome"),
     module("eurosym"),
@@ -313,10 +365,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     ignored("ltxcmds"),
     ignored("infwarerr"),
     ignored("pdftexcmds"),
-    ignored("iftex"),
-    ignored("ifpdf"),
-    ignored("ifxetex"),
-    ignored("ifluatex"),
     ignored("atbegshi"),
     ignored("everyshi"),
     ignored("eso-pic"),
@@ -420,6 +468,19 @@ mod tests {
                     p.name,
                     s.file
                 );
+            }
+        }
+    }
+
+    /// SPEC §5.8: every signature file of the manifest parses (a broken file would be
+    /// skipped silently when its package is loaded).
+    #[test]
+    fn s5_8_signature_files_parse() {
+        for p in PACKAGES {
+            if let Some(s) = &p.sig {
+                if let Err(e) = crate::sigtable::parse_sig_file(s.file, s.text) {
+                    panic!("{}: {e:?}", s.file);
+                }
             }
         }
     }

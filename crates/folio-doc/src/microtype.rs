@@ -79,6 +79,9 @@ pub struct MtConfig {
     lists: BTreeMap<String, List>,
     order: Vec<String>,
     read: Vec<String>,
+    /// Where `microtype.cfg` was found: the per-family `mt-<family>.cfg` files are
+    /// microtype's own and are looked up beside it (SPEC §8.1).
+    main: Option<std::path::PathBuf>,
 }
 
 impl MtConfig {
@@ -87,9 +90,18 @@ impl MtConfig {
             return;
         }
         self.read.push(file.to_string());
-        let Some(p) = resolver.find(file, FileKind::Tex) else {
+        let found = match &self.main {
+            Some(main) if file != "microtype.cfg" => {
+                resolver.find_beside(file, FileKind::Tex, main)
+            }
+            _ => resolver.find(file, FileKind::Tex),
+        };
+        let Some(p) = found else {
             return;
         };
+        if file == "microtype.cfg" {
+            self.main = Some(p.clone());
+        }
         let Ok(bytes) = resolver.read(&p) else { return };
         let text = String::from_utf8_lossy(&bytes);
         let text: String = text

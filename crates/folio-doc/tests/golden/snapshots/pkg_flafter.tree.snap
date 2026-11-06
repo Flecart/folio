@@ -1,0 +1,30 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages flafter
+Space
+Text "Text"
+Space
+Text "before"
+Space
+Text "the"
+Space
+Text "float."
+Space
+Float Table [t]:
+  Par(Centering)
+  ParBreak
+  Anchor("@a1")
+  Caption "Table 1" "Not above its reference"
+  Rule { raise: None, width: LengthExpr("2cm"), height: LengthExpr("1cm") }
+Space
+Text "Text"
+Space
+Text "after"
+Space
+Text "the"
+Space
+Text "float."
+Space
+toc Tables 1 "1" "Not above its reference"

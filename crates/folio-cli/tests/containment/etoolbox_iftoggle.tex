@@ -1,0 +1,6 @@
+\documentclass{article}
+\usepackage{etoolbox}
+\newtoggle{draft}
+\begin{document}
+Hello \iftoggle{draft}{A}{B} world.
+\end{document}

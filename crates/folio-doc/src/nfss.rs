@@ -244,6 +244,29 @@ pub fn parse_fd_with(src: &str, size_macros: &BTreeMap<String, String>) -> Famil
         clean.push('\n');
     }
     let src = clean;
+    // the file's own defaults for the macros of its size functions (t1zi4.fd:
+    // `\ifdefined\zifour@opt\else\def\zifour@opt{0}..\fi`): plain `\def\name{text}`
+    // definitions, used where the caller gives no value
+    let mut local = size_macros.clone();
+    let mut search = 0;
+    while let Some(p) = src[search..].find("\\def\\") {
+        let at = search + p + "\\def\\".len();
+        search = at;
+        let name: String = src[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphabetic() || *c == '@')
+            .collect();
+        let after = &src[at + name.len()..];
+        if let Some(body) = after.strip_prefix('{') {
+            if let Some(end) = body.find('}') {
+                let v = &body[..end];
+                if !name.is_empty() && !v.contains(['\\', '{']) {
+                    local.entry(name).or_insert_with(|| v.to_string());
+                }
+            }
+        }
+    }
+    let size_macros = &local;
     let mut defs = FamilyDefs::default();
     // shape macros such as \EC@family / \EC@ttfamily (t1cmr.fd, t1cmtt.fd, ...):
     // `\providecommand{\NAME}[5]{\DeclareFontShape{#1}{#2}{#3}{#4}{SIZES}{}}`
@@ -530,6 +553,25 @@ mod tests {
         let e = &ec.shapes[&("m".into(), "n".into())];
         let p = pick(e, Scaled::from_decimal(10, "95").0).expect("entry");
         assert_eq!(p.target, Target::GenB("ecrm".into()));
+    }
+
+    // SPEC §5.3: a size function's macros take the file's own `\def` defaults (t1zi4.fd).
+    #[test]
+    fn s5_3_fd_macro_defaults() {
+        let d = parse_fd(
+            r"\ifdefined\zifour@opt\else\def\zifour@opt{0}\def\zifour@altopt{2}\fi
+\ifdefined\zifour@narrow\else\def\zifour@narrow{}\fi
+\DeclareFontShape{T1}{zi4}{m}{n}{<-> \zifour@scaled t1-zi4\zifour@narrow r-\zifour@opt}{}
+\DeclareFontShape{T1}{zi4}{m}{scit}{<-> t1-zi4r-\zifour@altopt}{}",
+        );
+        assert_eq!(
+            d.shapes[&("m".into(), "n".into())][0].target,
+            Target::Name("t1-zi4r-0".into())
+        );
+        assert_eq!(
+            d.shapes[&("m".into(), "scit".into())][0].target,
+            Target::Name("t1-zi4r-2".into())
+        );
     }
 
     // SPEC §5.3: PSNFSS size functions: spaces ignored, `ssub *`, `gen *`, scale macros.

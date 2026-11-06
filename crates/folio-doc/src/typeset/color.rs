@@ -81,6 +81,8 @@ impl Engine<'_> {
                 if let Some(s) = self.stack.first_mut() {
                     s.color.page = *c;
                 }
+                // from the page this lands on (LaTeX: the next shipout)
+                self.page_marker(super::PageMarker::PageColor(*c));
             }
             ColorDecl::RowColors { start, odd, even } => {
                 self.st_mut().color.rowcolors = Some((*start, *odd, *even));
@@ -190,9 +192,9 @@ impl Engine<'_> {
         }
     }
 
-    /// The `\pagecolor` background of a composed page.
-    pub(crate) fn page_background(&self, page: &mut folio_layout::PageBox) {
-        let Some(c) = self.stack.first().and_then(|s| s.color.page) else {
+    /// The `\pagecolor` background `c` of a composed page.
+    pub(crate) fn page_background(page: &mut folio_layout::PageBox, c: Option<Color>) {
+        let Some(c) = c else {
             return;
         };
         // a zero-size box at the paper's top-left corner holding the paper-size rule

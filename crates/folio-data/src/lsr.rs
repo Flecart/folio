@@ -2,17 +2,28 @@
 //! directory headers (`./sub/dir:` or an absolute path, followed by `:`) each followed
 //! by the names it contains, separated by blank lines. The first line is a comment.
 //!
-//! The file is read once and indexed by name (a hash of the name → a chain of entries
-//! in file order), so a lookup returns the directories that contain the name in `ls-R`
-//! order. Directories under `doc/`, `source/`, `tex4ht/` and `fonts/source/` are skipped:
-//! no format searches them.
+//! The file is read once, in one pass through a fixed-size read buffer (TeX Live's is
+//! 5 MB; it is never held in memory whole). Directory names are interned once, and each
+//! entry is one `u64`, the top 40 bits of the hash of its name and the index of its
+//! directory, chained into a hash table (about 15 bytes per entry in all). A lookup
+//! returns the directories in `ls-R` order. Names are not stored: two names whose
+//! hashes agree in 40 bits give each other's directories as candidates, which the
+//! caller's check that the file exists (`Tree::db`) filters out. Directories under `doc/`, `source/`,
+//! `tex4ht/` and `fonts/source/` are skipped, as kpathsea does: no format searches them.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const NONE: u32 = u32::MAX;
+/// The low bits of an entry hold its directory index; the high bits the name hash.
+const DIR_BITS: u32 = 24;
+const DIR_MASK: u64 = (1 << DIR_BITS) - 1;
+const HASH_MASK: u64 = !DIR_MASK;
+
+/// The read buffer (grown only for a longer line).
+const CHUNK: usize = 64 * 1024;
 
 /// A fast hash of a file name: 8 bytes at a time (multiply-rotate).
-fn hash(s: &[u8]) -> u64 {
+pub(crate) fn hash(s: &[u8]) -> u64 {
     const K: u64 = 0x517c_c1b7_2722_0a95;
     let mut h: u64 = s.len() as u64;
     let mut chunks = s.chunks_exact(8);
@@ -23,11 +34,25 @@ fn hash(s: &[u8]) -> u64 {
     }
     let rest = chunks.remainder();
     if !rest.is_empty() {
-        let mut w = [0u8; 8];
-        w[..rest.len()].copy_from_slice(rest);
-        h = (h.rotate_left(5) ^ u64::from_le_bytes(w)).wrapping_mul(K);
+        h = (h.rotate_left(5) ^ tail(rest)).wrapping_mul(K);
     }
-    h ^ (h >> 29)
+    // the high bits are kept: fold the low ones into them
+    (h ^ (h >> 29)).wrapping_mul(K)
+}
+
+/// The 1 to 7 bytes of `rest` as a word, without a byte-wise copy (whose store a
+/// wide load would stall on): two overlapping 4-byte loads, or the first, middle and
+/// last byte. With the length, which [`hash`] mixes in first, the word determines the
+/// bytes.
+fn tail(rest: &[u8]) -> u64 {
+    let n = rest.len();
+    if n >= 4 {
+        let lo = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]);
+        let hi = u32::from_le_bytes([rest[n - 4], rest[n - 3], rest[n - 2], rest[n - 1]]);
+        u64::from(lo) | u64::from(hi) << 32
+    } else {
+        u64::from(rest[0]) | u64::from(rest[n / 2]) << 8 | u64::from(rest[n - 1]) << 16
+    }
 }
 
 /// The index of the next `\n` at or after `from` (or `buf.len()`), 8 bytes at a time.
@@ -56,128 +81,239 @@ fn next_newline(buf: &[u8], from: usize) -> usize {
 pub(crate) struct Db {
     /// The directory holding `ls-R`.
     pub root: PathBuf,
-    buf: Vec<u8>,
-    /// Directory paths relative to `root` (no leading `./`, no trailing `/`).
-    dirs: Vec<(u32, u32)>,
-    /// (name start, name length, directory index, previous entry in the same bucket)
-    entries: Vec<(u32, u16, u32, u32)>,
-    /// Open hash table: bucket → last entry inserted (chains run backwards).
-    table: Vec<u32>,
-    mask: u64,
+    seg: Segment,
+}
+
+/// The index of the directories of an `ls-R` file.
+struct Segment {
+    /// The directory paths relative to the root (no leading `./`, no trailing `/`),
+    /// concatenated; directory `i` ends at `dir_ends[i]`.
+    dir_bytes: Vec<u8>,
+    dir_ends: Vec<u32>,
+    /// `(name hash & HASH_MASK) | directory index`, in file order.
+    entries: Vec<u64>,
+    /// The previous entry in the same bucket (`NONE` ends a chain).
+    next: Vec<u32>,
+    /// Bucket → the last entry inserted.
+    heads: Vec<u32>,
+}
+
+const NONE: u32 = u32::MAX;
+
+/// The bucket of an entry or key.
+fn slot(e: u64, buckets: usize) -> usize {
+    (e >> DIR_BITS) as usize & (buckets - 1)
 }
 
 impl std::fmt::Debug for Db {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Db")
             .field("root", &self.root)
-            .field("entries", &self.entries.len())
+            .field("dirs", &self.seg.dir_ends.len())
+            .field("entries", &self.seg.entries.len())
             .finish_non_exhaustive()
+    }
+}
+
+/// The state of the one pass over a segment.
+struct Builder<'a> {
+    root: &'a [u8],
+    seg: Segment,
+    /// The directory the current names belong to (`None`: skipped).
+    cur: Option<u64>,
+    /// The next line is the file's first (a comment).
+    first: bool,
+}
+
+impl Builder<'_> {
+    #[inline]
+    fn line(&mut self, mut line: &[u8]) {
+        if self.first {
+            self.first = false;
+            if line.starts_with(b"%") {
+                return;
+            }
+        }
+        if line.last() == Some(&b'\r') {
+            line = &line[..line.len() - 1];
+        }
+        if line.is_empty() {
+            return;
+        }
+        if line.last() == Some(&b':') && (line.starts_with(b"./") || line.starts_with(b"/")) {
+            self.header(&line[..line.len() - 1]);
+            return;
+        }
+        let Some(d) = self.cur else { return };
+        if line == b"." || line == b".." || self.seg.entries.len() >= NONE as usize {
+            return;
+        }
+        let e = (hash(line) & HASH_MASK) | d;
+        let s = slot(e, self.seg.heads.len());
+        self.seg.next.push(self.seg.heads[s]);
+        self.seg.heads[s] = self.seg.entries.len() as u32;
+        self.seg.entries.push(e);
+    }
+
+    /// A directory header: relative to the root (`./a/b`, `.`) or an absolute path
+    /// below the root.
+    fn header(&mut self, d: &[u8]) {
+        let rel = if let Some(r) = d.strip_prefix(b"./") {
+            r
+        } else if d == b"." {
+            &[]
+        } else if let Some(r) = d.strip_prefix(self.root) {
+            if !(r.is_empty() || r.starts_with(b"/")) {
+                self.cur = None;
+                return;
+            }
+            r.strip_prefix(b"/").unwrap_or(r)
+        } else {
+            self.cur = None;
+            return;
+        };
+        let mut rel = rel;
+        while let Some(r) = rel.strip_suffix(b"/") {
+            rel = r;
+        }
+        let skip = [&b"doc"[..], b"source", b"tex4ht", b"fonts/source"]
+            .iter()
+            .any(|p| rel.starts_with(p) && matches!(rel.get(p.len()), None | Some(b'/')));
+        let index = self.seg.dir_ends.len() as u64;
+        if skip || index > DIR_MASK || self.seg.dir_bytes.len() + rel.len() > u32::MAX as usize {
+            self.cur = None;
+            return;
+        }
+        self.seg.dir_bytes.extend_from_slice(rel);
+        self.seg.dir_ends.push(self.seg.dir_bytes.len() as u32);
+        self.cur = Some(index);
+    }
+}
+
+/// Calls `f` with every line of `r` (without its newline) in one pass through a
+/// fixed-size buffer. A read error ends the input.
+fn for_each_line(mut r: impl Read, mut f: impl FnMut(&[u8])) {
+    let mut buf = vec![0u8; CHUNK];
+    // `buf[..have]` holds the start of a line not yet complete
+    let mut have = 0;
+    loop {
+        let n = match r.read(&mut buf[have..]) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => 0,
+        };
+        if n == 0 {
+            if have > 0 {
+                f(&buf[..have]);
+            }
+            return;
+        }
+        have += n;
+        let mut start = 0;
+        loop {
+            let end = next_newline(&buf[..have], start);
+            if end == have {
+                break;
+            }
+            f(&buf[start..end]);
+            start = end + 1;
+        }
+        buf.copy_within(start..have, 0);
+        have -= start;
+        if have == buf.len() {
+            // a line longer than the buffer
+            buf.resize(buf.len() * 2, 0);
+        }
+    }
+}
+
+impl Segment {
+    /// Indexes the lines of `r`, an `ls-R` file of about `size` bytes.
+    fn read(root: &Path, r: impl Read, size: usize) -> Segment {
+        // about 30 bytes per entry in TeX Live's: short chains
+        let buckets = (size / 64).max(64).next_power_of_two();
+        let mut b = Builder {
+            root: root.as_os_str().as_encoded_bytes(),
+            seg: Segment {
+                dir_bytes: Vec::new(),
+                dir_ends: Vec::new(),
+                // more than enough: pages of the capacity that are never written cost
+                // no memory
+                entries: Vec::with_capacity(size / 16),
+                next: Vec::with_capacity(size / 16),
+                heads: vec![NONE; buckets],
+            },
+            cur: None,
+            first: true,
+        };
+        for_each_line(r, |l| b.line(l));
+        let mut seg = b.seg;
+        seg.entries.shrink_to_fit();
+        seg.next.shrink_to_fit();
+        seg.dir_bytes.shrink_to_fit();
+        seg.dir_ends.shrink_to_fit();
+        seg
+    }
+
+    fn dir(&self, i: usize) -> &[u8] {
+        let start = if i == 0 {
+            0
+        } else {
+            self.dir_ends[i - 1] as usize
+        };
+        &self.dir_bytes[start..self.dir_ends[i] as usize]
+    }
+
+    /// Appends the directories listing a name of hash `key` to `out`, in file order.
+    fn lookup<'a>(&'a self, key: u64, out: &mut Vec<&'a [u8]>) {
+        let from = out.len();
+        let mut cur = self.heads[slot(key, self.heads.len())];
+        while cur != NONE {
+            let e = self.entries[cur as usize];
+            if e & HASH_MASK == key {
+                out.push(self.dir((e & DIR_MASK) as usize));
+            }
+            cur = self.next[cur as usize];
+        }
+        // the chain runs from the last entry back
+        out[from..].reverse();
     }
 }
 
 impl Db {
     /// Reads `<root>/ls-R` (or `ls-r`); `None` if there is none.
+    ///
+    /// One thread reads it: spawning threads would make every later allocation of the
+    /// process slower (the C allocator leaves its single-threaded fast path for good),
+    /// which costs a long document more than a parallel index saves.
     pub fn open(root: &Path) -> Option<Db> {
-        let buf = std::fs::read(root.join("ls-R"))
-            .or_else(|_| std::fs::read(root.join("ls-r")))
+        let f = std::fs::File::open(root.join("ls-R"))
+            .or_else(|_| std::fs::File::open(root.join("ls-r")))
             .ok()?;
-        Some(Db::parse(root, buf))
+        let size = f.metadata().map_or(0, |m| m.len());
+        let seg = Segment::read(root, f, usize::try_from(size).unwrap_or(0));
+        Some(Db {
+            root: root.to_path_buf(),
+            seg,
+        })
     }
 
     /// Indexes the text of an `ls-R` file.
-    pub fn parse(root: &Path, buf: Vec<u8>) -> Db {
-        let root_s = root.as_os_str().as_encoded_bytes();
-        let mut dirs: Vec<(u32, u32)> = Vec::new();
-        let mut entries: Vec<(u32, u16, u32, u32)> = Vec::with_capacity(buf.len() / 20);
-        let buckets = (buf.len() / 16).max(64).next_power_of_two();
-        let mask = buckets as u64 - 1;
-        let mut table = vec![NONE; buckets];
-        let mut cur: Option<u32> = None;
-        let mut pos = 0usize;
-        let n = buf.len();
-        let mut first = true;
-        while pos < n {
-            let end = next_newline(&buf, pos);
-            let mut line = &buf[pos..end];
-            let start = pos;
-            pos = end + 1;
-            if first {
-                first = false;
-                if line.starts_with(b"%") {
-                    continue;
-                }
-            }
-            if line.last() == Some(&b'\r') {
-                line = &line[..line.len() - 1];
-            }
-            if line.is_empty() {
-                continue;
-            }
-            if line.last() == Some(&b':') && (line.starts_with(b"./") || line.starts_with(b"/")) {
-                let d = &line[..line.len() - 1];
-                // relative to the root: `./a/b`, `.`, or an absolute path below the root
-                let (rel_start, rel_end) = if let Some(r) = d.strip_prefix(b"./") {
-                    (start + (d.len() - r.len()), start + d.len())
-                } else if d == b"." {
-                    (start + 1, start + 1)
-                } else if d.starts_with(root_s) {
-                    let r = &d[root_s.len()..];
-                    let r_trim = r.strip_prefix(b"/").unwrap_or(r);
-                    (start + (d.len() - r_trim.len()), start + d.len())
-                } else {
-                    cur = None;
-                    continue;
-                };
-                let mut rel_end = rel_end;
-                while rel_end > rel_start && buf[rel_end - 1] == b'/' {
-                    rel_end -= 1;
-                }
-                let rel = &buf[rel_start..rel_end];
-                let skip = [&b"doc"[..], b"source", b"tex4ht", b"fonts/source"]
-                    .iter()
-                    .any(|p| rel.starts_with(p) && matches!(rel.get(p.len()), None | Some(b'/')));
-                if skip {
-                    cur = None;
-                } else {
-                    cur = Some(dirs.len() as u32);
-                    dirs.push((rel_start as u32, rel_end as u32));
-                }
-                continue;
-            }
-            let Some(d) = cur else { continue };
-            if line == b"." || line == b".." || line.len() > usize::from(u16::MAX) {
-                continue;
-            }
-            let slot = (hash(line) & mask) as usize;
-            let idx = entries.len() as u32;
-            entries.push((start as u32, line.len() as u16, d, table[slot]));
-            table[slot] = idx;
-        }
+    #[cfg(test)]
+    pub fn parse(root: &Path, text: &[u8]) -> Db {
         Db {
             root: root.to_path_buf(),
-            buf,
-            dirs,
-            entries,
-            table,
-            mask,
+            seg: Segment::read(root, text, text.len()),
         }
     }
 
-    /// The directories (relative to the root, as bytes) that contain `name`, in
-    /// `ls-R` order.
-    #[allow(clippy::many_single_char_names)] // entry fields
+    /// The directories (relative to the root, as bytes) that may contain `name`, in
+    /// `ls-R` order: every directory that lists it, and rarely one that lists a name
+    /// with the same 40-bit hash.
     pub fn lookup(&self, name: &[u8]) -> Vec<&[u8]> {
+        let key = hash(name) & HASH_MASK;
         let mut out = Vec::new();
-        let mut cur = self.table[(hash(name) & self.mask) as usize];
-        while cur != NONE {
-            let (s, l, d, prev) = self.entries[cur as usize];
-            cur = prev;
-            if &self.buf[s as usize..s as usize + usize::from(l)] == name {
-                let (a, b) = self.dirs[d as usize];
-                out.push(&self.buf[a as usize..b as usize]);
-            }
-        }
-        out.reverse();
+        self.seg.lookup(key, &mut out);
         out
     }
 }
@@ -185,14 +321,15 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     // SPEC §8.1: ls-R databases.
     #[test]
     fn s8_1_ls_r_lookup_in_file_order() {
         let text = b"% ls-R -- filename database for kpathsea; do not change this line.\n\
             ./:\nfonts\n\n./fonts/tfm/b:\nx.tfm\ny.tfm\n\n./doc/latex:\nx.tfm\n\n\
-            ./fonts/tfm/a:\nx.tfm\n\n/root/fonts/abs:\nx.tfm\n"
-            .to_vec();
+            ./fonts/tfm/a:\nx.tfm\n\n/root/fonts/abs:\nx.tfm\n\n/rootless/z:\nx.tfm\n\n\
+            ./source/s:\nx.tfm\n\n./fonts/sourcex:\nlast.tfm";
         let db = Db::parse(Path::new("/root"), text);
         let got: Vec<String> = db
             .lookup(b"x.tfm")
@@ -203,9 +340,29 @@ mod tests {
         assert_eq!(db.lookup(b"y.tfm").len(), 1);
         assert!(db.lookup(b"z.tfm").is_empty());
         assert_eq!(db.lookup(b"fonts").first(), Some(&&b""[..]));
+        // the last line has no newline; the directory is not `fonts/source`
+        assert_eq!(db.lookup(b"last.tfm"), [&b"fonts/sourcex"[..]]);
         let text = b"ab\ncdefghijklmnopq\nr".to_vec();
         assert_eq!(next_newline(&text, 0), 2);
         assert_eq!(next_newline(&text, 3), 18);
         assert_eq!(next_newline(&text, 19), 20);
+    }
+
+    // SPEC §8.1: lines split across reads, and a line longer than the read buffer.
+    #[test]
+    fn s8_1_ls_r_read_in_chunks() {
+        let long = "n".repeat(CHUNK + 10);
+        let mut text = String::from("% ls-R\n");
+        for d in 0..2000 {
+            let _ = write!(text, "./fonts/d{d}:\nf{d}.tfm\ncommon.tfm\r\n\n");
+        }
+        let _ = write!(text, "./long:\n{long}\n");
+        let db = Db::parse(Path::new("/r"), text.as_bytes());
+        assert_eq!(db.lookup(b"f1234.tfm"), [&b"fonts/d1234"[..]]);
+        let common = db.lookup(b"common.tfm");
+        assert_eq!(common.len(), 2000);
+        assert_eq!(common[0], b"fonts/d0");
+        assert_eq!(common[1999], b"fonts/d1999");
+        assert_eq!(db.lookup(long.as_bytes()), [&b"long"[..]]);
     }
 }

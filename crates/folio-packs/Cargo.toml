@@ -1,0 +1,24 @@
+[package]
+name = "folio-packs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "On-demand data packs for the folio CLI: the pack format, the signed index, the content-addressed cache and the HTTPS fetcher (ADR-0013). Only folio-cli (and xtask, without `net`) depend on it (ADR-0005)."
+
+[lints]
+workspace = true
+
+[features]
+default = ["net"]
+# the HTTPS client; xtask builds packs without it
+net = ["dep:ureq"]
+
+[dependencies]
+folio-data.workspace = true
+# deflate for the `.tar.gz` packs; already in the workspace through folio-pdf
+miniz_oxide = "0.8"
+# Minisign (Ed25519) signature verification, no dependencies (ADR-0013)
+minisign-verify = "0.2"
+# HTTPS: rustls with ring and the Mozilla roots (webpki-roots); no OpenSSL, no `url`
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }

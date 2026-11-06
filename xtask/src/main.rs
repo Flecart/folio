@@ -16,6 +16,7 @@
 mod bench;
 mod ci;
 mod conform;
+mod corpus;
 mod deny;
 mod dist;
 mod fuzz;
@@ -34,11 +35,27 @@ Commands:
   pre-commit             fast gates on the crates touched by staged files (used by the hook)
   spec-coverage          table of SPEC.md sections with/without tests
         [--fail-under N%] [-v|--verbose]
-  conform [DOCS..]       conformance suite (SPEC §9.2) against the oracle
+  conform [DOCS..]       conformance suite (SPEC §9.2) against the oracle; visual-difference
+                         flags (GAP/SHIFT/COLOR/SHAPE/LINKS, informational) per doc
         [--oracle BIN] [--cand BIN] [--no-build] [-j N] [--no-stress] [--no-visual]
         [--text-threshold R] [--ssim S] [--timeout SECS] [--refresh-oracle]
         [--record|--no-record] [--allow-dirty] [--self-test] [--deny-regressions] [-v|--verbose]
         [--perf-runs N (default 3, 0 = off)] [--perf-only]
+        [--visual (print per-page flags)] [--sbs DIR (side-by-side PNGs of flagged pages)]
+  corpus <SET|all> <cmd> [IDS..]
+                         real-document corpus sets vs pdflatex (tests/corpus-sets/<SET>.toml:
+                         arxiv, books, beamer; sources cached in $FOLIO_CORPUS_CACHE/<SET> or
+                         ~/.cache/folio/corpus/<SET>, never in the repo):
+        fetch            download + unpack (arXiv e-prints, pinned git commits, sha256-pinned
+                         archives; 1 request / 3 s, cached)
+        build-ref        pdflatex + bibtex/biber/makeindex/makeglossaries reference builds
+                         [--timeout S] [-j N] [--force]
+        run              folio vs reference: pages, similarity, visual flags, time/RSS,
+                         diagnostics, crashes [--timeout S] [--no-build] [--force] [--bin F]
+        report           target/corpus/report.md (per set + across sets, ranked gaps,
+                         long-book scaling, worst documents)
+        all              all four in order
+  arxiv <cmd> [IDS..]    alias of `corpus arxiv <cmd>`
   deny                   cargo-deny licences/bans/sources (deny.toml); skipped if absent
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
@@ -70,6 +87,8 @@ fn main() -> ExitCode {
         "pre-commit" => ci::pre_commit(&args),
         "spec-coverage" => spec_coverage::main(&args),
         "conform" => conform::main(&args),
+        "corpus" => corpus::main(&args),
+        "arxiv" => corpus::arxiv_alias(&args),
         "deny" => deny::main(&args),
         "fuzz" => fuzz::main(&args),
         "bench" => bench::main(&args),

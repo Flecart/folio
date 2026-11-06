@@ -31,7 +31,9 @@ const ARITY: &[(&str, usize)] = &[
     ("mathrm", 1), ("mathbf", 1), ("mathit", 1), ("mathsf", 1), ("mathtt", 1),
     ("mathcal", 1), ("mathnormal", 1), ("mathbb", 1), ("mathfrak", 1), ("mathscr", 1),
     ("Bbb", 1), ("frak", 1), ("bold", 1), ("mathbbm", 1),
-    ("boldsymbol", 1), ("pmb", 1),
+    ("rm", 0), ("bf", 0), ("it", 0), ("sf", 0), ("tt", 0), ("cal", 0), ("mit", 0),
+    ("ensuremath", 1),
+    ("boldsymbol", 1), ("bm", 1), ("pmb", 1),
     ("strut", 0),
     ("operatorname", 1), ("operatornamewithlimits", 1),
     ("mathop", 1), ("mathbin", 1), ("mathrel", 1), ("mathopen", 1), ("mathclose", 1),
@@ -60,7 +62,7 @@ const ARITY: &[(&str, usize)] = &[
     ("nobreak", 0), ("allowbreak", 0), ("nonscript", 0),
     // the dimension or glue is scanned from the following items, as TeX does
     ("kern", 0), ("hskip", 0), ("mkern", 0), ("mskip", 0),
-    ("hspace", 1), ("mspace", 1),
+    ("hspace", 1), ("mspace", 1), ("vspace", 1),
     ("hfill", 0), ("hfil", 0), ("hss", 0),
     ("phantom", 1), ("hphantom", 1), ("vphantom", 1),
     ("smash", 1),
@@ -70,8 +72,10 @@ const ARITY: &[(&str, usize)] = &[
     ("text", 1), ("textnormal", 1), ("textrm", 1), ("textbf", 1), ("textit", 1),
     ("textsf", 1), ("texttt", 1), ("textsl", 1), ("textsc", 1), ("textup", 1),
     ("textmd", 1), ("emph", 1), ("intertext", 1),
-    ("mbox", 1), ("hbox", 1), ("makebox", 1),
-    ("tag", 1), ("notag", 0), ("nonumber", 0), ("label", 1),
+    ("mbox", 1), ("hbox", 1), ("makebox", 1), ("fbox", 1), ("framebox", 1),
+    ("raisebox", 2), ("parbox", 2), ("rule", 2), ("resizebox", 3), ("scalebox", 2),
+    ("rotatebox", 2), ("colorbox", 2), ("fcolorbox", 3),
+    ("tag", 1), ("notag", 0), ("nonumber", 0), ("label", 1), ("qedhere", 0),
     ("pmod", 1), ("pod", 1), ("mod", 1),
 ];
 
@@ -135,7 +139,18 @@ const NO_SIG_FILE: &[(&str, &str)] = &[("mathscr", "mathrsfs / euscript")];
 /// The packages whose math commands the builder implements.
 fn math_signatures() -> SignatureTable {
     let mut t = SignatureTable::kernel();
-    for p in ["amsmath", "amssymb", "amsfonts", "mathtools", "bbm"] {
+    for p in [
+        "amsmath",
+        "amssymb",
+        "amsfonts",
+        "mathtools",
+        "bbm",
+        "graphicx",
+        "xcolor",
+        "bm",
+        "amsthm",
+        "revtex4-2",
+    ] {
         assert!(t.load_package(p), "{p}.sig loads");
     }
     t

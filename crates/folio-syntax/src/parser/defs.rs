@@ -30,6 +30,19 @@ pub(crate) struct Template {
 }
 
 impl Parser<'_> {
+    /// The template's top level calls `\verbatim` (or fancyvrb's `\Verbatim`).
+    fn calls_verbatim(&self, nodes: &[NodeId]) -> bool {
+        nodes.iter().any(|&id| match self.ast.kind(id) {
+            crate::ast::NodeKind::Command(c) => {
+                matches!(
+                    self.ast.str(c.name),
+                    "verbatim" | "Verbatim" | "VerbatimEnvironment"
+                )
+            }
+            _ => false,
+        })
+    }
+
     fn invalid_def(&mut self, span: Span, msg: &str) {
         self.emit(
             Diagnostic::new(codes::INVALID_DEFINITION, msg.to_owned()).with_primary(span, ""),
@@ -47,6 +60,10 @@ impl Parser<'_> {
         }
         let n = self.peek();
         let name = match n.kind {
+            _ if self.is_document_begin(&n) => {
+                self.invalid_def(self.tok_span(&n), "expected a command name");
+                return None;
+            }
             TokenKind::ControlWord(w) => w.to_owned(),
             TokenKind::ControlSymbol(c) => c.to_string(),
             _ => {
@@ -100,6 +117,11 @@ impl Parser<'_> {
         let (pos, st) = self.raw_pos();
         let r = self.lexer.read_raw_arg(pos, true);
         let text = self.src.get(r.body.0..r.body.1).unwrap_or("").to_owned();
+        if !self.doc_begun && text.contains("\\begin{document}") {
+            // never swallow the document (SPEC §10): the `{` is parsed as a group
+            self.reset_to(pos, st);
+            return None;
+        }
         self.reset_to(r.end, st);
         if r.error.is_some() {
             return None;
@@ -181,6 +203,8 @@ impl Parser<'_> {
         let math = matches!(kind, TemplateKind::Command { math: true });
         let ctx = Ctx::mode(math, false);
         if self.peek().kind != TokenKind::BeginGroup {
+            // at the end of an enclosing macro body the body follows the use (TeX)
+            let deferred = self.at_template_top() && self.peek().kind == TokenKind::EndGroup;
             // single-item body (`\newcommand\x y`)
             self.template.push(TemplateFrame {
                 env_base: self.envs.len(),
@@ -195,10 +219,12 @@ impl Parser<'_> {
             let (nodes, end) = if let Some((n, s)) = single {
                 (n, s.end)
             } else {
-                self.emit(
-                    Diagnostic::new(codes::MISSING_ARGUMENT, "missing macro body")
-                        .with_primary(cmd_span, "expected `{..}`"),
-                );
+                if !deferred {
+                    self.emit(
+                        Diagnostic::new(codes::MISSING_ARGUMENT, "missing macro body")
+                            .with_primary(cmd_span, "expected `{..}`"),
+                    );
+                }
                 (Vec::new(), cmd_span.end)
             };
             let frame = frame.unwrap_or(TemplateFrame {
@@ -375,7 +401,8 @@ impl Parser<'_> {
         };
         match form.existence() {
             // which option code runs is decided when the package is expanded (§5.8)
-            Existence::MustNotExist if !self.pkgs.is_empty() => true,
+            // in a conditional branch: the other branch may define it instead (§4.1)
+            Existence::MustNotExist if !self.pkgs.is_empty() || self.in_branch > 0 => true,
             Existence::MustNotExist => {
                 if let Some(e) = existing {
                     let mut d = Diagnostic::new(
@@ -495,8 +522,8 @@ impl Parser<'_> {
                 e.text_args |= 1 << i;
             }
         }
-        if crate::ast::native_redefinition(&self.ast, name, &t.nodes) {
-            // keeps the built-in signature (§5.8)
+        if crate::ast::native_redefinition(&self.ast, name, &t.nodes) || self.is_structural(name) {
+            // keeps the built-in signature (§5.8; structural built-ins, §4.1)
             return;
         }
         if !t.dangling.is_empty() || !t.closers.is_empty() {
@@ -751,6 +778,11 @@ impl Parser<'_> {
                 };
             }
             e.opens = begin.dangling.iter().map(|d| d.name.clone()).collect();
+            // `\newenvironment{x}{..\verbatim}{\endverbatim..}`: the body is read raw, as
+            // the `verbatim` environment's (§2.5)
+            if self.calls_verbatim(&begin.nodes) {
+                e.verbatim = Some(crate::sigtable::VerbatimKind::Raw);
+            }
             self.table.define(Ns::Env, &name, Some(Arc::new(e)), global);
         }
         let name_sym = self.ast.intern(&name);
@@ -784,6 +816,10 @@ impl Parser<'_> {
     ) {
         let t = self.peek();
         let name = match t.kind {
+            _ if self.is_document_begin(&t) => {
+                self.invalid_def(span, "expected a command name after `\\def`");
+                return;
+            }
             TokenKind::ControlWord(w) => w.to_owned(),
             TokenKind::ControlSymbol(c) => c.to_string(),
             _ => {
@@ -799,8 +835,16 @@ impl Parser<'_> {
         let mut delimited = false;
         loop {
             let p = self.peek();
+            if self.is_document_begin(&p) {
+                break;
+            }
             match p.kind {
-                TokenKind::BeginGroup | TokenKind::Eof => break,
+                // `}`: no body here (`\def\@pnumwidth}` in a macro body takes its body
+                // from the text after the use); a blank line ends the parameter text too
+                TokenKind::BeginGroup
+                | TokenKind::Eof
+                | TokenKind::EndGroup
+                | TokenKind::ParBreak => break,
                 TokenKind::Param {
                     hashes: 1,
                     digit: Some(d),
@@ -867,6 +911,10 @@ impl Parser<'_> {
     fn parse_let(&mut self, cmd: crate::ast::Sym, global: bool, span: Span, out: &mut Vec<NodeId>) {
         let t = self.peek();
         let name = match t.kind {
+            _ if self.is_document_begin(&t) => {
+                self.invalid_def(span, "expected a command name after `\\let`");
+                return;
+            }
             TokenKind::ControlWord(w) => w.to_owned(),
             TokenKind::ControlSymbol(c) => c.to_string(),
             _ => {
@@ -881,7 +929,16 @@ impl Parser<'_> {
             self.bump();
         }
         let tt = self.peek();
+        if tt.kind == TokenKind::EndGroup && self.at_template_top() {
+            // `\let\x= }` at the end of a macro body (enumerate's space trick): the target
+            // is the token after the use, which folio does not model; the `}` ends the body
+            return;
+        }
         let target = match tt.kind {
+            _ if self.is_document_begin(&tt) => {
+                self.invalid_def(nspan, "expected a command or character after `\\let\\name`");
+                return;
+            }
             TokenKind::ControlWord(w) => {
                 self.bump();
                 LetTarget::Command(self.ast.intern(w))
@@ -914,6 +971,7 @@ impl Parser<'_> {
         };
         let end = tt.end;
         match target {
+            _ if self.is_structural(&name) => {}
             LetTarget::Command(t) => {
                 let tname = self.ast.str(t).to_owned();
                 let e = self.table.command(&tname).cloned();
@@ -945,6 +1003,10 @@ impl Parser<'_> {
             self.invalid_def(span, "expected `\\if<name>` after `\\newif`");
             return;
         };
+        if self.is_document_begin(&t) {
+            self.invalid_def(span, "expected `\\if<name>` after `\\newif`");
+            return;
+        }
         self.bump();
         let nspan = self.tok_span(&t);
         if name.len() <= 2 || !name.starts_with("if") {
@@ -954,8 +1016,10 @@ impl Parser<'_> {
         let stem = &name[2..];
         let mut e = Entry::command(Signature::empty(), Origin::User(nspan));
         e.kind = EntryKind::Conditional(CondKind::Declared);
-        self.table
-            .define(Ns::Command, name, Some(Arc::new(e)), true);
+        if !self.is_structural(name) {
+            self.table
+                .define(Ns::Command, name, Some(Arc::new(e)), true);
+        }
         for suffix in ["true", "false"] {
             let e = Entry::command(Signature::empty(), Origin::User(nspan));
             self.table.define(
@@ -1035,6 +1099,7 @@ impl Parser<'_> {
         let t = self.peek();
         let span = self.tok_span(&t);
         match t.kind {
+            _ if self.is_document_begin(&t) => None,
             TokenKind::ControlWord(n) => {
                 self.bump();
                 let known = self
@@ -1118,6 +1183,113 @@ impl Parser<'_> {
         self.test_operand(ctx)
     }
 
+    /// An `\if..` control word with no signature (§3.3, §4.4): parsed as a conditional
+    /// if a `\fi` closes it. Otherwise it is not a conditional but a macro of a package
+    /// folio does not know (etoolbox's `\iftoggle{x}{..}{..}` style): the parse is undone
+    /// and `false` returned, so the caller parses it as an unknown command; the name is
+    /// remembered (SPEC §10: an unclosed guess never swallows what follows).
+    pub(crate) fn try_unknown_conditional(
+        &mut self,
+        name: &str,
+        span: Span,
+        ctx: Ctx,
+        out: &mut Vec<NodeId>,
+    ) -> bool {
+        let saved = self.save_state();
+        let mut v = Vec::new();
+        self.parse_conditional(name, span, CondKind::Unknown, ctx, &mut v);
+        if self.closed_conditional(&v) {
+            self.table.release(saved.cp);
+            out.extend(v);
+            return true;
+        }
+        self.restore_state(saved);
+        self.not_cond.insert(name.into());
+        false
+    }
+
+    /// `\iffalse` (commented-out text, §4.4): a `\begin{document}` inside it is not a
+    /// synchronisation point (SPEC §10), unless the `\iffalse` is never closed: then it
+    /// is parsed again and ends at the `\begin{document}` like any open construct.
+    pub(crate) fn parse_iffalse(
+        &mut self,
+        name: &str,
+        span: Span,
+        ctx: Ctx,
+        out: &mut Vec<NodeId>,
+    ) {
+        let saved = self.save_state();
+        let mut v = Vec::new();
+        self.parse_conditional(name, span, CondKind::False, ctx, &mut v);
+        if self.closed_conditional(&v) || self.doc_begun {
+            self.table.release(saved.cp);
+            out.extend(v);
+            return;
+        }
+        self.restore_state(saved);
+        self.force_sync += 1;
+        self.parse_conditional(name, span, CondKind::False, ctx, out);
+        self.force_sync -= 1;
+    }
+
+    fn closed_conditional(&self, v: &[NodeId]) -> bool {
+        v.last()
+            .is_some_and(|&n| matches!(self.ast.kind(n), NodeKind::Conditional(c) if c.closed))
+    }
+
+    /// Everything a speculative parse may change (see [`Parser::restore_state`]).
+    fn save_state(&mut self) -> Saved {
+        Saved {
+            pos: self.raw_pos(),
+            cp: self.table.checkpoint(),
+            diags: self.diags.len(),
+            unknown: self.ast.stats.unknown_commands.len(),
+            unknown_env: self.ast.stats.unknown_environments.len(),
+            unknown_pkg: self.ast.stats.unknown_packages.len(),
+            unsupported: self.ast.stats.unsupported.len(),
+            envs: self.envs.len(),
+            pending_end: self.pending_end.clone(),
+            brace_depth: self.brace_depth,
+            depth: self.depth,
+            fences: self.fences.clone(),
+            pkgs: self.pkgs.clone(),
+            region_unclosed: self.region_unclosed.clone(),
+            nesting_reported: self.nesting_reported,
+            doc_begun: self.doc_begun,
+            in_branch: self.in_branch,
+        }
+    }
+
+    /// Undoes a speculative parse: position, definitions, diagnostics, statistics.
+    fn restore_state(&mut self, saved: Saved) {
+        self.table.rollback(saved.cp);
+        while self.fences.len() > saved.fences.len() {
+            self.pop_fence();
+        }
+        self.fences = saved.fences;
+        let end = self.fences.last().map_or(self.src.len(), |f| f.at);
+        self.lexer.set_end(end);
+        self.reset_raw(saved.pos);
+        self.diags.truncate(saved.diags);
+        let st = &mut self.ast.stats;
+        st.unknown_commands.truncate(saved.unknown);
+        st.unknown_environments.truncate(saved.unknown_env);
+        st.unknown_packages.truncate(saved.unknown_pkg);
+        st.unsupported.truncate(saved.unsupported);
+        self.unknown_index.retain(|_, i| *i < saved.unknown);
+        self.unknown_env_index.retain(|_, i| *i < saved.unknown_env);
+        self.unknown_pkg_index.retain(|_, i| *i < saved.unknown_pkg);
+        self.envs.truncate(saved.envs);
+        self.pending_end = saved.pending_end;
+        self.brace_depth = saved.brace_depth;
+        self.depth = saved.depth;
+        self.pkgs = saved.pkgs;
+        self.region_unclosed = saved.region_unclosed;
+        self.nesting_reported = saved.nesting_reported;
+        self.doc_begun = saved.doc_begun;
+        self.in_branch = saved.in_branch;
+    }
+
     /// Parses `\if.. branches \fi` (§4.4); the `\if..` token is consumed.
     pub(crate) fn parse_conditional(
         &mut self,
@@ -1133,6 +1305,9 @@ impl Parser<'_> {
             return;
         }
         let test = self.conditional_test(kind, ctx);
+        let falsy = kind == CondKind::False;
+        self.false_conds += u32::from(falsy);
+        self.in_branch += 1;
         let lenient = ctx.lenient() || matches!(kind, CondKind::Primitive | CondKind::Unknown);
         let cctx = Ctx::mode(ctx.math(), lenient).with(Ctx::COND);
         let mut branches = vec![Vec::new()];
@@ -1198,6 +1373,8 @@ impl Parser<'_> {
             }
         }
         self.leave();
+        self.false_conds -= u32::from(falsy);
+        self.in_branch -= 1;
         if !closed {
             let all: Vec<NodeId> = branches
                 .iter()
@@ -1220,4 +1397,25 @@ impl Parser<'_> {
             Span::new(self.file, span.start, end),
         ));
     }
+}
+
+/// Parser state restored when a speculative parse is undone.
+struct Saved {
+    pos: (usize, LexState),
+    cp: crate::sigtable::Checkpoint,
+    diags: usize,
+    unknown: usize,
+    unknown_env: usize,
+    unknown_pkg: usize,
+    unsupported: usize,
+    envs: usize,
+    pending_end: Option<super::PendingEnd>,
+    brace_depth: u32,
+    depth: u32,
+    fences: Vec<super::Fence>,
+    pkgs: Vec<(Box<str>, u32, u32, u32)>,
+    region_unclosed: Option<(String, Span)>,
+    nesting_reported: bool,
+    doc_begun: bool,
+    in_branch: u32,
 }

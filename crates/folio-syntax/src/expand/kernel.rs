@@ -45,7 +45,7 @@ impl Expander<'_> {
         }
     }
 
-    fn arg_text(
+    pub(super) fn arg_text(
         &mut self,
         c: &Command,
         i: usize,
@@ -58,7 +58,13 @@ impl Expander<'_> {
     }
 
     /// Pushes branch `i` (0-based argument index) of `c`, if present.
-    fn push_arg(c: &Command, i: usize, env: &EnvRef, cx: &super::Ctxt, stack: &mut Vec<Item>) {
+    pub(super) fn push_arg(
+        c: &Command,
+        i: usize,
+        env: &EnvRef,
+        cx: &super::Ctxt,
+        stack: &mut Vec<Item>,
+    ) {
         if let Some(n) = c.args.get(i).and_then(Arg::nodes) {
             Self::push_nodes(stack, n, env, cx);
         }
@@ -76,11 +82,81 @@ impl Expander<'_> {
                 continue;
             }
             self.sigs.load_package(p);
-            if matches!(nm, "documentclass" | "LoadClass") && matches!(p, "report" | "book") {
+            // the classes with chapters: report and those built on it (manifest `requires`)
+            let chapters = p == "report"
+                || crate::manifest::lookup(p).is_some_and(|s| s.requires.contains(&"report"));
+            if matches!(nm, "documentclass" | "LoadClass") && chapters {
                 self.declared.insert("c@chapter".into());
                 self.declared.insert("thechapter".into());
             }
             self.loaded.push(p.to_owned());
+            self.engine_switches(p);
+        }
+    }
+
+    /// The engine tests of `ifpdf`, `ifxetex`, `ifluatex` and `iftex` as declared
+    /// booleans (§4.4): folio is a pdfTeX-like engine producing PDF.
+    fn engine_switches(&mut self, package: &str) {
+        let switches: &[(&str, bool)] = match package {
+            "ifpdf" => &[("ifpdf", true)],
+            "ifxetex" => &[("ifxetex", false)],
+            "ifluatex" => &[("ifluatex", false)],
+            "iftex" => &[
+                ("ifpdftex", true),
+                ("ifPDFTeX", true),
+                ("ifxetex", false),
+                ("ifXeTeX", false),
+                ("ifluatex", false),
+                ("ifLuaTeX", false),
+                ("ifluahbtex", false),
+                ("ifLuaHBTeX", false),
+            ],
+            _ => &[],
+        };
+        for (name, v) in switches {
+            let sym = self.sym(name);
+            self.set_bool(sym, *v, true);
+        }
+    }
+
+    /// The standard classes' layout switches (`\if@twocolumn`, `\if@twoside`,
+    /// `\if@openright`, `\if@titlepage`, `\if@mainmatter`, `\if@openbib`) as declared
+    /// booleans, set from the class options and whether the class is a book (§4.4): what
+    /// `article`/`report`/`book` set before any package code tests them.
+    fn class_switches(&mut self, c: &Command, env: &EnvRef, cx: &super::Ctxt) {
+        let Some(names) = self.arg_text(c, 1, env, cx) else {
+            return;
+        };
+        let class = names.split(',').next().unwrap_or("").trim().to_owned();
+        let based_on = |base: &str| {
+            class == base
+                || crate::manifest::lookup(&class).is_some_and(|s| s.requires.contains(&base))
+        };
+        let (book, chapters) = (based_on("book"), based_on("book") || based_on("report"));
+        let opt = |o: &str| self.class_options.iter().any(|x| x == o);
+        let switches = [
+            ("if@twocolumn", opt("twocolumn")),
+            ("if@twoside", opt("twoside") || (book && !opt("oneside"))),
+            (
+                "if@openright",
+                opt("openright") || (book && !opt("openany")),
+            ),
+            (
+                "if@titlepage",
+                opt("titlepage") || (chapters && !opt("notitlepage")),
+            ),
+            ("if@mainmatter", true),
+            ("if@openbib", opt("openbib")),
+        ];
+        for (name, v) in switches {
+            let sym = self.sym(name);
+            self.set_bool(sym, v, true);
+        }
+        // the class's own option booleans (`@if=` in its signature file)
+        for (name, expr) in crate::sigtable::option_booleans(&class) {
+            let v = crate::sigtable::option_value(&expr, &self.class_options);
+            let sym = self.sym(&name);
+            self.set_bool(sym, v, true);
         }
     }
 
@@ -122,6 +198,31 @@ impl Expander<'_> {
                 true
             }
             "@ifnextchar" => {
+                // `\@ifnextchar\bgroup` takes the false branch (D-042): a macro that ends
+                // the true branch would not take the group as its argument, and loops
+                let bgroup = c.args.first().and_then(Arg::nodes).is_some_and(|n| {
+                    matches!(n, [id] if matches!(self.src.kind(*id),
+                        NodeKind::Command(k) if self.src.str(k.name) == "bgroup"))
+                });
+                if bgroup {
+                    Self::push_arg(c, 2, env, cx, stack);
+                    return true;
+                }
+                // `\@ifnextchar\cs{T}{F}`: compares control sequences; the test token is
+                // never expanded (hott's `\@ifnextchar\sm` inside `\sm` would recurse)
+                let cs = c.args.first().and_then(Arg::nodes).and_then(|n| match n {
+                    [id] => match self.src.kind(*id) {
+                        NodeKind::Command(k) => Some(k.name),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                if let Some(name) = cs {
+                    let want = self.src.str(name).to_owned();
+                    let yes = self.next_command_is(&want, stack);
+                    Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
+                    return true;
+                }
                 let Some(ch) = self.arg_text(c, 0, env, cx).and_then(|t| t.chars().next()) else {
                     return false;
                 };
@@ -129,12 +230,54 @@ impl Expander<'_> {
                 Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
                 true
             }
+            // `\string\cs`: the name `\cs` as text (its parsed arguments follow as
+            // content); `\string c`: the character
+            "string" if c.args.is_empty() => {
+                // skip blanks; a macro parameter is replaced by its argument first
+                for _ in 0..16 {
+                    let Some(Item::Node(id, e, cx2)) = stack.last() else {
+                        break;
+                    };
+                    let (id, e, cx2) = (*id, e.clone(), cx2.clone());
+                    match self.src.kind(id) {
+                        NodeKind::Space | NodeKind::Comment(_) => {
+                            stack.pop();
+                        }
+                        NodeKind::Param { number, depth } => {
+                            let (number, depth) = (*number, *depth);
+                            stack.pop();
+                            let span = self.src.span(id);
+                            self.param(number, depth, span, &e, out, &cx2, stack);
+                        }
+                        _ => break,
+                    }
+                }
+                match stack.pop() {
+                    Some(Item::Node(id, e, cx2)) => match self.src.kind(id) {
+                        NodeKind::Command(k) => {
+                            let name = format!("\\{}", self.src.str(k.name));
+                            let sp = self.src.span(id);
+                            for a in k.args.iter().rev() {
+                                if a.nodes().is_some() {
+                                    stack.push(Item::Leftover(a.clone(), e.clone(), cx2.clone()));
+                                }
+                            }
+                            let s = self.sym(&name);
+                            stack.push(Item::Text(s, sp, cx2));
+                        }
+                        _ => stack.push(Item::Node(id, e, cx2)),
+                    },
+                    Some(other) => stack.push(other),
+                    None => {}
+                }
+                true
+            }
             "@ifstar" => {
                 let yes = self.next_char_is('*', stack, true);
                 Self::push_arg(c, usize::from(!yes), env, cx, stack);
                 true
             }
-            "@namedef" => {
+            "@namedef" | "csdef" | "csgdef" | "csedef" | "csxdef" => {
                 let Some(name) = self.arg_text(c, 0, env, cx) else {
                     return false;
                 };
@@ -149,7 +292,8 @@ impl Expander<'_> {
                     extra: Vec::new(),
                 };
                 let sym = self.sym(&name);
-                let global = std::mem::take(&mut self.pending_global);
+                let global =
+                    std::mem::take(&mut self.pending_global) || matches!(nm, "csgdef" | "csxdef");
                 self.define(sym, Meaning::Macro(Rc::new(def)), global);
                 true
             }
@@ -217,7 +361,7 @@ impl Expander<'_> {
                 out.push(self.emit_node(NodeKind::Environment(Box::new(e)), span, cx.origin));
                 true
             }
-            "@nameuse" => {
+            "@nameuse" | "csuse" => {
                 let Some(name) = self.arg_text(c, 0, env, cx) else {
                     return false;
                 };
@@ -256,7 +400,7 @@ impl Expander<'_> {
                 }
                 true
             }
-            "g@addto@macro" | "appto" | "gappto" | "addto" => {
+            "g@addto@macro" | "appto" | "gappto" | "eappto" | "xappto" | "addto" => {
                 let Some(target) = c.args.first().and_then(Arg::nodes) else {
                     return false;
                 };
@@ -309,11 +453,13 @@ impl Expander<'_> {
                     // a built-in (or an alias): its native meaning stays
                     _ => return true,
                 };
-                let global = nm != "appto" || std::mem::take(&mut self.pending_global);
+                let global =
+                    !matches!(nm, "appto" | "eappto") || std::mem::take(&mut self.pending_global);
                 self.define(name, Meaning::Macro(Rc::new(new)), global);
                 true
             }
-            "AtBeginDocument" | "AtEndDocument" | "AtEndPreamble" => {
+            "AtBeginDocument" | "AtEndDocument" | "AtEndPreamble" | "AfterPreamble"
+            | "AfterEndPreamble" => {
                 let Some(code) = c.args.first().and_then(Arg::nodes) else {
                     return true;
                 };
@@ -358,6 +504,21 @@ impl Expander<'_> {
                     );
                 }
                 self.note_load(nm, c, env, cx);
+                if matches!(nm, "documentclass" | "LoadClass") {
+                    self.class_switches(c, env, cx);
+                    if self.document_class.is_none() {
+                        let name = self.arg_text(c, 1, env, cx).unwrap_or_default();
+                        let within = self
+                            .pkgs
+                            .iter()
+                            .map(|f| self.out.str(f.name).to_owned())
+                            .collect();
+                        self.document_class = Some(super::DocumentClass {
+                            name: name.split(',').next().unwrap_or("").trim().to_owned(),
+                            within,
+                        });
+                    }
+                }
                 false
             }
             "title" | "author" | "date" | "thanks" => {

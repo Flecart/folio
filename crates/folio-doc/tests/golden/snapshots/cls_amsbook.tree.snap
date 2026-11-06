@@ -1,0 +1,24 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class book 10pt []
+Space
+Heading 0 Some("1") "Start"
+Space
+Text "Body"
+Space
+Text "text."
+Space
+Heading 1 Some("1.1") "Inside"
+Space
+Text "More."
+Space
+Heading 2 Some("1.1.1") "Sub"
+Space
+Text "Run-in"
+Space
+Text "text."
+Space
+toc Contents 0 "1" "Start"
+toc Contents 1 "1.1" "Inside"
+toc Contents 2 "1.1.1" "Sub"

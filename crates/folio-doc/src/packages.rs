@@ -105,6 +105,32 @@ impl Package for Parskip {
     }
 }
 
+/// fullpage: 1in (`cm`: 1.5cm) margins on all four sides, the head and foot inside
+/// them; `plain` (default) and `empty` drop the head's room, `empty` the foot's too.
+#[derive(Debug)]
+struct Fullpage;
+
+impl Package for Fullpage {
+    fn name(&self) -> &'static str {
+        "fullpage"
+    }
+    fn load(&self, options: &[String], s: &mut Settings) {
+        let has = |k: &str| options.iter().any(|o| o == k);
+        let margin = if has("cm") { "1.5cm" } else { "1in" };
+        let (head, foot, style) = if has("empty") {
+            (false, false, "empty")
+        } else if has("headings") {
+            (true, true, "headings")
+        } else if has("myheadings") {
+            (true, true, "myheadings")
+        } else {
+            (false, true, "plain")
+        };
+        s.fullpage = Some((margin.into(), head, foot));
+        s.page_style = style.into();
+    }
+}
+
 #[derive(Debug)]
 struct Fancyhdr;
 
@@ -199,6 +225,7 @@ const SPECIAL_MODULES: &[(&str, Ctor)] = &[
     ("lmodern", || Box::new(Lmodern)),
     ("hyperref", || Box::new(Hyperref)),
     ("parskip", || Box::new(Parskip)),
+    ("fullpage", || Box::new(Fullpage)),
     ("fancyhdr", || Box::new(Fancyhdr)),
 ];
 
@@ -291,19 +318,129 @@ pub fn splice_packages(
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
     mode: SpliceMode,
 ) -> (String, Vec<SplicedPackage>) {
-    if mode == SpliceMode::None {
-        return (text.to_string(), Vec::new());
-    }
-    let none = |_: &str| None;
-    let find: &dyn Fn(&str) -> Option<std::path::PathBuf> = if mode == SpliceMode::LocalOnly {
-        &none
-    } else {
-        find
-    };
+    let (t, done, _) = splice_packages_mapped(text, dirs, find, mode);
+    (t, done)
+}
+
+/// [`splice_packages`] with the segment table of the result (MAINTAINABILITY A2): the
+/// package text maps back to the package files, so diagnostics in it name the package
+/// file and its line.
+pub fn splice_packages_mapped(
+    text: &str,
+    dirs: &crate::SearchDirs,
+    find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+    mode: SpliceMode,
+) -> (String, Vec<SplicedPackage>, folio_diag::SpliceMap) {
     let mut done = Vec::new();
     let mut budget = 8usize << 20;
-    let out = splice_rec(text, dirs, find, &mut done, 0, false, &mut budget);
-    (out, done)
+    let cx = Splice {
+        dirs,
+        find,
+        mode,
+        required: std::cell::RefCell::new(Vec::new()),
+    };
+    let (out, map) = splice_rec(&cx, text, &mut done, 0, false, &mut budget);
+    (out, done, map)
+}
+
+/// The fixed inputs of one splice.
+struct Splice<'a> {
+    dirs: &'a crate::SearchDirs,
+    find: &'a dyn Fn(&str) -> Option<std::path::PathBuf>,
+    mode: SpliceMode,
+    /// The packages already looked at by [`Splice::native_requirements`], over the
+    /// whole splice (each native requirement is loaded once).
+    required: std::cell::RefCell<Vec<String>>,
+}
+
+impl Splice<'_> {
+    /// The file `name.ext`: in the document directories, else through kpathsea; and
+    /// whether it was found locally.
+    fn locate(&self, file: &str) -> Option<(std::path::PathBuf, bool)> {
+        if let Some(local) = self.dirs.find(&[file]) {
+            Some((local, true))
+        } else {
+            (self.find)(file).map(|p| (p, false))
+        }
+    }
+
+    /// May the loader execute a file found locally (`true`) or through kpathsea?
+    fn may_execute(&self, local: bool) -> bool {
+        match self.mode {
+            SpliceMode::All => true,
+            SpliceMode::LocalOnly => local,
+            SpliceMode::None => false,
+        }
+    }
+
+    /// The native packages a file that is not executed requires (§5.8): the native
+    /// names of its unconditional `\RequirePackage`/`\usepackage`s (outside any
+    /// group, so not in option code), through the files it requires that have no
+    /// module, with their options. Each package is looked at once per splice.
+    fn native_requirements(&self, body: &str, depth: u32, out: &mut Vec<(String, String)>) {
+        if depth > 10 {
+            return;
+        }
+        for (opts, names) in top_level_requires(body) {
+            for name in names {
+                let stem = name.rsplit('/').next().unwrap_or(&name).to_string();
+                {
+                    let mut seen = self.required.borrow_mut();
+                    if seen.contains(&stem) {
+                        continue;
+                    }
+                    seen.push(stem.clone());
+                }
+                if is_native(&stem) {
+                    out.push((opts.clone(), name));
+                } else if let Some((path, _)) = self.locate(&format!("{name}.sty")) {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        let t = String::from_utf8_lossy(&bytes);
+                        self.native_requirements(package_text(&t), depth + 1, out);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The `\RequirePackage`/`\usepackage` uses of a package text at brace depth 0
+/// (outside comments): (options, names).
+fn top_level_requires(t: &str) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    let b = t.as_bytes();
+    let (mut i, mut depth) = (0usize, 0i32);
+    while i < b.len() {
+        match b[i] {
+            b'%' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            b'\\' if depth == 0 => {
+                let rest = &t[i..];
+                let kw = [
+                    "\\RequirePackageWithOptions",
+                    "\\RequirePackage",
+                    "\\usepackage",
+                ]
+                .into_iter()
+                .find(|kw| rest.starts_with(kw));
+                if let Some(u) = kw.and_then(|kw| parse_use(t, i, kw, false)) {
+                    i = u.end;
+                    out.push((u.opts, u.names));
+                    continue;
+                }
+                i += 1;
+            }
+            b'\\' => i += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    out
 }
 
 struct Use {
@@ -385,22 +522,29 @@ fn package_text(t: &str) -> &str {
     t
 }
 
-#[allow(clippy::too_many_arguments)]
 fn splice_rec(
+    cx: &Splice<'_>,
     text: &str,
-    dirs: &crate::SearchDirs,
-    find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
     done: &mut Vec<SplicedPackage>,
     depth: u32,
     in_class: bool,
     budget: &mut usize,
-) -> String {
+) -> (String, folio_diag::SpliceMap) {
     if depth > 10
-        || !(text.contains("package") || text.contains("Package") || text.contains("class"))
+        || !(text.contains("package")
+            || text.contains("Package")
+            || text.contains("class")
+            || text.contains("theme"))
     {
-        return text.to_string();
+        return (
+            text.to_string(),
+            folio_diag::SpliceMap::identity(text.len()),
+        );
     }
     let mut out = String::with_capacity(text.len());
+    let mut map = folio_diag::SpliceMap::default();
+    // the copy run in progress: input offset, output offset
+    let mut run = (0usize, 0usize);
     let mut i = 0;
     let mut in_comment = false;
     let b = text.as_bytes();
@@ -430,6 +574,62 @@ fn splice_rec(
             out.push_str(rest);
             break;
         }
+        // beamer themes (SPEC §5.10.5): a local theme file, else the one folio ships
+        if let Some(kw) = crate::beamer::themes::SPLICED
+            .iter()
+            .find(|kw| rest.starts_with(**kw))
+        {
+            if let Some(u) = parse_use(text, i, kw, false) {
+                map.copy(run.1, out.len() - run.1, run.0);
+                let cmd = &kw[1..];
+                let mut any = false;
+                for name in &u.names {
+                    let Some((path, body, local)) = beamer_theme(cmd, name, cx.dirs) else {
+                        continue;
+                    };
+                    // theme files are read in every mode (SPEC §5.10.5): folio's own are
+                    // data, and a local theme is the document's look; the expansion limits
+                    // a document hits are seldom theirs
+                    let _ = local;
+                    let stem = crate::beamer::themes::file_name(cmd, name)
+                        .unwrap_or_default()
+                        .trim_end_matches(".sty")
+                        .to_string();
+                    if body.len() > *budget || unsafe_package_text(&body) {
+                        continue;
+                    }
+                    *budget -= body.len();
+                    done.push(SplicedPackage {
+                        name: stem.clone(),
+                        path: path.clone(),
+                        local,
+                    });
+                    let body = package_text(&body).to_string();
+                    let (inner, imap) = splice_rec(cx, &body, done, depth + 1, false, budget);
+                    // the theme's options, for the themes folio builds natively
+                    let head = format!(
+                        "\\FolioPackage{{{stem}}}{{{o}}}%\n\\folio@themeoptions{{{stem}}}{{{o}}}%\n",
+                        o = u.opts.trim()
+                    );
+                    let file = map.add_file(path_name(&path), &body);
+                    map.synthetic(out.len(), head.len(), i);
+                    out.push_str(&head);
+                    map.nested(out.len(), file, imap);
+                    out.push_str(&inner);
+                    let tail = format!("\n\\FolioEndPackage{{{stem}}}");
+                    map.synthetic(out.len(), tail.len(), i);
+                    out.push_str(&tail);
+                    any = true;
+                }
+                if !any {
+                    map.copy(out.len(), u.end - i, i);
+                    out.push_str(&text[i..u.end]);
+                }
+                i = u.end;
+                run = (i, out.len());
+                continue;
+            }
+        }
         let found = [
             ("\\usepackage", false),
             ("\\RequirePackage", false),
@@ -450,13 +650,16 @@ fn splice_rec(
             }
             continue;
         };
+        map.copy(run.1, out.len() - run.1, run.0);
         let kw = if in_class && kw == "\\LoadClass" {
             "\\documentclass"
         } else {
             kw
         };
         let mut native = Vec::new();
-        let mut spliced = String::new();
+        // native packages required by files that are not executed (§5.8)
+        let mut required: Vec<(String, String)> = Vec::new();
+        let mut pieces = Vec::new();
         for name in &u.names {
             let stem = name.rsplit('/').next().unwrap_or(name).to_string();
             if is_native(&stem) {
@@ -467,13 +670,7 @@ fn splice_rec(
                 continue;
             }
             let ext = if u.class { "cls" } else { "sty" };
-            let file = format!("{name}.{ext}");
-            let (path, is_local) = if let Some(local) = dirs.find(&[&file]) {
-                (Some(local), true)
-            } else {
-                (find(&file), false)
-            };
-            let Some(path) = path else {
+            let Some((path, is_local)) = cx.locate(&format!("{name}.{ext}")) else {
                 native.push(name.clone());
                 continue;
             };
@@ -481,8 +678,18 @@ fn splice_rec(
                 native.push(name.clone());
                 continue;
             };
-            if bytes.len() > (1 << 20) || bytes.len() > *budget {
+            let text_of = String::from_utf8_lossy(&bytes).into_owned();
+            let body = package_text(&text_of);
+            if !cx.may_execute(is_local)
+                || bytes.len() > (1 << 20)
+                || bytes.len() > *budget
+                || unsafe_package_text(body)
+            {
+                // not executed: ignored, as without a file, but what it requires
+                // natively is loaded
                 native.push(name.clone());
+                cx.required.borrow_mut().push(stem.clone());
+                cx.native_requirements(body, 0, &mut required);
                 continue;
             }
             *budget -= bytes.len();
@@ -491,33 +698,104 @@ fn splice_rec(
                 path,
                 local: is_local,
             });
-            let body = String::from_utf8_lossy(&bytes).into_owned();
-            let body = package_text(&body);
-            if unsafe_package_text(body) {
-                // outside the subset as a whole: ignored, as without a file
-                done.pop();
-                native.push(name.clone());
-                continue;
+            let (inner, imap) = splice_rec(cx, body, done, depth + 1, u.class, budget);
+            let head = format!("\\FolioPackage{{{stem}}}{{{}}}%\n", u.opts.trim());
+            let file = map.add_file(path_name(&done[done.len() - 1].path), body);
+            pieces.push((
+                head,
+                inner,
+                imap,
+                file,
+                format!("\n\\FolioEndPackage{{{stem}}}"),
+            ));
+        }
+        if u.class {
+            // packages a native class loads for an option (revtex's `amsmath`)
+            let opts: Vec<&str> = u.opts.split(',').map(str::trim).collect();
+            for n in &native {
+                let Some(spec) = folio_syntax::manifest::lookup(n) else {
+                    continue;
+                };
+                for (o, p) in spec.option_requires {
+                    if opts.contains(o) && !cx.required.borrow().iter().any(|r| r == p) {
+                        cx.required.borrow_mut().push((*p).to_string());
+                        required.push((String::new(), (*p).to_string()));
+                    }
+                }
             }
-            let inner = splice_rec(body, dirs, find, done, depth + 1, u.class, budget);
-            spliced.push_str(&format!("\\FolioPackage{{{stem}}}{{{}}}%\n", u.opts.trim()));
-            spliced.push_str(&inner);
-            spliced.push_str(&format!("\n\\FolioEndPackage{{{stem}}}"));
         }
         if u.class && !native.is_empty() {
+            map.copy(out.len(), u.end - i, i);
             out.push_str(&text[i..u.end]);
+            if native.iter().any(|n| n == "beamer") && depth == 0 {
+                // beamer's default theme comes with the class (SPEC §5.10.5)
+                let base = crate::beamer::themes::BASE;
+                let (inner, _) = splice_rec(cx, base, done, depth + 1, false, budget);
+                map.synthetic(out.len(), inner.len(), i);
+                out.push_str(&inner);
+            }
         } else if !native.is_empty() {
             let opts = if u.opts.trim().is_empty() {
                 String::new()
             } else {
                 format!("[{}]", u.opts)
             };
-            out.push_str(&format!("{kw}{opts}{{{}}}", native.join(",")));
+            let t = format!("{kw}{opts}{{{}}}", native.join(","));
+            map.synthetic(out.len(), t.len(), i);
+            out.push_str(&t);
         }
-        out.push_str(&spliced);
+        for (opts, name) in required {
+            let opts = if opts.trim().is_empty() {
+                String::new()
+            } else {
+                format!("[{opts}]")
+            };
+            let kw = if u.class { "\\usepackage" } else { kw };
+            let t = format!("{kw}{opts}{{{name}}}");
+            map.synthetic(out.len(), t.len(), i);
+            out.push_str(&t);
+        }
+        for (head, inner, imap, file, tail) in pieces {
+            map.synthetic(out.len(), head.len(), i);
+            out.push_str(&head);
+            map.nested(out.len(), file, imap);
+            out.push_str(&inner);
+            map.synthetic(out.len(), tail.len(), i);
+            out.push_str(&tail);
+        }
         i = u.end;
+        run = (i, out.len());
     }
-    out
+    map.copy(run.1, out.len() - run.1, run.0);
+    (out, map)
+}
+
+/// The theme file of `\\<cmd>{name}` (SPEC §5.10.5): a local `beamer..theme<name>.sty`,
+/// else the one folio ships; (path, text, local).
+fn beamer_theme(
+    cmd: &str,
+    name: &str,
+    dirs: &crate::SearchDirs,
+) -> Option<(std::path::PathBuf, String, bool)> {
+    let file = crate::beamer::themes::file_name(cmd, name)?;
+    if let Some(p) = dirs.find(&[&file]) {
+        let bytes = std::fs::read(&p).ok()?;
+        if bytes.len() > (1 << 20) {
+            return None;
+        }
+        return Some((p, String::from_utf8_lossy(&bytes).into_owned(), true));
+    }
+    let t = crate::beamer::themes::shipped(cmd, name)?;
+    Some((
+        std::path::PathBuf::from(format!("folio:{file}")),
+        t.to_string(),
+        false,
+    ))
+}
+
+/// The name a package file is shown under in diagnostics.
+fn path_name(p: &std::path::Path) -> String {
+    p.to_string_lossy().into_owned()
 }
 
 // ------------------------------------------------------------------ siunitx
@@ -931,5 +1209,55 @@ mod tests {
             SpliceMode::None,
         );
         assert_eq!(t2, "\\usepackage{mine}");
+    }
+
+    #[test]
+    fn s5_8_unexecuted_files_load_their_native_requirements() {
+        let dir = std::env::temp_dir().join(format!("folio-splice-req-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        // unbalanced braces: never executed; its unconditional requirements still load,
+        // through a package without a module, but not those inside option code
+        std::fs::write(
+            dir.join("big.sty"),
+            "\\RequirePackage[hyphens]{url}\\RequirePackage{helper}\n\
+             \\DeclareOption{g}{\\RequirePackage{geometry}}\n\\def\\x{",
+        )
+        .expect("write");
+        std::fs::write(dir.join("helper.sty"), "\\RequirePackage{booktabs,url}").expect("write");
+        std::fs::write(
+            dir.join("big.cls"),
+            "\\LoadClass{article}\\RequirePackage{hyperref}{",
+        )
+        .expect("write");
+        let none = |_: &str| None;
+        let dirs = crate::SearchDirs::single(&dir);
+        let (t, done) = splice_packages(
+            "\\documentclass{big}\\usepackage{big}\\begin{document}",
+            &dirs,
+            &none,
+            SpliceMode::All,
+        );
+        assert!(done.iter().all(|d| d.name != "big"), "{done:?}");
+        assert_eq!(
+            t,
+            "\\documentclass{big}\\usepackage{hyperref}\\usepackage{big}\
+             \\usepackage[hyphens]{url}\\usepackage{booktabs}\\begin{document}"
+        );
+        // a native class's option packages (revtex's `amsmath`)
+        let (t, _) = splice_packages(
+            "\\documentclass[aps,amsmath]{revtex4-2}\\begin{document}",
+            &dirs,
+            &none,
+            SpliceMode::All,
+        );
+        assert_eq!(
+            t,
+            "\\documentclass[aps,amsmath]{revtex4-2}\\usepackage{amsmath}\\begin{document}"
+        );
+        // SpliceMode::None executes nothing but still loads the requirements
+        std::fs::write(dir.join("ok.sty"), "\\RequirePackage{xcolor}").expect("write");
+        let (t, done) = splice_packages("\\usepackage{ok}", &dirs, &none, SpliceMode::None);
+        assert!(done.is_empty());
+        assert_eq!(t, "\\usepackage{ok}\\usepackage{xcolor}");
     }
 }

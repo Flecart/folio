@@ -1,0 +1,75 @@
+% folio's approximation of the metropolis theme (beamertheme-metropolis, Matthias
+% Vogelgesang): its colours, fonts and templates in the subset folio builds natively;
+% the section pages are plain frames, the title separator and progress bars are rules.
+\definecolor{mDarkBrown}{HTML}{604c38}
+\definecolor{mDarkTeal}{HTML}{23373b}
+\definecolor{mLightBrown}{HTML}{EB811B}
+\definecolor{mLightGreen}{HTML}{14B03D}
+\setbeamercolor{normal text}{fg=mDarkTeal,bg=black!2}
+\setbeamercolor{alerted text}{fg=mLightBrown}
+\setbeamercolor{example text}{fg=mLightGreen}
+\setbeamercolor{titlelike}{use=normal text,parent=normal text}
+\setbeamercolor{author}{use=normal text,parent=normal text}
+\setbeamercolor{date}{use=normal text,parent=normal text}
+\setbeamercolor{institute}{use=normal text,parent=normal text}
+\setbeamercolor{structure}{use=normal text,fg=normal text.fg}
+\setbeamercolor{palette primary}{use=normal text,fg=normal text.bg,bg=normal text.fg}
+\setbeamercolor{frametitle}{use=palette primary,parent=palette primary}
+\setbeamercolor{progress bar}{use=alerted text,fg=alerted text.fg,bg=alerted text.fg!50!black!30}
+\setbeamercolor{title separator}{use=progress bar,parent=progress bar}
+\setbeamercolor{block title}{use=normal text,fg=normal text.fg,bg=}
+\setbeamercolor{block body}{bg=}
+\setbeamercolor{block title alerted}{use=alerted text,fg=alerted text.fg,bg=}
+\setbeamercolor{block title example}{use=example text,fg=example text.fg,bg=}
+\setbeamercolor{block body alerted}{use=block body,parent=block body}
+\setbeamercolor{block body example}{use=block body,parent=block body}
+\setbeamercolor{background canvas}{parent=normal text}
+\setbeamercolor{section title}{parent=titlelike}
+\setbeamercolor{footline}{parent=normal text}
+\setbeamerfont{title}{size=\Large}
+\setbeamerfont{author}{size=\small}
+\setbeamerfont{date}{size=\small}
+\setbeamerfont{section title}{size=\Large}
+\setbeamerfont{block title}{size=\normalsize}
+\setbeamerfont{block title alerted}{size=\normalsize}
+\setbeamerfont*{subtitle}{size=\large}
+\setbeamerfont{frametitle}{size=\large}
+\setbeamerfont{caption}{size=\small}
+\setbeamerfont{caption name}{series=\bfseries}
+\setbeamerfont{description item}{series=\bfseries}
+\setbeamerfont{page number in head/foot}{size=\scriptsize}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}{\textbullet}
+\setbeamertemplate{headline}{}
+\setbeamertemplate{frametitle}{%
+  \begin{beamercolorbox}[wd=\paperwidth,leftskip=2.2ex,rightskip=2.2ex plus1fil,sep=0pt]{frametitle}%
+    \usebeamerfont{frametitle}\rule{0pt}{4.4ex}\insertframetitle\rule[-2.2ex]{0pt}{2.2ex}\par
+  \end{beamercolorbox}}
+\setbeamertemplate{footline}{%
+  \begin{beamercolorbox}[wd=\textwidth,sep=3ex,leftskip=1cm,rightskip=1cm]{footline}%
+    \usebeamerfont{page number in head/foot}\hfill\insertframenumber
+  \end{beamercolorbox}}
+\setbeamertemplate{title page}{%
+  \vfill
+  {\raggedright\usebeamerfont{title}\usebeamercolor[fg]{title}\inserttitle\par}%
+  \vspace*{0.5em}%
+  {\raggedright\usebeamerfont{subtitle}\usebeamercolor[fg]{subtitle}\insertsubtitle\par}%
+  \vspace*{0.5em}%
+  {\usebeamercolor[fg]{title separator}\rule{\textwidth}{0.4pt}\par}%
+  \vspace*{2em}%
+  {\usebeamerfont{author}\insertauthor\par}%
+  \vspace*{0.25em}%
+  {\usebeamerfont{date}\insertdate\par}%
+  \vspace*{3mm}%
+  {\usebeamerfont{institute}\insertinstitute\par}%
+  \vfill}
+\setbeamertemplate{section page}{%
+  \centering
+  \begin{minipage}{22em}
+    \raggedright\usebeamercolor[fg]{section title}\usebeamerfont{section title}%
+    \insertsectionhead\par
+    {\usebeamercolor[fg]{progress bar}\rule{22em}{0.4pt}\par}%
+  \end{minipage}\par
+  \vspace{\baselineskip}}
+\AtBeginSection{\frame[plain,c,noframenumbering]{\sectionpage}}
+\folio@maketitleframe

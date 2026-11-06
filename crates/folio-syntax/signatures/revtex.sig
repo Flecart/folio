@@ -9,3 +9,8 @@
 \BibitemOpen \BibitemShut \bibnamefont \bibfnamefont \citenamefont \urlprefix  m
 \textsuperscript               m
 \onlinecite                    o m
+# environments laid out as their body (two-column spanning and ruled tables are not
+# modelled): widetext, ruledtabular; the acknowledgments paragraph
+{widetext} {ruledtabular} {acknowledgments} {acknowledgements}  -
+# math: revtex's \agt and \alt (≳ ≲)
+\agt \alt                       - @rel

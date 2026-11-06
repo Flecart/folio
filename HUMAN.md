@@ -1,0 +1,74 @@
+# HUMAN.md — what the maintainer has to check or decide
+
+Agents write here only what they cannot do themselves: decisions, keys, publishing, and
+reviews that need a person. Delete an item when it is done. (Agent orientation is in
+AGENTS.md; this file is the human's queue.)
+
+## Publishing and keys (blocked on you)
+
+- [ ] **Data packs (ADR-0013).** folio can download TeX files on demand. Until a release
+      index is published the pack tier stays off (no trusted key in `dist/packs-pin.txt`).
+      To turn it on (full steps in RELEASING.md, "Data packs"):
+  1. `minisign -G -p folio-packs.pub -s ~/.minisign/folio-packs.key` (with a password).
+  2. Cross-sign `folio-packs.pub` with GPG key B894…74E8, publish both in folio-apt, and
+     add the `key <base64>` line to `dist/packs-pin.txt`.
+  3. Decide and create the public repo **Flecart/folio-data** (GitHub release assets,
+     about 1.06 GB for one TeX Live version). Optional second mirror: Cloudflare R2.
+  4. Download the frozen tlpdb and the run-file containers (about 1.3 GB), then
+     `cargo xtask dist packs --tlpdb … --tlnet … --minisign-key … --pin`; review
+     `summary.txt` and the pin diff.
+  5. Upload with `gh release create` per directory of `target/packs/tl2023.1/site/`.
+- [ ] **Decide: fetching on by default?** Today: on (like tlmgr/MiKTeX on-the-fly). A fetch
+      tells the mirror the TeX Live package name, never the document. `--offline` and
+      `FOLIO_PACKS=never` turn it off. Keep or switch to opt-in.
+- [ ] **Release 0.1.0-alpha.2.** When the tree is green: cache the gpg passphrase in a real
+      terminal (`export GPG_TTY=$(tty); echo test | gpg --clearsign -u B894610BF670F51C24A645CB5480C67127C874E8`),
+      then the signed tag `v0.1.0-alpha.2` and `~/folio-apt/publish.sh '0.1.0~alpha2' <dir>`.
+- [ ] **CI secret.** `SLIMTEX_TOKEN` is no longer used (slimtex was removed in alpha.2); you
+      can delete it from the GitHub repository secrets.
+
+## Decisions
+
+- [ ] **File inclusion at expansion time? (D-038)** `\input`/`\include`/`\import`/`\subfile`
+      are spliced before parsing; file names are expanded with the parameterless macros
+      defined so far (`\input{\olpath/sty/x}` works). Splicing commands that only a macro
+      produces are not seen: the Open Logic book wraps `\subfile` in its own `\olimport`
+      (xparse), so its 1000-page body is not read. Reading files when the expander meets
+      them (the expander parsing a second source into its arena) would fix this class of
+      documents; it touches the expander's single-AST design and needs an ADR. Keep the
+      splice-first design, or schedule the expander change?
+
+## Reviews
+
+- [ ] **Licence.** `crates/folio-doc/src/microtype.rs`, the font-expansion code in
+      `crates/folio-layout/src/font.rs` and `vf.rs` are derived from pdfTeX (GPL). Fine under
+      the current GPL-2.0-or-later; they block any future relicence unless rewritten.
+- [ ] **Visual check of the private papers.** Side-by-side PNGs of folio vs pdflatex are
+      produced by `cargo xtask conform --visual --sbs DIR`; the NeurIPS/ICML/ICLR ones live
+      only in the session scratchpad (never in the repo). Look at ICLR p29+ (breakable
+      tcolorbox) and ICML pp 3–7, 17–23 (page breaks), the largest remaining differences.
+- [ ] **Corpus licences.** `tests/corpus-sets/*.toml` records each document's licence and
+      where it was verified (`licence_source`). Only metadata is committed, never sources;
+      spot-check a few entries before making the repository more widely known. New sets
+      (2026-11-06): `journals` (13 TL 2023 doc-archive templates: IEEEtran, acmart,
+      elsarticle, AMS, REVTeX; LPPL, llncs CC-BY-4.0) and `templates` (8: moderncv, europecv,
+      exam, tikzposter, newlfm, cleanthesis from TL 2023; the MIT `kks32/phd-thesis-template`).
+- [ ] **Decide: `--fallback=auto` on unsupported classes** (SPEC §9.3, W0114). A document
+      whose class folio has no module for (moderncv, exam, tikzposter, ...) or whose class
+      code ran only in part now goes to pdflatex under `auto`. Keep, or make it a warning
+      only?
+- [ ] **Link clicking in a real viewer** (pdf.js / Okular / Evince) on one of your papers:
+      the tests check link targets with mutool, not a click in a browser.
+
+- [ ] **beamer themes: review the look** (ADR-0014). folio ships beamer's themes as its own
+      theme files (`crates/folio-doc/src/beamer/themes/`, data read off TeX Live's
+      beamer; LPPL/GPL dual-licensed source). Check that shipping these statements is fine
+      licence-wise, and look at a few side-by-sides (`target/corpus/sbs/beamer/`): shadings
+      are flat strips and navigation symbols are not drawn — acceptable?
+
+## Machine
+
+- [ ] **Disk.** /home was full (746 MB free) during the 2026-11-05 runs; three stale
+      `~/folio/target-*` build trees were deleted. `~/folio/target` is ~23 GB and the
+      session scratchpad (~31 GB, on /tmp) can be deleted once the session ends.
+      `cargo clean` is always safe.

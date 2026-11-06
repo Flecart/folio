@@ -38,6 +38,7 @@ folio-bib = { path = "crates/folio-bib" }
 folio-testkit = { path = "crates/folio-testkit" }
 folio-data = { path = "crates/folio-data" }
 folio-fonts = { path = "crates/folio-fonts" }
+folio-packs = { path = "crates/folio-packs", default-features = false }
 insta = "1"
 proptest = "1"
 

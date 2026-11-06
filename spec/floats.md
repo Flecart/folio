@@ -283,8 +283,11 @@ Parameters: `dbltopnumber` (2), `\dbltopfraction` (0.7), `\dblfloatpagefraction`
 5. `\cleardoublepage` adds a blank page (in the current page style) when the next page
    number would be even; `\@endpart` in two-sided books adds an unconditional blank page
    in the `empty` style.
-6. `H` floats and floats inside boxes (minipage, parbox) are set in place with
-   `\intextsep` above and below.
+6. `H` floats and floats inside boxes (minipage, parbox) are set in place as float.sty's
+   `\float@endH` does: `\vskip\intextsep`, the box (appended with interline glue, so
+   `\lineskip` above a tall box and `\baselineskip` glue after it for the next line),
+   `\vskip\intextsep`, with no penalties: a page breaks at the skips, which are then
+   discarded, so a `\flushbottom` page ending before an `H` float is filled by its text.
 7. `figure*`/`table*` are treated as `figure`/`table` in one-column mode, as LaTeX's
    `\@dblfloat` does; in two-column mode they follow §F.9.
 8. (P5e) The parameters of §F.1 are read from the preamble: `\renewcommand{\topfraction}`
@@ -295,3 +298,9 @@ Parameters: `dbltopnumber` (2), `\dbltopfraction` (0.7), `\dblfloatpagefraction`
 9. (P5e) `defer(F)` applies `\@resethfps`: a float whose specifier is only `h` (or `!h`)
    gets `t` when it is deferred, so it can go to the top of a later page instead of
    waiting for the next `\clearpage`.
+10. (alpha.2) `\@fpsep`, `\@fptop`, `\@fpbot` and `\@dblfpsep`, `\@dblfptop`,
+    `\@dblfpbot` set in the preamble (`\setlength{\@fpsep}{\textheight}` allows one float
+    per float page) are used by §F.6 and in the float page box.
+11. (alpha.2) With the `flafter` package, `add_to_current` (§F.4) tries `try_bottom`
+    instead of `try_top_or_bottom`: a float never goes to the top of the page where it
+    appears (`add_to_next` at a later page may still place it at the top).

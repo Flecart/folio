@@ -48,7 +48,9 @@
     clippy::struct_field_names
 )]
 
+pub mod beamer;
 pub mod bib;
+pub mod bookclasses;
 pub mod build;
 pub mod class;
 pub mod classes;
@@ -57,6 +59,7 @@ mod color_names;
 pub mod counters;
 pub mod dims;
 pub mod encoding;
+pub mod inputs;
 pub mod keyval;
 pub mod language;
 pub mod math;
@@ -65,10 +68,12 @@ pub mod nfss;
 pub mod packages;
 pub mod paths;
 pub mod resolve;
+pub mod support;
 pub mod tree;
 pub mod typeset;
 
 pub use build::{build, BuildOptions};
+pub use inputs::{has_inputs, inline_inputs, inline_inputs_job};
 pub use paths::SearchDirs;
 pub use resolve::{fixpoint, Resolved};
 pub use tree::Document;
@@ -76,6 +81,16 @@ pub use typeset::LayoutOptions;
 
 /// Writes the resolved document as PDF (SPEC §8): fonts, images, bookmarks and the
 /// hyperref document information.
+/// The text of a source file (SPEC §2.1): UTF-8, or, when the bytes are not valid UTF-8,
+/// an 8-bit file read as ISO 8859-1 (what `\usepackage[latin1]{inputenc}` documents and
+/// their `\input` files are; beamer's own examples are).
+pub fn decode_source(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    match std::str::from_utf8(bytes) {
+        Ok(t) => std::borrow::Cow::Borrowed(t),
+        Err(_) => std::borrow::Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
+    }
+}
+
 pub fn write_pdf(
     doc: &Document,
     r: &Resolved,
@@ -101,158 +116,4 @@ pub fn write_pdf_with(
     opts.link_borders = typeset::link_borders(&doc.settings);
     opts.dest_names = typeset::dest_names(doc);
     folio_pdf::write_pdf(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
-}
-
-/// Splices `\input{file}`, `\input file` and `\include{file}` (with its `\clearpage`s)
-/// into the source, recursively, looking names up in `dirs` (each directory in turn, the
-/// name as given and with `.tex`). Commented-out uses are ignored. Returns the text and the names
-/// that were not found (those uses are dropped).
-///
-/// This is a source-level operation done before parsing (SPEC §5.8), so that macro
-/// definitions and scopes run across files as in LaTeX. Diagnostics in included
-/// files point into the combined text.
-pub fn inline_inputs(text: &str, dirs: &SearchDirs) -> (String, Vec<String>) {
-    let mut missing = Vec::new();
-    let out = inline_rec(text, dirs, 0, &mut missing);
-    (out, missing)
-}
-
-fn inline_rec(text: &str, dirs: &SearchDirs, depth: u32, missing: &mut Vec<String>) -> String {
-    if depth > 16 || !(text.contains("\\input") || text.contains("\\include")) {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len());
-    let b = text.as_bytes();
-    let mut i = 0;
-    let mut in_comment = false;
-    while i < b.len() {
-        let c = b[i];
-        if in_comment {
-            let ch = text[i..].chars().next().unwrap_or('?');
-            out.push(ch);
-            if ch == '\n' {
-                in_comment = false;
-            }
-            i += ch.len_utf8();
-            continue;
-        }
-        if c == b'%' {
-            in_comment = true;
-            out.push('%');
-            i += 1;
-            continue;
-        }
-        if c == b'\\' {
-            let rest = &text[i..];
-            let kw = if rest.starts_with("\\input") {
-                Some(("\\input", false))
-            } else if rest.starts_with("\\include")
-                && !rest.starts_with("\\includegraphics")
-                && !rest.starts_with("\\includeonly")
-            {
-                Some(("\\include", true))
-            } else {
-                None
-            };
-            if let Some((k, clear)) = kw {
-                let after = &rest[k.len()..];
-                let next = after.chars().next();
-                if next.is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '@') {
-                    // another command (\inputencoding, ...)
-                    out.push('\\');
-                    i += 1;
-                    continue;
-                }
-                let trimmed = after.trim_start_matches([' ', '\t']);
-                let skipped = after.len() - trimmed.len();
-                let (name, used) = if let Some(r) = trimmed.strip_prefix('{') {
-                    match r.find('}') {
-                        Some(e) => (r[..e].trim().to_string(), skipped + e + 2),
-                        None => (String::new(), 0),
-                    }
-                } else {
-                    let e = trimmed
-                        .find(|ch: char| ch.is_whitespace() || ch == '\\' || ch == '%' || ch == '}')
-                        .unwrap_or(trimmed.len());
-                    (trimmed[..e].to_string(), skipped + e)
-                };
-                if !name.is_empty() {
-                    let found = dirs
-                        .find(&[name.clone(), format!("{name}.tex")])
-                        .and_then(|p| std::fs::read(p).ok());
-                    match found {
-                        Some(bytes) => {
-                            let t = String::from_utf8_lossy(&bytes).into_owned();
-                            if clear {
-                                out.push_str("\\clearpage ");
-                            }
-                            out.push_str(&inline_rec(&t, dirs, depth + 1, missing));
-                            out.push(if clear { ' ' } else { '\n' });
-                            if clear {
-                                out.push_str("\\clearpage ");
-                            }
-                        }
-                        None => missing.push(name),
-                    }
-                    i += k.len() + used;
-                    continue;
-                }
-            }
-            // keep a control symbol together (\% is not a comment)
-            out.push('\\');
-            if let Some(n) = text[i + 1..].chars().next() {
-                out.push(n);
-                i += 1 + n.len_utf8();
-            } else {
-                i += 1;
-            }
-            continue;
-        }
-        let ch = text[i..].chars().next().unwrap_or('?');
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
-}
-
-#[cfg(test)]
-mod input_tests {
-    #[test]
-    fn s5_8_input_is_spliced_and_comments_ignored() {
-        let dir = std::env::temp_dir().join(format!("folio-input-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("sub")).expect("tmp dir");
-        std::fs::write(dir.join("sub/a.tex"), "AAA \\input{sub/b}").expect("write");
-        std::fs::write(dir.join("sub/b.tex"), "BBB").expect("write");
-        let (t, missing) = super::inline_inputs(
-            "x \\input{sub/a} % \\input{nope}\n\\input{gone} \\% y",
-            &crate::SearchDirs::single(&dir),
-        );
-        assert!(t.contains("AAA BBB"), "{t}");
-        assert!(t.contains("% \\input{nope}"));
-        assert_eq!(missing, vec!["gone".to_string()]);
-        assert!(t.ends_with("\\% y"));
-    }
-
-    /// A main file in a subfolder: root-relative names (as on Overleaf) and names next to
-    /// the main file both resolve, the root first (SPEC §5.8 "Document files").
-    #[test]
-    fn s5_8_input_searches_root_then_main_dir() {
-        let root = std::env::temp_dir().join(format!("folio-input-root-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("paper")).expect("tmp dir");
-        std::fs::create_dir_all(root.join("body")).expect("tmp dir");
-        std::fs::write(root.join("body/intro.tex"), "INTRO \\input{body/more}").expect("write");
-        std::fs::write(root.join("body/more.tex"), "MORE").expect("write");
-        std::fs::write(root.join("paper/checklist.tex"), "CHECK").expect("write");
-        std::fs::write(root.join("both.tex"), "ROOT").expect("write");
-        std::fs::write(root.join("paper/both.tex"), "SUB").expect("write");
-        let dirs = crate::SearchDirs::new([root.clone(), root.join("paper")]);
-        let (t, missing) = super::inline_inputs(
-            "\\input{body/intro} \\input{checklist} \\input{both}",
-            &dirs,
-        );
-        assert!(missing.is_empty(), "{missing:?}");
-        assert!(t.contains("INTRO MORE") && t.contains("CHECK"), "{t}");
-        assert!(t.contains("ROOT") && !t.contains("SUB"), "{t}");
-    }
 }

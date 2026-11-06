@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages fixltx2e,footmisc,parskip,ragged2e,setspace,xspace
+packages fixltx2e,footmisc,ifluatex,ifpdf,iftex,ifxetex,parskip,ragged2e,setspace,xspace
 Space
 Text "First"
 Space
@@ -10,11 +10,15 @@ Text "paragraph"
 Space
 Text "with"
 Space
-Text "fooand"
+Text "foo"
+Space
+Text "and"
 Space
 Text "a"
 Space
 Text "note"
+Space
+Text "(PDF)"
 Footnote 1:
   Text "Bottom."
 Text "."

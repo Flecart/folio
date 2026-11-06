@@ -22,6 +22,7 @@
 //! the document stage can see redefinitions of built-ins such as `\thesection`.
 
 mod cond;
+mod etoolbox;
 mod glue;
 mod kernel;
 mod package;
@@ -87,6 +88,20 @@ pub struct Expansion {
     pub unsupported: Vec<UnsupportedHit>,
     /// Unknown commands, including those only seen inside expanded macro bodies.
     pub unknown_commands: Vec<UnknownUse>,
+    /// The document class that takes effect (SPEC §9.3): the first `\documentclass`
+    /// (or `\LoadClass`) expanded, with the executed class files it was reached from.
+    pub document_class: Option<DocumentClass>,
+}
+
+/// The document class that takes effect, as the expander met it (SPEC §5.8, §9.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentClass {
+    /// The class name: a native class, or one whose file was not executed.
+    pub name: String,
+    /// The executed class files (§5.8) whose `\LoadClass` led to it, outermost first
+    /// (`["moderncv"]` for `\documentclass{moderncv}` loading `article`); empty when the
+    /// document names the class directly.
+    pub within: Vec<String>,
 }
 
 /// Expands with the default options.
@@ -126,9 +141,11 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         pkg_macro_used: 0,
         pkg_regions: Vec::new(),
         pkg_open: Vec::new(),
+        pkg_out: Vec::new(),
         pkg_bytes: 0,
         counter_vals: FxHashMap::default(),
         float_prologue: FxHashMap::default(),
+        document_class: None,
     };
     ex.seed_constants();
     let mut root = Vec::new();
@@ -157,6 +174,7 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         needs_fallback: unsupported.iter().any(|u| u.package.is_none()),
         unsupported,
         unknown_commands: ex.out.stats.unknown_commands.clone(),
+        document_class: ex.document_class,
         ast: ex.out,
     }
 }
@@ -327,6 +345,8 @@ struct Expander<'a> {
     passed: FxHashMap<String, Vec<String>>,
     /// The `\documentclass` options (global options for `\ProcessOptions`).
     class_options: Vec<String>,
+    /// The class that takes effect ([`Expansion::document_class`]).
+    document_class: Option<DocumentClass>,
     /// Nodes produced while executing package code.
     pkg_budget_used: usize,
     /// The item being expanded comes from a package-defined macro (§5.8).
@@ -337,6 +357,9 @@ struct Expander<'a> {
     /// starts.
     pkg_regions: Vec<(u32, u32)>,
     pkg_open: Vec<u32>,
+    /// Per open region: the length of its output list when it started (§5.8: a region
+    /// executed inside the document typesets nothing itself).
+    pkg_out: Vec<usize>,
     /// Total source bytes of executed packages.
     pkg_bytes: usize,
     /// Counter values as far as literal assignments decide them (for `\ifcsname`).
@@ -920,7 +943,7 @@ impl Expander<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn param(
+    pub(super) fn param(
         &mut self,
         number: u8,
         depth: u8,
@@ -1310,6 +1333,7 @@ impl Expander<'_> {
         if self.primitive_command(&nm, c, span, out, cx, stack)
             || self.package_command(&nm, c, env, out, cx)
             || self.kernel_command(&nm, c, env, out, cx, stack)
+            || self.etoolbox_command(&nm, c, env, cx, stack)
         {
             return;
         }
@@ -1403,7 +1427,10 @@ impl Expander<'_> {
         }
         let args = self.expand_args(&c.args, env, !c.transparent, cx);
         let mut cmd = Command { args, ..c.clone() };
-        if matches!(nm.as_str(), "usepackage" | "RequirePackage") {
+        if matches!(
+            nm.as_str(),
+            "usepackage" | "RequirePackage" | "documentclass"
+        ) {
             self.add_passed_options(&mut cmd);
         }
         out.push(self.emit_node(NodeKind::Command(Box::new(cmd)), span, origin));

@@ -1,14 +1,15 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 272
 ---
 class article 10pt []
 packages comment,listings,verbatim
 Space
-Verbatim { text: "\nint main(void) { return 0; }\n", listing: true, inline: false }
+Listing(Listing { lines: [[LstSeg { style: [Font(Series(Bold))], content: Code("int") }, LstSeg { style: [], content: Code(" ") }, LstSeg { style: [], content: Code("main") }, LstSeg { style: [], content: Code("(") }, LstSeg { style: [Font(Series(Bold))], content: Code("void") }, LstSeg { style: [], content: Code(") { ") }, LstSeg { style: [Font(Series(Bold))], content: Code("return") }, LstSeg { style: [], content: Code(" 0; }") }]], inline: false, basic: [Font(Family(Mono))], numbers: 'n', number_style: [], number_sep: LengthExpr("10pt"), first_number: 1, step_number: 1, frame: [false, false, false, false], frame_rule: LengthExpr("0.4pt"), frame_sep: LengthExpr("3pt"), rule_color: None, background: None, margins: (LengthExpr("0pt"), LengthExpr("0pt")), frame_margins: [LengthExpr("0pt"), LengthExpr("0pt"), LengthExpr("0pt"), LengthExpr("0pt")], skips: (LengthExpr("6pt plus 2pt minus 2pt"), LengthExpr("6pt plus 2pt minus 2pt")), columns: 'c', base_width: LengthExpr("0.6em"), break_lines: false, break_indent: LengthExpr("20pt"), show_string_spaces: true, caption: None })
 Space
 Text "Inline"
 Space
-Verbatim { text: "x = 1", listing: false, inline: true }
+Listing(Listing { lines: [[LstSeg { style: [], content: Code("x") }, LstSeg { style: [], content: Code(" = 1") }]], inline: true, basic: [Font(Family(Mono))], numbers: 'n', number_style: [], number_sep: LengthExpr("10pt"), first_number: 1, step_number: 1, frame: [false, false, false, false], frame_rule: LengthExpr("0.4pt"), frame_sep: LengthExpr("3pt"), rule_color: None, background: None, margins: (LengthExpr("0pt"), LengthExpr("0pt")), frame_margins: [LengthExpr("0pt"), LengthExpr("0pt"), LengthExpr("0pt"), LengthExpr("0pt")], skips: (LengthExpr("6pt plus 2pt minus 2pt"), LengthExpr("6pt plus 2pt minus 2pt")), columns: 'c', base_width: LengthExpr("0.6em"), break_lines: false, break_indent: LengthExpr("20pt"), show_string_spaces: true, caption: None })
 Space
 Text "and"
 Space

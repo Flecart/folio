@@ -1,0 +1,54 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class book 11pt ["fontsize=11pt", "paper=a4", "DIV=10", "numbers=noenddot"]
+Space
+ClearPage { double: true }
+PageNumbering("roman")
+ListOf(Contents)
+ClearPage { double: true }
+PageNumbering("arabic")
+Heading 0 Some("1") "Start"
+Space
+Text "Body"
+Space
+Text "text"
+Space
+Text "on"
+Space
+Text "page"
+Tie
+Ref { kind: PageRef, keys: ["x"], text: None }
+Text "."
+Label("x")
+Space
+Heading 1 Some("1.1") "Inside"
+Space
+Text "More."
+Space
+ParBreak
+NoIndent
+Group:
+  Font(Family(Sans))
+  Font(Series(Bold))
+  Text "A"
+  Space
+  Text "minisec"
+ParBreak
+Space
+Text "Text."
+Space
+Heading 0 None "Unnumbered"
+Space
+Text "With"
+Space
+Text "a"
+Space
+Text "contents"
+Space
+Text "entry."
+Space
+label x = 1 (chapter)
+toc Contents 0 "1" "Start"
+toc Contents 1 "1.1" "Inside"
+toc Contents 0 "" "Unnumbered"

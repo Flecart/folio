@@ -9,12 +9,14 @@
 //! list then goes through the page builder with the float placement of
 //! `spec/floats.md` ([`pages`]).
 
+mod beamer;
 mod bib;
 mod blocks;
 mod boxes;
 mod color;
 mod inline;
 mod links;
+mod listings;
 pub mod pages;
 mod table;
 mod titles;
@@ -101,6 +103,12 @@ pub enum PageMarker {
     },
     /// The glue after this fills with aligned dot leaders (TOC lines).
     Leaders,
+    /// `\pagecolor` (`None`: `\nopagecolor`): the background of the page this lands on
+    /// and the following ones (SPEC §5.9).
+    PageColor(Option<folio_layout::Color>),
+    /// beamer covered material starts (`Some`) or ends (SPEC §5.10.2); the slide's own
+    /// pass reads it.
+    Cover(Option<crate::beamer::Cover>),
 }
 
 /// An item of a vertical list: a layout node, or (main list only) a float or a page
@@ -115,6 +123,8 @@ pub enum VItem {
     /// style if the next page would be even), or 2: `\clearpage` plus an unconditional
     /// blank page in the `empty` style (`\@endpart` in two-sided books).
     Clear(u8),
+    /// `\FloatBarrier`: [`VItem::Clear`] if floats wait on the bottom or deferred list.
+    FloatBarrier,
     /// `\newgeometry` / `\restoregeometry`: the new geometry.
     Geometry(Box<Geometry>),
     /// `\enlargethispage`: the current page's goal and text block grow (SPEC §6.3).
@@ -283,11 +293,17 @@ pub struct Engine<'a> {
     /// An active `wrapfigure` (SPEC §5.8).
     pub(crate) wrap: Option<boxes::WrapState>,
     pub(crate) resume_after_display: bool,
+    /// The column width of a `listings` listing with fixed columns being set (SPEC §5.8).
+    pub(crate) lst_cell: Option<Scaled>,
     pub(crate) clear_single: bool,
     /// The number of columns (1, or 2 after `\twocolumn`; SPEC §6.3 item 5).
     pub(crate) cols: u8,
     /// Nesting depth of `multicols` bodies being set.
     pub(crate) in_multicol: u8,
+    /// The beamer slide being set: its section, subsection and frame (SPEC §5.10).
+    pub(crate) beamer_slide: Option<(Option<usize>, Option<usize>, u32)>,
+    /// The page of an `allowframebreaks` frame being set (1-based).
+    pub(crate) beamer_cont: Option<u32>,
 }
 
 impl std::fmt::Debug for Engine<'_> {
@@ -416,9 +432,12 @@ impl<'a> Engine<'a> {
             pending_floats: Vec::new(),
             wrap: None,
             resume_after_display: false,
+            lst_cell: None,
             clear_single: false,
             cols: if doc.class.twocolumn { 2 } else { 1 },
             in_multicol: 0,
+            beamer_slide: None,
+            beamer_cont: None,
         };
         if e.enc == Encoding::T1 {
             // T1 needs the EC/cm-super (or Latin Modern) TFMs; without them, OT1
@@ -447,7 +466,68 @@ impl<'a> Engine<'a> {
             e.geom = g.clone();
             e.base_geom = g;
         }
+        if let Some(b) = doc.settings.beamer.as_deref() {
+            // a slide is the whole paper (SPEC §5.10.1)
+            let (pw, ph) = b.paper;
+            let cm = Scaled::parse("1cm").unwrap_or_default();
+            let g = Geometry {
+                paper_width: pw,
+                paper_height: ph,
+                text_width: pw - cm.mul_int(2),
+                text_height: ph,
+                odd_left: Scaled::ZERO,
+                even_left: Scaled::ZERO,
+                top: Scaled::ZERO,
+                head_height: Scaled::ZERO,
+                head_sep: Scaled::ZERO,
+                foot_skip: Scaled::ZERO,
+            };
+            e.geom = g.clone();
+            e.base_geom = g;
+        }
         e.init_lengths();
+        if let Some((m, head, foot)) = &doc.settings.fullpage {
+            // fullpage.sty: the block inside equal margins, less the head and foot
+            let m = e.dimen_of(m);
+            let g = &mut e.geom;
+            if !head {
+                g.head_height = Scaled::ZERO;
+                g.head_sep = Scaled::ZERO;
+            }
+            if !foot {
+                g.foot_skip = Scaled::ZERO;
+            }
+            g.text_width = g.paper_width - m.mul_int(2);
+            g.odd_left = m;
+            g.even_left = m;
+            g.text_height =
+                g.paper_height - g.head_height - g.head_sep - g.foot_skip - m.mul_int(2);
+            g.top = m;
+            e.base_geom = e.geom.clone();
+        }
+        if doc.class.family == crate::tree::ClassFamily::Memoir
+            && !doc.settings.memoir_layout.is_empty()
+            && !doc.settings.packages.contains_key("geometry")
+        {
+            // memoir's \settypeblocksize .. \checkandfixthelayout (SPEC §5.7)
+            let mut g = e.geom.clone();
+            let (fsize, bskip) = class::size_table(doc.class.size)[Size::Normal.index()];
+            let top_skip = Scaled(fsize.0 / 65536 * 65536);
+            let mut ev = |s: &str| {
+                let g = e.glue_of(s);
+                Some(g.width)
+            };
+            crate::bookclasses::memoir_layout(
+                &mut g,
+                &doc.settings.memoir_layout,
+                &mut ev,
+                top_skip,
+                bskip,
+                doc.class.twoside,
+            );
+            e.geom = g.clone();
+            e.base_geom = g;
+        }
         let lang = doc.settings.language.clone();
         e.set_language(&lang);
         e
@@ -861,6 +941,15 @@ impl<'a> Engine<'a> {
             "footskip" => g.foot_skip,
             "baselineskip" => self.baselineskip().width,
             "normalbaselineskip" => self.baselineskip().width,
+            // memoir's \onelineskip: the \baselineskip of \normalsize
+            "onelineskip" => {
+                class::sized(
+                    self.doc.class.size,
+                    Size::Normal,
+                    &self.doc.settings.size_overrides,
+                )
+                .1
+            }
             "leftmargin" | "leftmargini" => self.em_cached().xn_over_d(25, 10),
             "parindent" => class::par_indent(self.doc.class.size, false),
             "topmargin" => g.top - Scaled::parse("1in").unwrap_or_default(),
@@ -877,12 +966,17 @@ impl<'a> Engine<'a> {
         Some(Glue::fixed(v))
     }
 
-    /// Evaluates a length expression in the current state.
-    pub(crate) fn glue_of(&mut self, s: &str) -> Glue {
+    /// Evaluates a length expression in the current state, `None` if folio cannot.
+    pub(crate) fn try_glue_of(&mut self, s: &str) -> Option<Glue> {
         let f = self.font();
         let (em, ex) = (self.fonts.get(f).quad(), self.fonts.get(f).x_height());
         let env = Env { e: self, em, ex };
-        if let Some(g) = dims::eval_glue(s, &env) {
+        dims::eval_glue(s, &env)
+    }
+
+    /// Evaluates a length expression in the current state.
+    pub(crate) fn glue_of(&mut self, s: &str) -> Glue {
+        if let Some(g) = self.try_glue_of(s) {
             g
         } else {
             if !s.trim().is_empty() {
@@ -916,8 +1010,18 @@ impl<'a> Engine<'a> {
             }
             return;
         }
-        let mut g = self.glue_of(value);
         let name = name.trim_start_matches('\\').to_string();
+        // an assignment folio cannot evaluate leaves the register as it was (D-040):
+        // `0pt` would be a worse guess (a `\textheight` of 0 sets a line per page)
+        let Some(mut g) = self.try_glue_of(value) else {
+            if !value.trim().is_empty() {
+                let k = format!("len:{value}");
+                let msg =
+                    format!("cannot evaluate the length `{value}`; `\\{name}` keeps its value");
+                self.warn_once(&k, msg);
+            }
+            return;
+        };
         match name.as_str() {
             "textwidth" | "textheight" | "oddsidemargin" | "evensidemargin" | "topmargin"
             | "headheight" | "headsep" | "footskip" => {
@@ -1124,7 +1228,10 @@ impl<'a> Engine<'a> {
     pub fn run(mut self) -> Laid {
         let doc = self.doc;
         let w = self.column_width();
-        self.ctx.push(Ctx::new(CtxKind::Main, w, Scaled::ZERO));
+        let mut main = Ctx::new(CtxKind::Main, w, Scaled::ZERO);
+        // `\begin{document}` leaves `\prevdepth` at 0pt, as `\clearpage` does (SPEC §6.2)
+        main.v.prev_depth = Some(Scaled::ZERO);
+        self.ctx.push(main);
         let f = self.font();
         let _ = f;
         self.nodes(&doc.body);

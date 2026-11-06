@@ -2,6 +2,6 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 1 iterations 2 converged true
-page 1 lines 19 text eb60972518761b06
+page 1 lines 19 text 45be717ac5d7d45e
   first "Listing 1: Hello in C"
   last  "1"

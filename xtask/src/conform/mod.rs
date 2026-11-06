@@ -5,8 +5,9 @@
 //! dirs; their PDFs are reduced with `pdftotext` and `mutool draw`, and the five checks
 //! in [`metrics`] grade the document A/B/C/F. Design notes: tests/conformance/README.md.
 
-mod metrics;
-mod perf;
+pub(crate) mod metrics;
+pub(crate) mod perf;
+pub(crate) mod vdiff;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -22,7 +23,7 @@ use serde_json::{json, Value};
 use crate::util::{self, Exit, Fnv, Result};
 
 /// Bump when the cached oracle artefacts change shape or the extraction changes.
-const CACHE_VERSION: &str = "conform-cache-v2";
+const CACHE_VERSION: &str = "conform-cache-v3";
 const DPI: u32 = 72;
 /// SPEC §9.2: per-page line counts within ±1.
 const LINE_TOLERANCE: usize = 1;
@@ -55,6 +56,10 @@ struct Options {
     /// Only the perf phase: no quality checks, no grades.
     perf_only: bool,
     verbose: bool,
+    /// `--visual`: print the per-page visual-difference flags ([`vdiff`]).
+    print_flags: bool,
+    /// `--sbs DIR`: write side-by-side PNGs of flagged pages there.
+    sbs: Option<PathBuf>,
 }
 
 fn parse_args(args: &[String]) -> Result<Options> {
@@ -78,6 +83,8 @@ fn parse_args(args: &[String]) -> Result<Options> {
         perf_runs: 3,
         perf_only: false,
         verbose: false,
+        print_flags: false,
+        sbs: None,
     };
     let mut it = args.iter();
     let val = |name: &str, it: &mut std::slice::Iter<String>| -> Result<String> {
@@ -113,6 +120,8 @@ fn parse_args(args: &[String]) -> Result<Options> {
             }
             "--perf-only" => o.perf_only = true,
             "-v" | "--verbose" => o.verbose = true,
+            "--visual" => o.print_flags = true,
+            "--sbs" => o.sbs = Some(PathBuf::from(val(a, &mut it)?)),
             s if s.starts_with('-') => return Err(format!("conform: unknown option `{s}`")),
             s => o.filters.push(s.to_string()),
         }
@@ -122,6 +131,14 @@ fn parse_args(args: &[String]) -> Result<Options> {
     }
     if o.cand.is_relative() {
         o.cand = root.join(&o.cand);
+    }
+    if let Some(d) = &o.sbs {
+        if d.is_relative() {
+            o.sbs = Some(std::env::current_dir().map_or_else(|_| d.clone(), |c| c.join(d)));
+        }
+    }
+    if !o.visual && (o.print_flags || o.sbs.is_some()) {
+        return Err("--visual/--sbs need the page renders (drop --no-visual)".into());
     }
     Ok(o)
 }
@@ -295,7 +312,7 @@ fn texlive_bin(name: &str) -> PathBuf {
 }
 
 /// Deterministic environment for every engine run.
-fn det_env(cmd: &mut Command, wd: &Path) {
+pub(crate) fn det_env(cmd: &mut Command, wd: &Path) {
     cmd.current_dir(wd)
         .env("SOURCE_DATE_EPOCH", "0")
         .env("FORCE_SOURCE_DATE", "1")
@@ -313,7 +330,7 @@ fn det_env(cmd: &mut Command, wd: &Path) {
     }
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from)? {
         let e = e?;
@@ -395,7 +412,7 @@ fn run_oracle(
 
 /// Diagnostics counted from the candidate's stderr/stdout: rustc-style lines
 /// `error[E0001]: …`, `error: …`, `warning…`, `fatal…` (SPEC §10).
-fn count_diagnostics(log: &str) -> (usize, usize) {
+pub(crate) fn count_diagnostics(log: &str) -> (usize, usize) {
     let mut errors = 0;
     let mut warnings = 0;
     for l in log.lines() {
@@ -414,13 +431,20 @@ fn count_diagnostics(log: &str) -> (usize, usize) {
 
 /// What the metrics need from one PDF.
 #[derive(Debug, Default)]
-struct Extract {
-    raw: String,
-    layout: String,
-    pages: Vec<PathBuf>,
+pub(crate) struct Extract {
+    pub raw: String,
+    pub layout: String,
+    /// Grayscale pages at [`DPI`] (SSIM).
+    pub pages: Vec<PathBuf>,
+    /// RGB pages at [`vdiff::VDIFF_DPI`] (visual-difference flags, side-by-sides).
+    pub rgb: Vec<PathBuf>,
+    /// `pdftotext -bbox-layout` output (text lines with positions, for `SHIFT`).
+    pub bbox: String,
     /// The link annotations: one `page<TAB>target<TAB>target page` line each
     /// (`links.js`, run with `mutool run`).
-    links: String,
+    pub links: String,
+    /// Whether `links` could be extracted (`mutool run` worked); `LINKS` is skipped if not.
+    pub links_ok: bool,
 }
 
 /// Lists every link of a PDF (mupdf's JavaScript API): its page, its URI (`#nameddest=`
@@ -436,12 +460,11 @@ for (var i = 0; i < doc.countPages(); i++) {
 }
 "#;
 
-fn links_of(pdf: &Path, dir: &Path) -> String {
+/// The links of `pdf`, or `None` when `mutool run` is unavailable or fails.
+pub(crate) fn links_of(pdf: &Path, dir: &Path) -> Option<String> {
     let js = dir.join("links.js");
-    if std::fs::write(&js, LINKS_JS).is_err() {
-        return String::new();
-    }
-    util::capture(Command::new("mutool").arg("run").arg(&js).arg(pdf)).unwrap_or_default()
+    std::fs::write(&js, LINKS_JS).ok()?;
+    util::capture(Command::new("mutool").arg("run").arg(&js).arg(pdf))
 }
 
 /// The link metric (informational, not graded): link counts, and for the named
@@ -477,43 +500,135 @@ fn link_metric(oracle: &str, cand: &str) -> Value {
     })
 }
 
-fn pdftotext(pdf: &Path, layout: bool) -> Result<String> {
+pub(crate) fn pdftotext(pdf: &Path, layout: bool) -> Result<String> {
+    pdftotext_mode(pdf, if layout { Some("-layout") } else { None })
+}
+
+fn pdftotext_mode(pdf: &Path, mode: Option<&str>) -> Result<String> {
     let mut cmd = Command::new("pdftotext");
-    if layout {
-        cmd.arg("-layout");
+    if let Some(m) = mode {
+        cmd.arg(m);
     }
     cmd.args(["-enc", "UTF-8"]).arg(pdf).arg("-");
     util::capture(&mut cmd).ok_or_else(|| format!("pdftotext failed on {}", pdf.display()))
 }
 
-fn extract(pdf: &Path, dir: &Path, visual: bool) -> Result<Extract> {
+pub(crate) fn extract(pdf: &Path, dir: &Path, visual: bool) -> Result<Extract> {
     let raw = pdftotext(pdf, false)?;
     let layout = pdftotext(pdf, true)?;
     let mut pages = Vec::new();
+    let mut rgb = Vec::new();
+    let mut bbox = String::new();
     if visual {
-        let pdir = dir.join("pages");
-        let _ = std::fs::remove_dir_all(&pdir);
-        std::fs::create_dir_all(&pdir).map_err(|e| e.to_string())?;
-        let ok = Command::new("mutool")
-            .args(["draw", "-q", "-r", &DPI.to_string(), "-c", "gray", "-o"])
-            .arg(pdir.join("p%04d.pgm"))
-            .arg(pdf)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        if !ok {
-            return Err(format!("mutool draw failed on {}", pdf.display()));
-        }
-        pages = util::walk(&pdir, &|p| p.extension().is_some_and(|e| e == "pgm"));
+        let draw = |sub: &str, dpi: u32, cs: &str, ext: &str| -> Result<Vec<PathBuf>> {
+            let pdir = dir.join(sub);
+            let _ = std::fs::remove_dir_all(&pdir);
+            std::fs::create_dir_all(&pdir).map_err(|e| e.to_string())?;
+            let ok = Command::new("mutool")
+                .args(["draw", "-q", "-r", &dpi.to_string(), "-c", cs, "-o"])
+                .arg(pdir.join(format!("p%04d.{ext}")))
+                .arg(pdf)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                return Err(format!("mutool draw failed on {}", pdf.display()));
+            }
+            Ok(util::walk(&pdir, &|p| {
+                p.extension().is_some_and(|e| e == ext)
+            }))
+        };
+        pages = draw("pages", DPI, "gray", "pgm")?;
+        rgb = draw("rgb", vdiff::VDIFF_DPI, "rgb", "ppm")?;
+        bbox = pdftotext_mode(pdf, Some("-bbox-layout"))?;
     }
     let links = links_of(pdf, dir);
     Ok(Extract {
         raw,
         layout,
         pages,
-        links,
+        rgb,
+        bbox,
+        links_ok: links.is_some(),
+        links: links.unwrap_or_default(),
     })
+}
+
+/// The [`vdiff`] flags of a document pair, from extractions made with `visual`.
+/// `None` when either side has no renders.
+pub(crate) fn visual_flags(oex: &Extract, cex: &Extract) -> Option<vdiff::DocVisual> {
+    if oex.rgb.is_empty() || cex.rgb.is_empty() {
+        return None;
+    }
+    let (ol, cl) = (
+        vdiff::parse_bbox_layout(&oex.bbox),
+        vdiff::parse_bbox_layout(&cex.bbox),
+    );
+    let (on, cn) = (oex.rgb.len(), cex.rgb.len());
+    let links_checked = oex.links_ok && cex.links_ok;
+    let (oli, cli) = (
+        vdiff::page_links(&oex.links, on),
+        vdiff::page_links(&cex.links, cn),
+    );
+    let load = |p: &Path| std::fs::read(p).ok().and_then(|d| vdiff::parse_ppm(&d));
+    let mut out = vdiff::DocVisual {
+        ref_pages: on,
+        cand_pages: cn,
+        compared: on.min(cn),
+        links_checked,
+        pages: Vec::new(),
+    };
+    for i in 0..on.min(cn) {
+        let (Some(a), Some(b)) = (load(&oex.rgb[i]), load(&cex.rgb[i])) else {
+            continue;
+        };
+        let r = vdiff::Page {
+            img: &a,
+            lines: ol.get(i).map_or(&[][..], Vec::as_slice),
+            links: oli.get(i).map(Vec::as_slice).filter(|_| links_checked),
+        };
+        let c = vdiff::Page {
+            img: &b,
+            lines: cl.get(i).map_or(&[][..], Vec::as_slice),
+            links: cli.get(i).map(Vec::as_slice).filter(|_| links_checked),
+        };
+        let flags = vdiff::page_flags(&r, &c);
+        if !flags.is_empty() {
+            out.pages.push((i + 1, flags));
+        }
+    }
+    Some(out)
+}
+
+/// Write `<dir>/<name>-p<NNN>.png` (reference left, folio right) for every flagged page,
+/// at most `max` of them; returns the files written.
+pub(crate) fn write_sbs(
+    dir: &Path,
+    name: &str,
+    oex: &Extract,
+    cex: &Extract,
+    dv: &vdiff::DocVisual,
+    max: usize,
+) -> Vec<PathBuf> {
+    let load = |p: &Path| std::fs::read(p).ok().and_then(|d| vdiff::parse_ppm(&d));
+    let mut out = Vec::new();
+    if std::fs::create_dir_all(dir).is_err() {
+        return out;
+    }
+    for (p, _) in dv.pages.iter().take(max) {
+        let (Some(a), Some(b)) = (
+            oex.rgb.get(p - 1).and_then(|f| load(f)),
+            cex.rgb.get(p - 1).and_then(|f| load(f)),
+        ) else {
+            continue;
+        };
+        let f = dir.join(format!("{name}-p{p:03}.png"));
+        if std::fs::write(&f, vdiff::encode_png(&vdiff::side_by_side(&a, &b))).is_ok() {
+            out.push(f);
+        }
+    }
+    out
 }
 
 /// Oracle artefacts, cached under `target/conform/oracle/<doc>-<key>/`.
@@ -555,7 +670,12 @@ fn oracle_outputs(doc: &Doc, ctx: &Ctx) -> Result<OracleOut> {
                     pages: util::walk(&dir.join("pages"), &|p| {
                         p.extension().is_some_and(|e| e == "pgm")
                     }),
+                    rgb: util::walk(&dir.join("rgb"), &|p| {
+                        p.extension().is_some_and(|e| e == "ppm")
+                    }),
+                    bbox: std::fs::read_to_string(dir.join("bbox.html")).unwrap_or_default(),
                     links: std::fs::read_to_string(dir.join("links.tsv")).unwrap_or_default(),
+                    links_ok: meta["links_ok"].as_bool().unwrap_or(false),
                 })
             } else {
                 None
@@ -593,12 +713,14 @@ fn oracle_outputs(doc: &Doc, ctx: &Ctx) -> Result<OracleOut> {
         std::fs::write(dir.join("raw.txt"), &ex.raw).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("layout.txt"), &ex.layout).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("links.tsv"), &ex.links).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("bbox.html"), &ex.bbox).map_err(|e| e.to_string())?;
         std::fs::copy(&pdf, dir.join("oracle.pdf")).map_err(|e| e.to_string())?;
         Some(ex)
     } else {
         None
     };
-    let meta = json!({ "exit": exit.describe(), "secs": secs, "pdf": ex.is_some(), "key": key });
+    let links_ok = ex.as_ref().is_some_and(|e| e.links_ok);
+    let meta = json!({ "exit": exit.describe(), "secs": secs, "pdf": ex.is_some(), "key": key, "links_ok": links_ok });
     // meta.json is written last: its presence marks a complete cache entry.
     std::fs::write(&meta_path, meta.to_string()).map_err(|e| e.to_string())?;
     Ok(OracleOut {
@@ -641,6 +763,10 @@ struct DocResult {
     note: Option<String>,
     /// [`link_metric`], when both PDFs exist.
     links: Option<Value>,
+    /// The visual-difference flags (informational, not graded), when both were rendered.
+    vdiff: Option<vdiff::DocVisual>,
+    /// Side-by-side PNGs written for `--sbs`.
+    sbs: Vec<PathBuf>,
 }
 
 fn grade(c: &[(&str, Check); 5]) -> char {
@@ -767,6 +893,8 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
             cand_secs,
             note: Some(format!("oracle produced no PDF (exit {})", oracle.exit)),
             links: None,
+            vdiff: None,
+            sbs: Vec::new(),
         };
     };
     let Some(cex) = cand_ex else {
@@ -786,6 +914,8 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
             cand_secs,
             note,
             links: None,
+            vdiff: None,
+            sbs: Vec::new(),
         };
     };
 
@@ -875,6 +1005,17 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
         ("visual", visual),
         ("structure", structure),
     ];
+    // Visual-difference flags: informational, they don't enter the grade (ROADMAP
+    // decisions log, 2026-11-05).
+    let vd = if ctx.opts.visual {
+        visual_flags(oex, &cex)
+    } else {
+        None
+    };
+    let sbs = match (&ctx.opts.sbs, &vd) {
+        (Some(dir), Some(v)) => write_sbs(dir, &doc.name, oex, &cex, v, usize::MAX),
+        _ => Vec::new(),
+    };
     DocResult {
         name: doc.name.clone(),
         grade: grade(&checks),
@@ -884,6 +1025,8 @@ fn process(doc: &Doc, ctx: &Ctx) -> DocResult {
         cand_secs,
         note,
         links: Some(link_metric(&oex.links, &cex.links)),
+        vdiff: vd,
+        sbs,
     }
 }
 
@@ -899,15 +1042,15 @@ fn table(results: &[DocResult]) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
-        "{:<w$}  G  {:<12} {:<7} {:<16} {:<7} {:<10} {:>8} {:>7}",
+        "{:<w$}  G  {:<12} {:<7} {:<16} {:<7} {:<10} {:>8} {:>7}  vflags",
         "doc", "compiles", "text", "layout", "visual", "structure", "oracle s", "cand s"
     );
-    let _ = writeln!(s, "{}", "-".repeat(w + 76));
+    let _ = writeln!(s, "{}", "-".repeat(w + 92));
     for r in results {
         let c = &r.checks;
         let _ = writeln!(
             s,
-            "{:<w$}  {}  {:<12} {:<7} {:<16} {:<7} {:<10} {:>7.2}{} {:>7.2}{}",
+            "{:<w$}  {}  {:<12} {:<7} {:<16} {:<7} {:<10} {:>7.2}{} {:>7.2}  {:<14}{}",
             r.name,
             r.grade,
             c[0].1.cell,
@@ -918,6 +1061,9 @@ fn table(results: &[DocResult]) -> String {
             r.oracle_secs,
             if r.oracle_cached { "c" } else { " " },
             r.cand_secs,
+            r.vdiff
+                .as_ref()
+                .map_or("-".to_string(), vdiff::DocVisual::cell),
             r.note
                 .as_ref()
                 .map_or(String::new(), |n| format!("  ({n})")),
@@ -1070,13 +1216,14 @@ pub fn main(args: &[String]) -> Result<()> {
         "ts": util::iso8601(util::unix_now()),
         "oracle": ctx.oracle.describe(),
         "candidate": util::rel(&ctx.opts.cand),
-        "thresholds": { "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold, "lines": LINE_TOLERANCE, "dpi": DPI },
+        "thresholds": { "text": ctx.opts.text_threshold, "ssim": ctx.opts.ssim_threshold, "lines": LINE_TOLERANCE, "dpi": DPI, "vdiff_dpi": vdiff::VDIFF_DPI },
         "docs": results.iter().map(|r| json!({
             "doc": r.name,
             "grade": r.grade.to_string(),
             "checks": r.checks.iter().map(|(k, c)| ((*k).to_string(), json!({"pass": c.pass, "cell": c.cell, "detail": c.detail}))).collect::<serde_json::Map<_, _>>(),
             "oracle_secs": r.oracle_secs, "oracle_cached": r.oracle_cached, "cand_secs": r.cand_secs, "note": r.note,
             "links": r.links,
+            "vdiff": r.vdiff.as_ref().map(vdiff::DocVisual::to_json),
         })).collect::<Vec<_>>(),
         "perf": perf_json,
     });
@@ -1225,6 +1372,7 @@ fn print_quality(results: &[DocResult], ctx: &Ctx, wall: f64, levels: &BTreeMap<
     println!(
         "links: oracle {lo}, folio {lc}; named destinations in both {common}, same target page {same}"
     );
+    print_flag_summary(results, ctx);
     if ctx.opts.verbose {
         for r in results {
             println!("\n=== {} ({})", r.name, r.grade);
@@ -1236,6 +1384,49 @@ fn print_quality(results: &[DocResult], ctx: &Ctx, wall: f64, levels: &BTreeMap<
                 );
             }
         }
+    }
+}
+
+/// Visual-difference flags (informational): docs and pages flagged per category; with
+/// `--visual` every flagged page, with `--sbs` the side-by-sides written.
+fn print_flag_summary(results: &[DocResult], ctx: &Ctx) {
+    let with: Vec<&DocResult> = results.iter().filter(|r| r.vdiff.is_some()).collect();
+    if with.is_empty() {
+        return;
+    }
+    let mut line = String::new();
+    for k in vdiff::Kind::ALL {
+        let (mut docs, mut pages) = (0, 0);
+        for r in &with {
+            let n = r.vdiff.as_ref().map_or(0, |v| v.totals()[&k]);
+            docs += usize::from(n > 0);
+            pages += n;
+        }
+        let _ = write!(line, " {} {docs}/{pages}", k.name());
+    }
+    println!(
+        "visual flags (informational; docs/pages flagged of {} docs):{line}",
+        with.len()
+    );
+    if ctx.opts.print_flags {
+        for r in &with {
+            let Some(v) = &r.vdiff else { continue };
+            if v.pages.is_empty() && v.ref_pages == v.cand_pages {
+                continue;
+            }
+            println!(
+                "== {}: pages ref {} folio {}",
+                r.name, v.ref_pages, v.cand_pages
+            );
+            for (p, fl) in &v.pages {
+                let fl: Vec<String> = fl.iter().map(ToString::to_string).collect();
+                println!("  p{p:>3}: {}", fl.join("; "));
+            }
+        }
+    }
+    if let Some(dir) = &ctx.opts.sbs {
+        let n: usize = results.iter().map(|r| r.sbs.len()).sum();
+        println!("side-by-sides: {n} PNG(s) in {}", dir.display());
     }
 }
 

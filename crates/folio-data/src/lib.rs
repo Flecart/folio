@@ -27,9 +27,11 @@ use std::sync::Arc;
 mod cnf;
 mod format;
 mod lsr;
+pub mod packs;
 mod tree;
 
 pub use format::FileFormat;
+pub use packs::{ExcludedFile, Pack, PackConfig, PackMiss};
 use tree::{Config, Tree as TreeSearch};
 
 /// The name of the marker file at the root of a folio data tree.
@@ -40,6 +42,8 @@ pub const MARKER: &str = "FOLIO-DATA";
 pub enum TreeKind {
     /// The folio data tree.
     Bundle,
+    /// The pack cache (on-demand data packs, ADR-0013).
+    Pack,
     /// An installed TeX Live (kpathsea configuration from its `texmf.cnf`).
     System,
 }
@@ -48,6 +52,7 @@ impl fmt::Display for TreeKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             TreeKind::Bundle => "bundle",
+            TreeKind::Pack => "pack",
             TreeKind::System => "system",
         })
     }
@@ -63,6 +68,9 @@ pub struct DataConfig {
     pub extra: Vec<PathBuf>,
     /// Search the system TeX installation after the bundle.
     pub system: bool,
+    /// The pack index and cache, searched after the data trees and before the system
+    /// tree (ADR-0013).
+    pub packs: Option<PackConfig>,
 }
 
 impl DataConfig {
@@ -73,6 +81,7 @@ impl DataConfig {
             bundle: None,
             extra: Vec::new(),
             system: true,
+            packs: None,
         }
     }
 }
@@ -109,6 +118,8 @@ pub struct Search {
     /// The configuration, for [`Search::for_program`].
     config: DataConfig,
     store: tree::DbStore,
+    /// The pack tier, shared by the searches of a run ([`Search::for_program`]).
+    packs: Option<Arc<packs::PackTier>>,
 }
 
 impl fmt::Debug for Search {
@@ -160,11 +171,28 @@ impl Search {
     /// A search over the trees of `config`, for program name `progname`
     /// (`pdflatex`, `bibtex`). A system tree is only added when a `texmf.cnf` is
     /// found (see [`system_available`]).
+    ///
+    /// The trees are initialised lazily: a tree's configuration and `ls-R` databases are
+    /// read at the first lookup that reaches it. The system tree is reached only by a
+    /// lookup the data trees cannot answer, so a run that the data trees satisfy never
+    /// reads TeX Live's `texmf.cnf` or its multi-megabyte `ls-R` files.
     pub fn new(progname: &str, config: &DataConfig) -> Search {
         Search::build(progname, config, tree::DbStore::default())
     }
 
     fn build(progname: &str, config: &DataConfig, store: tree::DbStore) -> Search {
+        let system = Config::System {
+            or_standard: config.bundle.is_none(),
+        };
+        Search::build_with(progname, config, store, system)
+    }
+
+    fn build_with(
+        progname: &str,
+        config: &DataConfig,
+        store: tree::DbStore,
+        system: Config,
+    ) -> Search {
         let mut trees = Vec::new();
         for root in config.bundle.iter().chain(&config.extra) {
             trees.push(Arc::new(Tree {
@@ -178,24 +206,22 @@ impl Search {
             }));
         }
         if config.system {
-            let sys = system_config();
-            if sys.is_some() || config.bundle.is_none() {
-                trees.push(Arc::new(Tree {
-                    kind: TreeKind::System,
-                    root: None,
-                    search: TreeSearch::new(
-                        sys.unwrap_or(Config::StandardRoots),
-                        progname,
-                        store.clone(),
-                    ),
-                }));
-            }
+            // its configuration is found at the first lookup that reaches it
+            trees.push(Arc::new(Tree {
+                kind: TreeKind::System,
+                root: None,
+                search: TreeSearch::new(system, progname, store.clone()),
+            }));
         }
         Search {
             trees,
             trace: None,
             config: config.clone(),
             store,
+            packs: config
+                .packs
+                .clone()
+                .map(|p| Arc::new(packs::PackTier::new(p))),
         }
     }
 
@@ -205,6 +231,7 @@ impl Search {
     pub fn for_program(&self, progname: &str) -> Search {
         let mut s = Search::build(progname, &self.config, self.store.clone());
         s.trace.clone_from(&self.trace);
+        s.packs.clone_from(&self.packs);
         s
     }
 
@@ -234,7 +261,31 @@ impl Search {
 
     /// The trees searched, in order, with the bundle's root.
     pub fn trees(&self) -> impl Iterator<Item = (TreeKind, Option<&Path>)> {
-        self.trees.iter().map(|t| (t.kind, t.root.as_deref()))
+        let system = self.has_system();
+        let bundles = self
+            .trees
+            .iter()
+            .filter(|t| t.kind == TreeKind::Bundle)
+            .map(|t| (t.kind, t.root.as_deref()));
+        let pack = self.packs.iter().map(|p| (TreeKind::Pack, Some(p.cache())));
+        let sys = self
+            .trees
+            .iter()
+            .filter(move |t| t.kind == TreeKind::System && system)
+            .map(|t| (t.kind, t.root.as_deref()));
+        bundles.chain(pack).chain(sys)
+    }
+
+    /// Has a tree of kind `kind` been initialised by a lookup (its configuration read,
+    /// its `ls-R` databases found)? A run that the data trees satisfy never initialises
+    /// the system tree.
+    pub fn loaded(&self, kind: TreeKind) -> bool {
+        if kind == TreeKind::Pack {
+            return self.packs.as_ref().is_some_and(|p| p.loaded());
+        }
+        self.trees
+            .iter()
+            .any(|t| t.kind == kind && t.search.loaded())
     }
 
     /// The value of configuration variable `name` in the first tree that defines it,
@@ -243,9 +294,10 @@ impl Search {
         self.trees.iter().find_map(|t| t.search.var(name))
     }
 
-    /// Has the chain a system tree?
+    /// Has the chain a system tree (a TeX installation was found, or there is no data
+    /// tree and the standard roots are searched)?
     pub fn has_system(&self) -> bool {
-        self.trees.iter().any(|t| t.kind == TreeKind::System)
+        self.config.system && (self.config.bundle.is_none() || system_available())
     }
 
     fn report(&self, fmt: &'static str, name: &[u8], hit: Option<(&Path, TreeKind)>) {
@@ -260,14 +312,64 @@ impl Search {
         }
     }
 
-    /// Finds `name` in the first tree that has it.
+    /// The trees of kind `kind`.
+    fn of(&self, kind: TreeKind) -> impl Iterator<Item = &Arc<Tree>> {
+        self.trees.iter().filter(move |t| t.kind == kind)
+    }
+
+    /// The candidate names of `name` for the pack tier (none for an explicit path,
+    /// which is never searched: SPEC §8.1).
+    fn pack_names(name: &str, fmt: FileFormat) -> Option<Vec<String>> {
+        let explicit = name.starts_with('/') || name.starts_with("./") || name.starts_with("../");
+        (!explicit && !name.is_empty()).then(|| fmt.candidates(name))
+    }
+
+    /// Looks `names` up in the pack tier.
+    fn pack_find(&self, names: Option<&[String]>, fmt: FileFormat) -> packs::Found {
+        match (&self.packs, names) {
+            (Some(p), Some(n)) => p.find(fmt, n),
+            _ => packs::Found::Absent,
+        }
+    }
+
+    /// The pack-tier lookup of `names` in the chain: a cached pack answers; a pack that
+    /// is not cached is noted, and recorded as a miss when the system tree does not
+    /// answer either (`system`, called only then).
+    fn with_packs(
+        &self,
+        names: Option<&[String]>,
+        fmt: FileFormat,
+        system: impl FnOnce() -> Option<PathBuf>,
+    ) -> Option<(PathBuf, TreeKind)> {
+        match self.pack_find(names, fmt) {
+            packs::Found::Hit(p) => Some((p, TreeKind::Pack)),
+            other => {
+                let hit = system().map(|p| (p, TreeKind::System));
+                if hit.is_none() {
+                    if let Some(t) = &self.packs {
+                        t.record(&other);
+                    }
+                }
+                hit
+            }
+        }
+    }
+
+    /// Finds `name` in the first tree that has it: the data trees, then the pack cache,
+    /// then the system tree (SPEC §8.1).
     pub fn find(&self, name: impl AsRef<[u8]>, fmt: FileFormat) -> Option<PathBuf> {
         let name = name.as_ref();
         let n = String::from_utf8_lossy(name);
         let hit = self
-            .trees
-            .iter()
-            .find_map(|t| t.search.find(&n, fmt).map(|p| (p, t.kind)));
+            .of(TreeKind::Bundle)
+            .find_map(|t| t.search.find(&n, fmt).map(|p| (p, TreeKind::Bundle)))
+            .or_else(|| {
+                let names = Self::pack_names(&n, fmt);
+                self.with_packs(names.as_deref(), fmt, || {
+                    self.of(TreeKind::System)
+                        .find_map(|t| t.search.find(&n, fmt))
+                })
+            });
         self.report(
             fmt.name(),
             name,
@@ -285,25 +387,107 @@ impl Search {
     ) -> Option<PathBuf> {
         let name = name.as_ref();
         let n = String::from_utf8_lossy(name);
-        let hit = self
-            .trees
-            .iter()
-            .filter(|t| t.kind == kind)
-            .find_map(|t| t.search.find(&n, fmt));
+        let hit = if kind == TreeKind::Pack {
+            let names = Self::pack_names(&n, fmt);
+            self.with_packs(names.as_deref(), fmt, || None).map(|h| h.0)
+        } else {
+            self.of(kind).find_map(|t| t.search.find(&n, fmt))
+        };
         self.report(fmt.name(), name, hit.as_deref().map(|p| (p, kind)));
         hit
     }
 
+    /// Finds `name`, a companion of the file `beside` (a font's VF beside its TFM,
+    /// microtype's per-family configuration beside `microtype.cfg`): when `beside` is in
+    /// a data tree, only the data trees are searched, as they ship such files with the
+    /// file they belong to; when it is in a pack, the data trees and the packs
+    /// (SPEC §8.1); otherwise every tree is.
+    pub fn find_beside(
+        &self,
+        name: impl AsRef<[u8]>,
+        fmt: FileFormat,
+        beside: &Path,
+    ) -> Option<PathBuf> {
+        if self.in_bundle(beside) {
+            self.find_in(TreeKind::Bundle, name, fmt)
+        } else if self.in_pack_cache(beside) {
+            let name = name.as_ref();
+            let n = String::from_utf8_lossy(name);
+            let hit = self
+                .of(TreeKind::Bundle)
+                .find_map(|t| t.search.find(&n, fmt).map(|p| (p, TreeKind::Bundle)))
+                .or_else(|| {
+                    let names = Self::pack_names(&n, fmt);
+                    self.with_packs(names.as_deref(), fmt, || None)
+                });
+            self.report(
+                fmt.name(),
+                name,
+                hit.as_ref().map(|(p, k)| (p.as_path(), *k)),
+            );
+            hit.map(|h| h.0)
+        } else {
+            self.find(name, fmt)
+        }
+    }
+
+    fn in_bundle(&self, path: &Path) -> bool {
+        self.of(TreeKind::Bundle)
+            .any(|t| t.root.as_deref().is_some_and(|r| path.starts_with(r)))
+    }
+
+    fn in_pack_cache(&self, path: &Path) -> bool {
+        self.packs
+            .as_ref()
+            .is_some_and(|p| path.starts_with(p.cache()))
+    }
+
+    /// Is `path` in one of the folio data trees (or the pack cache)?
+    pub fn in_data_tree(&self, path: &Path) -> bool {
+        self.in_bundle(path) || self.in_pack_cache(path)
+    }
+
+    /// Does a folio data tree (or a pack) have the PK font `name` at `dpi` (with the
+    /// resolution tolerance of [`Search::find_pk`])? Not reported to the trace hook: the
+    /// font backend asks this to know that a font is a bitmap font before it looks the
+    /// PK file up (SPEC §8.1). A pack answers whether or not it is cached.
+    pub fn data_tree_has_pk(&self, name: impl AsRef<[u8]>, dpi: u32) -> bool {
+        let n = String::from_utf8_lossy(name.as_ref());
+        self.of(TreeKind::Bundle)
+            .any(|t| t.search.find_pk(&n, dpi).is_some())
+            || self.packs.as_ref().is_some_and(|p| {
+                matches!(
+                    p.find(FileFormat::Pk, &pk_names(&n, dpi)),
+                    packs::Found::Hit(_) | packs::Found::Pending(..)
+                )
+            })
+    }
+
     /// Finds `name` in every tree that has it, in search order (map files, whose
-    /// entries add up: SPEC §8.1).
+    /// entries add up: SPEC §8.1). A pack that is not cached is recorded as a miss
+    /// when no tree after the data trees has the file.
     pub fn find_each(&self, name: impl AsRef<[u8]>, fmt: FileFormat) -> Vec<(TreeKind, PathBuf)> {
         let name = name.as_ref();
         let n = String::from_utf8_lossy(name);
-        let hits: Vec<(TreeKind, PathBuf)> = self
-            .trees
-            .iter()
+        let mut hits: Vec<(TreeKind, PathBuf)> = self
+            .of(TreeKind::Bundle)
             .filter_map(|t| t.search.find(&n, fmt).map(|p| (t.kind, p)))
             .collect();
+        let names = Self::pack_names(&n, fmt);
+        let pack = self.pack_find(names.as_deref(), fmt);
+        if let packs::Found::Hit(p) = &pack {
+            hits.push((TreeKind::Pack, p.clone()));
+        }
+        let before = hits.len();
+        hits.extend(
+            self.of(TreeKind::System)
+                .filter_map(|t| t.search.find(&n, fmt).map(|p| (t.kind, p))),
+        );
+        if hits.len() == before {
+            if let Some(t) = &self.packs {
+                t.record(&pack);
+            }
+        }
         for (k, p) in &hits {
             self.report(fmt.name(), name, Some((p, *k)));
         }
@@ -319,9 +503,15 @@ impl Search {
         let name = name.as_ref();
         let n = String::from_utf8_lossy(name);
         let hit = self
-            .trees
-            .iter()
-            .find_map(|t| t.search.find_pk(&n, dpi).map(|p| (p, t.kind)));
+            .of(TreeKind::Bundle)
+            .find_map(|t| t.search.find_pk(&n, dpi).map(|p| (p, TreeKind::Bundle)))
+            .or_else(|| {
+                let names = pk_names(&n, dpi);
+                self.with_packs(Some(&names), FileFormat::Pk, || {
+                    self.of(TreeKind::System)
+                        .find_map(|t| t.search.find_pk(&n, dpi))
+                })
+            });
         let shown = format!("{}.{dpi}pk", String::from_utf8_lossy(name));
         self.report(
             "pk",
@@ -330,11 +520,57 @@ impl Search {
         );
         hit.map(|h| h.0)
     }
+
+    /// The packs this run needed that are not in the cache, with the files it looked up
+    /// in them (empty without a pack tier). The CLI fetches them and compiles again
+    /// (ADR-0013).
+    pub fn pack_misses(&self) -> Vec<PackMiss> {
+        self.packs.as_ref().map(|p| p.misses()).unwrap_or_default()
+    }
+
+    /// The cached packs this run read files from.
+    pub fn packs_used(&self) -> Vec<Pack> {
+        self.packs.as_ref().map(|p| p.used()).unwrap_or_default()
+    }
+
+    /// Files that only TeX Live packages left out of the packs have (non-free or
+    /// unknown licences), with the reason.
+    pub fn pack_excluded(&self) -> Vec<ExcludedFile> {
+        self.packs
+            .as_ref()
+            .map(|p| p.excluded())
+            .unwrap_or_default()
+    }
+
+    /// Did a lookup that no tree answered find the pack index unreadable (not installed
+    /// yet)? The CLI then fetches the index and compiles again.
+    pub fn pack_index_needed(&self) -> bool {
+        self.packs.as_ref().is_some_and(|p| p.index_needed())
+    }
+
+    /// Why the pack index could not be read, if it was needed and could not be.
+    pub fn pack_index_error(&self) -> Option<String> {
+        let p = self.packs.as_ref()?;
+        if !p.loaded() {
+            return None;
+        }
+        p.index().err().map(str::to_string)
+    }
+}
+
+/// The PK file names tried for `name` at `dpi` in the pack tier: `dpi`, then the
+/// resolutions within the tolerance (SPEC §8.1).
+fn pk_names(name: &str, dpi: u32) -> Vec<String> {
+    let tol = dpi / 500 + 1;
+    std::iter::once(dpi)
+        .chain((dpi.saturating_sub(tol)..=dpi + tol).filter(|&d| d != dpi))
+        .map(|d| format!("{name}.{d}pk"))
+        .collect()
 }
 
 /// How the system tree is configured (SPEC §8.1): its `texmf.cnf` files, else the
 /// `kpsewhich` on `PATH`, else `None`.
-fn system_config() -> Option<Config> {
+pub(crate) fn system_config() -> Option<Config> {
     let files = system_cnf_files();
     if !files.is_empty() {
         return Some(Config::Files(files));
@@ -522,6 +758,7 @@ mod tests {
                 bundle: Some(d.clone()),
                 extra: Vec::new(),
                 system: false,
+                packs: None,
             },
         );
         assert_eq!(
@@ -549,6 +786,7 @@ mod tests {
                 bundle: Some(d.clone()),
                 extra: Vec::new(),
                 system: false,
+                packs: None,
             },
         )
         .with_trace(Some(Arc::new(move |e: &Lookup<'_>| {
@@ -565,6 +803,76 @@ mod tests {
                 ("tfm", "abc10".to_string(), Some(TreeKind::Bundle)),
                 ("tfm", "zzz".to_string(), None)
             ]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // SPEC §8.1: the system tree is initialised at the first lookup the data trees
+    // cannot answer, and never when they answer every lookup.
+    #[test]
+    fn s8_1_system_tree_is_read_only_on_a_bundle_miss() {
+        let d = tmp("lazy");
+        let bundle = d.join("bundle");
+        tree(&bundle);
+        // a system tree with the bundle's files and more
+        let sys = d.join("sys");
+        tree(&sys);
+        std::fs::create_dir_all(sys.join("fonts/vf/x")).expect("temp dir");
+        std::fs::write(sys.join("fonts/vf/x/abc10.vf"), b"vf").expect("temp dir");
+        std::fs::write(sys.join("tex/latex/y/sys.sty"), b"sty").expect("temp dir");
+        std::fs::write(
+            sys.join("ls-R"),
+            "% ls-R\n./fonts/tfm/x:\nabc10.tfm\n\n./fonts/vf/x:\nabc10.vf\n\n\
+             ./tex/latex/y:\nfoo.sty\nsys.sty\n",
+        )
+        .expect("temp dir");
+        let r = sys.display();
+        let system = Config::Lines(vec![
+            format!("TEXMFDBS = {r}"),
+            format!("TFMFONTS = !!{r}/fonts/tfm//"),
+            format!("VFFONTS = !!{r}/fonts/vf//"),
+            format!("TEXINPUTS = !!{r}/tex//"),
+        ]);
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let l2 = log.clone();
+        let config = DataConfig {
+            bundle: Some(bundle.clone()),
+            extra: Vec::new(),
+            system: true,
+            packs: None,
+        };
+        let s = Search::build_with("pdflatex", &config, tree::DbStore::default(), system)
+            .with_trace(Some(Arc::new(move |e: &Lookup<'_>| {
+                l2.lock()
+                    .expect("not poisoned")
+                    .push((e.name.to_string(), e.tree));
+            })));
+        let tfm = s.find("abc10.tfm", FileFormat::Tfm).expect("in the bundle");
+        assert_eq!(s.find("foo.sty", FileFormat::Tex).map(|_| ()), Some(()));
+        // a VF beside a bundle TFM: the bundle only (the system's VF is not used)
+        assert_eq!(s.find_beside("abc10.vf", FileFormat::Vf, &tfm), None);
+        assert!(!s.data_tree_has_pk("abc10", 600));
+        assert!(!s.loaded(TreeKind::System), "the system tree was read");
+        assert!(s.loaded(TreeKind::Bundle));
+        assert!(log
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .all(|(_, t)| *t != Some(TreeKind::System)));
+        // a miss: the system tree answers
+        assert_eq!(
+            s.find("sys.sty", FileFormat::Tex),
+            Some(sys.join("tex/latex/y/sys.sty"))
+        );
+        assert!(s.loaded(TreeKind::System));
+        assert_eq!(
+            log.lock().expect("not poisoned").last(),
+            Some(&("sys.sty".to_string(), Some(TreeKind::System)))
+        );
+        // a VF beside a system file is searched in every tree
+        assert_eq!(
+            s.find_beside("abc10.vf", FileFormat::Vf, &sys.join("x")),
+            Some(sys.join("fonts/vf/x/abc10.vf"))
         );
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -595,6 +903,61 @@ mod tests {
         let bad = d.join("fonts");
         assert!(discover(Some(&bad), None, None).is_err());
         assert_eq!(tree_info(&d)[1], ("texlive".into(), "2023".into()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // SPEC §8.1, ADR-0013: the pack tier answers after the data trees and before the
+    // system tree; an uncached pack is a miss only when the system tree misses too.
+    #[test]
+    #[allow(clippy::many_single_char_names)]
+    fn s8_1_pack_tier_order_and_misses() {
+        let d = tmp("packtier");
+        let bundle = d.join("bundle");
+        tree(&bundle);
+        let cache = d.join("cache");
+        let alpha = cache.join("a".repeat(64));
+        std::fs::create_dir_all(alpha.join("tex/latex/alpha")).expect("temp dir");
+        std::fs::write(alpha.join("tex/latex/alpha/alpha.sty"), b"a").expect("temp dir");
+        let index = d.join("index.fpi");
+        std::fs::write(&index, packs::tests::sample()).expect("temp dir");
+        let config = DataConfig {
+            bundle: Some(bundle.clone()),
+            extra: Vec::new(),
+            system: false,
+            packs: Some(PackConfig {
+                index,
+                cache: cache.clone(),
+            }),
+        };
+        let s = Search::new("pdflatex", &config);
+        // the bundle answers without reading the index
+        assert!(s.find("foo.sty", FileFormat::Tex).is_some());
+        assert!(!s.loaded(TreeKind::Pack));
+        // a cached pack answers
+        assert_eq!(
+            s.find("alpha", FileFormat::Tex),
+            None,
+            "alpha.tex is not alpha.sty"
+        );
+        assert_eq!(
+            s.find("alpha.sty", FileFormat::Tex),
+            Some(alpha.join("tex/latex/alpha/alpha.sty"))
+        );
+        assert!(s.in_data_tree(&alpha.join("tex/latex/alpha/alpha.sty")));
+        // an uncached pack is a miss, recorded with the file
+        assert_eq!(s.find("beta.sty", FileFormat::Tex), None);
+        assert_eq!(s.find("gamma.sty", FileFormat::Tex), None);
+        let m = s.pack_misses();
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].pack.name, "beta");
+        assert_eq!(m[0].files, vec!["tex/latex/beta/beta.sty"]);
+        assert_eq!(s.packs_used()[0].name, "alpha");
+        let x = s.pack_excluded();
+        assert_eq!(x[0].package, "gamma");
+        // the bibtex search shares the tier
+        let b = s.for_program("bibtex");
+        b.find("common.sty", FileFormat::Tex);
+        assert_eq!(s.pack_misses()[0].files.len(), 2);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

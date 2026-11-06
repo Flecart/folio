@@ -1,10 +1,11 @@
 \documentclass{article}
 \usepackage[bottom]{footmisc}
 \usepackage{setspace,parskip,ragged2e,xspace,fixltx2e}
+\usepackage{ifpdf,iftex,ifxetex,ifluatex}
 \newcommand{\foo}{foo\xspace}
 \begin{document}
 \onehalfspacing
-First paragraph with \foo and a note\footnote{Bottom.}.
+First paragraph with \foo and a note \ifpdf(PDF)\fi\ifxetex(XeTeX)\fi\footnote{Bottom.}.
 
 Second paragraph. \begin{doublespace}Double.\end{doublespace}
 \begin{FlushLeft}Ragged right.\end{FlushLeft}

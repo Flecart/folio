@@ -1,0 +1,53 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages beamerarticle
+Space
+Heading 1 Some("1") "Article mode"
+Space
+Heading 4 None "A frame title"
+ControlSpace
+ParBreak
+Space
+List Itemize inline=false
+  Item "•"
+    Text "An"
+    Space
+    Text "item"
+    Space
+    Text "with"
+    Space
+    Text "a"
+    Space
+    Text "specification"
+    Space
+Space
+Group:
+  ParBreak
+  VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+  NoIndent
+  Group:
+    Font(Series(Bold))
+    Text "A"
+    Space
+    Text "block"
+  ParBreak
+  NoIndent
+  Text "Block"
+  Space
+  Text "text."
+  ParBreak
+  VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+Space
+Text "Only"
+Space
+Text "in"
+Space
+Text "the"
+Space
+Text "article."
+Space
+Space
+Space
+toc Contents 1 "1" "Article mode"

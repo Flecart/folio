@@ -61,7 +61,14 @@ pub fn parse_with(
     let table = options.table.clone().unwrap_or_else(SignatureTable::kernel);
     let mut p = Parser::new(sf.text(), file, table, LexConfig { at_letter });
     let mut root = Vec::new();
-    while p.parse_seq(Ctx::text(), &mut root) != Stop::Eof {
+    loop {
+        if p.parse_seq(Ctx::text(), &mut root) == Stop::Eof {
+            // a `\begin{document}` that ended the open constructs of the preamble
+            if p.lift_root_fence() {
+                continue;
+            }
+            break;
+        }
         // Only `\end` can stop the top level early (an `\end` nothing handled).
         if !p.drop_pending_end() {
             break;
@@ -163,7 +170,7 @@ struct OpenEnv {
 }
 
 #[derive(Clone, Debug)]
-struct PendingEnd {
+pub(crate) struct PendingEnd {
     name: Box<str>,
     span: Span,
 }
@@ -212,6 +219,42 @@ pub(crate) struct Parser<'s> {
     /// A byte offset the lexer may not pass: the end of an optional argument that is
     /// read as LaTeX delimits it (§3.4).
     limit: Option<usize>,
+    /// Depth of nested [`Parser::parse_seq`] calls (the root list is 1).
+    seq_depth: u32,
+    /// Containment fences (SPEC §10), innermost last: the lexer stops at the innermost.
+    fences: Vec<Fence>,
+    /// `\begin{document}` has been parsed (or synchronised to).
+    doc_begun: bool,
+    /// Open `\iffalse` conditionals (their content is never typeset: no sync point).
+    false_conds: u32,
+    /// Open alternatives: conditional branches and the arguments of test commands
+    /// (`\ifthenelse`, `\ifbool`, ...). Only one of them runs, so a `\newcommand` in
+    /// each is not a redefinition (§4.1).
+    /// Re-parsing an unclosed `\\iffalse`: `\\begin{document}` synchronises inside it.
+    pub(crate) force_sync: u32,
+    pub(crate) in_branch: u32,
+    /// Arguments being parsed (a `\\begin{document}` inside one is not at the root).
+    arg_depth: u32,
+    /// Unknown `\if..` names that turned out not to be conditionals (no `\fi`): parsed
+    /// as unknown commands from then on (§3.3).
+    not_cond: std::collections::HashSet<Box<str>>,
+    /// The outermost unclosed construct reported inside the current package region
+    /// (message, span): cited when the region is dropped.
+    region_unclosed: Option<(String, Span)>,
+}
+
+/// A containment fence (SPEC §10): the region of a spliced package (§5.8) or the
+/// preamble before a `\begin{document}` that an open construct would swallow. The
+/// lexer stops at `at`, so every construct opened inside ends there, and the list at
+/// `level` resumes after it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fence {
+    at: usize,
+    level: u32,
+    /// Lists deeper than `level` that ended at the fence (unclosed constructs).
+    deep: u32,
+    /// The first such construct's start, for the report.
+    first: Option<u32>,
 }
 
 fn is_word_name(name: &str) -> bool {
@@ -262,6 +305,15 @@ impl<'s> Parser<'s> {
             nesting_reported: false,
             pkgs: Vec::new(),
             limit: None,
+            seq_depth: 0,
+            fences: Vec::new(),
+            doc_begun: false,
+            false_conds: 0,
+            in_branch: 0,
+            force_sync: 0,
+            arg_depth: 0,
+            not_cond: std::collections::HashSet::new(),
+            region_unclosed: None,
         }
     }
 
@@ -276,6 +328,18 @@ impl<'s> Parser<'s> {
         if d.code != codes::PACKAGE_CONSTRUCT_SKIPPED {
             if let Some(p) = self.pkgs.last_mut() {
                 p.3 += 1;
+                if [
+                    codes::UNCLOSED_GROUP,
+                    codes::UNCLOSED_CONDITIONAL,
+                    codes::UNCLOSED_ENVIRONMENT,
+                ]
+                .contains(&d.code)
+                {
+                    if let Some(span) = d.primary_span() {
+                        // inner constructs are reported first: keep the outermost
+                        self.region_unclosed = Some((d.message.clone(), span));
+                    }
+                }
                 return;
             }
         }
@@ -481,7 +545,7 @@ impl<'s> Parser<'s> {
     /// The first `close` at brace depth 0 after `from`, skipping comments and escaped
     /// characters: where TeX's delimited argument scanning ends (§3.4).
     fn raw_close(&self, from: usize, close: char) -> Option<usize> {
-        let b = self.src.as_bytes();
+        let b = &self.src.as_bytes()[..self.lexer.end()];
         let mut i = from;
         let mut depth = 0i32;
         while i < b.len() {
@@ -651,8 +715,57 @@ impl<'s> Parser<'s> {
     // ---- lists ------------------------------------------------------------------------
 
     /// Parses items into `out` until a terminator of `ctx` (or of an enclosing construct).
-    #[allow(clippy::too_many_lines)] // one arm per token kind
     pub(crate) fn parse_seq(&mut self, ctx: Ctx, out: &mut Vec<NodeId>) -> Stop {
+        self.seq_depth += 1;
+        let start = out.len();
+        let stop = self.parse_seq_inner(ctx, out);
+        if stop == Stop::Eof {
+            let at = self.lexer.end();
+            let level = self.seq_depth;
+            if let Some(f) = self.fences.last_mut() {
+                if f.at == at && level > f.level {
+                    // an unclosed construct that the fence contained (SPEC §10)
+                    f.deep += 1;
+                    if f.first.is_none() {
+                        f.first = out.get(start).map(|&n| self.ast.span(n).start);
+                    }
+                }
+            }
+        }
+        self.seq_depth -= 1;
+        stop
+    }
+
+    /// Sets a fence at `at` (no further than the current one) for the list at `level`.
+    fn push_fence(&mut self, at: usize, level: u32) {
+        let at = at.min(self.lexer.end());
+        self.fences.push(Fence {
+            at,
+            level,
+            deep: 0,
+            first: None,
+        });
+        let (pos, st) = self.raw_pos();
+        self.peeked = None;
+        self.lexer.set_end(at);
+        self.lexer.reset(pos, st);
+    }
+
+    /// Removes the innermost fence; lexing resumes at it.
+    fn pop_fence(&mut self) -> Option<Fence> {
+        let f = self.fences.pop()?;
+        let end = self.fences.last().map_or(self.src.len(), |g| g.at);
+        let (pos, st) = match self.peeked.take() {
+            Some((t, st)) => (t.start as usize, st),
+            None => (self.lexer.pos(), self.lexer.state()),
+        };
+        self.lexer.set_end(end);
+        self.lexer.reset(pos, st);
+        Some(f)
+    }
+
+    #[allow(clippy::too_many_lines)] // one arm per token kind
+    fn parse_seq_inner(&mut self, ctx: Ctx, out: &mut Vec<NodeId>) -> Stop {
         loop {
             if self.pending_end.is_some() {
                 return Stop::End;
@@ -937,9 +1050,13 @@ impl<'s> Parser<'s> {
         let entry = self.table.command(name).cloned();
         let Some(entry) = entry else {
             self.bump();
-            if name.len() > 2 && name.starts_with("if") && is_word_name(name) {
+            if name.len() > 2
+                && name.starts_with("if")
+                && is_word_name(name)
+                && !self.not_cond.contains(name)
+                && self.try_unknown_conditional(name, span, ctx, out)
+            {
                 // decided by the expander if a `\newif` declares it later (§4.4)
-                self.parse_conditional(name, span, crate::sigtable::CondKind::Unknown, ctx, out);
                 return Ok(());
             }
             self.record_unknown(Ns::Command, name, span);
@@ -1005,8 +1122,15 @@ impl<'s> Parser<'s> {
         }
         match entry.kind.clone() {
             EntryKind::Begin => {
+                if self.document_sync(span) {
+                    return Ok(());
+                }
                 self.bump();
                 self.parse_environment(t, ctx, out);
+            }
+            EntryKind::Conditional(crate::sigtable::CondKind::False) if !self.doc_begun => {
+                self.bump();
+                self.parse_iffalse(name, span, ctx, out);
             }
             EntryKind::Conditional(kind) => {
                 self.bump();
@@ -1053,6 +1177,11 @@ impl<'s> Parser<'s> {
                 self.after_command(&entry, node);
                 if name == "FolioPackage" || name == "FolioEndPackage" {
                     self.package_marker(name, node);
+                    if name == "FolioPackage" {
+                        self.package_region(out);
+                    }
+                } else if name == "FolioRegion" {
+                    self.file_region(node, out);
                 }
             }
         }
@@ -1107,6 +1236,226 @@ impl<'s> Parser<'s> {
         self.pkgs.push((pkg.trim().into(), start, 0, 0));
     }
 
+    /// `\begin{document}` is a synchronisation point (SPEC §10): met inside a construct
+    /// of the preamble that is still open (an unclosed group or definition body, a
+    /// conditional without `\fi`), it sets a fence there so that every open construct
+    /// ends before it and the root list parses the document. Not inside `\iffalse`
+    /// (commented-out text) or a package region. Returns `true` if it did.
+    fn document_sync(&mut self, span: Span) -> bool {
+        if self.doc_begun {
+            return false;
+        }
+        let (pos, _) = self.raw_pos();
+        let after = self.lexer.skip_blanks_raw(span.end as usize);
+        let is_doc = self
+            .src
+            .get(after..self.lexer.end())
+            .is_some_and(|t| t.starts_with("{document}"));
+        if !is_doc {
+            return false;
+        }
+        if (self.false_conds > 0 && self.force_sync == 0)
+            || self.silent > 0
+            || !self.pkgs.is_empty()
+        {
+            return false;
+        }
+        if self.seq_depth <= 1 && self.arg_depth == 0 && self.template.is_empty() {
+            self.doc_begun = true;
+            return false;
+        }
+        if self.fences.iter().any(|f| f.level == 1) {
+            return false;
+        }
+        let _ = pos;
+        self.emit(
+            Diagnostic::new(
+                codes::DOCUMENT_SYNC,
+                "`\\begin{document}` inside a construct of the preamble that is still open",
+            )
+            .with_primary(span, "the open constructs end here")
+            .with_note(
+                "SPEC §10: `\\begin{document}` is a synchronisation point; the unclosed \
+                 constructs are reported separately",
+            ),
+        );
+        self.push_fence(span.start as usize, 1);
+        true
+    }
+
+    /// `t` is the `\begin` of the document's `\begin{document}` (not yet parsed): it is
+    /// never taken as a command name or an argument (SPEC §10).
+    pub(crate) fn is_document_begin(&self, t: &Token<'_>) -> bool {
+        if self.doc_begun || t.kind != TokenKind::ControlWord("begin") {
+            return false;
+        }
+        let after = self.lexer.skip_blanks_raw(t.end as usize);
+        self.src
+            .get(after..self.lexer.end())
+            .is_some_and(|r| r.starts_with("{document}"))
+    }
+
+    /// `name` is a built-in the parser's grammar depends on (`\begin`, `\end`, `\fi`,
+    /// the definition forms, ...): a definition of it is not registered, so that no
+    /// package or preamble can break the parse of the document (SPEC §4.1, §10).
+    pub(crate) fn is_structural(&self, name: &str) -> bool {
+        self.table.command(name).is_some_and(|e| {
+            matches!(e.origin, crate::sigtable::Origin::Builtin(_))
+                && matches!(
+                    e.kind,
+                    EntryKind::Begin
+                        | EntryKind::End
+                        | EntryKind::Else
+                        | EntryKind::Or
+                        | EntryKind::Fi
+                        | EntryKind::Left
+                        | EntryKind::Right
+                        | EntryKind::Middle
+                        | EntryKind::Global
+                        | EntryKind::Definer(_)
+                        | EntryKind::UsePackage
+                        | EntryKind::DocumentClass
+                        | EntryKind::Conditional(_)
+                )
+        })
+    }
+
+    /// Lifts a `\begin{document}` fence the root list has reached (SPEC §10).
+    fn lift_root_fence(&mut self) -> bool {
+        if self
+            .fences
+            .last()
+            .is_some_and(|f| f.level == 1 && f.at == self.lexer.end())
+        {
+            self.pop_fence();
+            return true;
+        }
+        false
+    }
+
+    /// `\FolioRegion{name}`: a spliced file of document text (the `.bbl`, §7.1) up to
+    /// its `\FolioEndRegion{name}`, parsed as a contained region (SPEC §10) like a
+    /// package's, but kept whatever it contains.
+    fn file_region(&mut self, node: NodeId, out: &mut Vec<NodeId>) {
+        let NodeKind::Command(c) = self.ast.kind(node) else {
+            return;
+        };
+        let name = c
+            .args
+            .first()
+            .and_then(Arg::nodes)
+            .and_then(|n| self.ast.plain_text(n))
+            .unwrap_or_default();
+        let needle = format!("\\FolioEndRegion{{{}}}", name.trim());
+        let (pos, _) = self.raw_pos();
+        let limit = self.lexer.end();
+        let end = self
+            .src
+            .get(pos..limit)
+            .and_then(|t| t.find(&needle))
+            .map_or(limit, |i| pos + i);
+        let envs = std::mem::take(&mut self.envs);
+        let braces = std::mem::replace(&mut self.brace_depth, 0);
+        let pending = self.pending_end.take();
+        self.push_fence(end, self.seq_depth + 1);
+        loop {
+            match self.parse_seq(Ctx::text(), out) {
+                Stop::Eof => break,
+                _ => {
+                    if !self.drop_pending_end() {
+                        self.bump();
+                    }
+                }
+            }
+        }
+        self.pop_fence();
+        self.envs = envs;
+        self.brace_depth = braces;
+        self.pending_end = pending;
+    }
+
+    /// Parses the text of a spliced package (§5.8), up to its `\FolioEndPackage`, as a
+    /// contained region (SPEC §10): the lexer stops at the end marker, so a construct the
+    /// package leaves open ends there instead of swallowing the document, and terminators
+    /// of constructs open outside (`}`, `\end`, `\fi`) do not close them. A package with
+    /// such an unclosed construct is dropped as a whole (its definitions are undone, its
+    /// code is not executed) with a `W0113` warning: a package folio cannot read never
+    /// makes the document worse than ignoring the package.
+    fn package_region(&mut self, out: &mut Vec<NodeId>) {
+        let Some((pkg, first_line, _, _)) = self.pkgs.last().cloned() else {
+            return;
+        };
+        let needle = format!("\\FolioEndPackage{{{pkg}}}");
+        let (pos, _) = self.raw_pos();
+        let limit = self.lexer.end();
+        let end = self
+            .src
+            .get(pos..limit)
+            .and_then(|t| t.find(&needle))
+            .map_or(limit, |i| pos + i);
+        let envs = std::mem::take(&mut self.envs);
+        let braces = std::mem::replace(&mut self.brace_depth, 0);
+        let pending = self.pending_end.take();
+        let unclosed = self.region_unclosed.take();
+        let cp = self.table.checkpoint();
+        let saved = (self.diags.len(), self.ast.stats.unsupported.len());
+        self.push_fence(end, self.seq_depth + 1);
+        let mut nodes = Vec::new();
+        loop {
+            match self.parse_seq(Ctx::text(), &mut nodes) {
+                Stop::Eof => break,
+                _ => {
+                    if !self.drop_pending_end() {
+                        self.bump();
+                    }
+                }
+            }
+        }
+        let fence = self.pop_fence();
+        self.envs = envs;
+        self.brace_depth = braces;
+        self.pending_end = pending;
+        let what = std::mem::replace(&mut self.region_unclosed, unclosed);
+        if fence.is_some_and(|f| f.deep > 0) {
+            self.table.rollback(cp);
+            // what was reported about the package's constructs no longer applies
+            self.diags.truncate(saved.0);
+            self.ast.stats.unsupported.truncate(saved.1);
+            if let Some(p) = self.pkgs.last_mut() {
+                p.2 = 0;
+                p.3 = 0;
+            }
+            let (msg, span) = what.unwrap_or_else(|| {
+                (
+                    "a construct is never closed".into(),
+                    self.sp(end as u32, end as u32),
+                )
+            });
+            let line = self
+                .src
+                .get(first_line as usize..span.start as usize)
+                .map_or(0, |t| t.matches('\n').count())
+                + 1;
+            self.emit(
+                Diagnostic::new(
+                    codes::PACKAGE_CONSTRUCT_SKIPPED,
+                    format!(
+                        "package `{pkg}` cannot be read ({msg}, line {line} of its file); \
+                         the package is ignored"
+                    ),
+                )
+                .with_primary(span, "never closed in the package")
+                .with_note(
+                    "SPEC §5.8/§10: a package whose code folio cannot read is dropped as a \
+                     whole; the document is compiled without it",
+                ),
+            );
+        } else {
+            self.table.release(cp);
+            out.extend(nodes);
+        }
+    }
+
     fn command_node(
         &mut self,
         name: &str,
@@ -1135,7 +1484,11 @@ impl<'s> Parser<'s> {
     }
 
     fn normal_command(&mut self, name: &str, span: Span, entry: &Arc<Entry>, ctx: Ctx) -> NodeId {
+        let test = entry.transparent
+            && (name.starts_with("if") || name.starts_with("If") || name.starts_with("@if"));
+        self.in_branch += u32::from(test);
         let args = self.parse_args(entry, ctx, span);
+        self.in_branch -= u32::from(test);
         self.command_node(name, args, true, entry.transparent, span)
     }
 
@@ -1245,6 +1598,34 @@ impl<'s> Parser<'s> {
             );
             return Ok(());
         }
+        // SPEC §3.1/§10: an `\end{x}` that matches no open environment closes the
+        // innermost one (a typo) only if that environment's own `\end` does not follow
+        // later; otherwise it is reported and ignored, so a stray `\end{tikzpicture}`
+        // cannot close the figure (and then `\end{figure}` the document) around it
+        let base = self.template.last().map_or(0, |f| f.env_base);
+        let open_match = self.envs[base.min(self.envs.len())..]
+            .iter()
+            .any(|e| *e.name == *name);
+        if !open_match {
+            if let Some(inner) = self.envs.last().map(|e| e.name.clone()) {
+                let own = format!("\\end{{{inner}}}");
+                let later = self
+                    .src
+                    .get(full.end as usize..self.lexer.end())
+                    .is_some_and(|t| t.contains(&own));
+                if later {
+                    self.emit(
+                        Diagnostic::new(
+                            codes::UNMATCHED_END,
+                            format!("`\\end{{{name}}}` matches no open environment"),
+                        )
+                        .with_primary(full, format!("`{inner}` is open here; this is ignored"))
+                        .with_suggestion("remove it", full, ""),
+                    );
+                    return Ok(());
+                }
+            }
+        }
         self.pending_end = Some(PendingEnd {
             name: name.into(),
             span: full,
@@ -1266,6 +1647,11 @@ impl<'s> Parser<'s> {
             .unwrap_or("")
             .trim()
             .to_owned();
+        if !self.doc_begun && name.contains("\\begin{document}") {
+            // an unclosed environment name never swallows the document (SPEC §10)
+            self.reset_to(pos, st);
+            return None;
+        }
         self.reset_to(r.end, st);
         if r.error.is_some() || name.is_empty() {
             return None;
@@ -1276,6 +1662,13 @@ impl<'s> Parser<'s> {
     // ---- arguments --------------------------------------------------------------------
 
     pub(crate) fn parse_args(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
+        self.arg_depth += 1;
+        let args = self.parse_args_inner(entry, ctx, cmd_span);
+        self.arg_depth -= 1;
+        args
+    }
+
+    fn parse_args_inner(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
         let mut args = Vec::with_capacity(entry.sig.args.len());
         let specs = &entry.sig.args;
         let mut i = 0;
@@ -1303,6 +1696,9 @@ impl<'s> Parser<'s> {
                     }
                 }
                 ArgKind::Optional { .. } => {
+                    if entry.opt_space {
+                        self.skip_spaces(); // not a paragraph break
+                    }
                     args.push(self.parse_optional('[', ']', ArgShape::Bracket, actx, scoped));
                 }
                 ArgKind::Star => args.push(self.parse_flag('*', ArgShape::Star)),
@@ -1418,11 +1814,15 @@ impl<'s> Parser<'s> {
             };
         }
         let here = self.here();
-        self.emit(
-            Diagnostic::new(codes::MISSING_ARGUMENT, "missing argument")
-                .with_primary(here, "expected `{..}` or a single token")
-                .with_secondary(cmd_span, "required by this command"),
-        );
+        // `\def\x{\textbf}`: at the end of a macro body the arguments come from the
+        // text after the use, which is TeX's semantics, not an error
+        if !(self.at_template_top() && self.peek().kind == TokenKind::EndGroup) {
+            self.emit(
+                Diagnostic::new(codes::MISSING_ARGUMENT, "missing argument")
+                    .with_primary(here, "expected `{..}` or a single token")
+                    .with_secondary(cmd_span, "required by this command"),
+            );
+        }
         Arg {
             shape: ArgShape::Brace,
             value: ArgValue::Nodes(Vec::new()),
@@ -1710,17 +2110,36 @@ impl<'s> Parser<'s> {
     fn parse_verbatim_arg(&mut self) -> Arg {
         let (pos, st) = self.raw_pos();
         let pos = self.lexer.skip_blanks_raw(pos);
-        let r = self.lexer.read_raw_arg(pos, true);
+        let mut r = self.lexer.read_raw_arg(pos, true);
+        if !self.doc_begun
+            && self
+                .src
+                .get(pos..r.end)
+                .is_some_and(|t| t.contains("\\begin{document}"))
+        {
+            // a verbatim argument never swallows the document (SPEC §10)
+            r.error = Some(crate::lexer::RawError::BadDelimiter);
+            r.open = '\0';
+        }
         let span = self.sp(pos as u32, r.end as u32);
         match r.error {
             Some(crate::lexer::RawError::BadDelimiter) => {
-                self.emit(
-                    Diagnostic::new(codes::BAD_VERB_DELIMITER, "invalid verbatim delimiter")
-                        .with_primary(
-                            self.sp(pos as u32, (pos + 1).min(self.src.len()) as u32),
-                            "expected `{` or a non-letter delimiter",
-                        ),
-                );
+                let at = self.sp(pos as u32, (pos + 1).min(self.lexer.end()) as u32);
+                if self.at_template_top() && r.open == '}' {
+                    // at the end of a macro body: the argument follows the use (TeX)
+                } else if r.open == '}' || r.open == '\0' {
+                    // `{\href }`: the group ends where the argument should be; the `}`
+                    // is left for the group (as TeX reports a missing argument there)
+                    self.emit(
+                        Diagnostic::new(codes::MISSING_ARGUMENT, "missing argument")
+                            .with_primary(at, "a verbatim argument is expected here"),
+                    );
+                } else {
+                    self.emit(
+                        Diagnostic::new(codes::BAD_VERB_DELIMITER, "invalid verbatim delimiter")
+                            .with_primary(at, "expected `{` or a non-letter delimiter"),
+                    );
+                }
                 self.reset_to(pos, st);
                 let sym = self.ast.intern("");
                 return Arg {
@@ -1764,6 +2183,7 @@ impl<'s> Parser<'s> {
         }
         let n = self.peek();
         let name = match n.kind {
+            _ if self.is_document_begin(&n) => None,
             TokenKind::ControlWord(w) => Some(w.to_owned()),
             TokenKind::ControlSymbol(c) => Some(c.to_string()),
             _ => None,
@@ -2034,7 +2454,7 @@ impl<'s> Parser<'s> {
             }
             _ => {
                 let at = if stop == Stop::Eof {
-                    Span::empty(self.file, self.src.len() as u32)
+                    Span::empty(self.file, self.lexer.end() as u32)
                 } else {
                     self.here()
                 };
@@ -2068,29 +2488,43 @@ impl<'s> Parser<'s> {
         &mut self,
         name: &str,
         sym: crate::ast::Sym,
-        _kind: VerbatimKind,
+        kind: VerbatimKind,
         args: Vec<Arg>,
         begin_span: Span,
         known: bool,
         out: &mut Vec<NodeId>,
     ) {
         let (pos, st) = self.raw_pos();
-        let (body_end, end_span, resume) =
-            if let Some((a, b)) = self.lexer.find_verbatim_end(pos, name) {
-                (a, Some(self.sp(a as u32, b as u32)), b)
+        let (body_end, end_span, resume) = if let Some((a, b)) = if kind == VerbatimKind::Opaque {
+            self.lexer.find_nested_end(pos, name)
+        } else {
+            self.lexer.find_verbatim_end(pos, name)
+        } {
+            (a, Some(self.sp(a as u32, b as u32)), b)
+        } else {
+            self.emit(
+                Diagnostic::new(
+                    codes::UNTERMINATED_VERBATIM_ENV,
+                    format!("verbatim environment `{name}` is never closed"),
+                )
+                .with_primary(
+                    begin_span,
+                    format!("expected `\\end{{{name}}}` later in the file"),
+                ),
+            );
+            // it ends where the preamble or the document ends (SPEC §10)
+            let stop = if self.doc_begun {
+                "\\end{document}"
             } else {
-                self.emit(
-                    Diagnostic::new(
-                        codes::UNTERMINATED_VERBATIM_ENV,
-                        format!("verbatim environment `{name}` is never closed"),
-                    )
-                    .with_primary(
-                        begin_span,
-                        format!("expected `\\end{{{name}}}` later in the file"),
-                    ),
-                );
-                (self.src.len(), None, self.src.len())
+                "\\begin{document}"
             };
+            let end = self
+                .src
+                .get(pos..self.lexer.end())
+                .and_then(|t| t.find(stop))
+                .map_or(self.lexer.end(), |i| pos + i);
+            (end, None, end)
+        };
         let text = self.src.get(pos..body_end).unwrap_or("");
         let tsym = self.ast.intern(text);
         let tnode = self.push(

@@ -1,0 +1,648 @@
+# The arXiv set of the real-document corpus (cargo xtask corpus arxiv ..., alias
+# cargo xtask arxiv ...; see xtask/src/corpus/mod.rs). Moved from tests/arxiv/manifest.toml.
+#
+# Only metadata lives here: the paper sources are NOT in the repository. `cargo xtask
+# corpus arxiv fetch` downloads them from https://arxiv.org/e-print/<id>v<version> into
+# the set's cache ($FOLIO_CORPUS_CACHE/arxiv, default ~/.cache/folio/corpus/arxiv/, which
+# is the pre-existing ~/.cache/folio/arxiv when that exists). Never copy a source, or text
+# or figures from one, into the repo.
+#
+# Selection (2026-11-05): recent listings (OAI-PMH ListRecords, sets cs, math, stat,
+# physics:hep-th, physics:quant-ph, 2026-10-28; plus the export API for versions),
+# restricted to CC-BY-4.0 / CC0-1.0 / arXiv non-exclusive licences (`licence` is the
+# listing's licence), spread over fields, classes/styles and one/two columns.
+#
+# Keys: id, version (pinned), licence, category (primary), categories, venue (from the
+# listing's comments), class / columns (as detected by `fetch` from the source),
+# tags (packages of interest the source loads), main (only when auto-detection needs
+# help), skip (a reason; the paper is then not built). A `[[paper]]` table is a
+# `[[doc]]` with `source = "arxiv"` (the default when `version` is given).
+
+[[paper]]
+id = "2605.06993"
+version = 3
+licence = "CC-BY-4.0"
+category = "cs.AI"
+categories = ["cs.AI", "stat.ML"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["tikz", "algpseudocode", "natbib", "subcaption", "booktabs", "tabularx", "xcolor", "microtype", "amsthm", "wrapfig", "lineno", "style:neurips_2026"]
+# Optimal Experiments for Partial Causal Effect Identification
+
+[[paper]]
+id = "2609.18346"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.AI"
+categories = ["cs.AI", "cs.CL"]
+venue = "EMNLP 2026 Findings"
+class = "article"
+columns = 2
+tags = ["tikz", "pgfplots", "algorithmic", "natbib", "tcolorbox", "subcaption", "booktabs", "multirow", "longtable", "xcolor", "microtype", "amsthm", "lineno", "style:acl"]
+# Faithful yet Collusive: Why Chain-of-Thought Monitoring Cannot Detect
+
+[[paper]]
+id = "2609.38829"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.AI"
+categories = ["cs.AI"]
+venue = "NeurIPS 2026"
+class = "IEEEtran"
+columns = 2
+tags = ["algorithmic", "cleveref", "tcolorbox", "booktabs", "multirow", "threeparttable", "xcolor", "microtype", "amsthm", "fontawesome6", "pifont"]
+# Diversity Combining for Multi-Path LLM Reasoning
+
+[[paper]]
+id = "2610.36484"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.AI"
+categories = ["cs.AI", "cs.CY", "cs.HC", "q-bio.NC"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["tikz", "natbib", "booktabs", "multirow", "tabularx", "xcolor", "microtype", "lineno", "style:neurips_2026"]
+# CogArena: Benchmarking Multimodal Agents on Interactive Behavioral Exp
+
+[[paper]]
+id = "2606.19350"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.CL"
+categories = ["cs.CL"]
+venue = "ICLR 2026 workshop"
+class = "article"
+columns = 1
+tags = ["algorithmic", "listings", "natbib", "subcaption", "booktabs", "style:iclr2026_conference"]
+# Pruning via Causal Attribution Preserves Reasoning Performance in Larg
+
+[[paper]]
+id = "2609.26976"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.CL"
+categories = ["cs.CL", "cs.IR"]
+class = "article"
+columns = 2
+tags = ["natbib", "booktabs", "tabularx", "xcolor", "microtype", "lineno", "style:acl"]
+# When Learned Context Planning Fails to Beat Strong Retrieval: A Contro
+
+[[paper]]
+id = "2610.33036"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.CL"
+categories = ["cs.CL", "cs.AI", "cs.SD", "eess.AS"]
+venue = "AACL 2026"
+class = "article"
+columns = 2
+tags = ["tikz", "algorithmic", "natbib", "booktabs", "multirow", "makecell", "tabularx", "colortbl", "xcolor", "microtype", "lineno", "pifont", "style:acl"]
+# A Benchmark for Controllable Speaking-Style Captioning in Audio-Langua
+
+[[paper]]
+id = "2610.36353"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.CL"
+categories = ["cs.CL"]
+venue = "AACL 2026"
+class = "article"
+columns = 2
+tags = ["natbib", "subcaption", "booktabs", "multirow", "xcolor", "microtype", "lineno", "style:acl"]
+# Detect Before You Disambiguate: Perturbation-Based Input Ambiguity Det
+
+[[paper]]
+id = "2510.15476"
+version = 6
+licence = "CC-BY-4.0"
+category = "cs.CR"
+categories = ["cs.CR", "cs.AI"]
+venue = "IEEE S&P 2027"
+class = "IEEEtran"
+columns = 2
+tags = ["tikz", "forest", "algpseudocode", "tcolorbox", "subcaption", "booktabs", "multirow", "makecell", "tabularx", "longtable", "colortbl", "xcolor", "soul", "pifont"]
+# SoK: Systematizing LLM Prompt Security: Taxonomies, Datasets, and Unif
+
+[[paper]]
+id = "2601.01535"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.CV"
+categories = ["cs.CV"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["natbib", "cleveref", "booktabs", "multirow", "xcolor", "microtype", "lineno", "style:neurips_2026"]
+# Improving Flexible Image Tokenizers for Autoregressive Image Generatio
+
+[[paper]]
+id = "2604.10385"
+version = 4
+licence = "CC-BY-4.0"
+category = "cs.CV"
+categories = ["cs.CV"]
+venue = "ACCV 2026"
+class = "llncs"
+columns = 1
+tags = ["cleveref", "subcaption", "booktabs", "multirow", "colortbl", "xcolor", "lineno", "style:accv"]
+# GTASA: Ground Truth Annotations for Spatiotemporal Analysis, Evaluatio
+
+[[paper]]
+id = "2604.23813"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.CV"
+categories = ["cs.CV", "cs.CL"]
+venue = "ACL 2026 Findings"
+class = "article"
+columns = 2
+tags = ["natbib", "booktabs", "multirow", "xcolor", "microtype", "lineno", "pifont", "style:acl"]
+# ShredBench: Evaluating the Semantic Reasoning Capabilities of Multimod
+
+[[paper]]
+id = "2609.03919"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.CV"
+categories = ["cs.CV"]
+venue = "ECCV 2026"
+class = "llncs"
+columns = 1
+tags = ["algpseudocode", "cleveref", "subcaption", "booktabs", "multirow", "makecell", "xcolor", "wrapfig", "lineno", "pifont", "style:eccv"]
+# OctWorld: Long-Range World-Consistent Video Generation with Octree-Bas
+
+[[paper]]
+id = "2610.30405"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.CV"
+categories = ["cs.CV"]
+venue = "WACV 2027"
+class = "article"
+columns = 2
+tags = ["pgfplots", "algpseudocode", "natbib", "cleveref", "subcaption", "booktabs", "tabularx", "xcolor", "lineno", "style:wacv"]
+# VisCurate: Evaluating Behavioral Equivalence of Visual Skills
+
+[[paper]]
+id = "2610.36337"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.CV"
+categories = ["cs.CV"]
+venue = "BMVC 2026"
+class = "article"
+columns = 1
+tags = ["algpseudocode", "natbib", "subcaption", "booktabs", "xcolor", "microtype", "wrapfig", "style:PRIMEarxiv"]
+# CRLoMTL: Conflict-Resolution through Low-rank matrices for Multi-Task
+
+[[paper]]
+id = "2610.36986"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.CV"
+categories = ["cs.CV", "cs.AI"]
+venue = "ACM MM 2026"
+class = "acmart"
+columns = 2
+tags = ["algorithm2e", "subcaption", "booktabs", "multirow", "makecell", "xcolor"]
+# LearnPrunerV2: Learnable Progressive Token Pruning for Vision-Language
+
+[[paper]]
+id = "2509.24058"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "stat.ML"]
+venue = "ICML 2026"
+class = "article"
+columns = 2
+tags = ["algorithmic", "listings", "natbib", "cleveref", "subcaption", "booktabs", "xcolor", "microtype", "amsthm", "thmtools", "style:icml2026"]
+# On The Variability of Concept Activation Vectors
+
+[[paper]]
+id = "2510.07328"
+version = 3
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "cs.AI", "cs.CV", "cs.CY"]
+venue = "IEEE TMI"
+class = "ieeecolor"
+columns = 1
+tags = ["algorithm2e", "cleveref", "subfig", "booktabs", "multirow", "makecell", "threeparttable", "xcolor", "adjustbox", "style:tmi"]
+# MultiFair: Multimodal Balanced Fairness-Aware Medical Classification w
+
+[[paper]]
+id = "2601.21092"
+version = 4
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["algorithmic", "natbib", "cleveref", "subcaption", "booktabs", "multirow", "xcolor", "microtype", "amsthm", "todonotes", "wrapfig", "lineno", "pifont", "style:neurips_2026"]
+# MapPFN: Learning Causal Perturbation Maps in Context
+
+[[paper]]
+id = "2602.15200"
+version = 3
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["algorithmic", "listings", "natbib", "booktabs", "multirow", "xcolor", "microtype", "amsthm", "lineno", "adjustbox", "pifont", "style:neurips_2026"]
+# COMPOT: Calibration-Optimized Matrix Procrustes Orthogonalization for
+
+[[paper]]
+id = "2602.17700"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "cs.AI", "cs.NE"]
+venue = "TMLR"
+class = "article"
+columns = 1
+tags = ["natbib", "cleveref", "subcaption", "booktabs", "multirow", "xcolor", "microtype", "amsthm", "wrapfig", "adjustbox", "style:tmlr"]
+# MIDAS: Mosaic Input-Specific Differentiable Architecture Search
+
+[[paper]]
+id = "2604.02644"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "math.OC"]
+venue = "IEEE CDC 2026"
+class = "ieeeconf"
+columns = 1
+tags = ["algorithmic", "subcaption", "tabularx", "xcolor"]
+# Conditional Sampling via Wasserstein Autoencoders and Triangular Trans
+
+[[paper]]
+id = "2605.03247"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "cs.AI"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["algpseudocodex", "natbib", "subcaption", "booktabs", "multirow", "tabularx", "longtable", "colortbl", "xcolor", "microtype", "wrapfig", "lineno", "adjustbox", "style:neurips_2026"]
+# Posterior-First Neural PDE Simulation: Inferring What Downstream Tasks
+
+[[paper]]
+id = "2605.23857"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "cs.CL"]
+venue = "NeurIPS 2026"
+class = "template"
+columns = 1
+tags = ["natbib", "cleveref", "tcolorbox", "subcaption", "booktabs", "multirow", "longtable", "colortbl", "xcolor", "amsthm"]
+# Strong Teacher Not Needed? On Distillation in LLM Pretraining
+
+[[paper]]
+id = "2605.30188"
+version = 3
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "cs.AI", "stat.ML"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["natbib", "cleveref", "booktabs", "xcolor", "microtype", "amsthm", "todonotes", "lineno", "style:neurips_2026"]
+# CalArena: A Large-Scale Post-Hoc Calibration Benchmark
+
+[[paper]]
+id = "2606.12232"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["tikz", "algorithmic", "natbib", "cleveref", "tcolorbox", "subcaption", "booktabs", "multirow", "xcolor", "microtype", "amsthm", "todonotes", "wrapfig", "lineno", "style:neurips_2026"]
+# Re-evaluating Confidence Remasking in Masked Diffusion Language Models
+
+[[paper]]
+id = "2606.16655"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG"]
+venue = "ICML 2026"
+class = "article"
+columns = 2
+tags = ["algorithmic", "natbib", "cleveref", "subcaption", "booktabs", "multirow", "xcolor", "microtype", "amsthm", "todonotes", "style:icml2026"]
+# Distribution Alignment for One-Shot Federated Learning via Optimal Tra
+
+[[paper]]
+id = "2610.06397"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["tikz", "algpseudocode", "natbib", "booktabs", "multirow", "makecell", "colortbl", "xcolor", "microtype", "amsthm", "wrapfig", "lineno", "style:neurips_2026"]
+# Learning Pareto Stationary Fronts via Single-Pass Backpropagation
+
+[[paper]]
+id = "2610.34801"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "stat.ML"]
+venue = "TMLR"
+class = "article"
+columns = 1
+tags = ["algpseudocode", "natbib", "booktabs", "microtype", "amsthm", "style:tmlr"]
+# When Does Data Value Reduce to Class Balance? A Coverage View of Per-P
+
+[[paper]]
+id = "2610.35961"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "cs.CV"]
+venue = "PLOS ONE"
+class = "article"
+columns = 1
+tags = ["microtype"]
+# Knowledge distillation across teacher architectures for compact diabet
+
+[[paper]]
+id = "2610.36204"
+version = 1
+licence = "CC-BY-4.0"
+category = "cs.LG"
+categories = ["cs.LG", "cs.AI"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["tikz", "natbib", "booktabs", "multirow", "xcolor", "microtype", "amsthm", "lineno", "style:neurips_2026"]
+# Concorde: Geometry-Aware Link Prediction via Decoupled Energy Minimiza
+
+[[paper]]
+id = "2610.27456"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.NI"
+categories = ["cs.NI", "cs.CR"]
+venue = "ACM POMACS"
+class = "acmart"
+columns = 1
+tags = ["subcaption", "booktabs", "multirow", "xcolor", "pifont"]
+# NetGuise: Adversarial Traffic Generation for Early-Stage Classifier Ev
+
+[[paper]]
+id = "2510.26008"
+version = 3
+licence = "CC-BY-4.0"
+category = "cs.PF"
+categories = ["cs.PF", "cs.AR", "cs.DC", "cs.LG"]
+venue = "ACM SoCC 2026"
+class = "acmart"
+columns = 2
+tags = ["algorithmic", "booktabs", "xcolor", "fontawesome5", "pifont"]
+# Seeing is believing: The case for hardware-centric inefficiency detect
+
+[[paper]]
+id = "2606.16888"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.RO"
+categories = ["cs.RO"]
+venue = "IEEE RA-L"
+class = "IEEEtran"
+columns = 2
+tags = ["algorithmic", "siunitx", "subcaption", "booktabs", "xcolor", "microtype", "todonotes", "soul"]
+# LOPAL: Local Performance-Aware Active Learning from Imperfect Demonstr
+
+[[paper]]
+id = "2511.04824"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.SE"
+categories = ["cs.SE"]
+class = "acmart"
+columns = 1
+tags = ["tikz", "pgfplots", "algorithmic", "listings", "siunitx", "tcolorbox", "subcaption", "booktabs", "multirow", "tabularx", "fancyvrb"]
+# Agentic Refactoring: An Empirical Study of AI Coding Agents
+
+[[paper]]
+id = "2610.34817"
+version = 2
+licence = "CC-BY-4.0"
+category = "cs.SE"
+categories = ["cs.SE", "cs.AI"]
+venue = "ICSE 2027"
+class = "IEEEtran"
+columns = 2
+tags = ["algpseudocode", "listings", "tcolorbox", "booktabs", "multirow", "xcolor"]
+# Silent and Costly: Characterizing and Detecting Prompt-Caching Mis-Int
+
+[[paper]]
+id = "2609.21170"
+version = 2
+licence = "CC-BY-4.0"
+category = "eess.SY"
+categories = ["eess.SY"]
+venue = "J. Franklin Inst. (Elsevier)"
+class = "elsarticle"
+columns = 1
+tags = ["circuitikz", "algpseudocode", "subcaption", "booktabs", "multirow", "xcolor", "microtype", "amsthm"]
+# Stochastic MPC under Heavy-Tailed Disturbances: An Extreme Value Theor
+
+[[paper]]
+id = "2610.30049"
+version = 2
+licence = "CC-BY-4.0"
+category = "gr-qc"
+categories = ["gr-qc", "astro-ph.HE", "hep-th"]
+venue = "revtex"
+class = "revtex4-2"
+columns = 2
+tags = ["natbib", "makecell", "xcolor", "amsthm", "physics", "dcolumn"]
+# Exceptional points and hysteresis in Kerr-Newman quasi-normal modes
+
+[[paper]]
+id = "2605.27519"
+version = 2
+licence = "CC-BY-4.0"
+category = "hep-ph"
+categories = ["hep-ph", "astro-ph.CO", "hep-ex", "hep-th"]
+venue = "Phys. Rev. D"
+class = "revtex4-2"
+columns = 2
+tags = ["subfigure", "multirow", "tabularray", "xcolor", "braket"]
+# Probing the dynamical inverse seesaw mechanism with low-frequency grav
+
+[[paper]]
+id = "2610.35947"
+version = 1
+licence = "CC-BY-4.0"
+category = "hep-ph"
+categories = ["hep-ph", "gr-qc", "hep-th"]
+venue = "J. Phys. G"
+class = "revtex4-2"
+columns = 2
+tags = ["booktabs", "xcolor"]
+# Clock--WEP Tests of String-Derived Dilaton and Modulus Sectors
+
+[[paper]]
+id = "2605.26617"
+version = 3
+licence = "CC-BY-4.0"
+category = "hep-th"
+categories = ["hep-th", "quant-ph"]
+venue = "Phys. Rev. D"
+class = "revtex4-2"
+columns = 2
+tags = ["tikz-cd", "algpseudocode", "subcaption", "physics", "dcolumn"]
+# Mixed-state extension of the holographic signal inequality
+
+[[paper]]
+id = "2610.36045"
+version = 1
+licence = "CC-BY-4.0"
+category = "hep-th"
+categories = ["hep-th"]
+class = "article"
+columns = 1
+tags = ["tikz-feynman", "natbib", "cleveref", "booktabs", "makecell", "tabularx", "longtable", "lineno", "braket", "style:jheppub"]
+# Local Measures in Odd de Sitter
+
+[[paper]]
+id = "2504.04894"
+version = 3
+licence = "CC-BY-4.0"
+category = "math.GT"
+categories = ["math.GT"]
+class = "amsart"
+columns = 1
+tags = ["tikz", "tikz-cd", "cleveref", "subcaption", "xcolor", "amsthm", "todonotes", "babel", "xy"]
+# Non-complex cobordisms between quasipositive knots
+
+[[paper]]
+id = "2608.07578"
+version = 4
+licence = "CC-BY-4.0"
+category = "math.LO"
+categories = ["math.LO", "cs.LO"]
+venue = "Logica Universalis (Springer)"
+class = "birkjour"
+columns = 1
+tags = ["tikz"]
+# Demodalising Gödel's God? Ultrafilters, Rigidity and Modal Collapse Re
+
+[[paper]]
+id = "2603.11107"
+version = 3
+licence = "CC-BY-4.0"
+category = "math.OC"
+categories = ["math.OC", "math.CO"]
+venue = "Math. Prog. Comp."
+class = "article"
+columns = 1
+tags = ["tikz", "pgfplots", "listings", "biblatex", "cleveref", "booktabs", "xcolor", "amsthm", "mdframed"]
+# From Global Optimization to Exact Coordinates: Heilbronn's Triangle Pr
+
+[[paper]]
+id = "2604.01585"
+version = 3
+licence = "CC-BY-4.0"
+category = "math.RT"
+categories = ["math.RT"]
+venue = "IMRN"
+class = "amsart"
+columns = 1
+tags = ["tikz-cd", "amsrefs", "amsthm", "xy"]
+# Wavefront sets for genuine representations of $\rm GL$-covers of Kazhd
+
+[[paper]]
+id = "2605.15958"
+version = 1
+licence = "CC-BY-4.0"
+category = "physics.ao-ph"
+categories = ["physics.ao-ph", "cs.CY", "physics.soc-ph"]
+venue = "Applied Energy (Elsevier)"
+class = "extarticle"
+columns = 1
+tags = ["algorithm2e", "biblatex", "cleveref", "booktabs", "xcolor", "babel"]
+# Bridging the climate to energy data gap: simulated annealing for repre
+
+[[paper]]
+id = "2511.07617"
+version = 3
+licence = "CC-BY-4.0"
+category = "quant-ph"
+categories = ["quant-ph", "math-ph"]
+venue = "Quantum"
+class = "quantumarticle"
+columns = 1
+tags = ["natbib", "babel"]
+# The three kinds of three-qubit entanglement
+
+[[paper]]
+id = "2604.12976"
+version = 2
+licence = "CC-BY-4.0"
+category = "quant-ph"
+categories = ["quant-ph", "nlin.CD", "physics.class-ph"]
+class = "els-mrw"
+columns = 1
+tags = ["subfigure", "amsthm"]
+# Hamiltonian Chaos
+
+[[paper]]
+id = "2604.14291"
+version = 2
+licence = "CC-BY-4.0"
+category = "quant-ph"
+categories = ["quant-ph", "cond-mat.stat-mech"]
+class = "revtex4-2"
+columns = 2
+tags = ["tikz", "xcolor", "soul", "physics", "braket", "dcolumn"]
+# Operator space transport in collective spin Lindbladians
+
+[[paper]]
+id = "2607.26707"
+version = 3
+licence = "CC-BY-4.0"
+category = "quant-ph"
+categories = ["quant-ph", "cond-mat.other", "cond-mat.stat-mech", "cond-mat.str-el"]
+venue = "Phys. Rev."
+class = "revtex4-2"
+columns = 2
+tags = ["multirow", "physics", "braket", "dcolumn"]
+# Microscopic study of topological phase transitions: Percolation point
+
+[[paper]]
+id = "2608.03865"
+version = 3
+licence = "CC-BY-4.0"
+category = "quant-ph"
+categories = ["quant-ph"]
+class = "revtex4-2"
+columns = 2
+tags = ["tikz", "quantikz", "booktabs", "xcolor", "microtype", "braket", "babel"]
+# Maximally Sliced States as a Framework for Quantum Coherence, Entangle
+
+[[paper]]
+id = "2606.03217"
+version = 2
+licence = "CC-BY-4.0"
+category = "stat.ML"
+categories = ["stat.ML", "cond-mat.dis-nn", "cs.LG"]
+venue = "NeurIPS 2026"
+class = "article"
+columns = 1
+tags = ["natbib", "tcolorbox", "booktabs", "xcolor", "microtype", "amsthm", "thmtools", "lineno", "style:neurips_2026"]
+# An Asymptotic Theory of Chain-of-Thought in In-Context Learning

@@ -1,0 +1,12 @@
+% beamer's shadow outer theme (beamerouterthemeshadow.sty): split, and the frame
+% title on a horizontal shading
+\useoutertheme{split}
+\setbeamercolor{frametitle}{parent=subsection in head/foot}
+\setbeamercolor{frametitle right}{parent=section in head/foot}
+\defbeamertemplate*{frametitle}{shadow theme}{%
+  \begin{beamercolorbox}[wd=\beamer@framewidth,leftskip=0.46cm,rightskip=0.3cm plus1fil,shade=frametitle right]{frametitle}% (leftskip measured on pdflatex output)
+    \vbox{}\vskip-.75ex
+    \usebeamerfont{frametitle}\strut\insertframetitle\strut\par
+    \folio@framesubtitle
+    \vbox{}\vskip2pt
+  \end{beamercolorbox}\vskip-2pt}

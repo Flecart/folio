@@ -1,0 +1,22 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class report 11pt ["11pt"]
+Space
+Heading 0 Some("1") "Start"
+Space
+Text "Body"
+Space
+Text "text."
+Space
+Heading 1 Some("1.1") "Inside"
+Space
+Text "More."
+Space
+Heading 1 None "Extra"
+Space
+Text "Text."
+Space
+toc Contents 0 "1" "Start"
+toc Contents 1 "1.1" "Inside"
+toc Contents 1 "" "Extra"

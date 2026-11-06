@@ -99,6 +99,25 @@ impl Renderer {
 
     /// Renders one diagnostic.
     pub fn render(self, diag: &Diagnostic, sources: &SourceMap) -> String {
+        // spans into a spliced text are shown where the text was written (A2)
+        let remapped;
+        let diag = if diag.labels.iter().any(|l| {
+            sources
+                .get(l.span.file)
+                .is_some_and(|f| !f.segments().is_empty())
+        }) {
+            let mut d = diag.clone();
+            for l in &mut d.labels {
+                l.span = sources.origin(l.span);
+            }
+            for s in &mut d.suggestions {
+                s.span = sources.origin(s.span);
+            }
+            remapped = d;
+            &remapped
+        } else {
+            diag
+        };
         let mut out = String::new();
         let sev_style = Self::severity_style(diag.severity);
         let head = format!("{}[{}]", diag.severity.label(), diag.code.id);

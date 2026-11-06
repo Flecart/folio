@@ -132,9 +132,24 @@ pub struct RawArg {
 /// A lexer over one source text.
 #[derive(Clone, Debug)]
 pub struct Lexer<'s> {
+    /// The text the lexer may read: `full` up to the innermost fence (§10 containment).
     src: &'s str,
+    full: &'s str,
     pos: usize,
     state: LexState,
+}
+
+/// `true` if the line starting at `i` holds only blanks (or the text ends there).
+fn blank_line_after(b: &[u8], i: usize) -> bool {
+    let mut j = i;
+    while j < b.len() {
+        match b[j] {
+            b' ' | b'\t' | b'\r' => j += 1,
+            b'\n' => return true,
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn is_ws(c: char) -> bool {
@@ -159,6 +174,7 @@ impl<'s> Lexer<'s> {
         let pos = if src.starts_with('\u{FEFF}') { 3 } else { 0 };
         Lexer {
             src,
+            full: src,
             pos,
             state: LexState {
                 at_letter: config.at_letter,
@@ -169,7 +185,26 @@ impl<'s> Lexer<'s> {
 
     /// The source text.
     pub fn source(&self) -> &'s str {
-        self.src
+        self.full
+    }
+
+    /// The offset the lexer stops at: the end of the text, or a fence set with
+    /// [`Lexer::set_end`].
+    pub fn end(&self) -> usize {
+        self.src.len()
+    }
+
+    /// Makes the lexer (and every raw reader) stop at byte `end`, as if the text ended
+    /// there; `end` is clamped to the text and moved back to a character boundary. The
+    /// parser uses it to contain a region (a spliced package, the preamble) so that
+    /// nothing opened inside it can consume what follows (SPEC §10).
+    pub fn set_end(&mut self, end: usize) {
+        let mut e = end.min(self.full.len());
+        while !self.full.is_char_boundary(e) {
+            e -= 1;
+        }
+        self.src = &self.full[..e];
+        self.pos = self.pos.min(e);
     }
 
     /// Current byte position.
@@ -359,6 +394,8 @@ impl<'s> Lexer<'s> {
                     st.at_letter = st.pkg_saved & 1 == 1;
                     st.pkg_saved >>= 1;
                     st.pkg_depth -= 1;
+                    // a region's lexical switches never leak into the document (§10)
+                    st.expl = false;
                 }
                 _ => {}
             }
@@ -421,6 +458,17 @@ impl<'s> Lexer<'s> {
             while i < b.len() {
                 match b[i] {
                     b'\\' => i += 1,
+                    // a blank line ends an unterminated argument: no verbatim argument
+                    // spans paragraphs, so the damage stays local (§10)
+                    b'\n' if blank_line_after(b, i + 1) => {
+                        return RawArg {
+                            open,
+                            start: pos,
+                            body: (body_start, i),
+                            end: i,
+                            error: Some(RawError::Unterminated),
+                        };
+                    }
                     b'{' => depth += 1,
                     b'}' => {
                         depth -= 1;
@@ -447,7 +495,7 @@ impl<'s> Lexer<'s> {
                 error: Some(RawError::Unterminated),
             };
         }
-        if is_ws(open) || open.is_ascii_alphabetic() {
+        if is_ws(open) || open.is_ascii_alphabetic() || open == '}' {
             return RawArg {
                 open,
                 start: pos,
@@ -485,6 +533,35 @@ impl<'s> Lexer<'s> {
             .get(pos..)?
             .find(&needle)
             .map(|i| (pos + i, pos + i + needle.len()))
+    }
+
+    /// Like [`Lexer::find_verbatim_end`], for an opaque body in which the environment
+    /// nests (`tikzpicture` inside a `\node`): the `\end{name}` that balances the
+    /// `\begin{name}`s after `pos`.
+    pub fn find_nested_end(&self, pos: usize, name: &str) -> Option<(usize, usize)> {
+        let open = format!("\\begin{{{name}}}");
+        let close = format!("\\end{{{name}}}");
+        let pos = pos.min(self.src.len());
+        let text = self.src.get(pos..)?;
+        let mut depth = 0usize;
+        let mut i = 0;
+        while let Some(j) = text[i..].find('\\') {
+            let at = i + j;
+            let rest = &text[at..];
+            if rest.starts_with(&open) {
+                depth += 1;
+                i = at + open.len();
+            } else if rest.starts_with(&close) {
+                if depth == 0 {
+                    return Some((pos + at, pos + at + close.len()));
+                }
+                depth -= 1;
+                i = at + close.len();
+            } else {
+                i = at + 1;
+            }
+        }
+        None
     }
 }
 

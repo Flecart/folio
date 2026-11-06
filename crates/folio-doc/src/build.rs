@@ -15,15 +15,18 @@ use crate::tree::{
     HRule, Item, LabelInfo, LengthExpr, ListKind, ListOf, ListOpts, MathEnv, Node, ParDecl,
     RefKind, Settings, Size, TabRow, Tabular, TabularKind, Theorem, TitleData, TocEntry,
 };
-use crate::tree::{Family, Logo, PageVar, Series, Shape};
+use crate::tree::{ClassFamily, Family, Logo, PageVar, Series, Shape};
 use folio_diag::{codes, DiagSink, Diagnostic, Span};
 use folio_syntax::ast::{Arg, ArgShape, ArgValue, AssignOp, Command, Environment, MathDelim};
 use folio_syntax::{Ast, NodeId, NodeKind};
 use std::collections::BTreeMap;
 
+mod beamer;
 mod bib;
+mod bookclass;
 mod boxes;
 mod color;
+mod listings;
 
 /// Options of the builder.
 #[derive(Clone, Debug)]
@@ -82,6 +85,11 @@ struct Builder<'a> {
     theorem_style: String,
     /// Undo log of `\thex` redefinitions per open group (they are local, SPEC §5.4).
     format_undo: Vec<Vec<(String, Vec<FmtPart>)>>,
+    /// `\addcontentsline` is redefined to do nothing (`\renewcommand{\addcontentsline}[3]{}`):
+    /// headings and captions write no contents entries (SPEC §5.4).
+    toc_off: bool,
+    /// listings: `\lstset` keys, styles and languages.
+    lst: listings::LstState,
     list_defaults: ListDefaults,
     new_lists: BTreeMap<String, (ListKind, u8)>,
     list_depth: [u8; 4],
@@ -99,6 +107,8 @@ struct Builder<'a> {
     index: Vec<crate::tree::IndexEntry>,
     /// tcolorbox/adjustbox/wrapfig/... state (SPEC §5.8, `build/boxes.rs`).
     boxes: boxes::BoxState,
+    /// beamer's state (SPEC §5.10, `build/beamer.rs`).
+    beamer: Option<Box<beamer::BeamerState>>,
 }
 
 /// Builds the document tree from an expanded AST.
@@ -118,6 +128,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
             paper: "letterpaper".into(),
             titlepage: false,
             openright: false,
+            family: ClassFamily::Standard,
         },
         settings: Settings {
             encoding: "OT1".into(),
@@ -135,8 +146,11 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
         icml: crate::classes::IcmlState::default(),
         theorems: BTreeMap::new(),
         boxes: boxes::BoxState::default(),
+        beamer: None,
         theorem_style: "plain".into(),
         format_undo: Vec::new(),
+        toc_off: false,
+        lst: listings::LstState::default(),
         list_defaults: ListDefaults::default(),
         new_lists: BTreeMap::new(),
         list_depth: [0; 4],
@@ -175,6 +189,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
             }
         }
     }
+    b.beamer_finish(&mut body);
     // the submission line-number rulers of conference styles (SPEC §6.3 item 6): drawn
     // when the style's own switch says the copy is not final
     for (name, v) in &ast.stats.booleans {
@@ -228,6 +243,7 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
             paper: "letterpaper".into(),
             titlepage: false,
             openright: false,
+            family: ClassFamily::Standard,
         },
         settings: Settings::default(),
         registry: PackageRegistry::new(),
@@ -239,8 +255,11 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
         icml: crate::classes::IcmlState::default(),
         theorems: BTreeMap::new(),
         boxes: boxes::BoxState::default(),
+        beamer: None,
         theorem_style: String::new(),
         format_undo: Vec::new(),
+        toc_off: false,
+        lst: listings::LstState::default(),
         list_defaults: ListDefaults::default(),
         new_lists: BTreeMap::new(),
         list_depth: [0; 4],
@@ -672,6 +691,23 @@ impl Builder<'_> {
         let mut i = 0;
         while i < ids.len() {
             let id = ids[i];
+            // beamer: material after `\mode<article>` (no group) is another mode's,
+            // up to the next `\mode` (SPEC §5.10.2)
+            if self.beamer_mode_skip() && self.ast.command_name(id) != Some("mode") {
+                i += 1;
+                continue;
+            }
+            if let Some(j) = self.beamer_mode_group(ids, i, out) {
+                i = j;
+                continue;
+            }
+            if self.ast.command_name(id) == Some("xspace") {
+                if xspace_wants_space(self.ast, ids.get(i + 1).copied()) {
+                    out.push(Node::Space);
+                }
+                i += 1;
+                continue;
+            }
             // TeX register syntax: `\count255=0`, `\parindent=0pt`, `\tolerance 1000`
             if let Some(name) = self.ast.command_name(id) {
                 if is_register(name) {
@@ -759,8 +795,15 @@ impl Builder<'_> {
             NodeKind::Space => out.push(Node::Space),
             NodeKind::ParBreak => out.push(Node::ParBreak),
             NodeKind::Tilde => out.push(Node::Tie),
+            NodeKind::Let(l) => {
+                if ast.str(l.name) == "addcontentsline" {
+                    // `\let\addcontentsline\@gobblethree` turns the entries off, a `\let` to
+                    // any other macro (one that writes them) back on
+                    self.toc_off = matches!(l.target, folio_syntax::ast::LetTarget::Command(t)
+                        if ast.str(t).contains("gobble") || ast.str(t) == "relax");
+                }
+            }
             NodeKind::Comment(_)
-            | NodeKind::Let(_)
             | NodeKind::Param { .. }
             | NodeKind::Closer(_)
             | NodeKind::BoolValue(_)
@@ -775,6 +818,7 @@ impl Builder<'_> {
                 out.push(Node::Group(inner));
             }
             NodeKind::Math(m) => {
+                self.beamer_scan_math(&m.body);
                 if m.delim.is_display() {
                     out.push(Node::DisplayMath(MathEnv {
                         name: if m.delim == MathDelim::DoubleDollar {
@@ -861,6 +905,10 @@ impl Builder<'_> {
 
     fn definition(&mut self, d: &folio_syntax::ast::Definition) {
         let name = self.s(d.name).to_string();
+        if name == "addcontentsline" {
+            self.toc_off = self.src(&d.body).trim().is_empty();
+            return;
+        }
         if folio_syntax::ast::native_redefinition(self.ast, &name, &d.body) {
             self.native_table_definition(&name, &d.body);
             return;
@@ -1008,13 +1056,19 @@ impl Builder<'_> {
         let span = self.ast.span(id);
         let args = &c.args;
         let a = |i: usize| args.get(i);
-        if self.boxes_command(&name, c, out) || self.bib_command(id, &name, c, out) {
+        if self.beamer_command(id, &name, c, span, out) {
+            return;
+        }
+        if self.boxes_command(id, &name, c, out) || self.bib_command(id, &name, c, out) {
             return;
         }
         if bib::is_cite_command(&name) {
             self.record_cites(c);
         }
-        if self.color_command(&name, c, span, out) {
+        if self.color_command(&name, c, span, out)
+            || self.listings_command(&name, c, out)
+            || self.bookclass_command(&name, c, out)
+        {
             return;
         }
         // font commands
@@ -1616,6 +1670,8 @@ impl Builder<'_> {
             | "rfoot" | "fancyhf" => self.fancy(&name, c),
             "frenchspacing" => self.settings.french_spacing = true,
             "nonfrenchspacing" => self.settings.french_spacing = false,
+            "flushbottom" => self.settings.flush_bottom = Some(true),
+            "raggedbottom" => self.settings.flush_bottom = Some(false),
             "selectlanguage" => {
                 let l = self.arg_text(a(0)).unwrap_or_default();
                 self.language.clone_from(&l);
@@ -1637,7 +1693,8 @@ impl Builder<'_> {
             }
             "LaTeX" | "LaTeXe" => out.push(Node::Logo(Logo::LaTeX)),
             "TeX" => out.push(Node::Logo(Logo::TeX)),
-            "appendix" => {
+            // IEEEtran's `\appendices` is `\appendix` (its "Appendix A" headings aside)
+            "appendix" | "appendices" => {
                 self.appendix = true;
                 if self.class.has_chapters() {
                     self.counters.set("chapter", 0);
@@ -1846,7 +1903,11 @@ impl Builder<'_> {
                     opts: keyval::pairs(&opts),
                 });
             }
-            "caption" => self.caption(c, out),
+            "caption" => {
+                if !self.beamer_caption(c, out) {
+                    self.caption(c, out);
+                }
+            }
             "subref" => {
                 let key = self.arg_text(args.last()).unwrap_or_default();
                 out.push(Node::Ref {
@@ -1973,6 +2034,7 @@ impl Builder<'_> {
             "vfill" | "vfil" => out.push(Node::VFill),
             "newpage" | "pagebreak" => out.push(Node::NewPage),
             "clearpage" => out.push(Node::ClearPage { double: false }),
+            "FloatBarrier" => out.push(Node::FloatBarrier),
             "cleardoublepage" => out.push(Node::ClearPage { double: true }),
             "twocolumn" => {
                 let top = match a(0).map(|x| &x.value) {
@@ -2220,7 +2282,8 @@ impl Builder<'_> {
             }
             "printindex" => out.push(Node::Index),
             "index" => {
-                let raw = self.arg_src(a(0)).unwrap_or_default();
+                // imakeidx/memoir `\index[name]{entry}`: one index
+                let raw = self.arg_src(c.args.last()).unwrap_or_default();
                 let anchor = self.new_anchor();
                 out.push(Node::Anchor(anchor.clone()));
                 let e = self.index_entry(&raw, anchor);
@@ -2235,12 +2298,14 @@ impl Builder<'_> {
             | "pdfbookmark"
             | "phantomsection"
             | "sisetup"
-            | "lstset"
             | "usetikzlibrary"
             | "pgfplotsset"
             | "setcounter"
             | "protect"
             | "relax"
+            // `\bgroup`/`\egroup` outside a macro's box: no grouping effect (§3.3)
+            | "bgroup"
+            | "egroup"
             | "leavevmode"
             | "ignorespaces"
             | "unskip"
@@ -2251,8 +2316,6 @@ impl Builder<'_> {
             | "message"
             | "makeatletter"
             | "makeatother"
-            | "raggedbottom"
-            | "flushbottom"
             | "onehalfspacing"
             | "singlespacing"
             | "doublespacing"
@@ -2459,10 +2522,13 @@ impl Builder<'_> {
             .filter(|s| !s.is_empty())
             .collect();
         let module = crate::classes::lookup(&name, &options);
+        let family = crate::bookclasses::lookup(&name, &options);
         let base = match name.as_str() {
             "report" | "book" => name.clone(),
             "amsart" | "article" => name.clone(),
+            "beamer" => name.clone(),
             _ if module.is_some() => name.clone(),
+            _ if family.is_some() => family.as_ref().map_or("book", |f| f.base).to_string(),
             other => {
                 self.sink.emit(Diagnostic::new(
                     codes::DOC_UNKNOWN_CLASS,
@@ -2479,6 +2545,14 @@ impl Builder<'_> {
         if base == "book" {
             self.class.twoside = true;
             self.class.openright = true;
+        }
+        if let Some(f) = &family {
+            // memoir, KOMA-Script, amsbook: their defaults, then the options below
+            self.class.family = f.family;
+            self.class.size = f.size;
+            self.class.paper = f.paper.to_string();
+            self.class.twoside = f.twoside;
+            self.class.openright = f.openright;
         }
         for o in &options {
             match o.as_str() {
@@ -2500,9 +2574,74 @@ impl Builder<'_> {
         if self.class.name == "book" {
             self.settings.page_style = "headings".into();
         }
+        if let Some(f) = &family {
+            self.settings.page_style = f.page_style.to_string();
+            if let Some(t) = crate::bookclasses::size_table(&f.family, self.class.size) {
+                for (i, (sz, sk)) in t.iter().enumerate() {
+                    let a = crate::class::pt(sz).0;
+                    let b = crate::class::pt(sk).0;
+                    self.settings.size_overrides.insert(i, (a, b));
+                }
+            }
+            for (lvl, st) in crate::bookclasses::section_styles(&f.family) {
+                self.settings.section_styles.insert(lvl, st);
+            }
+            if matches!(f.family, ClassFamily::Koma(_)) {
+                // KOMA-Script: `\parindent` 1em
+                self.settings
+                    .lengths
+                    .push(("parindent".into(), LengthExpr("1em".into()), false));
+            } else if f.family == ClassFamily::Ams {
+                self.settings
+                    .lengths
+                    .push(("parindent".into(), LengthExpr("18pt".into()), false));
+            }
+        }
         if let Some(m) = module {
             self.apply_class_module(m, span);
         }
+        if self.class.name == "beamer" {
+            let opts = self.class.options.clone();
+            self.beamer_class(&opts, false);
+            for p in [
+                "hyperref", "xcolor", "graphicx", "amsmath", "amssymb", "amsthm", "geometry",
+            ] {
+                self.load_package(p, Vec::new(), span);
+            }
+        }
+    }
+
+    /// fancyhdr's `\f@nch@initialise`, run when the package is loaded (SPEC §5.8):
+    /// `\fancyhead[l]{\slshape\rightmark}`, `\fancyhead[r]{\slshape\leftmark}`
+    /// (`[el,or]` and `[er,ol]` with `twoside`) and `\fancyfoot[c]{\rmfamily\thepage}`.
+    fn fancyhdr_defaults(&mut self) {
+        let sl = |v: PageVar| {
+            vec![Node::Group(vec![
+                Node::Font(FontDecl::Shape(crate::tree::Shape::Slanted)),
+                Node::PageVar(v),
+            ])]
+        };
+        let (right_sel, left_sel): (&[&str], &[&str]) = if self.class.twoside {
+            (&["EL", "OR"], &["ER", "OL"])
+        } else {
+            (&["L"], &["R"])
+        };
+        let f = &mut self.settings.fancy;
+        f.head.clear();
+        f.foot.clear();
+        for s in right_sel {
+            f.head.push(((*s).into(), sl(PageVar::RightMark)));
+        }
+        for s in left_sel {
+            f.head.push(((*s).into(), sl(PageVar::LeftMark)));
+        }
+        f.foot.push((
+            "C".into(),
+            vec![Node::Group(vec![
+                Node::Font(FontDecl::Family(crate::tree::Family::Roman)),
+                Node::PageVar(PageVar::Page),
+            ])],
+        ));
     }
 
     /// ICML's running title: `\fancyhead[C]{\small\bf title}`.
@@ -2576,6 +2715,15 @@ impl Builder<'_> {
             };
             self.load_package(name, opts, span);
         }
+        if m.page_style == "fancy" {
+            // the style's own `\fancyhf{} \fancyfoot[C]{\thepage}` (icml20xx.sty)
+            self.settings.fancy.head.clear();
+            self.settings.fancy.foot.clear();
+            self.settings
+                .fancy
+                .foot
+                .push(("C".into(), vec![Node::PageVar(PageVar::Page)]));
+        }
         for (k, key, v) in m.caption {
             self.settings
                 .caption
@@ -2584,8 +2732,12 @@ impl Builder<'_> {
     }
 
     fn load_package(&mut self, name: &str, opts: Vec<String>, span: Span) {
+        let first_fancyhdr = name == "fancyhdr" && !self.settings.packages.contains_key(name);
         // packages without a module were already reported by the parser (W0003)
         let _ = (self.registry.load(name, &opts, &mut self.settings), span);
+        if first_fancyhdr {
+            self.fancyhdr_defaults();
+        }
         if !self.settings.packages.contains_key(name) {
             if let Some(m) = crate::classes::lookup_package(name, &opts) {
                 // a style that sets the page like a class (ICML, SPEC §5.7)
@@ -2627,6 +2779,10 @@ impl Builder<'_> {
                 }
             }
         }
+        if name == "beamerarticle" && self.beamer.is_none() {
+            // beamer's article mode (SPEC §5.10.6)
+            self.beamer_class(&opts, true);
+        }
         if name == "babel" {
             // the last language option is the main language
             if let Some(l) = opts.iter().rev().find(|o| !o.contains('=')) {
@@ -2666,6 +2822,25 @@ impl Builder<'_> {
 
     fn heading(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) {
         let star = matches!(c.args.first().map(|x| &x.value), Some(ArgValue::Bool(true)));
+        let short = match c.args.get(1).map(|x| &x.value) {
+            Some(ArgValue::Nodes(_)) => Some(self.conv_arg(c.args.get(1))),
+            _ => None,
+        };
+        let title = self.conv_arg(c.args.get(2));
+        self.heading_of(name, star, !star, short, title, out);
+    }
+
+    /// A sectioning command at level `name`: numbered unless `star`, in the contents if
+    /// `toc` (KOMA-Script's `\addchap` is unnumbered with an entry).
+    pub(super) fn heading_of(
+        &mut self,
+        name: &str,
+        star: bool,
+        toc: bool,
+        short: Option<Vec<Node>>,
+        title: Vec<Node>,
+        out: &mut Vec<Node>,
+    ) {
         let level = match name {
             "part" => -1,
             "chapter" => 0,
@@ -2675,11 +2850,6 @@ impl Builder<'_> {
             "paragraph" => 4,
             _ => 5,
         };
-        let short = match c.args.get(1).map(|x| &x.value) {
-            Some(ArgValue::Nodes(_)) => Some(self.conv_arg(c.args.get(1))),
-            _ => None,
-        };
-        let title = self.conv_arg(c.args.get(2));
         let plain = crate::tree::plain_text(&title);
         let numbered = !star
             && i64::from(level) <= self.counters.get("secnumdepth")
@@ -2698,9 +2868,9 @@ impl Builder<'_> {
             }
             None
         };
-        if !star {
+        if toc {
             let toc_title = short.clone().unwrap_or_else(|| title.clone());
-            if i64::from(level) <= self.counters.get("tocdepth") || level <= 0 {
+            if !self.toc_off && (i64::from(level) <= self.counters.get("tocdepth") || level <= 0) {
                 self.toc.push(TocEntry {
                     list: ListOf::Contents,
                     level,
@@ -2791,7 +2961,7 @@ impl Builder<'_> {
         out.push(Node::ParBreak);
         out.push(Node::Anchor(anchor.clone()));
         let toc_title = short.unwrap_or_else(|| text.clone());
-        if kind != FloatKind::Listing {
+        if kind != FloatKind::Listing && !self.toc_off {
             self.toc.push(TocEntry {
                 list: if kind == FloatKind::Figure {
                     ListOf::Figures
@@ -2925,6 +3095,9 @@ impl Builder<'_> {
         let name = self.s(e.name).to_string();
         let span = self.ast.span(id);
         let base = name.trim_end_matches('*');
+        if self.beamer_environment(&name, e, out) {
+            return;
+        }
         match base {
             "itemize" | "enumerate" | "description" => {
                 let kind = match base {
@@ -2946,7 +3119,7 @@ impl Builder<'_> {
             self.theorem_env(&def, e, out);
             return;
         }
-        if self.boxes_environment(id, &name, e, out) {
+        if self.boxes_environment(id, &name, e, out) || self.bookclass_environment(&name, e, out) {
             return;
         }
         match name.as_str() {
@@ -3149,26 +3322,12 @@ impl Builder<'_> {
                     .unwrap_or_default();
                 if name == "lstlisting" {
                     let opts = self.arg_src(e.args.first()).unwrap_or_default();
-                    for (k, v) in keyval::pairs(&opts) {
-                        if k == "caption" {
-                            let anchor = self.refstep("lstlisting", v.clone());
-                            out.push(Node::Anchor(anchor));
-                            out.push(Node::Caption(Caption {
-                                label: format!(
-                                    "{} {}",
-                                    self.name("lstlistingname"),
-                                    self.counters.the("lstlisting")
-                                ),
-                                text: vec![Node::Text(v)],
-                                sub: false,
-                                kind: FloatKind::Listing,
-                            }));
-                        }
-                    }
+                    self.lstlisting_env(&opts, &text, out);
+                    return;
                 }
                 out.push(Node::Verbatim {
                     text,
-                    listing: name == "lstlisting",
+                    listing: false,
                     inline: false,
                 });
             }
@@ -3299,9 +3458,29 @@ impl Builder<'_> {
                 keys.extend(keyval::pairs(k));
             }
         }
-        if let Some(o) = self.arg_src(e.args.first()) {
+        // beamer (SPEC §5.10.3): `[<+->]` is the items' default overlay specification and
+        // an enumerate's other optional argument is its mini template (`[(i)]`)
+        let mut beamer_spec: Option<String> = None;
+        let mut mini: Option<String> = None;
+        for (i, a) in e.args.iter().enumerate() {
+            let Some(o) = self.arg_src(Some(a)) else {
+                continue;
+            };
+            if self.beamer_on() {
+                if let Some(sp) = o.trim().strip_prefix('<').and_then(|x| x.strip_suffix('>')) {
+                    beamer_spec = Some(sp.to_string());
+                    continue;
+                }
+                if kind == ListKind::Enumerate && !o.contains('=') && !o.trim().is_empty() {
+                    mini = Some(o.trim().to_string());
+                    continue;
+                }
+            } else if i > 0 {
+                break;
+            }
             keys.extend(keyval::pairs(&o));
         }
+        self.beamer_list(beamer_spec, true);
         let mut opts = ListOpts {
             inline,
             ..ListOpts::default()
@@ -3337,52 +3516,114 @@ impl Builder<'_> {
         // split the body at \item
         let mut items: Vec<Item> = Vec::new();
         let mut cur_body: Vec<NodeId> = Vec::new();
-        let mut cur_label: Option<(Vec<Node>, bool)> = None;
-        let body = e.body.clone();
-        let flush = |b: &mut Self,
-                     items: &mut Vec<Item>,
-                     cur_body: &mut Vec<NodeId>,
-                     cur_label: &mut Option<(Vec<Node>, bool)>| {
-            if let Some((label, explicit)) = cur_label.take() {
-                let mut nodes = Vec::new();
-                let ids = std::mem::take(cur_body);
-                b.list(&ids, &mut nodes);
-                items.push(Item {
-                    label,
-                    explicit,
-                    body: nodes,
-                });
-            } else {
-                cur_body.clear();
+        // label, explicit, beamer: (cover of the item, alerted)
+        type Cur = Option<(Vec<Node>, bool, Option<crate::beamer::Cover>, bool)>;
+        let mut cur_label: Cur = None;
+        let flush =
+            |b: &mut Self, items: &mut Vec<Item>, cur_body: &mut Vec<NodeId>, cur: &mut Cur| {
+                if let Some((mut label, explicit, cover, alert)) = cur.take() {
+                    let mut nodes = Vec::new();
+                    let ids = std::mem::take(cur_body);
+                    b.list(&ids, &mut nodes);
+                    if alert {
+                        label = vec![b.beamer_alerted(label)];
+                        nodes = vec![b.beamer_alerted(nodes)];
+                    }
+                    if let Some(cv) = cover {
+                        // a covered item: from its label to the end of its text (SPEC §5.10.2)
+                        let mark = |c| Node::Beamer(Box::new(crate::beamer::BNode::Cover(c)));
+                        label.insert(0, mark(Some(cv)));
+                        nodes.push(mark(None));
+                    }
+                    items.push(Item {
+                        label,
+                        explicit,
+                        body: nodes,
+                    });
+                } else {
+                    cur_body.clear();
+                }
+            };
+        // the body, with beamer's `\uncover<..>{\item ..}` wrappers opened in place
+        let mut queue: std::collections::VecDeque<(NodeId, Option<crate::beamer::Cover>)> =
+            e.body.iter().map(|&id| (id, None)).collect();
+        while let Some((id, wrap)) = queue.pop_front() {
+            if self.beamer_on() {
+                if let Some(inner) = self.beamer_item_wrapper(id) {
+                    if let beamer::Wrapped::Shown(ids, cover) = inner {
+                        for &i in ids.iter().rev() {
+                            queue.push_front((i, cover.or(wrap)));
+                        }
+                    }
+                    continue;
+                }
             }
-        };
-        for id in body {
             if self.ast.command_name(id) == Some("item") {
                 flush(self, &mut items, &mut cur_body, &mut cur_label);
                 let NodeKind::Command(c) = self.ast.kind(id) else {
                     continue;
                 };
-                let explicit = matches!(c.args.first().map(|x| &x.value), Some(ArgValue::Nodes(_)));
+                let c = (**c).clone();
+                let label_arg = c
+                    .args
+                    .iter()
+                    .find(|x| x.shape == ArgShape::Bracket)
+                    .cloned();
+                let explicit = matches!(
+                    label_arg.as_ref().map(|x| &x.value),
+                    Some(ArgValue::Nodes(_))
+                );
+                let (on, alert) = self.beamer_item_spec(&c).unwrap_or((true, false));
                 let label = if explicit {
-                    let a = c.args.first().cloned();
-                    self.conv_arg(a.as_ref())
+                    self.conv_arg(label_arg.as_ref())
                 } else {
-                    self.item_label(kind, depth, &counter, label_tpl.as_deref())
+                    let tpl = mini
+                        .as_deref()
+                        .map(beamer_mini_template)
+                        .or(label_tpl.clone());
+                    let l = self.item_label(kind, depth, &counter, tpl.as_deref());
+                    let number = (kind == ListKind::Enumerate).then(|| crate::tree::plain_text(&l));
+                    match self.beamer_item_label(kind, depth, number) {
+                        Some(mut b) => {
+                            b.splice(0..0, l.into_iter().filter(|n| matches!(n, Node::Anchor(_))));
+                            b
+                        }
+                        None => l,
+                    }
                 };
-                cur_label = Some((label, explicit));
+                let cover = if on { wrap } else { Some(self.beamer_cover()) };
+                cur_label = Some((label, explicit, cover, alert));
             } else {
                 cur_body.push(id);
             }
         }
         flush(self, &mut items, &mut cur_body, &mut cur_label);
+        self.beamer_list(None, false);
+        if let Some(f) = self.beamer_subbody_font(total) {
+            // beamer's `itemize/enumerate subbody` fonts (SPEC §5.10.3)
+            for it in &mut items {
+                it.label.splice(0..0, f.iter().cloned());
+                it.body.splice(0..0, f.iter().cloned());
+            }
+        }
         self.list_depth[ki] -= 1;
         self.list_depth[3] -= 1;
-        out.push(Node::List {
+        let list = Node::List {
             kind,
             depth: (depth, total),
             items,
             opts,
-        });
+        };
+        match self.beamer_list_color() {
+            // beamer's `\usebeamercolor[fg]{itemize/enumerate body}` puts a colour
+            // whatsit before (and after) the list: the \topsep of neighbouring lists
+            // add up (SPEC §5.10.3)
+            Some(c) => out.push(Node::Group(vec![
+                Node::Color(crate::tree::ColorDecl::Text(c)),
+                list,
+            ])),
+            None => out.push(list),
+        }
     }
 
     fn item_label(
@@ -3466,8 +3707,11 @@ impl Builder<'_> {
             icml: crate::classes::IcmlState::default(),
             theorems: BTreeMap::new(),
             boxes: boxes::BoxState::default(),
+            beamer: None,
             theorem_style: String::new(),
             format_undo: Vec::new(),
+            toc_off: false,
+            lst: listings::LstState::default(),
             list_defaults: ListDefaults::default(),
             new_lists: BTreeMap::new(),
             list_depth: [0; 4],
@@ -3965,6 +4209,7 @@ impl Builder<'_> {
     // ---------------------------------------------------------------- math
 
     fn math_env(&mut self, name: &str, e: &Environment) -> MathEnv {
+        self.beamer_scan_math(&e.body);
         let star = name.ends_with('*');
         let base = name.trim_end_matches('*');
         let rows: Vec<Vec<NodeId>> = match e.body.first().map(|&b| self.ast.kind(b)) {
@@ -4165,6 +4410,31 @@ fn parse_font_decls(s: &str) -> Vec<FontDecl> {
     out
 }
 
+/// beamer's enumerate mini template (`(i)`, `a)`, `1.`, SPEC §5.10.3) as an enumitem
+/// label template: its first `1`, `a`, `A`, `i` or `I` is the counter.
+fn beamer_mini_template(t: &str) -> String {
+    let mut out = String::new();
+    let mut done = false;
+    for ch in t.chars() {
+        let rep = match ch {
+            '1' => Some("\\arabic*"),
+            'a' => Some("\\alph*"),
+            'A' => Some("\\Alph*"),
+            'i' => Some("\\roman*"),
+            'I' => Some("\\Roman*"),
+            _ => None,
+        };
+        match rep {
+            Some(r) if !done => {
+                out.push_str(r);
+                done = true;
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Expands an enumitem label template (`(\alph*)`, `Step \arabic*:`) for item `n`.
 pub fn expand_label_template(t: &str, n: i64) -> String {
     let mut s = t.to_string();
@@ -4278,6 +4548,24 @@ fn int_param(name: &str, v: &str) -> Option<i64> {
     v.trim().parse::<i64>().ok()
 }
 
+/// xspace's `\xspace` (SPEC §5.8): a space unless the next item is punctuation
+/// (``,.'/?;:!~-)``), a space or tie, a group, a footnote mark, or the end of the list
+/// (a closing brace).
+fn xspace_wants_space(ast: &folio_syntax::Ast, next: Option<NodeId>) -> bool {
+    let Some(next) = next else { return false };
+    match ast.kind(next) {
+        NodeKind::Text(t) => !ast
+            .str(*t)
+            .starts_with([',', '.', '\'', '/', '?', ';', ':', '!', '~', '-', ')']),
+        NodeKind::Command(c) => !matches!(
+            ast.str(c.name),
+            " " | "/" | "footnote" | "footnotemark" | "xspace" | "space" | "egroup" | "bgroup"
+        ),
+        NodeKind::Space | NodeKind::Tilde | NodeKind::Group(_) | NodeKind::ParBreak => false,
+        _ => true,
+    }
+}
+
 fn is_register(name: &str) -> bool {
     is_length_register(name)
         || matches!(
@@ -4319,6 +4607,11 @@ fn is_silent_command(name: &str) -> bool {
     matches!(
         name,
         "newcounter"
+            // the `\verbatim`/`\endverbatim` of a user verbatim environment (its body is
+            // the raw text, §2.5)
+            | "verbatim"
+            | "endverbatim"
+            | "VerbatimEnvironment"
             | "setlength"
             | "addtolength"
             | "settowidth"
@@ -4326,7 +4619,34 @@ fn is_silent_command(name: &str) -> bool {
             | "include"
             | "includeonly"
             | "ProvidesPackage"
+            | "FolioRegion"
+            | "FolioEndRegion"
+            | "ProvidesClass"
+            | "ProvidesFile"
             | "NeedsTeXFormat"
+            | "DeclareTextSymbol"
+            | "DeclareTextAccent"
+            | "DeclareTextCommand"
+            | "ProvideTextCommand"
+            | "DeclareTextCommandDefault"
+            | "ProvideTextCommandDefault"
+            | "DeclareTextSymbolDefault"
+            | "DeclareTextAccentDefault"
+            | "UndeclareTextCommand"
+            | "DeclareTextComposite"
+            | "DeclareTextCompositeCommand"
+            | "DeclareFontEncoding"
+            | "DeclareFontFamily"
+            | "DeclareFontShape"
+            | "DeclareFontSubstitution"
+            | "DeclareFontEncodingDefaults"
+            | "DeclareSymbolFont"
+            | "DeclareMathAlphabet"
+            | "DeclareErrorFont"
+            | "SetSymbolFont"
+            | "SetMathAlphabet"
+            | "DeclareSymbolFontAlphabet"
+            | "DeclareMathVersion"
             | "addtocontents"
             | "bibitem"
             | "newlength"

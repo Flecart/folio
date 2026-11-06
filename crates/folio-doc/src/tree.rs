@@ -434,6 +434,85 @@ pub struct TcBox {
     pub breakable: bool,
     /// `halign=center` etc. for the upper part
     pub center: bool,
+    /// `frame hidden`: the frame is not drawn.
+    pub frame_hidden: bool,
+    /// `interior hidden`: the interior is not drawn.
+    pub interior_hidden: bool,
+    /// `oversize`: the box is wider than `\linewidth` by its rules, `boxsep` and
+    /// `leftupper`/`rightupper`, and moved left by the left ones, so its text starts at
+    /// the surrounding text's left edge (a `\tcbsubtitle`).
+    pub oversize: bool,
+}
+
+/// A code listing of the `listings` package with its resolved keys (SPEC §5.8): the
+/// lines are already split into styled segments by the language's keywords, comments
+/// and strings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listing {
+    /// The lines (one entry per source line).
+    pub lines: Vec<Vec<LstSeg>>,
+    /// `\lstinline`: the segments of the only line go into the paragraph.
+    pub inline: bool,
+    /// `basicstyle` (font and colour declarations).
+    pub basic: Vec<Node>,
+    /// `numbers`: `'l'`, `'r'` or `'n'` (none).
+    pub numbers: char,
+    /// `numberstyle`.
+    pub number_style: Vec<Node>,
+    /// `numbersep`.
+    pub number_sep: LengthExpr,
+    /// `firstnumber`, `stepnumber`.
+    pub first_number: i64,
+    /// `stepnumber` (0: no numbers).
+    pub step_number: i64,
+    /// The frame sides drawn: top, right, bottom, left (`frame=single`, `lines`, `tb`,
+    /// `trbl` letters).
+    pub frame: [bool; 4],
+    /// `framerule`.
+    pub frame_rule: LengthExpr,
+    /// `framesep`.
+    pub frame_sep: LengthExpr,
+    /// `rulecolor`.
+    pub rule_color: Option<folio_layout::Color>,
+    /// `backgroundcolor`.
+    pub background: Option<folio_layout::Color>,
+    /// `xleftmargin`, `xrightmargin`.
+    pub margins: (LengthExpr, LengthExpr),
+    /// `framexleftmargin`, `framexrightmargin`, `framextopmargin`, `framexbottommargin`.
+    pub frame_margins: [LengthExpr; 4],
+    /// `aboveskip`, `belowskip`.
+    pub skips: (LengthExpr, LengthExpr),
+    /// `columns`: `'c'` fixed, `'f'` flexible, `'u'` fullflexible.
+    pub columns: char,
+    /// The first `basewidth` (fixed columns).
+    pub base_width: LengthExpr,
+    /// `breaklines`.
+    pub break_lines: bool,
+    /// `breakindent`.
+    pub break_indent: LengthExpr,
+    /// `showstringspaces`: spaces in strings are printed as `␣`.
+    pub show_string_spaces: bool,
+    /// `caption` (above the listing, `captionpos=t`).
+    pub caption: Option<Caption>,
+}
+
+/// One styled piece of a listing line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LstSeg {
+    /// The style of the piece (`keywordstyle`, `commentstyle`, `stringstyle`; empty
+    /// for other code), as font and colour declarations.
+    pub style: Vec<Node>,
+    /// The piece.
+    pub content: LstContent,
+}
+
+/// The content of a listing piece.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LstContent {
+    /// Code characters, set one by one without ligatures.
+    Code(String),
+    /// LaTeX material (`escapeinside`, `mathescape`).
+    Tex(Vec<Node>),
 }
 
 /// `wrapfigure`/`wraptable` (SPEC §5.8).
@@ -890,6 +969,8 @@ pub enum Node {
         /// Inline (`\verb`, `\lstinline`).
         inline: bool,
     },
+    /// A `listings` code listing (`lstlisting`, `\lstinline`, SPEC §5.8).
+    Listing(Box<Listing>),
     /// A block environment.
     Env {
         /// Kind.
@@ -920,6 +1001,9 @@ pub enum Node {
         /// `\cleardoublepage`
         double: bool,
     },
+    /// placeins' `\FloatBarrier`: `\clearpage` if floats are waiting (bottom or
+    /// deferred ones), else nothing.
+    FloatBarrier,
     /// `\pagestyle` / `\thispagestyle`.
     PageStyle {
         /// Style name.
@@ -956,6 +1040,9 @@ pub enum Node {
     },
     /// multicol's `\columnbreak`.
     ColumnBreak,
+    /// beamer material: slides, cover marks, colour boxes, item marks, navigation
+    /// (SPEC §5.10, ADR-0014).
+    Beamer(Box<crate::beamer::BNode>),
 }
 
 /// A bibliography entry.
@@ -1001,6 +1088,53 @@ pub struct ClassInfo {
     pub titlepage: bool,
     /// `openright` (book).
     pub openright: bool,
+    /// The class family beyond the standard class `name` is laid out as (SPEC §5.7):
+    /// memoir, KOMA-Script, AMS.
+    pub family: ClassFamily,
+}
+
+/// A book-class family laid out as one of the standard classes (`book`, `report`,
+/// `article`) plus its own geometry, headings and page styles (SPEC §5.7,
+/// `bookclasses.rs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClassFamily {
+    /// `article`, `report`, `book` and the conference class modules.
+    #[default]
+    Standard,
+    /// memoir (default layout, chapter style and page styles).
+    Memoir,
+    /// KOMA-Script (`scrbook`, `scrreprt`, `scrartcl`; kaobook builds on `scrbook`):
+    /// the typearea layout.
+    Koma(KomaLayout),
+    /// `amsbook` (and `amsart` geometry).
+    Ams,
+}
+
+/// The typearea options of a KOMA-Script class.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KomaLayout {
+    /// `DIV=n` (`None`: the default for the font size).
+    pub div: Option<u16>,
+    /// `BCOR` in sp.
+    pub bcor: i32,
+    /// `headinclude`.
+    pub head_include: bool,
+    /// `footinclude`.
+    pub foot_include: bool,
+    /// `chapterprefix` (the "Chapter n" line above the title).
+    pub chapter_prefix: bool,
+    /// `numbers=noenddot`/`enddot` (`true`: a dot after the heading numbers).
+    pub enddot: bool,
+}
+
+impl ClassFamily {
+    /// The KOMA-Script layout, if this is a KOMA class.
+    pub fn koma(&self) -> Option<&KomaLayout> {
+        match self {
+            ClassFamily::Koma(k) => Some(k),
+            _ => None,
+        }
+    }
 }
 
 impl ClassInfo {
@@ -1053,6 +1187,13 @@ pub struct Settings {
     pub lmodern: bool,
     /// geometry options (accumulated).
     pub geometry: Vec<(String, String)>,
+    /// memoir's page-layout commands of the preamble, in order (`\settypeblocksize`,
+    /// `\setlrmargins`, ..., `\checkandfixthelayout`): name and argument sources
+    /// (SPEC §5.7, `bookclasses::memoir_layout`).
+    pub memoir_layout: Vec<(String, Vec<String>)>,
+    /// fullpage: the margin (`1in`, `1.5cm` with `cm`) and whether the head (`headings`,
+    /// `myheadings`) and the foot (not `empty`) keep their room (SPEC §5.8).
+    pub fullpage: Option<(String, bool, bool)>,
     /// Main babel language.
     pub language: String,
     /// The current `\pagestyle` (while building: the last one seen).
@@ -1073,6 +1214,9 @@ pub struct Settings {
     pub hyperref: bool,
     /// `\frenchspacing`.
     pub french_spacing: bool,
+    /// `\flushbottom` (`Some(true)`) or `\raggedbottom` (`Some(false)`), the last one
+    /// given; `None`: the class default (SPEC §6.3 item 1).
+    pub flush_bottom: Option<bool>,
     /// `parskip` package.
     pub parskip: bool,
     /// `\captionsetup[kind]{keys}` (kind `""` for all floats), in order (SPEC §5.8).
@@ -1091,6 +1235,8 @@ pub struct Settings {
     pub class_style: crate::classes::ClassStyle,
     /// A submission line-number ruler in the left margin (SPEC §6.3 item 6).
     pub ruler: Option<crate::classes::Ruler>,
+    /// A beamer presentation (SPEC §5.10): what the slide layout needs.
+    pub beamer: Option<Box<crate::beamer::BeamerDoc>>,
 }
 
 /// What the document asks of the bibliography stage (SPEC §7.1): the `\citation`s,
@@ -1178,11 +1324,13 @@ impl Node {
                 | Node::Index
                 | Node::NewPage
                 | Node::ClearPage { .. }
+                | Node::FloatBarrier
                 | Node::Geometry(_)
                 | Node::Columns { .. }
                 | Node::MultiCols { .. }
                 | Node::ColumnBreak
         ) || matches!(self, Node::Verbatim { inline: false, .. })
+            || matches!(self, Node::Beamer(b) if matches!(**b, crate::beamer::BNode::Slide(_)))
     }
 }
 
@@ -1218,6 +1366,11 @@ fn plain_into(nodes: &[Node], s: &mut String) {
             }
             Node::Group(c) | Node::Inline(c) => plain_into(c, s),
             Node::Box { body, .. } | Node::Link { body, .. } => plain_into(body, s),
+            Node::Beamer(b) => {
+                if let crate::beamer::BNode::ColorBox(c) = &**b {
+                    plain_into(&c.body, s);
+                }
+            }
             Node::Url(u) => s.push_str(u),
             Node::Accent { base, .. } => plain_into(base, s),
             _ => {}
@@ -1310,6 +1463,26 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
         Node::Link { target, body } => dump_list(&format!("Link {target}"), body, depth, out),
         Node::Abstract(b) => dump_list("Abstract", b, depth, out),
         Node::MultiCols { body, .. } => dump_list("MultiCols", body, depth, out),
+        Node::Beamer(b) => match &**b {
+            crate::beamer::BNode::Slide(sl) => {
+                let _ = writeln!(
+                    out,
+                    "{pad}Slide {}.{} {:?}",
+                    sl.frame,
+                    sl.slide,
+                    plain_text(&sl.title)
+                );
+                for n in &sl.body {
+                    dump_node(n, depth + 1, out);
+                }
+            }
+            crate::beamer::BNode::ColorBox(c) => {
+                dump_list(&format!("ColorBox {:?}", c.bg), &c.body, depth, out);
+            }
+            other => {
+                let _ = writeln!(out, "{pad}Beamer {other:?}");
+            }
+        },
         Node::TitleBlock(t) => {
             // the class-module fields only when set (older dumps stay as they were)
             let base = format!(

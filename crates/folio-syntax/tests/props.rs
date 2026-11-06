@@ -205,3 +205,61 @@ proptest! {
         prop_assert_eq!(ast.dump(false), ast2.dump(false), "src {:?} printed {:?}", src, printed);
     }
 }
+
+// ---- SPEC §10: error containment ---------------------------------------------------
+
+/// The text the expanded `document` environment typesets (words and spaces, in order).
+fn body_text(src: &str) -> String {
+    let (_, ast, _) = folio_syntax::parse_str(src);
+    let mut sink = DiagSink::new();
+    let ex = folio_syntax::expand(&ast, &mut sink);
+    let a = &ex.ast;
+    let mut doc = None;
+    a.walk(a.root, |n| {
+        if let folio_syntax::NodeKind::Environment(e) = a.kind(n) {
+            if doc.is_none() && a.str(e.name) == "document" {
+                doc = Some(n);
+            }
+        }
+    });
+    let mut s = String::new();
+    if let Some(d) = doc {
+        a.walk(d, |n| match a.kind(n) {
+            folio_syntax::NodeKind::Text(t) => s.push_str(a.str(*t)),
+            folio_syntax::NodeKind::Space | folio_syntax::NodeKind::ParBreak => s.push(' '),
+            _ => {}
+        });
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+const BODY: &str = "Alpha beta gamma.\n\nDelta epsilon zeta.\n";
+
+fn with_preamble(extra: &str) -> String {
+    format!("\\documentclass{{article}}\n{extra}\n\\begin{{document}}\n{BODY}\\end{{document}}\n")
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 512, ..ProptestConfig::default() })]
+
+    #[test]
+    fn s10_garbage_in_a_package_region_never_changes_the_body(g in latexish()) {
+        // SPEC §5.8/§10: whatever a spliced package contains, it is contained in its
+        // region: the document body comes out exactly as without it
+        let region = format!("\\FolioPackage{{junk}}{{}}%\n{g}\n\\FolioEndPackage{{junk}}");
+        prop_assert_eq!(body_text(&with_preamble(&region)), body_text(&with_preamble("")));
+    }
+
+    #[test]
+    fn s10_preamble_errors_never_lose_the_body(g in latexish()) {
+        // SPEC §10: `\begin{document}` is a synchronisation point; no construct of the
+        // preamble swallows the body
+        // (an unclosed `\ExplSyntaxOn` changes the lexing of everything after it, as in
+        // LaTeX: not an error folio can contain)
+        let g = g.replace("\\ExplSyntaxOn", "");
+        let t = body_text(&with_preamble(&g));
+        for w in ["Alpha", "beta", "gamma", "Delta", "epsilon", "zeta"] {
+            prop_assert!(t.contains(w), "{w} missing from {t:?}");
+        }
+    }
+}

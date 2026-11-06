@@ -1,0 +1,7 @@
+\documentclass{article}
+\usepackage{etoolbox}
+\newbool{x}
+\ifbool{x}{\newcommand{\foo}{A}}{\newcommand{\foo}{B}}
+\begin{document}
+Hello \foo.
+\end{document}

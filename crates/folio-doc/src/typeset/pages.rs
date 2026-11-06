@@ -44,6 +44,18 @@ pub struct FloatParams {
     pub in_text_sep: Glue,
     /// `\@fpsep`
     pub fp_sep: Glue,
+    /// `\@fptop`
+    pub fp_top: Glue,
+    /// `\@fpbot`
+    pub fp_bot: Glue,
+    /// `\@dblfpsep`
+    pub dbl_fp_sep: Glue,
+    /// `\@dblfptop`
+    pub dbl_fp_top: Glue,
+    /// `\@dblfpbot`
+    pub dbl_fp_bot: Glue,
+    /// flafter: a float never goes to the top of the column it appears in.
+    pub flafter: bool,
     /// `dbltopnumber`
     pub dbl_top_number: i32,
     /// `\dbltopfraction` (65536 = 1.0)
@@ -55,6 +67,24 @@ pub struct FloatParams {
     /// `\dbltextfloatsep`
     pub dbl_text_float_sep: Glue,
 }
+
+/// article's `\@fpsep` (and `\@dblfpsep`): 8pt plus 2fil.
+const FP_SEP: Glue = Glue {
+    width: Scaled(8 * 65536),
+    stretch: Scaled(2 * 65536),
+    shrink: Scaled(0),
+    stretch_order: Order::Fil,
+    shrink_order: Order::Normal,
+};
+
+/// article's `\@fptop` and `\@fpbot` (and the `\@dbl..` ones): 0pt plus 1fil.
+const FP_FIL: Glue = Glue {
+    width: Scaled(0),
+    stretch: Scaled(65536),
+    shrink: Scaled(0),
+    stretch_order: Order::Fil,
+    shrink_order: Order::Normal,
+};
 
 impl Default for FloatParams {
     fn default() -> Self {
@@ -69,12 +99,13 @@ impl Default for FloatParams {
             float_sep: Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)),
             text_float_sep: Glue::new(Scaled::pt(20), Scaled::pt(2), Scaled::pt(4)),
             in_text_sep: Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)),
-            fp_sep: Glue {
-                width: Scaled::pt(8),
-                stretch: Scaled::pt(2),
-                stretch_order: Order::Fil,
-                ..Glue::ZERO
-            },
+            fp_sep: FP_SEP,
+            fp_top: FP_FIL,
+            fp_bot: FP_FIL,
+            dbl_fp_sep: FP_SEP,
+            dbl_fp_top: FP_FIL,
+            dbl_fp_bot: FP_FIL,
+            flafter: false,
             dbl_top_number: 2,
             dbl_top_fraction: 45875,
             dbl_float_page_fraction: 32768,
@@ -128,6 +159,19 @@ impl FloatParams {
         }
         if let Some(g) = e.register("intextsep") {
             p.in_text_sep = g;
+        }
+        p.flafter = e.doc.settings.packages.contains_key("flafter");
+        for (name, slot) in [
+            ("@fpsep", &mut p.fp_sep),
+            ("@fptop", &mut p.fp_top),
+            ("@fpbot", &mut p.fp_bot),
+            ("@dblfpsep", &mut p.dbl_fp_sep),
+            ("@dblfptop", &mut p.dbl_fp_top),
+            ("@dblfpbot", &mut p.dbl_fp_bot),
+        ] {
+            if let Some(g) = e.register(name) {
+                *slot = g;
+            }
         }
         p
     }
@@ -342,8 +386,10 @@ impl Placer<'_> {
                 .chain(&self.s.botlist)
                 .copied()
                 .collect();
+            // flafter's \@addtocurcol tries the bottom only
             if fl_t
                 && topnum > 0
+                && (next_col || !self.p.flafter)
                 && self.check_space(f, self.s.toproom, self.s.toplist.is_empty(), reqroom)
                 && !self.blocked(f, &mid_bot)
             {
@@ -428,18 +474,23 @@ impl Placer<'_> {
             let mut page = vec![f];
             let mut h = ht(&self.floats[f]);
             let mut fail: Vec<usize> = Vec::new();
+            let fp_sep = if wide {
+                self.p.dbl_fp_sep.width
+            } else {
+                self.p.fp_sep.width
+            };
             for &g in &l[i + 1..] {
                 let both: Vec<usize> = failed.iter().chain(&fail).copied().collect();
                 let ok = force || self.floats[g].p;
                 if !ok
                     || self.floats[g].wide != wide
                     || self.blocked(g, &both)
-                    || h + self.p.fp_sep.width + ht(&self.floats[g]) > colht
+                    || h + fp_sep + ht(&self.floats[g]) > colht
                 {
                     fail.push(g);
                 } else {
                     page.push(g);
-                    h += self.p.fp_sep.width + ht(&self.floats[g]);
+                    h += fp_sep + ht(&self.floats[g]);
                 }
             }
             if h > fpmin {
@@ -688,7 +739,8 @@ impl Loop<'_> {
             let pending = std::mem::take(&mut self.placer.s.deferlist);
             for f in pending {
                 let redeferred = self.placer.s.deferlist.clone();
-                match self.placer.add(f, Scaled::ZERO, true, &redeferred) {
+                let res = self.placer.add(f, Scaled::ZERO, true, &redeferred);
+                match res {
                     Placed::Top(h) => {
                         self.pb.reserve(h);
                         self.reserved += h;
@@ -722,7 +774,8 @@ impl Loop<'_> {
             self.placer.s.deferlist.push(f);
             return;
         }
-        match self.placer.add(f, pageht, false, &deferred) {
+        let res = self.placer.add(f, pageht, false, &deferred);
+        match res {
             Placed::Here => {
                 let sep = self.placer.p.in_text_sep;
                 let b = self.placer.floats[f].vbox.clone();
@@ -1000,6 +1053,11 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 }
                 VItem::Float(f) => lp.float(f),
                 VItem::Clear(d) => lp.clear(d),
+                VItem::FloatBarrier => {
+                    if !lp.placer.s.botlist.is_empty() || !lp.placer.s.deferlist.is_empty() {
+                        lp.clear(0);
+                    }
+                }
                 VItem::Columns(n, top) => lp.columns(n, top),
                 VItem::MultiCol(m) => lp.multicol(*m),
                 VItem::Enlarge(d) => {
@@ -1091,6 +1149,8 @@ fn compose(
         e.doc.settings.start_page_style.clone()
     };
     let mut last_mark: Option<String> = None;
+    // `\pagecolor` in effect (SPEC §5.9): from the page a marker lands on
+    let mut page_color: Option<folio_layout::Color> = None;
     let mut phys = 0usize;
     let twoside = e.doc.class.twoside;
     let fp = FloatParams::from_engine(e);
@@ -1135,9 +1195,11 @@ fn compose(
             OutPage::Floats { floats: fl, geom } => {
                 if fl == [usize::MAX] {
                     // blank page for \cleardoublepage, only if the next page would be even
-                    // (it has the current page style, as LaTeX's \hbox{}\newpage)
+                    // (it has the current page style, as LaTeX's \hbox{}\newpage; memoir's
+                    // `cleared` and KOMA-Script's `cleardoublepage=empty` styles are empty)
                     if (counter + 1) % 2 == 0 {
-                        (empty_page(&geom), geom, false)
+                        let empty = e.doc.class.family != crate::tree::ClassFamily::Standard;
+                        (empty_page(&geom), geom, empty)
                     } else {
                         continue;
                     }
@@ -1183,8 +1245,12 @@ fn compose(
                 }) => {
                     page_style.clone_from(s);
                 }
+                Some(PageMarker::PageColor(c)) => page_color = *c,
                 Some(
-                    PageMarker::NoTopFloats | PageMarker::WrapFigure { .. } | PageMarker::Leaders,
+                    PageMarker::NoTopFloats
+                    | PageMarker::WrapFigure { .. }
+                    | PageMarker::Leaders
+                    | PageMarker::Cover(_),
                 )
                 | None => {}
             }
@@ -1244,7 +1310,7 @@ fn compose(
             text_height: geom.text_height,
             text_width: geom.text_width,
             foot_skip: geom.foot_skip,
-            ragged_bottom: !twoside && !e.doc.class.twocolumn,
+            ragged_bottom: e.ragged_bottom(),
             footins_skip: e.footins_skip(),
             footnote_rule: e.register("@footnoterule").map(|g| g.width),
         };
@@ -1258,7 +1324,7 @@ fn compose(
             (head, foot)
         };
         let mut pb = compose_page(page, &layout, head, foot);
-        e.page_background(&mut pb);
+        Engine::page_background(&mut pb, page_color);
         ruler_count = e.page_ruler(&mut pb, &layout, ruler_count);
         boxes.push(pb);
         refs.insert("@lastpage".into(), num.clone());
@@ -1311,20 +1377,23 @@ fn attach_floats(
     if !top.is_empty() {
         list.push(LNode::glue(p.text_float_sep));
     }
-    list.push(body.into_vlist());
+    // \@combinefloats unboxes \@outputbox: the text keeps its own glue, which the
+    // page box sets (\flushbottom) or leaves natural (\raggedbottom)
+    list.extend(body.list);
     if let Some(fn_box) = footnotes {
         list.push(LNode::glue(footins_skip));
         list.extend(folio_layout::output::footnote_rule_of(fn_rule));
         list.extend(fn_box.list);
     }
     if !bot.is_empty() {
+        // \@cflb: \textfloatsep, each float followed by \floatsep, then -\floatsep (so
+        // the last float's depth counts in the height, as the page box needs)
         list.push(LNode::glue(p.text_float_sep));
-        for (i, &f) in bot.iter().enumerate() {
-            if i > 0 {
-                list.push(LNode::glue(p.float_sep));
-            }
+        for &f in bot {
             list.push(floats[f].vbox.clone().into_vlist());
+            list.push(LNode::glue(p.float_sep));
         }
+        list.push(LNode::glue(neg_glue(p.float_sep)));
     }
     let mut b = vpack(
         list,
@@ -1439,7 +1508,7 @@ fn column_box(
         width: -depth,
         kind: folio_layout::KernKind::Explicit,
     }));
-    if !e.doc.class.twocolumn && !e.doc.class.twoside {
+    if e.ragged_bottom() {
         // \raggedbottom's \@textbottom
         list.push(LNode::glue(Glue {
             stretch: Scaled(7),
@@ -1550,19 +1619,22 @@ fn neg_glue(g: Glue) -> Glue {
 }
 
 fn float_page(fl: &[usize], floats: &[FloatBox], p: &FloatParams, g: &Geometry) -> Page {
-    let fil = Glue {
-        stretch: Scaled::pt(1),
-        stretch_order: Order::Fil,
-        ..Glue::ZERO
+    // \@vtryfc: \vbox to\@colht{\vskip\@fptop \vskip-\@fpsep, then \vskip\@fpsep
+    // before every float, \vskip\@fpbot}
+    let wide = fl.first().is_some_and(|&f| floats[f].wide);
+    let (top, sep, bot) = if wide {
+        (p.dbl_fp_top, p.dbl_fp_sep, p.dbl_fp_bot)
+    } else {
+        (p.fp_top, p.fp_sep, p.fp_bot)
     };
-    let mut list = vec![LNode::glue(fil)];
+    let mut list = vec![LNode::glue(top)];
     for (i, &f) in fl.iter().enumerate() {
         if i > 0 {
-            list.push(LNode::glue(p.fp_sep));
+            list.push(LNode::glue(sep));
         }
         list.push(floats[f].vbox.clone().into_vlist());
     }
-    list.push(LNode::glue(fil));
+    list.push(LNode::glue(bot));
     let body = vpack(
         list,
         folio_layout::PackSpec::Exactly(g.text_height),
@@ -1669,6 +1741,17 @@ impl Engine<'_> {
         count + n
     }
 
+    /// `\raggedbottom` in effect (SPEC §6.3 item 1): the last `\raggedbottom` or
+    /// `\flushbottom`, else article's default (`\flushbottom` with `twoside` or
+    /// `twocolumn`). Under `\flushbottom` the text block is the page's material
+    /// with its own glue set to `\textheight`.
+    pub(crate) fn ragged_bottom(&self) -> bool {
+        match self.doc.settings.flush_bottom {
+            Some(flush) => !flush,
+            None => !self.doc.class.twoside && !self.doc.class.twocolumn,
+        }
+    }
+
     /// `\skip\footins`: a class module's value, else size1x.clo's.
     pub(crate) fn footins_skip(&self) -> Glue {
         self.register("footins")
@@ -1676,12 +1759,17 @@ impl Engine<'_> {
     }
 
     fn mark_nodes(s: &str) -> Vec<Node> {
-        // marks carry `\quad` as U+2003
+        // marks carry `\quad` as U+2003 and `\enskip` as U+2002
         let mut out = Vec::new();
-        for (i, part) in s.split('\u{2003}').enumerate() {
+        for (i, part) in s.split(['\u{2003}', '\u{2002}']).enumerate() {
             if i > 0 {
+                let at = s
+                    .match_indices(['\u{2003}', '\u{2002}'])
+                    .nth(i - 1)
+                    .map_or("\u{2003}", |m| m.1);
+                let len = if at == "\u{2002}" { ".5em" } else { "1em" };
                 out.push(Node::HSpace {
-                    len: crate::tree::LengthExpr("1em".into()),
+                    len: crate::tree::LengthExpr(len.into()),
                     star: false,
                 });
             }
@@ -1722,8 +1810,53 @@ impl Engine<'_> {
         self.font_decl(crate::tree::FontDecl::Normal);
         self.font_decl(crate::tree::FontDecl::Size(Size::Normal));
         let fil = || Node::HFill(1);
+        let koma = self.doc.class.family.koma().is_some();
         let res = match style {
             "empty" => (Vec::new(), Vec::new()),
+            "headings" | "plain" if koma => {
+                // KOMA-Script: the slanted mark at the outer edge of the head (`headings`),
+                // the page number at the outer edge of the foot (centred one-sided)
+                let twoside = self.doc.class.twoside;
+                let outer = |v: Vec<Node>| {
+                    if !twoside {
+                        let mut r = vec![fil()];
+                        r.extend(v);
+                        r.push(fil());
+                        r
+                    } else if even {
+                        let mut r = v;
+                        r.push(fil());
+                        r
+                    } else {
+                        let mut r = vec![fil()];
+                        r.extend(v);
+                        r
+                    }
+                };
+                let head = if style == "headings" {
+                    let m = if (twoside && even) || right.is_empty() {
+                        left
+                    } else {
+                        right
+                    };
+                    let mut v = vec![Node::Font(crate::tree::FontDecl::Shape(
+                        crate::tree::Shape::Slanted,
+                    ))];
+                    v.extend(Self::mark_nodes(m));
+                    let v = if twoside {
+                        outer(vec![Node::Group(v)])
+                    } else {
+                        let mut r = vec![fil()];
+                        r.push(Node::Group(v));
+                        r
+                    };
+                    self.hlist_of(&v)
+                } else {
+                    Vec::new()
+                };
+                let foot = self.hlist_of(&outer(vec![Node::Text(num.to_string())]));
+                (head, foot)
+            }
             "headings" | "myheadings" => {
                 let twoside = self.doc.class.twoside;
                 let mk = |e: &mut Self, s: &str| -> Vec<Node> {
@@ -1898,6 +2031,27 @@ impl Engine<'_> {
                 let f = self.hlist_of(&foot);
                 (Vec::new(), f)
             }
+        };
+        let res = if self.doc.class.family == crate::tree::ClassFamily::Memoir
+            && style != "fancy"
+            && !res.0.is_empty()
+        {
+            // memoir sets the head line with a \strut in a box of \headheight: its
+            // baseline is the strut's depth (.3\baselineskip) above the box bottom
+            let bs = self.baselineskip().width;
+            let mut line = res.0;
+            line.push(LNode::Rule(Rule {
+                width: Some(Scaled::ZERO),
+                height: Some(bs.xn_over_d(7, 10)),
+                depth: Some(bs.xn_over_d(3, 10)),
+            }));
+            let line = hbox_to(line, g.text_width);
+            let mut v = vbox_nat(vec![line.into_hlist()]);
+            v.height += v.depth;
+            v.depth = Scaled::ZERO;
+            (vec![v.into_vlist()], res.1)
+        } else {
+            res
         };
         self.pop_state();
         self.ctx.pop();

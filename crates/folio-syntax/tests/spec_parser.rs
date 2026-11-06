@@ -469,3 +469,134 @@ fn s3_2_substack_argument_is_an_alignment() {
     });
     assert_eq!(rows, Some(2));
 }
+
+// ---- §10 error containment ---------------------------------------------------------------
+
+/// The names of the root-level environments of a parse.
+fn root_envs(p: &common::Parsed) -> Vec<String> {
+    p.ast
+        .root_children()
+        .iter()
+        .filter_map(|&n| match p.ast.kind(n) {
+            NodeKind::Environment(e) => Some(p.ast.str(e.name).to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn s10_begin_document_ends_open_preamble_constructs() {
+    // an unclosed definition body, group and conditional end at \begin{document}
+    for pre in [
+        "\\newcommand{\\x}{oops",
+        "{\\bfseries",
+        "\\ifdefined\\x",
+        "\\iffalse",
+        "\\def\\y#1",
+        "\\newcommand",
+        "\\begin{verbatim}",
+        "\\verb|",
+    ] {
+        let src = format!(
+            "\\documentclass{{article}}\n{pre}\n\\begin{{document}}\nBody.\n\\end{{document}}\n"
+        );
+        let p = parse(&src);
+        // (an unclosed verbatim environment ends before it)
+        assert_eq!(
+            root_envs(&p).last().map(String::as_str),
+            Some("document"),
+            "{pre}: {}",
+            p.ast.dump(false)
+        );
+    }
+    // a commented-out document inside a closed \iffalse is not a synchronisation point
+    let p = parse(
+        "\\iffalse\n\\begin{document}old\\end{document}\n\\fi\n\\begin{document}new\\end{document}",
+    );
+    assert_eq!(root_envs(&p), vec!["document"]);
+    assert!(p.diags.is_empty(), "{:?}", codes(&p.diags));
+}
+
+#[test]
+fn s10_package_region_with_unclosed_construct_is_dropped() {
+    let src = "\\FolioPackage{bad}{}%\n\\newcommand\\good{x}\n\\newcommand\\worse{\n\\FolioEndPackage{bad}\n\\begin{document}\\good\\end{document}";
+    let p = parse(src);
+    assert_eq!(root_envs(&p), vec!["document"]);
+    assert_eq!(codes(&p.diags), vec!["W0113", "W0001"]);
+    assert!(p.diags[0].message.contains("package `bad` cannot be read"));
+    // the package's definitions were undone: `\good` is unknown in the document
+    assert!(p.diags[1].message.contains("\\good"));
+    // a balanced package keeps its definitions and is not reported
+    let p = parse("\\FolioPackage{ok}{}%\n\\newcommand\\good{x}\n\\FolioEndPackage{ok}\n\\good");
+    assert!(p.diags.is_empty(), "{:?}", codes(&p.diags));
+}
+
+#[test]
+fn s10_package_region_terminators_close_nothing_outside() {
+    // a stray `}` / `\end` / `\fi` in a package does not close the group around it
+    let src = "{\\FolioPackage{p}{}%\n} \\end{x} \\fi\n\\FolioEndPackage{p}\nafter}";
+    let p = parse(src);
+    let groups = p
+        .ast
+        .root_children()
+        .iter()
+        .filter(|&&n| matches!(p.ast.kind(n), NodeKind::Group(_)))
+        .count();
+    assert_eq!(groups, 1, "{}", p.ast.dump(false));
+}
+
+#[test]
+fn s3_3_unknown_if_without_fi_is_a_command() {
+    let p = parse("A \\iftoggle{x}{yes}{no} B \\iftoggle{y}{1}{2}.");
+    assert_eq!(codes(&p.diags), vec!["W0001"]);
+    assert!(!p.ast.dump(false).contains("If "), "{}", p.ast.dump(false));
+    // an unknown \if.. that a \fi closes stays a conditional
+    let p = parse("\\ifmine a\\else b\\fi");
+    assert!(p.ast.dump(false).contains("If \\ifmine"));
+}
+
+#[test]
+fn s3_1_stray_end_does_not_close_the_enclosing_environment() {
+    let p =
+        parse("\\begin{document}\\begin{figure}x\\end{tikzpicture}y\\end{figure}z\\end{document}");
+    assert_eq!(codes(&p.diags), vec!["E0104"]);
+    assert_eq!(root_envs(&p), vec!["document"]);
+}
+
+#[test]
+fn s2_5_opaque_environments_nest() {
+    let p = parse("\\usepackage{tikz}\\begin{tikzpicture}\\node{\\begin{tikzpicture}\\end{tikzpicture}};\\end{tikzpicture} after");
+    assert!(p.diags.is_empty(), "{:?}", codes(&p.diags));
+    assert!(p.ast.dump(false).contains("after"));
+}
+
+#[test]
+fn s2_5_closing_brace_is_a_missing_verbatim_argument() {
+    // `{\href }` keeps its `}`; at the end of a macro body it is not even an error
+    let p = parse("\\usepackage{hyperref}{\\href } after");
+    assert_eq!(codes(&p.diags), vec!["E0107", "E0107"]);
+    let p = parse("\\usepackage{hyperref}\\providecommand\\Eprint[0]{\\href } after");
+    assert!(p.diags.is_empty(), "{:?}", codes(&p.diags));
+}
+
+#[test]
+fn s4_1_structural_builtins_cannot_be_redefined() {
+    let p = parse("\\let\\begin\\relax \\def\\fi{} \\begin{center}x\\end{center}");
+    assert!(
+        p.ast.dump(false).contains("Env center"),
+        "{}",
+        p.ast.dump(false)
+    );
+}
+
+#[test]
+fn s4_1_let_at_the_end_of_a_body_takes_its_target_later() {
+    // enumerate.sty: `\def\@enSpace{\afterassignment\@enSp@ce\let\@tempa= }`
+    let p = parse("\\makeatletter\\def\\@enSpace{\\afterassignment\\x\\let\\@tempa= }\\def\\y{z}\\makeatother after");
+    assert!(
+        p.diags.iter().all(|d| d.code.id != "E0102"),
+        "{:?}",
+        codes(&p.diags)
+    );
+    assert!(p.ast.dump(false).contains("after"));
+}

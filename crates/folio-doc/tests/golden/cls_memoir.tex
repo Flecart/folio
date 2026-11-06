@@ -1,0 +1,14 @@
+\documentclass{memoir}
+\chapterstyle{default}
+\setsecheadstyle{\Large\bfseries}
+\begin{document}
+\begin{titlingpage}
+Title page
+\end{titlingpage}
+\frontmatter\tableofcontents*
+\mainmatter\chapter{Start} Body text on page~\pageref{x}.\label{x}\index{body}
+\section{Inside} More.
+\epigraph{A quote.}{Someone}
+\backmatter\chapter{End} Done.
+\printindex
+\end{document}

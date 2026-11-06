@@ -1,0 +1,131 @@
+# The `templates` set of the real-document corpus: document *kinds* other than papers,
+# books and talks: CVs, letters, exams, posters and theses (cargo xtask corpus templates
+# ...; see xtask/src/corpus/mod.rs). Most use classes folio has no native module for, so
+# the set also measures how folio reports an unsupported class (SPEC §9.3, W0105).
+#
+# Only metadata lives here: the sources are fetched into $FOLIO_CORPUS_CACHE/templates
+# (default ~/.cache/folio/corpus/templates/). Never copy a source into the repo.
+# Sources: the frozen TeX Live 2023 archive (stable sha256 pins) and one GitHub template
+# pinned by commit; licences read from the source (`licence_source`).
+#
+# Excluded: a0poster (its TL documentation has no poster example, only an article
+# about the class); KOMA-Script letters (koma-script.doc is not in the TL 2023 archive).
+
+[[doc]]
+id = "moderncv-template"
+title = "moderncv template CV (casual style)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/moderncv.doc.tar.xz"
+sha256 = "70c84ac03e1795e501a36cb0a64ae3d3728951aa298c354d0a4b1c941cb58f2f"
+subdir = "doc/latex/moderncv"
+main = "template.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/moderncv/LICENSE.txt"
+category = "cv"
+class = "moderncv"
+tags = ["cv", "fontawesome", "colours"]
+
+[[doc]]
+id = "europecv-europass"
+title = "europecv: the Europass CV example"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/europecv.doc.tar.xz"
+sha256 = "2af04ffc6ecd4803e1c2df32204d0659856c14b12ed2e4708cf7cc62e26c29a4"
+subdir = "doc/latex/europecv/examples"
+main = "europass-cv.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/europecv/LICENSE"
+category = "cv"
+class = "europecv"
+tags = ["cv", "longtable", "bibentry"]
+
+[[doc]]
+id = "exam-examdoc"
+title = "exam class documentation (an exam-class document)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/exam.doc.tar.xz"
+sha256 = "6dfa27b9b243d5bb294c473c1ff5fb43bb15b150ab0f823e542a24b18df65414"
+subdir = "doc/latex/exam"
+main = "examdoc.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/exam/README; TL catalogue"
+category = "exam"
+class = "exam"
+tags = ["exam", "questions", "points", "solutions"]
+
+[[doc]]
+id = "tikzposter-example"
+title = "tikzposter example poster"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/tikzposter.doc.tar.xz"
+sha256 = "6098ec9a6c0152d55a61589914585b6d9327e61870ba1c45cf30fb73edcd6805"
+subdir = "doc/latex/tikzposter"
+main = "tikzposter-example.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "doc/latex/tikzposter/README"
+category = "poster"
+class = "tikzposter"
+tags = ["poster", "tikz", "a0paper"]
+
+[[doc]]
+id = "tikzposter-template"
+title = "tikzposter template poster"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/tikzposter.doc.tar.xz"
+sha256 = "6098ec9a6c0152d55a61589914585b6d9327e61870ba1c45cf30fb73edcd6805"
+subdir = "doc/latex/tikzposter"
+main = "tikzposter-template.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "doc/latex/tikzposter/README"
+category = "poster"
+class = "tikzposter"
+tags = ["poster", "tikz"]
+
+[[doc]]
+id = "newlfm-demoa"
+title = "newlfm business letter demo"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/newlfm.doc.tar.xz"
+sha256 = "9876c55b368cb31b11e1e23edcc2fe8470476de55c0d9921ec8cfc5cbfc5e950"
+subdir = "doc/latex/newlfm"
+main = "demoa.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "TL catalogue"
+category = "letter"
+class = "newlfm"
+tags = ["letter", "fax-memo-letter"]
+
+[[doc]]
+id = "cleanthesis"
+title = "Clean Thesis template (scrreprt)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/cleanthesis.doc.tar.xz"
+sha256 = "7dd6d3f2b1784731dd171c3fb46fcdf6a6658c22c6e24807811f90e411f4f8ae"
+subdir = "doc/latex/cleanthesis"
+main = "my-thesis.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "doc/latex/cleanthesis/README.md"
+category = "thesis"
+class = "scrreprt"
+tags = ["thesis", "koma", "biblatex", "biber"]
+
+[[doc]]
+id = "cambridge-phd-thesis"
+title = "Cambridge PhD thesis template (kks32/phd-thesis-template)"
+source = "git"
+url = "https://github.com/kks32/phd-thesis-template"
+rev = "8d6c2d59790d93ef58e50f908d98d49e00b4fb1d"
+main = "thesis.tex"
+engine = "pdflatex"
+licence = "MIT"
+licence_source = "LICENSE"
+category = "thesis"
+class = "PhDThesisPSnPDF"
+tags = ["thesis", "custom-class", "chapters", "include", "nomenclature", "bibtex"]

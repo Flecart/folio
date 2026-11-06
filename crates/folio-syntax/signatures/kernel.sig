@@ -6,8 +6,21 @@
 \documentclass                 o m o @kind=documentclass @targ=all @lenient
 \usepackage \RequirePackage    o m o @kind=usepackage @targ=all @lenient
 \LoadClass                     o m o @kind=documentclass @targ=all @lenient
-\ProvidesPackage \ProvidesClass \ProvidesFile  m o @targ=all @lenient
+\ProvidesPackage \ProvidesClass \ProvidesFile  m o @targ=all @lenient @optspace
 \NeedsTeXFormat                m o @targ=all @lenient
+# NFSS encoding and font declarations (§5.3): accepted; folio's fonts are native
+\DeclareTextSymbol \DeclareTextAccent  m m m @name=1 @targ=all @lenient
+\DeclareTextCommand \ProvideTextCommand  m m o o m @name=1 @targ=all @lenient
+\DeclareTextCommandDefault \ProvideTextCommandDefault  m m @name=1 @targ=all @lenient
+\DeclareTextSymbolDefault \DeclareTextAccentDefault \UndeclareTextCommand  m m @name=1 @targ=all @lenient
+\DeclareTextComposite \DeclareTextCompositeCommand  m m m m @name=1 @targ=all @lenient
+\DeclareFontEncoding \DeclareFontFamily  m m m @targ=all @lenient
+\DeclareFontShape              m m m m m m @targ=all @lenient
+\DeclareFontSubstitution \DeclareFontEncodingDefaults  m m m m @targ=all @lenient
+\DeclareSymbolFont \DeclareMathAlphabet \DeclareErrorFont  m m m m m @targ=all @lenient
+\SetSymbolFont \SetMathAlphabet  m m m m m m @targ=all @lenient
+\DeclareSymbolFontAlphabet     m m @targ=all @lenient
+\DeclareMathVersion            m @targ=all @lenient
 \PackageWarning \PackageInfo \ClassWarning \ClassInfo \PackageError \ClassError  m m @targ=all @lenient
 \PackageWarningNoLine \ClassWarningNoLine  m m @targ=all @lenient
 \DeclareOption                 s m g @transparent
@@ -21,17 +34,19 @@
 \IfFileExists                  m m m @transparent
 \@ifpackageloaded \@ifclassloaded  m m m @transparent
 \@ifundefined                  m m m @transparent
-\@ifnextchar                   m m m @transparent
+\@ifnextchar                   m m m @name=1 @transparent
 \@ifstar                       m m @transparent
 \@firstofone                   m @transparent
 \@firstoftwo \@secondoftwo     m m @transparent
 \@gobble                       m
 \@gobbletwo                    m m
-\@empty \@nil \relax \empty \null \@ehc \@eha
+\@empty \@nil \relax \empty \null \@ehc \@eha \bgroup \egroup
 \makeatletter \makeatother \begingroup \endgroup \slash
 # package regions inserted by the class-author-subset loader (§5.8)
 \FolioPackage                   m m @targ=all @lenient
 \FolioEndPackage                m @targ=all
+# a contained region of spliced document text (the .bbl; SPEC §10)
+\FolioRegion \FolioEndRegion   m @targ=all
 \CurrentOption \@currname \@currext
 \@startsection                  m m m m m m
 \@setfontsize                   m m m
@@ -148,7 +163,7 @@
 \' \` \^ \" \~ \= \. \u \v \H \c \d \b \t \r \k  m
 \textbf \textit \textsl \textsc \texttt \textsf \textrm \textup \textmd \textnormal \emph \underline \textsuperscript \textsubscript  m @targ=all
 \bfseries \itshape \slshape \scshape \ttfamily \sffamily \rmfamily \upshape \mdseries \normalfont \em
-\bf \it \sl \sc \tt \sf \rm
+\bf \it \sl \sc \tt \sf \rm \cal \mit
 \tiny \scriptsize \footnotesize \small \normalsize \large \Large \LARGE \huge \Huge
 \fontsize                      m m @targ=all
 \fontfamily \fontseries \fontshape \fontencoding  m @targ=all
@@ -193,6 +208,8 @@
 {thebibliography}              m @targ=all
 {picture}                      r() d() @targ=all
 {verbatim} {verbatim*}         - @verbatim
+\verbatim \endverbatim         # in a user verbatim environment's code (§2.5)
+\string                        # the next command's name as text (§4.4)
 {filecontents} {filecontents*} o m @verbatim @targ=all
 {comment}                      - @comment
 {lrbox}                        m
@@ -241,7 +258,7 @@
 \else                          - @kind=else
 \or                            - @kind=or
 \fi                            - @kind=fi
-\ifnum \ifdim \ifodd \if \ifcat \ifcase \ifvmode \ifhmode \ifmmode \ifinner \ifvoid \ifhbox \ifvbox \ifeof \iffontchar \ifincsname \ifpdf  - @kind=ifprim @unsupported=primitiveif
+\ifnum \ifdim \ifodd \if \ifcat \ifcase \ifvmode \ifhmode \ifmmode \ifinner \ifvoid \ifhbox \ifvbox \ifeof \iffontchar \ifincsname  - @kind=ifprim @unsupported=primitiveif
 \ifdefined                     - @kind=ifdefined
 \ifcsname                      - @kind=ifcsname
 \ifx                           - @kind=ifx
@@ -255,7 +272,7 @@
 \vsplit \lastbox               - @unsupported=box
 \loop                          - @unsupported=loop
 \repeat                        - @kind=fi @unsupported=loop
-\afterassignment \aftergroup \futurelet \string \meaning \detokenize \scantokens \everyeof \everypar \everymath \everydisplay \everyhbox \everyvbox \everycr \toks \immediate \write \openout \closeout \read \openin \closein \special \mark \marks \insert \vadjust \halign \valign \noalign \omit \span \errmessage  - @unsupported=primitive
+\afterassignment \aftergroup \futurelet \meaning \detokenize \scantokens \everyeof \everypar \everymath \everydisplay \everyhbox \everyvbox \everycr \toks \immediate \write \openout \closeout \read \openin \closein \special \mark \marks \insert \vadjust \halign \valign \noalign \omit \span \errmessage  - @unsupported=primitive
 
 # ---- math (kernel) -------------------------------------------------------------------
 \( \) \[ \]

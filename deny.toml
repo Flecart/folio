@@ -29,6 +29,9 @@ allow = [
     "0BSD",
     "Unlicense",
     "Unicode-3.0",
+    # webpki-roots (the Mozilla CA list compiled into the pack fetcher, ADR-0013): a
+    # permissive data licence (no copyleft, attribution only)
+    "CDLA-Permissive-2.0",
     # cargo-deny takes the bare GNU id; it matches `-only` and `-or-later` alike. Check
     # by hand that a new GPL dependency is `-or-later`: GPL-2.0-only code cannot be
     # combined with the Apache-2.0 crates above.

@@ -90,6 +90,9 @@ pub struct SourceFile {
     name: String,
     text: String,
     line_starts: Vec<u32>,
+    /// Segment table of a spliced file (`crate::SpliceMap::install`): output range,
+    /// origin file and offset, point flag; sorted by start.
+    segments: Vec<(u32, u32, FileId, u32, bool)>,
 }
 
 impl SourceFile {
@@ -104,7 +107,13 @@ impl SourceFile {
             name,
             text,
             line_starts,
+            segments: Vec::new(),
         }
+    }
+
+    /// The segment table (empty unless the file is a splice of others).
+    pub fn segments(&self) -> &[(u32, u32, FileId, u32, bool)] {
+        &self.segments
     }
 
     /// The name the file was registered under (usually its path).
@@ -222,6 +231,14 @@ impl SourceMap {
         let id = FileId(self.files.len() as u32);
         self.files.push(SourceFile::new(name.into(), text));
         Ok(id)
+    }
+
+    /// Attaches a segment table to `id` (see `crate::SpliceMap::install`).
+    pub fn set_segments(&mut self, id: FileId, mut segs: Vec<(u32, u32, FileId, u32, bool)>) {
+        segs.sort_by_key(|s| s.0);
+        if let Some(f) = self.files.get_mut(id.0 as usize) {
+            f.segments = segs;
+        }
     }
 
     /// The file with the given id, if it exists.

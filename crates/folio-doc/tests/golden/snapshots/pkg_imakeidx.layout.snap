@@ -1,0 +1,10 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 2 text 2bc8e44c835141ba
+  first "Indexed words."
+  last  "1"
+page 2 lines 5 text 68899fb0c0504e9d
+  first "Index"
+  last  "2"

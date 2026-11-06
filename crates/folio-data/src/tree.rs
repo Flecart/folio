@@ -20,6 +20,15 @@ pub(crate) enum Config {
     Kpsewhich(PathBuf),
     /// No `texmf.cnf` and no `kpsewhich`: the standard roots.
     StandardRoots,
+    /// The system installation, found at the first lookup ([`crate::system_config`]):
+    /// its `texmf.cnf` files, else `kpsewhich`, else the standard roots when
+    /// `or_standard`, else nothing (the tree is empty).
+    System {
+        /// Use the standard roots when no installation is found.
+        or_standard: bool,
+    },
+    /// No configuration: the tree has no paths.
+    Empty,
 }
 
 struct DbSlot {
@@ -212,10 +221,42 @@ impl Tree {
         self.ready.get_or_init(|| self.build())
     }
 
+    /// Has the tree been initialised (its configuration read, its databases found) by a
+    /// lookup?
+    pub fn loaded(&self) -> bool {
+        self.ready.get().is_some()
+    }
+
+    /// The configuration, with [`Config::System`] resolved.
+    fn effective(&self) -> std::borrow::Cow<'_, Config> {
+        match &self.config {
+            Config::System { or_standard } => {
+                std::borrow::Cow::Owned(crate::system_config().unwrap_or(if *or_standard {
+                    Config::StandardRoots
+                } else {
+                    Config::Empty
+                }))
+            }
+            c => std::borrow::Cow::Borrowed(c),
+        }
+    }
+
     fn build(&self) -> Ready {
+        let config = self.effective();
+        if *config == Config::Empty {
+            return Ready {
+                cnf: Cnf::new(&self.progname),
+                paths: HashMap::new(),
+                dbs: Vec::new(),
+            };
+        }
+        self.build_from(&config)
+    }
+
+    fn build_from(&self, config: &Config) -> Ready {
         let mut cnf = Cnf::new(&self.progname);
         // a data tree's configuration is self-contained: no `PATH` probing for it
-        if !matches!(self.config, Config::Lines(_)) {
+        if !matches!(config, Config::Lines(_)) {
             cnf.builtins = selfauto();
         }
         let (prefix, dpi) = self.prog.lock().map(|p| p.clone()).unwrap_or((None, 600));
@@ -225,7 +266,8 @@ impl Tree {
         cnf.builtins
             .insert("progname".into(), self.progname.clone());
         cnf.builtins.insert("engine".into(), "pdftex".into());
-        match &self.config {
+        match config {
+            Config::System { .. } | Config::Empty => {}
             Config::Lines(lines) => {
                 for l in lines {
                     cnf.add_line(l);
@@ -387,6 +429,16 @@ impl Tree {
             }
         }
         None
+    }
+
+    /// Every format's path elements, as (directory, with subdirectories) (the pack tier
+    /// follows the data tree's paths).
+    pub fn elements_all(&self) -> Vec<(FileFormat, Vec<(PathBuf, bool)>)> {
+        self.ready()
+            .paths
+            .iter()
+            .map(|(f, els)| (*f, els.iter().map(|e| (e.dir.clone(), e.subdirs)).collect()))
+            .collect()
     }
 
     /// Searches `names` (tried in order with every element) along the path of `fmt`.

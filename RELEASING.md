@@ -181,3 +181,75 @@ To try the site with apt, serve `/tmp/site` (`python3 -m http.server --bind 0.0.
      `0.1.0~rcN` is upgraded to `0.1.0` because `~` sorts first.
 - Beta and rc versions share the `alpha` suite. If a separate `beta` suite is wanted, add
   it in `Channel::suite` (`xtask/src/dist/version.rs`) and in `publish.sh`'s suite rule.
+
+## Data packs (ADR-0013)
+The on-demand data packs and their signed index are published separately from the
+binary releases, in the public repository **`Flecart/folio-data`** (GitHub release
+assets; a Cloudflare R2 bucket can mirror it). An index version (`tl2023.1`) is
+immutable: build, sign and upload it once; later folio releases keep pinning it until a
+new TeX Live snapshot gets a new version. Nothing below has been done yet: the tree pins a
+*candidate* index signed with a throwaway key.
+
+### One-time setup
+1. `apt install minisign`. Make the pack-signing key, with a password, and keep the secret
+   key offline like the GPG key:
+   `minisign -G -p folio-packs.pub -s ~/.minisign/folio-packs.key`.
+2. Cross-sign the public key with the release GPG key, and publish both in `folio-apt`
+   (next to `folio-archive-keyring.asc`):
+   `gpg --local-user B894610BF670F51C24A645CB5480C67127C874E8 --armor --detach-sign folio-packs.pub`.
+3. Add the key to `dist/packs-pin.txt`: a line `key <the second line of folio-packs.pub>`.
+   **Rotation:** add the next key here one release before signing with it; remove a key
+   one release after its last index (ADR-0013 §3).
+4. Create the public repository `Flecart/folio-data` (empty, with a README naming the
+   licences and pointing to `licenses/`). Optional mirror: an R2 bucket with public
+   access, its URL added as a second `url` line in `dist/packs-pin.txt`.
+
+### Build an index version
+1. Fetch the frozen tlpdb and every TeX Live container (about 1.3 GiB; only the
+   run-file containers, `<package>.tar.xz`, of the data packages):
+
+   ```sh
+   T=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final
+   curl -sSfL $T/tlpkg/texlive.tlpdb.xz | xz -d > ~/texlive.tlpdb
+   mkdir -p ~/.cache/folio/tlnet-2023 && cd ~/.cache/folio/tlnet-2023
+   for p in $(awk '/^name /{n=$2} /^runfiles/{print n}' ~/texlive.tlpdb | grep -v '\.'); do
+     [ -s $p.tar.xz ] || curl -sSfL -o $p.tar.xz $T/archive/$p.tar.xz; done
+   ```
+2. Build, sign and pin (the key's password is asked by minisign):
+
+   ```sh
+   cargo xtask dist packs --tlpdb ~/texlive.tlpdb --tlnet ~/.cache/folio/tlnet-2023 \
+       --minisign-key ~/.minisign/folio-packs.key --pin
+   ```
+
+   It writes `target/packs/tl2023.1/` (`index.fpi`, `index.fpi.minisig`, `packs.tsv`,
+   `summary.txt`, and `site/`, the mirror layout) and updates `dist/packs-pin.txt`.
+   Review the summary (left-out packages and why) and the pin diff, then commit the pin.
+   Two builds from the same inputs are bit-identical; compare `index sha256` lines.
+3. Without `--minisign-key`, sign by hand; the trusted comment must name the version:
+   `minisign -S -s <key> -m index.fpi -x index.fpi.minisig -t 'folio-pack-index tl2023.1 sha256 <hash>'`,
+   then copy `index.fpi.minisig` to `site/tl2023.1/`.
+
+### Upload
+The layout is one GitHub release per directory of `site/`: `tl2023.1` (the index and its
+signature), `tl2023.1-0` … `tl2023.1-f` (the packs, at most 299 assets each; GitHub allows
+1000 per release and 2 GiB per file) and `licenses`.
+
+```sh
+cd target/packs/tl2023.1/site
+for d in */; do d=${d%/}
+  gh release create "$d" --repo Flecart/folio-data --title "$d" \
+     --notes "folio data packs, index ${d%%-*} (ADR-0013)" "$d"/*
+done
+```
+
+An R2 mirror takes the same tree: `rclone copy . r2:<bucket>/` (with an rclone remote
+for the bucket). Then check, in a clean container with the new `.deb`:
+`FOLIO_CACHE=$(mktemp -d) folio fetch doc.tex` for a document that needs a pack, and
+`folio cache verify`.
+
+### Releases that pin it
+`cargo xtask dist` and `dist release` put the pinned index (and its signature) into the
+core package as `/usr/share/folio/packs/<version>.fpi`, from `target/packs/<version>/`;
+the build warns and leaves it out when that index is not built (the package then fetches
+it on first use). `folio --version` prints the pinned version and hash.

@@ -1,11 +1,25 @@
 ---
 source: crates/folio-doc/tests/golden.rs
 ---
-pages 1 iterations 2 converged true
-page 1 lines 12 text 957bd21959480c52
-  first "Contents"
-  last  "1"
-diag Warning W0001 x6
-diag Warning W0002 x6
-diag Warning W0003 x1
-diag Warning W0302 x1
+pages 7 iterations 2 converged true
+page 1 lines 6 text 5ce8d7b3dd9b74dc
+  first "Beamer Test"
+  last  "1970 1 / 5"
+page 2 lines 6 text 348832ab552e1d97
+  first "Outline"
+  last  "1970 2 / 5"
+page 3 lines 5 text 3add1dffafa96c63
+  first "Overlays"
+  last  "1970 3 / 5"
+page 4 lines 6 text 4d6dc82fc07e324f
+  first "Overlays"
+  last  "1970 3 / 5"
+page 5 lines 8 text ed392c72f82da87e
+  first "Overlays"
+  last  "1970 3 / 5"
+page 6 lines 12 text 36f79d31b8d8fb64
+  first "Blocks and columns"
+  last  "1970 4 / 5"
+page 7 lines 5 text 5063fdce9756e6d5
+  first "Verbatim"
+  last  "1970 5 / 5"

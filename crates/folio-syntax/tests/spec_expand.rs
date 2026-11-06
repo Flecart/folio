@@ -292,6 +292,45 @@ fn s4_4_newif_booleans() {
 }
 
 #[test]
+fn s4_4_class_layout_switches() {
+    let doc = |cls: &str| {
+        let src = format!(
+            "\\documentclass{cls}\\makeatletter\
+             \\if@twocolumn 2\\else 1\\fi\\if@twoside T\\else O\\fi\
+             \\if@openright R\\else A\\fi\\if@mainmatter M\\fi"
+        );
+        let out = ex(&src);
+        let tail = out.rsplit('}').next().unwrap_or_default();
+        tail.trim().trim_start_matches("\\makeatletter").to_owned()
+    };
+    assert_eq!(doc("{article}"), "1OAM");
+    assert_eq!(doc("[twocolumn,twoside]{article}"), "2TAM");
+    assert_eq!(doc("{book}"), "1TRM");
+    assert_eq!(doc("[oneside,openany]{book}"), "1OAM");
+    // a later `\@twocolumntrue` switches it as any `\newif` boolean
+    assert_eq!(
+        ex("\\documentclass{article}\\makeatletter\\@twocolumntrue\\if@twocolumn y\\fi")
+            .rsplit('}')
+            .next()
+            .map(|t| t.trim().trim_start_matches("\\makeatletter").trim()),
+        Some("y")
+    );
+}
+
+#[test]
+fn s4_4_engine_tests() {
+    // folio answers ifpdf/iftex's tests as pdfTeX producing PDF
+    assert_eq!(
+        ex(r"\usepackage{ifpdf,ifxetex}\ifpdf P\else D\fi\ifxetex X\else N\fi"),
+        r"\usepackage{ifpdf,ifxetex}PN"
+    );
+    assert_eq!(
+        ex(r"\usepackage{iftex}\ifPDFTeX P\fi\ifLuaTeX L\fi\ifxetex X\fi"),
+        r"\usepackage{iftex}P"
+    );
+}
+
+#[test]
 fn s4_4_iftrue_iffalse() {
     assert_eq!(ex(r"\iffalse hidden\fi\iftrue shown\fi"), "shown");
 }
@@ -666,4 +705,63 @@ fn s3_1_row_end_from_argument_splits_rows() {
             _ => None,
         });
     assert_eq!(rows, Some(2));
+}
+
+// ---- §4.4 etoolbox --------------------------------------------------------------------
+
+#[test]
+fn s4_4_etoolbox_tests_are_macros() {
+    let src = "\\usepackage{etoolbox}\\newtoggle{d}\\toggletrue{d}\\newbool{flag}\\newcommand\\foo{x}\
+               \\iftoggle{d}{A}{a}\\ifbool{flag}{b}{B}\\ifdef{\\foo}{C}{c}\\ifundef{\\nope}{D}{d}\
+               \\ifstrequal{p}{p}{E}{e}\\ifnumcomp{2}{<}{3}{F}{f}\\notbool{flag}{G}{g}\\ifflag H\\else h\\fi\
+               \\ifbool{flag}{\\newcommand\\z{1}}{\\newcommand\\z{I}}\\z";
+    let (_, _, d) = common::expand(src);
+    assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+    let out = common::expanded_source(src);
+    assert!(out.contains("ABCDEFGh") && out.ends_with("{I}I"), "{out}");
+}
+
+#[test]
+fn s4_4_class_option_booleans() {
+    // a native class's `\newif`s from its options (`@if=` in its signature file)
+    let src = |opts: &str| {
+        format!(
+            "\\documentclass[{opts}]{{IEEEtran}}\
+             \\ifCLASSOPTIONcompsoc C\\fi\\ifCLASSOPTIONconference F\\fi\
+             \\ifCLASSOPTIONjournal J\\fi\\ifCLASSINFOpdf P\\fi"
+        )
+    };
+    let tail = |s: String| {
+        ex(&s)
+            .rsplit('}')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    assert_eq!(tail(src("conference,compsoc")), "CFP");
+    assert_eq!(tail(src("journal")), "JP");
+}
+
+#[test]
+fn s4_4_ifnextchar_bgroup() {
+    // `\@ifnextchar\bgroup` takes its false branch (D-042): a macro ending the true
+    // branch cannot take the group as its argument yet, and loops (hott-book's `\sm`)
+    let src = r"\makeatletter\def\tst{\@ifnextchar\bgroup{G}{N}}\tst{x} \tst y";
+    let out = ex(src);
+    assert!(out.ends_with("N{x} Ny"), "{out}");
+}
+
+#[test]
+fn s4_4_ifnextchar_control_sequence_is_not_expanded() {
+    // hott-book's `\sm` tests `\@ifnextchar\sm` inside `\sm`: comparing, never expanding
+    let src = r"\makeatletter\def\sm#1{\@ifnextchar\sm{P}{Q}}\sm{a}\sm{b} z";
+    let out = ex(src);
+    assert!(out.ends_with("PQz"), "{out}");
+}
+
+#[test]
+fn s4_4_string_prints_a_command_name() {
+    let out = ex(r"\newcommand{\cmd}[1]{[\string#1]}\cmd{\relax}\string\foo");
+    assert!(out.contains(r"[\relax]") && out.ends_with(r"\foo"), "{out}");
 }

@@ -89,12 +89,8 @@ impl Engine<'_> {
                 }
             }
             Node::Math { body, display } => self.inline_math(body, *display),
-            Node::Ref { kind, keys, text } => {
-                let anchor = keys.first().map(|k| self.ref_target(k));
-                self.linked(anchor, super::links::LinkKind::Internal, |e| {
-                    e.reference(*kind, keys, text.as_deref());
-                });
-            }
+            // linked to its label(s) (each key its own link, SPEC §8)
+            Node::Ref { kind, keys, text } => self.reference(*kind, keys, text.as_deref()),
             Node::Cite { cmd, keys, notes } => {
                 // each name, year or number is linked to its entry (`cite_part`)
                 self.cite(cmd, keys, notes);
@@ -246,12 +242,15 @@ impl Engine<'_> {
                     self.vpush(m);
                 }
             }
+            Node::Listing(l) => self.listing(l),
             Node::Verbatim {
                 text,
                 listing,
                 inline,
             } => {
-                if *inline {
+                if *inline && *listing {
+                    self.lst_chars(text);
+                } else if *inline {
                     self.verb(text);
                 } else {
                     self.verbatim_block(text, *listing);
@@ -272,15 +271,9 @@ impl Engine<'_> {
                     // \vspace in a paragraph: after the current line (\vadjust); we end
                     // the paragraph's line at the next break instead
                     self.pending_vspace.push(g);
+                } else if *star {
+                    self.vspace_star(g);
                 } else {
-                    if *star {
-                        self.vpush(LNode::Rule(Rule {
-                            width: Some(Scaled::ZERO),
-                            height: Some(Scaled::ZERO),
-                            depth: Some(Scaled::ZERO),
-                        }));
-                        self.vpush(LNode::Penalty(10_000));
-                    }
                     self.addvspace_or_skip(g);
                     // LaTeX's \@vspace: `\vskip #1 \vskip\z@skip`, so that a following
                     // \addvspace does not absorb it
@@ -336,7 +329,13 @@ impl Engine<'_> {
             Node::ClearPage { double } => {
                 self.par_end();
                 if self.is_main() {
-                    self.vitem(VItem::Clear(u8::from(*double && self.doc.class.twoside)));
+                    self.clear_page(*double && self.doc.class.twoside);
+                }
+            }
+            Node::FloatBarrier => {
+                self.par_end();
+                if self.is_main() {
+                    self.vitem(VItem::FloatBarrier);
                 }
             }
             Node::PageStyle { style, this_page } => self.page_marker(PageMarker::PageStyle {
@@ -392,6 +391,7 @@ impl Engine<'_> {
             }
             Node::Columns { n, top } => self.columns(*n, top),
             Node::MultiCols { n, pre, body, star } => self.multicols(*n, pre, body, *star),
+            Node::Beamer(b) => self.beamer_node(b),
             Node::ColumnBreak => {
                 if self.in_multicol > 0 {
                     // \columnbreak: \penalty-\@M (after the current line in a paragraph)
@@ -551,6 +551,29 @@ impl Engine<'_> {
         b
     }
 
+    /// `\clearpage` (`\cleardoublepage` if `double`): its `\vbox{}` leaves
+    /// `\prevdepth` at 0pt (SPEC §6.2).
+    pub(crate) fn clear_page(&mut self, double: bool) {
+        self.vitem(VItem::Clear(u8::from(double)));
+        self.set_ctx_prev_depth(Some(Scaled::ZERO));
+    }
+
+    /// `\vspace*{g}` in vertical mode (LaTeX's `\@vspacer`): an invisible rule that keeps
+    /// the space at a page top, `\nobreak`, the skip and `\vskip\z@skip`; `\prevdepth`
+    /// is what it was before the rule.
+    pub(crate) fn vspace_star(&mut self, g: Glue) {
+        let pd = self.ctx_prev_depth();
+        self.vpush(LNode::Rule(Rule {
+            width: Some(Scaled::ZERO),
+            height: Some(Scaled::ZERO),
+            depth: Some(Scaled::ZERO),
+        }));
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(g);
+        self.vskip(Glue::ZERO);
+        self.set_ctx_prev_depth(pd);
+    }
+
     pub(crate) fn is_main(&self) -> bool {
         matches!(self.ctx.last().map(|c| &c.kind), Some(super::CtxKind::Main))
     }
@@ -681,16 +704,22 @@ impl Engine<'_> {
         let is_book = self.doc.class.has_chapters();
         let both_level = if is_book { 0 } else { 1 };
         if matches!(ps.as_str(), "headings" | "fancy" | "myheadings") && level <= both_level + 1 {
+            let koma = self.doc.class.family.koma().is_some();
             let num = number
                 .map(|n| {
-                    if is_book {
+                    if koma {
+                        // KOMA-Script's \sectionmarkformat: `\thesection\autodot\enskip`
+                        format!("{n}\u{2002}")
+                    } else if is_book {
                         format!("{n}.\u{a0}")
                     } else {
                         format!("{n}\u{2003}")
                     }
                 })
                 .unwrap_or_default();
-            let t = format!("{num}{mark}").to_uppercase();
+            let t = format!("{num}{mark}");
+            // the standard classes and memoir uppercase their marks; KOMA-Script doesn't
+            let t = if koma { t } else { t.to_uppercase() };
             if level == both_level {
                 self.node(&Node::Mark {
                     left: Some(t),
@@ -808,7 +837,7 @@ impl Engine<'_> {
         let double = self.doc.class.openright && !self.clear_single;
         self.clear_single = false;
         if self.is_main() {
-            self.vitem(VItem::Clear(u8::from(double && self.doc.class.twoside)));
+            self.clear_page(double && self.doc.class.twoside);
         }
         self.page_marker(PageMarker::PageStyle {
             style: "plain".into(),
@@ -851,6 +880,12 @@ impl Engine<'_> {
             let _ = mark;
             return;
         }
+        if let Some(k) = self.doc.class.family.koma().copied() {
+            if !k.chapter_prefix {
+                self.koma_chapter_head(number, title, mark, &k);
+                return;
+            }
+        }
         // marks
         let ps = self.doc.settings.page_style.clone();
         if matches!(ps.as_str(), "headings" | "fancy") {
@@ -865,13 +900,7 @@ impl Engine<'_> {
             });
         }
         // \vspace*{50\p@}
-        self.vpush(LNode::Rule(Rule {
-            width: None,
-            height: Some(Scaled::ZERO),
-            depth: Some(Scaled::ZERO),
-        }));
-        self.vpush(LNode::Penalty(10_000));
-        self.vskip(Glue::fixed(Scaled::pt(50)));
+        self.vspace_star(Glue::fixed(Scaled::pt(50)));
         self.push_state();
         self.font_decl(FontDecl::Normal);
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
@@ -901,6 +930,72 @@ impl Engine<'_> {
         self.pop_state();
         self.vpush(LNode::Penalty(10_000));
         self.vskip(Glue::fixed(Scaled::pt(40)));
+        if let Some(c) = self.ctx.last_mut() {
+            c.nobreak = true;
+            c.no_indent_next = true;
+            c.club_next = true;
+        }
+    }
+
+    /// KOMA-Script's `\@makechapterhead` without `chapterprefix` (SPEC §5.7): the
+    /// number (`\thechapter\autodot\enskip`) hanging before the title, one block in
+    /// `\huge\sffamily\bfseries`, 2.3 `\baselineskip` above (3.3 less the `\vbox{}` KOMA
+    /// pulls up by one), 1.725 below.
+    fn koma_chapter_head(
+        &mut self,
+        number: Option<&str>,
+        title: &[Node],
+        mark: &str,
+        k: &crate::tree::KomaLayout,
+    ) {
+        let ps = self.doc.settings.page_style.clone();
+        if matches!(ps.as_str(), "headings" | "fancy" | "scrheadings") {
+            let num = number.map(|n| format!("{n}\u{2002}")).unwrap_or_default();
+            self.node(&Node::Mark {
+                left: Some(format!("{num}{mark}")),
+                right: String::new(),
+            });
+        }
+        let bs = class::size_table(self.doc.class.size)[Size::Normal.index()].1;
+        // \chapterheadstartvskip: a \vbox{} pulled up by a \baselineskip, then the
+        // 3.3\baselineskip
+        self.vspace_star(Glue::fixed(bs.xn_over_d(33, 10) - bs));
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.font_decl(FontDecl::Size(Size::Huge1));
+        self.font_decl(FontDecl::Family(crate::tree::Family::Sans));
+        self.font_decl(FontDecl::Series(Series::Bold));
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        let mut numbox_w = Scaled::ZERO;
+        let mut numbox = None;
+        if let Some(n) = number {
+            let dot = if k.enddot { "." } else { "" };
+            let mut b = self.hlist_of(&[Node::Text(format!("{n}{dot}"))]);
+            let en = self.em().div_int(2);
+            b.push(LNode::glue(Glue::fixed(en)));
+            let bx = hbox_nat(b);
+            numbox_w = bx.width;
+            numbox = Some(bx);
+        }
+        self.noindent();
+        self.ensure_par();
+        if let Some(b) = numbox {
+            self.push_node(b.into_hlist());
+        }
+        self.nodes(title);
+        self.par_override = Some(ParOverride {
+            inter_line: 10_000,
+            raggedright: true,
+            hang: Some(numbox_w),
+        });
+        self.par_end();
+        self.pop_state();
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(Glue::new(
+            bs.xn_over_d(1725, 1000),
+            bs.xn_over_d(115, 1000),
+            bs.xn_over_d(192, 1000),
+        ));
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
             c.no_indent_next = true;
@@ -1035,7 +1130,10 @@ impl Engine<'_> {
             self.par_end();
             let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
             if i == 0 {
-                if !nobreak {
+                if nobreak {
+                    // \@nbitem: \addvspace{\@outerparskip - \parskip}
+                    self.addvspace(add(outer_parskip, neg(parsep)));
+                } else {
                     self.addpenalty(-51);
                     self.addvspace(first_topsep);
                     self.addvspace(neg(parsep));
@@ -1161,15 +1259,29 @@ impl Engine<'_> {
     }
 
     fn theorem(&mut self, t: &Theorem) {
-        let size = self.doc.class.size;
         let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
-        let lp = class::list_params(size, depth);
+        let lp = self.list_params_at(depth);
         self.par_end();
-        // amsthm: \thm@preskip = \topsep; trivlist
-        let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
+        let ams = self.doc.settings.packages.contains_key("amsthm")
+            || matches!(self.doc.class.name.as_str(), "amsart" | "amsbook");
         let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
+        // \trivlist: \@topsep = \topsep (+ \partopsep in vertical mode) + \parskip, and
+        // \@topsepadd for the end without the \parskip; amsthm's \@thm then sets both to
+        // \thm@preskip and \thm@postskip (`\topsep`), and its proof uses
+        // `\topsep 6pt plus 6pt` (SPEC §5.8)
+        let (pre, tsadd) = if t.style == "proof" {
+            let ts = Glue::new(Scaled::pt(6), Scaled::pt(6), Scaled::ZERO);
+            let tsadd = self.trivlist_begin(ts, lp.par_top_sep);
+            (add(tsadd, outer_parskip), tsadd)
+        } else if ams {
+            let _ = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
+            (lp.top_sep, lp.top_sep)
+        } else {
+            let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
+            (add(tsadd, outer_parskip), tsadd)
+        };
         self.addpenalty(-51);
-        self.addvspace(add(tsadd, outer_parskip));
+        self.addvspace(pre);
         if let Some(c) = self.ctx.last_mut() {
             c.no_indent_next = t.style != "proof";
         }
@@ -1466,11 +1578,13 @@ impl Engine<'_> {
     fn list_of(&mut self, which: ListOf) {
         let doc = self.doc;
         let is_book = doc.class.has_chapters();
-        let title = match which {
-            ListOf::Contents => "Contents",
-            ListOf::Figures => "List of Figures",
-            ListOf::Tables => "List of Tables",
+        // \contentsname, \listfigurename, \listtablename (SPEC §5.4)
+        let (name, default) = match which {
+            ListOf::Contents => ("contentsname", "Contents"),
+            ListOf::Figures => ("listfigurename", "List of Figures"),
+            ListOf::Tables => ("listtablename", "List of Tables"),
         };
+        let title = doc.settings.names.get(name).map_or(default, String::as_str);
         let title_nodes = vec![Node::Text(title.into())];
         let anchor = format!("@listof{which:?}");
         let mark = title.to_uppercase();
@@ -1529,7 +1643,13 @@ impl Engine<'_> {
                     ));
                 } else {
                     self.addpenalty(if is_book { -301 } else { -300 });
-                    self.addvspace(Glue::new(em, Scaled::pt(1), Scaled::ZERO));
+                    let g = Glue::new(em, Scaled::pt(1), Scaled::ZERO);
+                    if doc.class.family == crate::tree::ClassFamily::Memoir {
+                        // memoir's \l@chapter: \vskip\cftbeforechapterskip
+                        self.vskip(g);
+                    } else {
+                        self.addvspace(g);
+                    }
                 }
                 self.push_state();
                 self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
@@ -1731,18 +1851,16 @@ impl Engine<'_> {
             }
         }
         if here || !self.is_main() {
-            // [H]: a minipage in the text, with \intextsep around it
+            // [H] (float.sty's \float@endH): \vskip\intextsep \box \vskip\intextsep in
+            // the text; the box gets interline glue like any box (SPEC §6.3 item 2)
             self.par_end();
-            let sep = Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2));
-            self.addvspace(sep);
-            self.vpush(LNode::Penalty(0));
-            let (h, d) = (b.height, b.depth);
-            let _ = h;
-            self.ctx_last().v.prev_depth = Some(d);
-            self.vpush(b.into_vlist());
-            self.vpush(LNode::Penalty(0));
+            let sep = self
+                .register("intextsep")
+                .unwrap_or_else(|| Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)));
             self.vskip(sep);
-            self.ctx_last().v.prev_depth = None;
+            let bs = self.baselineskip();
+            self.append_node(b.into_vlist(), bs);
+            self.vskip(sep);
             return;
         }
         let spec = if placement.is_empty() {
@@ -1793,7 +1911,7 @@ impl Engine<'_> {
         }
     }
 
-    fn caption(&mut self, c: &Caption) {
+    pub(crate) fn caption(&mut self, c: &Caption) {
         // \@makecaption: \vskip\abovecaptionskip \sbox{label: text} centred if it fits
         self.par_end();
         let mut above = self
@@ -2006,11 +2124,25 @@ impl Engine<'_> {
     fn display_math(&mut self, m: &MathEnv) {
         let in_par = self.cur_par().is_some();
         if !in_par {
-            // display math in vertical mode starts an (empty) paragraph, as TeX does
+            // display math in vertical mode starts an (empty) paragraph, as TeX does: its
+            // line (the indentation box) comes before the display (SPEC §6.1)
             if let Some(c) = self.ctx.last_mut() {
                 c.no_indent_next = false;
             }
+            // LaTeX's own \[ (amsmath makes it equation*): \ifvmode \nointerlineskip
+            // \makebox[.6\linewidth]{}\fi $$
+            let kernel_bracket =
+                matches!(m.name.as_str(), "\\[" | "displaymath") && !self.ams_displays();
+            if kernel_bracket {
+                self.set_ctx_prev_depth(None);
+            }
             self.ensure_par();
+            if kernel_bracket {
+                let w = self.line_width().xn_over_d(6, 10);
+                if let Some(p) = self.cur_par() {
+                    p.items.push(HItem::Node(LNode::empty_hbox(w)));
+                }
+            }
         }
         // hyperref: the anchors of the equations numbered here (`equation.<n>`), in the
         // paragraph before the display, where no page break can come between them; when
@@ -2036,11 +2168,11 @@ impl Engine<'_> {
         }
         // \predisplaysize: the natural width of the last line + 2em (TeX §1146)
         let em = self.em();
+        // TeX §1145: only a paragraph with nothing in it (`\noindent$$`) is dropped
         let empty = self.cur_par().is_some_and(|p| {
-            p.items.iter().all(|i| {
-                matches!(i, HItem::Node(LNode::HList(b)) if b.list.is_empty())
-                    || matches!(i, HItem::Node(LNode::Whatsit(_)))
-            })
+            p.items
+                .iter()
+                .all(|i| matches!(i, HItem::Node(LNode::Whatsit(_))))
         });
         let dest = |name: String| LNode::Whatsit(Box::new(Whatsit::Dest { name }));
         if empty {
@@ -2081,6 +2213,16 @@ impl Engine<'_> {
         }
         // the paragraph continues after the display without indentation
         self.resume_after_display = true;
+    }
+
+    /// amsmath (or a package or class that loads it) defines the displays, so `\[` is
+    /// `equation*`.
+    fn ams_displays(&self) -> bool {
+        let pk = &self.doc.settings.packages;
+        ["amsmath", "mathtools", "empheq"]
+            .iter()
+            .any(|p| pk.contains_key(*p))
+            || matches!(self.doc.class.name.as_str(), "amsart" | "amsbook")
     }
 
     fn last_line_width(&self) -> Option<Scaled> {
@@ -2150,13 +2292,13 @@ impl Engine<'_> {
     fn par_end_keep_empty(&mut self) {
         let Some(c) = self.ctx.last_mut() else { return };
         let empty = c.par.as_ref().is_some_and(|p| {
-            p.items.iter().all(|i| {
-                matches!(i, HItem::Node(LNode::HList(b)) if b.list.is_empty())
-                    || matches!(i, HItem::Node(LNode::Whatsit(_)))
-            })
+            p.items
+                .iter()
+                .all(|i| matches!(i, HItem::Node(LNode::Whatsit(_))))
         });
         if empty {
-            // an empty paragraph before a display contributes only its \parskip
+            // a paragraph with nothing in it before a display (`\noindent$$`, TeX
+            // §1145) contributes only its \parskip
             c.par = None;
             return;
         }

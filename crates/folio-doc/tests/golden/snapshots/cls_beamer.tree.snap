@@ -1,0 +1,435 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class beamer 11pt []
+packages amsmath,amssymb,amsthm,geometry,graphicx,hyperref,xcolor
+Slide 1.1 ""
+  Anchor("frame.1.1")
+  Anchor("frame.1")
+  Group:
+    Box VBox { top: false }:
+    VFill
+    Par(Centering)
+    NoIndent
+    ColorBox Some(Rgb(13107, 13107, 45875)):
+      Font(Size(Large2))
+      Text "A"
+      Space
+      Text "Talk"
+      ParBreak
+      VSkip { len: LengthExpr("0.25em"), add: false }
+      Group:
+        Color(Text(Gray(65536)))
+        Font(Size(Large2))
+        Font(Size(Normal))
+        Text "With"
+        Space
+        Text "a"
+        Space
+        Text "Subtitle"
+        ParBreak
+      ParBreak
+    ParBreak
+    VSkip { len: LengthExpr("1em"), add: false }
+    NoIndent
+    ColorBox None:
+      Text "Ada"
+      Space
+      Text "One"
+      Box Sup:
+        Text "1"
+      Space
+      Kern(LengthExpr("1em"))
+      Text "Bob"
+      Space
+      Text "Two"
+      Box Sup:
+        Text "2"
+      ParBreak
+    ParBreak
+    NoIndent
+    ColorBox None:
+      Font(Size(Script))
+      Box Sup:
+        Text "1"
+      Text "First"
+      Space
+      Text "Place"
+      Space
+      ParBreak
+      VSkip { len: LengthExpr("1ex"), add: false }
+      Box Sup:
+        Text "2"
+      Text "Second"
+      Space
+      Text "Place"
+      ParBreak
+    ParBreak
+    NoIndent
+    ColorBox None:
+      Text "Today"
+      ParBreak
+    ParBreak
+    VSkip { len: LengthExpr("0.5em"), add: false }
+    ParBreak
+    VFill
+Slide 2.1 "Outline"
+  Anchor("frame.2.1")
+  Anchor("frame.2")
+  Beamer Toc(Toc { current: (Some(0), None), shade_other_sections: true, shade_other_subsections: false, hide_all_subsections: false, hide_other_subsections: true, sections: None, first: None, reveal: None })
+Slide 3.1 "OverlaysA subtitle"
+  Anchor("frame.3.1")
+  Anchor("frame.3")
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Itemize inline=false
+      Item ""
+        Text "First"
+        Space
+        Beamer Cover(Some(Transparent(15)))
+      Item ""
+        Text "Second"
+        Space
+      Item ""
+        Text "Third"
+        Space
+        Text "with"
+        Space
+        Group:
+          Color(Text(Rgb(65536, 0, 0)))
+          Text "alert"
+        Space
+        Beamer Cover(None)
+  Space
+  Space
+  Beamer Cover(Some(Transparent(15)))
+  Text "Uncovered"
+  Space
+  Text "on"
+  Space
+  Text "four."
+  Beamer Cover(None)
+  Space
+  Beamer Cover(None)
+Slide 3.2 "OverlaysA subtitle"
+  Anchor("frame.3.2")
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Itemize inline=false
+      Item ""
+        Text "First"
+        Space
+      Item ""
+        Text "Second"
+        Space
+      Item ""
+        Text "Third"
+        Space
+        Text "with"
+        Space
+        Group:
+          Color(Text(Rgb(65536, 0, 0)))
+          Text "alert"
+        Space
+        Beamer Cover(None)
+  Space
+  Text "Only"
+  Space
+  Text "on"
+  Space
+  Text "two."
+  Space
+  Beamer Cover(Some(Transparent(15)))
+  Text "Uncovered"
+  Space
+  Text "on"
+  Space
+  Text "four."
+  Beamer Cover(None)
+  Space
+Slide 3.3 "OverlaysA subtitle"
+  Anchor("frame.3.3")
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Itemize inline=false
+      Item ""
+        Text "First"
+        Space
+      Item ""
+        Text "Second"
+        Space
+      Item ""
+        Text "Third"
+        Space
+        Text "with"
+        Space
+        Group:
+          Color(Text(Rgb(65536, 0, 0)))
+          Text "alert"
+        Space
+  Space
+  Space
+  Beamer Cover(Some(Transparent(15)))
+  Text "Uncovered"
+  Space
+  Text "on"
+  Space
+  Text "four."
+  Beamer Cover(None)
+  Space
+Slide 3.4 "OverlaysA subtitle"
+  Anchor("frame.3.4")
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Itemize inline=false
+      Item ""
+        Text "First"
+        Space
+      Item ""
+        Text "Second"
+        Space
+      Item ""
+        Text "Third"
+        Space
+        Text "with"
+        Space
+        Group:
+          Color(Text(Rgb(65536, 0, 0)))
+          Text "alert"
+        Space
+  Space
+  Space
+  Text "Uncovered"
+  Space
+  Text "on"
+  Space
+  Text "four."
+  Space
+Slide 4.1 "Blocks and columns"
+  Anchor("frame.4.1")
+  Anchor("frame.4")
+  Space
+  ParBreak
+  Group:
+    NoIndent
+    HSpace { len: LengthExpr("-1864679sp"), star: true }
+    Box Make { width: Some(LengthExpr("\\textwidth+3729358sp")), pos: 's' }:
+      HFill(2)
+      Box Par { width: LengthExpr("0.45\\textwidth"), pos: 'c', minipage: true }:
+        Par(RaggedRight)
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(9830, 9830, 34406)):
+            Text "A"
+            Space
+            Text "block"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(59965, 59965, 62423)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Text "Block"
+            Space
+            Text "text."
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+      HFill(2)
+      Box Par { width: LengthExpr("0.45\\textwidth"), pos: 'c', minipage: true }:
+        Par(RaggedRight)
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(49152, 0, 0)):
+            Text "Alert"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(63898, 58982, 58982)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Text "Careful."
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(9830, 9830, 34406)):
+            Text "Theorem"
+            Text " ("
+            Text "Name"
+            Text ")"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(59965, 59965, 62423)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Font(Shape(Italic))
+            Text "Every"
+            Space
+            Text "frame"
+            Space
+            Text "is"
+            Space
+            Text "a"
+            Space
+            Text "slide."
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+      HFill(2)
+  ParBreak
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Enumerate inline=false
+      Item ""
+        Text "One"
+        Space
+      Item ""
+        Text "Two"
+        Space
+        Beamer Cover(None)
+  Space
+Slide 4.2 "Blocks and columns"
+  Anchor("frame.4.2")
+  Space
+  ParBreak
+  Group:
+    NoIndent
+    HSpace { len: LengthExpr("-1864679sp"), star: true }
+    Box Make { width: Some(LengthExpr("\\textwidth+3729358sp")), pos: 's' }:
+      HFill(2)
+      Box Par { width: LengthExpr("0.45\\textwidth"), pos: 'c', minipage: true }:
+        Par(RaggedRight)
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(9830, 9830, 34406)):
+            Text "A"
+            Space
+            Text "block"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(59965, 59965, 62423)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Text "Block"
+            Space
+            Text "text."
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+      HFill(2)
+      Box Par { width: LengthExpr("0.45\\textwidth"), pos: 'c', minipage: true }:
+        Par(RaggedRight)
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(49152, 0, 0)):
+            Text "Alert"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(63898, 58982, 58982)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Text "Careful."
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+        Group:
+          ParBreak
+          Par(RaggedRight)
+          VSkip { len: LengthExpr("6pt plus 2pt minus 2pt"), add: false }
+          VSkip { len: LengthExpr("4bp"), add: false }
+          ColorBox Some(Rgb(9830, 9830, 34406)):
+            Text "Theorem"
+            Text " ("
+            Text "Name"
+            Text ")"
+          ParBreak
+          Beamer NoInterline
+          ColorBox Some(Rgb(59965, 59965, 62423)):
+            VSkip { len: LengthExpr("-1ex"), add: false }
+            Font(Shape(Italic))
+            Text "Every"
+            Space
+            Text "frame"
+            Space
+            Text "is"
+            Space
+            Text "a"
+            Space
+            Text "slide."
+            ParBreak
+          ParBreak
+          VSkip { len: LengthExpr("3pt plus 1pt minus 1pt"), add: false }
+        Space
+      HFill(2)
+  ParBreak
+  Space
+  Group:
+    Color(Text(Gray(0)))
+    List Enumerate inline=false
+      Item ""
+        Text "One"
+        Space
+      Item ""
+        Text "Two"
+        Space
+  Space
+Slide 5.1 "Outline"
+  Anchor("frame.5.1")
+  Anchor("frame.5")
+  Beamer Toc(Toc { current: (Some(1), None), shade_other_sections: true, shade_other_subsections: false, hide_all_subsections: false, hide_other_subsections: true, sections: None, first: None, reveal: None })
+Slide 6.1 "Plain"
+  Anchor("frame.6.1")
+  Anchor("frame.6")
+  Space
+  Text "Bold"
+  Space
+  Text "on"
+  Space
+  Text "two"
+  Space
+  Text "and"
+  Space
+  Text "one."
+  Space
+Slide 6.2 "Plain"
+  Anchor("frame.6.2")
+  Space
+  Group:
+    Font(Series(Bold))
+    Text "Bold"
+    Space
+    Text "on"
+    Space
+    Text "two"
+  Space
+  Text "and"
+  Space
+  Text "two."
+  Space
+toc Contents 1 "1" "Intro"
+toc Contents 2 "1.1" "Start"
+toc Contents 1 "2" "End"

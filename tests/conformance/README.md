@@ -11,10 +11,12 @@ Options: `--oracle BIN`, `--cand BIN` (default `target/release/folio`, built fir
 unless `--no-build`), `-j N`, `--no-stress`, `--no-visual`, `--text-threshold R`
 (default 0.98), `--ssim S` (default 0.95), `--timeout SECS` (default 300),
 `--refresh-oracle`, `--record`/`--no-record`, `--deny-regressions`, `--perf-runs N`
-(default 3, 0 disables the perf phase), `--perf-only` (perf phase only, no grades).
+(default 3, 0 disables the perf phase), `--perf-only` (perf phase only, no grades),
+`--visual` (print the per-page visual-difference flags), `--sbs DIR` (write side-by-side
+PNGs, reference left, of every flagged page).
 
 Implementation: `xtask/src/conform/` (`mod.rs` runs the engines, caches and reports;
-`metrics.rs` holds the checks as pure, unit-tested functions).
+`metrics.rs` holds the checks as pure, unit-tested functions; `vdiff.rs` the visual flags).
 
 ## Pipeline per document
 
@@ -79,10 +81,28 @@ only affect page numbers in the TOC or in `\pageref` also fail through `ref: pag
 The heuristic can't see link targets or bookmarks. If that matters, compare
 `mutool show outline` output later.
 
+## Visual-difference flags (informational)
+
+Not part of the grade (ROADMAP decisions log). For every page pair, on 50 dpi RGB renders
+(`mutool draw -c rgb`) and `pdftotext -bbox-layout` text lines, `vdiff.rs` reports:
+
+| flag | raised when |
+|---|---|
+| `GAP` | a blank vertical run taller than 1.8 lines has no counterpart within 3 lines whose height is within 1.2 lines (one text line = 11 pt) |
+| `SHIFT` | text lines matched by content (LCS) moved by more than one line, or fewer than half of the reference's lines match (reflow) |
+| `COLOR` | coloured-pixel area (saturation > 40) differs by more than 35%, or with similar area the mean colour differs by more than 45 in a channel (pages under 150 coloured px are skipped) |
+| `SHAPE` | at least 6 of the 16×16-px blocks differ by more than 60 in mean gray |
+| `LINKS` | link count differs by more than max(1, 20%), or more than max(1, 25%) of the sorted targets differ; skipped when `mutool run` is unavailable |
+
+The thresholds are the constants at the top of `vdiff.rs`. The console table's `vflags`
+column counts flagged pages per category (`G S C H L`; `L-` = links not checked), the
+summary line gives docs/pages flagged per category, and `report.json` has every flag
+under `docs[].vdiff`. The same flags drive `cargo xtask arxiv` (`target/arxiv/report.md`).
+
 ## Caching
 
 Oracle artefacts are cached in `target/conform/oracle/<doc>-<key>/`: `oracle.pdf`,
-`raw.txt`, `layout.txt`, `pages/*.pgm`, and `meta.json`. `meta.json` is written last and
+`raw.txt`, `layout.txt`, `bbox.html`, `links.tsv`, `pages/*.pgm`, `rgb/*.ppm`, and `meta.json`. `meta.json` is written last and
 marks a complete entry. The key is a 64-bit FNV-1a hash of a cache version string, the
 oracle binary's identity (path, size, mtime), the document bytes, every fixture (path +
 bytes), and whether pages were rendered. Changing a doc, a fixture or the oracle

@@ -1,0 +1,42 @@
+\documentclass{beamer}
+\usetheme{Warsaw}
+\setbeamercovered{transparent}
+\title[Short]{A Talk}
+\subtitle{With a Subtitle}
+\author[A. One, B. Two]{Ada One\inst{1} \and Bob Two\inst{2}}
+\institute[Inst]{\inst{1}First Place \and \inst{2}Second Place}
+\date{Today}
+\AtBeginSection[]{\begin{frame}{Outline}\tableofcontents[currentsection]\end{frame}}
+\begin{document}
+\begin{frame}\titlepage\end{frame}
+\section{Intro}
+\subsection{Start}
+\begin{frame}{Overlays}{A subtitle}
+  \begin{itemize}
+  \item First \pause
+  \item Second
+  \item<3-> Third with \alert{alert}
+  \end{itemize}
+  \only<2>{Only on two.}
+  \uncover<4>{Uncovered on four.}
+\end{frame}
+\begin{frame}[t]{Blocks and columns}
+  \begin{columns}
+    \begin{column}{0.45\textwidth}
+      \begin{block}{A block}Block text.\end{block}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \begin{alertblock}{Alert}Careful.\end{alertblock}
+      \begin{theorem}[Name]Every frame is a slide.\end{theorem}
+    \end{column}
+  \end{columns}
+  \begin{enumerate}[<+->]
+  \item One
+  \item Two
+  \end{enumerate}
+\end{frame}
+\section{End}
+\begin{frame}[plain]{Plain}
+  \textbf<2>{Bold on two} and \alt<2>{two}{one}.
+\end{frame}
+\end{document}

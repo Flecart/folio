@@ -243,6 +243,51 @@ fn s8_hyperref_named_destinations() {
     assert!(t.contains("(Hfootnote.1) ["), "footnote destination");
 }
 
+// SPEC §5.8: placeins' `\FloatBarrier` places the floats that wait (a `p` float here)
+// before the text after it; without waiting floats it does nothing.
+#[test]
+fn s5_8_float_barrier_places_waiting_floats() {
+    let pages = |barrier: &str| {
+        let (doc, ast, _) = build(&format!(
+            r"\documentclass{{article}}\usepackage{{placeins}}\begin{{document}}
+Before.\begin{{figure}}[p]\rule{{1cm}}{{1cm}}\caption{{F}}\end{{figure}}
+{barrier}After. Last.
+\end{{document}}"
+        ));
+        let k = kpse();
+        let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());
+        r.laid.pages.len()
+    };
+    assert_eq!(pages(""), 2, "text page, then the float page");
+    assert_eq!(pages("\\FloatBarrier "), 3, "text, float page, the rest");
+}
+
+// SPEC §8: `\cref{a,b}` links each number to its own label ("sections 1 and 2": the
+// name with the first number, then the second), as cleveref with hyperref does.
+#[test]
+fn s8_cref_links_every_key() {
+    let (doc, ast, _) = build(
+        r"\documentclass{article}\usepackage{hyperref,cleveref}\begin{document}
+\section{A}\label{a}\section{B}\label{b}
+See \cref{a,b} and \ref{a}.
+\end{document}",
+    );
+    let k = kpse();
+    let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());
+    let opts = folio_pdf::PdfOptions {
+        compress_level: 0,
+        ..folio_pdf::PdfOptions::default()
+    };
+    let pdf = folio_doc::write_pdf_with(&doc, &r, &k, opts).unwrap();
+    let t = String::from_utf8_lossy(&pdf);
+    assert_eq!(
+        t.matches("/D (section.1) >>").count(),
+        2,
+        "cref first key + ref"
+    );
+    assert_eq!(t.matches("/D (section.2) >>").count(), 1, "cref second key");
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 48, .. ProptestConfig::default() })]
     /// SPEC §1, ENGINEERING: random small documents never panic the pipeline.

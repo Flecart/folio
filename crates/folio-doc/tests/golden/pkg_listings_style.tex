@@ -1,0 +1,23 @@
+\documentclass{article}
+\usepackage{listings,xcolor}
+\lstdefinelanguage{toy}{keywords={def, let, in}, sensitive=true,
+  morecomment=[l]{--}, morecomment=[s]{/-}{-/}, morestring=[b]"}
+\definecolor{bg}{RGB}{255,248,225}
+\lstset{basicstyle=\ttfamily\footnotesize, keywordstyle=\color{blue}\bfseries,
+  commentstyle=\color{gray}\itshape, stringstyle=\color{purple},
+  columns=fullflexible, breaklines=true, showstringspaces=false}
+\lstdefinestyle{boxed}{language=toy, backgroundcolor=\color{bg}, frame=single,
+  framesep=4pt, xleftmargin=6pt, xrightmargin=6pt, numbers=left}
+\begin{document}
+Before.
+\begin{lstlisting}[style=boxed, caption={A toy}]
+def f (x : Nat) := let y := x in y -- a comment
+/- block
+   comment -/ def g := "a string"
+\end{lstlisting}
+After, inline \lstinline[language=Python]|def h(): return 1|.
+\begin{lstlisting}[language=C, frame=lines, columns=fixed]
+#include <stdio.h>
+int main(void) { return 0; } /* done */
+\end{lstlisting}
+\end{document}

@@ -81,6 +81,19 @@ pub fn install(p: &Payload<'_>, root: &Path, bin: &str, share: &str) -> Result<(
         p.tree,
         &root.join(share).join("folio").join(p.tier.tree_dir()),
     )?;
+    if p.binary.is_some() {
+        // the pinned data-pack index beside the data tree (ADR-0013 §8)
+        if let Some((ix, version)) = super::packs::pinned_index() {
+            let d = root.join(share).join("folio/packs");
+            std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+            std::fs::copy(&ix, d.join(format!("{version}.fpi"))).map_err(|e| e.to_string())?;
+            let sig = ix.with_extension("fpi.minisig");
+            if sig.is_file() {
+                std::fs::copy(&sig, d.join(format!("{version}.fpi.minisig")))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
     let doc = root.join(share).join("doc").join(p.tier.package());
     std::fs::create_dir_all(&doc).map_err(|e| e.to_string())?;
     std::fs::write(doc.join("copyright"), p.copyright).map_err(|e| e.to_string())?;

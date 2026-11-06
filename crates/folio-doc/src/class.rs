@@ -111,8 +111,12 @@ fn inch() -> Scaled {
     Scaled::parse("1in").unwrap_or_default()
 }
 
-/// The class's default geometry (size1x.clo computations).
+/// The class's default geometry (size1x.clo computations; bk1x.clo for `book`, which
+/// differs in `\headsep` and `\footskip`).
 pub fn class_geometry(c: &ClassInfo) -> Geometry {
+    if let Some(g) = crate::bookclasses::geometry(c) {
+        return g;
+    }
     let (pw, ph) = paper(&c.paper);
     let (_, bskip) = size_table(c.size)[Size::Normal.index()];
     let top_skip = font_size(c.size, Size::Normal);
@@ -140,9 +144,25 @@ pub fn class_geometry(c: &ClassInfo) -> Geometry {
     let avail = ph - inch().mul_int(2) - Scaled::parse("1.5in").unwrap_or_default();
     let lines = avail.0 / bskip.0.max(1);
     let th = Scaled(bskip.0 * lines) + top_skip;
-    let head_height = Scaled::pt(12);
-    let head_sep = Scaled::pt(25);
-    let foot_skip = Scaled::pt(30);
+    let mut head_height = Scaled::pt(12);
+    let (head_sep, foot_skip) = if c.name == "book" {
+        // bk1x.clo: \headsep .25in/.275in/.275in, \footskip .35in/.38in/30pt
+        let i = |x: &str| Scaled::parse(x).unwrap_or_default();
+        match c.size {
+            11 => (i(".275in"), i(".38in")),
+            12 => (i(".275in"), Scaled::pt(30)),
+            _ => (i(".25in"), i(".35in")),
+        }
+    } else {
+        (Scaled::pt(25), Scaled::pt(30))
+    };
+    let tw = if c.family == crate::tree::ClassFamily::Memoir {
+        let (w, hh) = crate::bookclasses::memoir_block(pw, c.size);
+        head_height = hh;
+        w
+    } else {
+        tw
+    };
     let rest = pw - tw;
     let (odd, even) = if c.twoside {
         let odd = settopoint(rest.xn_over_d(4, 10) - inch());
@@ -616,6 +636,7 @@ mod tests {
             paper: "letterpaper".into(),
             titlepage: false,
             openright: false,
+            family: crate::tree::ClassFamily::Standard,
         };
         let g = class_geometry(&c);
         assert_eq!(g.text_width, Scaled::pt(345));

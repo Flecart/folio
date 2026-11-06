@@ -23,9 +23,11 @@ mod diagnostic;
 mod render;
 mod sink;
 mod source;
+mod splice;
 
 pub use codes::Code;
 pub use diagnostic::{Diagnostic, Label, Severity, Suggestion};
 pub use render::{ColorChoice, Renderer};
 pub use sink::DiagSink;
 pub use source::{AddFileError, FileId, LineCol, SourceFile, SourceMap, Span};
+pub use splice::{Origin, Segment, SpliceMap};

@@ -1,0 +1,210 @@
+# The `books` set of the real-document corpus: long-form documents (cargo xtask corpus
+# books ...; see xtask/src/corpus/mod.rs).
+#
+# Only metadata lives here: the sources are NOT in the repository. `fetch` clones git
+# repositories at the pinned commit (shallow, no .git kept) and downloads archives
+# pinned by sha256 into $FOLIO_CORPUS_CACHE/books (default ~/.cache/folio/corpus/books/).
+# Never copy a source, or text or figures from one, into the repo.
+#
+# Selection (2026-11-05): openly licensed LaTeX books that build with TeX Live 2023
+# pdflatex, spread over classes (book, memoir, scrbook/kaobook, scrreprt/classicthesis,
+# amsbook, tufte-book) and over the long-document features: chapters/parts, TOC/LOF/LOT,
+# \index (makeidx/imakeidx), glossaries, many floats, theorems, bibtex and biblatex+biber,
+# front/back matter, \include of many chapter files, twoside headers. Every licence was
+# read from the source itself (`licence_source`).
+#
+# TeX Live documentation sources come from the frozen TL 2023 archive
+# (https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/),
+# so their sha256 pins are stable; `licence_source` "TL" names the TeX Live catalogue
+# licence, cross-checked against the package README.
+#
+# Candidates investigated and excluded:
+# - Book of Proof (Hammack): no public LaTeX source.
+# - Mathematics for Computer Science (MIT OCW): PDFs only; no openly licensed source.
+# - Probabilistic Machine Learning (Murphy): sources not openly licensed.
+# - Kuttler's open texts, OpenStax: no LaTeX sources in a public repository found.
+# - APEX Calculus, Think Python/Stats, Legrand Orange Book: CC-BY-NC(-SA) only.
+# - lshort 6.x/7.x: lshort.sty stops with "XeTeX is required" (6.x) / lualatex (7.x);
+#   pinned instead at tag v5.0.6, the last pdflatex edition.
+# - KOMA-Script's scrguide: its source is not distributed in TeX Live.
+#
+# Keys: see xtask/src/corpus/manifest.rs. `files` writes files the source's build
+# system would generate (`path=content`).
+
+[[doc]]
+id = "hott-book"
+title = "Homotopy Type Theory: Univalent Foundations of Mathematics"
+source = "git"
+url = "https://github.com/HoTT/book"
+rev = "578b85cc8d586b1677ec4335148adeb443057d24"
+main = "hott-online.tex"
+files = ["version.tex=\\newcommand{\\OPTversion}{578b85c}"]
+engine = "pdflatex"
+licence = "CC-BY-SA-3.0"
+licence_source = "README.md"
+category = "book"
+class = "book"
+tags = ["book", "makeidx", "bibtex", "hyperref", "tikz", "amsthm", "include", "parts", "theorems"]
+
+[[doc]]
+id = "memoir-manual"
+title = "The Memoir Class (memman)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/memoir.doc.tar.xz"
+sha256 = "02616a516f04c39d3425534462a81e89487cb6647eb33e415a6167a30b628878"
+subdir = "doc/latex/memoir"
+main = "memman.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "TL catalogue; doc/latex/memoir/README"
+category = "manual"
+class = "memoir"
+tags = ["memoir", "makeindex", "memoir-glossary", "bibtex", "twoside", "parts", "lof", "lot"]
+
+[[doc]]
+id = "memdesign"
+title = "A Few Notes on Book Design (memdesign)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/memdesign.doc.tar.xz"
+sha256 = "e5cb00f643230484b0da82d8cb1c4fb63c4c61f2b1cc3d8cea11da95f8a0306d"
+subdir = "doc/fonts/memdesign"
+main = "memdesign.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "TL catalogue; doc/fonts/memdesign/README"
+category = "manual"
+class = "memoir"
+tags = ["memoir", "biblatex", "biber", "makeindex", "twoside", "floats"]
+skip = "needs memsty.sty, which ships in a different TeX Live package (memoir.doc); the archive alone does not build"
+
+[[doc]]
+id = "tufte-sample-book"
+title = "Tufte-LaTeX sample book"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/tufte-latex.doc.tar.xz"
+sha256 = "284aeeb95ef469f9f745aa7bc4d83a3d279c9ecb4965d69d8a818df7847ef2e3"
+subdir = "doc/latex/tufte-latex"
+main = "sample-book.tex"
+engine = "pdflatex"
+licence = "Apache-2.0"
+licence_source = "TL catalogue; doc/latex/tufte-latex/README.txt"
+category = "book"
+class = "tufte-book"
+tags = ["tufte-book", "makeidx", "natbib", "bibtex", "marginnotes", "sidenotes", "twoside"]
+
+[[doc]]
+id = "classicthesis"
+title = "ClassicThesis template (example thesis)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/classicthesis.doc.tar.xz"
+sha256 = "795dc50f1e1e823be967d00e30fe9a47e10fc28dc3d828e14d822e4d76762bd1"
+subdir = "doc/latex/classicthesis"
+main = "ClassicThesis.tex"
+engine = "pdflatex"
+licence = "GPL-2.0-or-later"
+licence_source = "TL catalogue; doc/latex/classicthesis/README"
+category = "thesis"
+class = "scrreprt"
+tags = ["koma", "scrreprt", "biblatex", "biber", "twoside", "lof", "lot", "include", "front-back-matter"]
+
+[[doc]]
+id = "lshort-5"
+title = "The Not So Short Introduction to LaTeX2e (5.06, the last pdflatex edition)"
+source = "git"
+url = "https://github.com/oetiker/lshort"
+rev = "0008af1aebd8662ab726acc753ffc770e8665c12"
+subdir = "book/src"
+main = "lshort.tex"
+engine = "pdflatex"
+licence = "GPL-2.0-or-later"
+licence_source = "book/src/contrib.tex (GPL v2 or later); TL catalogue lists lshort as gpl2"
+category = "manual"
+class = "book"
+tags = ["book", "makeindex", "include", "verbatim", "lot", "twoside"]
+
+[[doc]]
+id = "kaobook-documentation"
+title = "kaobook: documentation and example book"
+source = "git"
+url = "https://github.com/fmarotta/kaobook"
+rev = "22225a174f1b667a50c0a80afb48c498e8126dc1"
+main = "examples/documentation/main.tex"
+texinputs = ["./"]
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "LICENSE"
+category = "manual"
+class = "kaobook"
+tags = ["koma", "scrbook", "biblatex", "biber", "glossaries", "imakeidx", "margin-notes", "theorems", "parts"]
+
+[[doc]]
+id = "wisconsin-calculus-221"
+title = "Math 221 First Semester Calculus (UW Madison)"
+source = "git"
+url = "https://github.com/SigurdAngenent/WisconsinCalculus"
+rev = "2e2fdbae119b77d7cb82fd53383d1a292f0ea0bc"
+main = "221/free221.tex"
+engine = "pdflatex"
+licence = "GFDL-1.2-or-later"
+licence_source = "gfdl.tex (included as the book's licence appendix); 221/00frontmatter.tex"
+category = "textbook"
+class = "amsbook"
+tags = ["amsbook", "include", "exercises", "answers-file", "figures", "theorems"]
+
+[[doc]]
+id = "open-logic-complete"
+title = "The Open Logic Text (complete build)"
+source = "git"
+url = "https://github.com/OpenLogicProject/OpenLogic"
+rev = "1e960beff9ed7835bf3e3f1335e21af3439cd107"
+main = "open-logic-complete.tex"
+engine = "pdflatex"
+licence = "CC-BY-4.0"
+licence_source = "LICENSE.md"
+category = "textbook"
+class = "memoir"
+tags = ["memoir", "parts", "theorems", "bibtex", "biblatex", "tikz", "makeindex", "include"]
+
+[[doc]]
+id = "lebl-diffyqs"
+title = "Notes on Diffy Qs (Lebl)"
+source = "git"
+url = "https://github.com/jirilebl/diffyqs"
+rev = "e7c718c343a340c4bdbbbed83a14d4ed147000f8"
+main = "diffyqs.tex"
+engine = "pdflatex"
+licence = "CC-BY-SA-4.0"
+licence_source = "LICENSE.md (dual CC-BY-NC-SA-4.0 / CC-BY-SA-4.0; used under CC-BY-SA-4.0)"
+category = "textbook"
+class = "book"
+tags = ["book", "makeidx", "include", "figures", "exercises", "twoside", "theorems"]
+
+[[doc]]
+id = "lebl-realanal"
+title = "Basic Analysis I and II (Lebl)"
+source = "git"
+url = "https://github.com/jirilebl/ra"
+rev = "e21ec524ca7d54f800c693b948020c188d21d01f"
+main = "realanal.tex"
+engine = "pdflatex"
+licence = "CC-BY-SA-4.0"
+licence_source = "LICENSE.md (dual CC-BY-NC-SA-4.0 / CC-BY-SA-4.0; used under CC-BY-SA-4.0)"
+category = "textbook"
+class = "book"
+tags = ["book", "makeidx", "include", "figures", "exercises", "twoside", "theorems"]
+
+[[doc]]
+id = "hefferon-linear-algebra"
+title = "Linear Algebra (Hefferon)"
+source = "git"
+url = "https://gitlab.com/jim.hefferon/linear-algebra.git"
+rev = "8474b9665d36d8c467a576b86f5db04eff88438e"
+subdir = "src"
+main = "book.tex"
+texinputs = [".//"]
+licence = "GFDL-1.3 OR CC-BY-SA-2.5"
+licence_source = "LICENSE"
+category = "textbook"
+class = "book"
+tags = ["book", "makeidx", "xr", "include", "asymptote", "metapost"]
+skip = "needs its make-driven figure build (Asymptote + MetaPost, no prebuilt PDFs in the repository); not fetched"

@@ -218,6 +218,14 @@ pub trait FileResolver {
     /// Finds a file by name.
     fn find(&self, name: &str, kind: FileKind) -> Option<PathBuf>;
 
+    /// Finds `name`, a companion of the file `beside` that was found before (a font's
+    /// VF beside its TFM): a resolver over several trees may search only the tree
+    /// `beside` came from (SPEC §8.1). By default the same as [`FileResolver::find`].
+    fn find_beside(&self, name: &str, kind: FileKind, beside: &Path) -> Option<PathBuf> {
+        let _ = beside;
+        self.find(name, kind)
+    }
+
     /// Reads a file found by [`FileResolver::find`].
     fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
         std::fs::read(path)
@@ -292,6 +300,15 @@ impl FileResolver for KpseResolver {
             FileKind::Vf => folio_data::FileFormat::Vf,
         };
         self.search.find(name, fmt)
+    }
+
+    fn find_beside(&self, name: &str, kind: FileKind, beside: &Path) -> Option<PathBuf> {
+        let fmt = match kind {
+            FileKind::Tfm => folio_data::FileFormat::Tfm,
+            FileKind::Tex => folio_data::FileFormat::Tex,
+            FileKind::Vf => folio_data::FileFormat::Vf,
+        };
+        self.search.find_beside(name, fmt, beside)
     }
 }
 
@@ -388,7 +405,8 @@ impl FontStore {
         }
         if depth < 10 {
             let vf_file = format!("{name}.vf");
-            if let Some(p) = resolver.find(&vf_file, FileKind::Vf) {
+            // the VF of a data-tree font is in the data tree too (SPEC §8.1)
+            if let Some(p) = resolver.find_beside(&vf_file, FileKind::Vf, &path) {
                 match resolver.read(&p) {
                     Ok(bytes) => match self.load_vf(resolver, &bytes, font.size, depth) {
                         Ok(v) => font.vf = Some(Box::new(v)),

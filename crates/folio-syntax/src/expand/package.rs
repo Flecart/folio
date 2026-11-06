@@ -79,6 +79,7 @@ impl Expander<'_> {
                 let name_sym = self.sym(&name);
                 self.loaded.push(name);
                 self.pkg_open.push(c_start(self, c));
+                self.pkg_out.push(out.len());
                 self.pkgs.push(PkgFrame {
                     name: name_sym,
                     options,
@@ -90,6 +91,27 @@ impl Expander<'_> {
             }
             "FolioEndPackage" => {
                 self.pkgs.pop();
+                if let Some(start) = self.pkg_out.pop() {
+                    // a package loaded from a hook inside the document (inconsolata's
+                    // `\AtBeginDocument{..\usepackage{upquote}}`): the text that
+                    // constructs outside the subset leave behind (`\catcode`'=..`) is
+                    // not typeset (§5.8)
+                    if self.in_document && start <= out.len() {
+                        let tail: Vec<NodeId> = out.drain(start..).collect();
+                        for n in tail {
+                            if !matches!(
+                                self.out.kind(n),
+                                NodeKind::Text(_)
+                                    | NodeKind::Space
+                                    | NodeKind::ParBreak
+                                    | NodeKind::Tilde
+                                    | NodeKind::Group(_)
+                            ) {
+                                out.push(n);
+                            }
+                        }
+                    }
+                }
                 if let Some(a) = self.pkg_open.pop() {
                     let b = c_start(self, c).max(a);
                     self.pkg_regions.push((a, b));

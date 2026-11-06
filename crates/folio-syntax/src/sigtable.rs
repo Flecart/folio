@@ -36,10 +36,13 @@
 //! | `@name=N` | argument N is a command name (parsed without lookup) |
 //! | `@mathenv` / `@align` | environment body is math / an alignment |
 //! | `@verbatim` / `@comment` | environment body is read raw (§2.5) |
+//! | `@optspace` | blanks before optional arguments are skipped (`\@ifnextchar[`) |
+//! | `@opaque` | as `@comment`, but nested `\begin`/`\end` of the same name balance |
 //! | `@unsupported=KIND` | §9.3 construct: `catcode expandafter csname edef noexpand delimiteddef primitiveif output box loop primitive` |
 //! | `@def=FORM` | a §4.1 definition form, parsed structurally |
 //! | `@kind=K` | `begin end else or fi left right middle rowend global limits nolimits usepackage documentclass iftrue iffalse ifprim ifdefined ifcsname ifx` |
 //! | `@defenv=N:SIG` | argument N names a new environment with signature SIG (no spaces); SIG `newcommand(A,D)` takes `\newcommand`'s signature from `[n]` in argument A and `[default]` in argument D |
+//! | `@if=EXPR` | a boolean conditional set when the class/package loads: `EXPR` is `true`, `false`, or alternatives `a\|b` of `+`-joined options, `!` negating (`!conference+!technote`) |
 //! | `@defcmd=N:PREFIX:SIG` | argument N names a new command `\PREFIXname` with signature SIG |
 
 use crate::ast::AtomClass;
@@ -383,6 +386,9 @@ pub enum VerbatimKind {
     Raw,
     /// Raw text, discarded (`comment`).
     Comment,
+    /// Raw text, discarded, in which the environment nests: the body ends at the
+    /// `\end` that balances it (`tikzpicture`, §3.1).
+    Opaque,
 }
 
 /// A "defines something" hook: after the command is parsed, argument `arg` names a new
@@ -414,6 +420,7 @@ pub enum Origin {
 
 /// One signature-table entry (a command or an environment).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent signature flags
 pub struct Entry {
     /// How the parser treats it.
     pub kind: EntryKind,
@@ -428,6 +435,9 @@ pub struct Entry {
     pub align_args: u64,
     /// Arguments do not open a scope (`\AtBeginDocument`, `\ifthenelse`, ...).
     pub transparent: bool,
+    /// Blanks (and one line end) before an optional argument are skipped, as LaTeX's
+    /// `\@ifnextchar` does for `\ProvidesPackage{x}` + line end + `[date]` (§3.4).
+    pub opt_space: bool,
     /// Only meaningful in math (informational for later stages).
     pub math_only: bool,
     /// Arguments are key-value or code strings: the mode errors of §2.2 (`&`, `#`, `^`,
@@ -446,6 +456,9 @@ pub struct Entry {
     /// For user environments: the environments the begin code leaves open (outermost
     /// first), see D-002. Empty for ordinary environments.
     pub opens: Vec<Box<str>>,
+    /// `@if=EXPR`: a boolean conditional of a class or package, declared at its load
+    /// with the value of `EXPR` over the class options (see [`option_value`]).
+    pub option_if: Option<Box<str>>,
     /// Where it came from.
     pub origin: Origin,
 }
@@ -460,6 +473,7 @@ impl Entry {
             math_args: 0,
             align_args: 0,
             transparent: false,
+            opt_space: false,
             math_only: false,
             lenient: false,
             unsupported: None,
@@ -468,6 +482,7 @@ impl Entry {
             defines: None,
             name_arg: None,
             opens: Vec::new(),
+            option_if: None,
             origin,
         }
     }
@@ -577,16 +592,25 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
                 entry.kind = EntryKind::MathSymbol(class);
                 entry.math_only = true;
             }
+            "@if" => {
+                if val.is_empty() {
+                    return Err("`@if` needs an option expression".into());
+                }
+                entry.kind = EntryKind::Conditional(CondKind::Declared);
+                entry.option_if = Some(val.into());
+            }
             "@math" => entry.math_only = true,
             "@targ" => entry.text_args = parse_index_list(val)?,
             "@marg" => entry.math_args = parse_index_list(val)?,
             "@alignarg" => entry.align_args = parse_index_list(val)?,
             "@transparent" => entry.transparent = true,
+            "@optspace" => entry.opt_space = true,
             "@lenient" => entry.lenient = true,
             "@mathenv" => entry.body.math = true,
             "@align" => entry.body.align = true,
             "@verbatim" => entry.verbatim = Some(VerbatimKind::Raw),
             "@comment" => entry.verbatim = Some(VerbatimKind::Comment),
+            "@opaque" => entry.verbatim = Some(VerbatimKind::Opaque),
             "@name" => {
                 entry.name_arg = Some(parse_index_list(val)?.trailing_zeros() as usize);
             }
@@ -672,6 +696,37 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
 /// Format: one entry per line; `#` starts a comment. A line holds one or more names
 /// (`\cmd` for commands, `{env}` for environments), then an optional xparse signature
 /// (`-` for none), then `@flags`. See `signatures/README.md`.
+/// The `@if=` booleans of the signature file of a native class or package: (name
+/// without backslash, expression).
+pub fn option_booleans(package: &str) -> Vec<(String, String)> {
+    let Some(sig) = crate::manifest::lookup(package).and_then(|p| p.sig) else {
+        return Vec::new();
+    };
+    parse_sig_file(sig.file, sig.text)
+        .map(|entries| {
+            entries
+                .into_iter()
+                .filter_map(|(_, n, e)| e.option_if.map(|x| (n.into(), x.into())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The value of an `@if=` expression over the given options: `true`, `false`, or
+/// alternatives separated by `|`, each a `+`-joined list of options (`!o`: not given).
+pub fn option_value(expr: &str, options: &[String]) -> bool {
+    expr.split('|').any(|alt| {
+        alt.split('+').all(|lit| match lit.trim() {
+            "true" => true,
+            "false" => false,
+            l => match l.strip_prefix('!') {
+                Some(o) => !options.iter().any(|x| x == o),
+                None => options.iter().any(|x| x == l),
+            },
+        })
+    })
+}
+
 pub fn parse_sig_file(file: &str, text: &str) -> Result<Vec<(Ns, Box<str>, Entry)>, SigFileError> {
     let origin: Arc<str> = Arc::from(file);
     let mut out = Vec::new();
@@ -749,6 +804,27 @@ pub struct SignatureTable {
     base: Layer,
     loaded: Vec<Box<str>>,
     frames: Vec<Layer>,
+    /// Undo records of the definitions made since the outermost open checkpoint
+    /// ([`SignatureTable::checkpoint`]); empty when none is open.
+    journal: Vec<Undo>,
+    checkpoints: u32,
+}
+
+/// One undone change: frame index, namespace, name, the previous value (`None`: absent).
+#[derive(Clone, Debug)]
+struct Undo {
+    frame: usize,
+    ns: Ns,
+    name: Box<str>,
+    #[allow(clippy::option_option)] // absent vs. present-as-undefined (`None`)
+    old: Option<Option<Arc<Entry>>>,
+}
+
+/// A position in the definition journal (see [`SignatureTable::checkpoint`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Checkpoint {
+    mark: usize,
+    depth: usize,
 }
 
 impl Default for SignatureTable {
@@ -764,6 +840,8 @@ impl SignatureTable {
             base: Layer::default(),
             loaded: Vec::new(),
             frames: vec![Layer::default()],
+            journal: Vec::new(),
+            checkpoints: 0,
         }
     }
 
@@ -841,13 +919,86 @@ impl SignatureTable {
     /// Defines (or, with `None`, undefines) a name in the current scope, or document-wide
     /// when `global` (§4.3).
     pub fn define(&mut self, ns: Ns, name: &str, entry: Option<Arc<Entry>>, global: bool) {
+        let journal = self.checkpoints > 0;
         if global {
-            for f in &mut self.frames[1..] {
-                f.map_mut(ns).remove(name);
+            for (i, f) in self.frames.iter_mut().enumerate().skip(1) {
+                let old = f.map_mut(ns).remove(name);
+                if journal && old.is_some() {
+                    self.journal.push(Undo {
+                        frame: i,
+                        ns,
+                        name: name.into(),
+                        old,
+                    });
+                }
             }
-            self.frames[0].map_mut(ns).insert(name.into(), entry);
+            let old = self.frames[0].map_mut(ns).insert(name.into(), entry);
+            if journal {
+                self.journal.push(Undo {
+                    frame: 0,
+                    ns,
+                    name: name.into(),
+                    old,
+                });
+            }
         } else if let Some(f) = self.frames.last_mut() {
-            f.map_mut(ns).insert(name.into(), entry);
+            let old = f.map_mut(ns).insert(name.into(), entry);
+            if journal {
+                let frame = self.frames.len() - 1;
+                self.journal.push(Undo {
+                    frame,
+                    ns,
+                    name: name.into(),
+                    old,
+                });
+            }
+        }
+    }
+
+    /// Opens a checkpoint: the definitions made from now on can be undone with
+    /// [`SignatureTable::rollback`] (used when the parser abandons a region it parsed:
+    /// a broken package, a speculative conditional; SPEC §10). Every checkpoint is
+    /// closed by exactly one `rollback` or `release`, innermost first, at the scope
+    /// depth it was opened at.
+    pub fn checkpoint(&mut self) -> Checkpoint {
+        self.checkpoints += 1;
+        Checkpoint {
+            mark: self.journal.len(),
+            depth: self.frames.len(),
+        }
+    }
+
+    /// Undoes the definitions made since `cp` and closes it. Definitions in scopes
+    /// that were opened after `cp` are gone with their scopes.
+    pub fn rollback(&mut self, cp: Checkpoint) {
+        while self.journal.len() > cp.mark {
+            let Some(u) = self.journal.pop() else { break };
+            if u.frame >= cp.depth.min(self.frames.len()) {
+                continue;
+            }
+            let m = self.frames[u.frame].map_mut(u.ns);
+            match u.old {
+                Some(e) => {
+                    m.insert(u.name, e);
+                }
+                None => {
+                    m.remove(&u.name);
+                }
+            }
+        }
+        self.release_inner();
+    }
+
+    /// Keeps the definitions made since `cp` and closes it.
+    pub fn release(&mut self, cp: Checkpoint) {
+        let _ = cp;
+        self.release_inner();
+    }
+
+    fn release_inner(&mut self) {
+        self.checkpoints = self.checkpoints.saturating_sub(1);
+        if self.checkpoints == 0 {
+            self.journal.clear();
         }
     }
 

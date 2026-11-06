@@ -48,6 +48,12 @@ pub trait FontFiles {
     fn fallback_map_files(&self, _map: &str) -> Vec<PathBuf> {
         Vec::new()
     }
+    /// Does a folio data tree ship the PK font `tfm` at `dpi`? Such a font is a
+    /// bitmap font: it has no map entry in any tree, so the further map files are not
+    /// read for it (SPEC §8.1). An internal check, not a traced lookup.
+    fn bitmap_in_data_tree(&self, _tfm: &str, _dpi: u32) -> bool {
+        false
+    }
 }
 
 impl FontFiles for folio_layout::KpseResolver {
@@ -76,6 +82,9 @@ impl FontFiles for folio_layout::KpseResolver {
             .skip(1)
             .map(|h| h.1)
             .collect()
+    }
+    fn bitmap_in_data_tree(&self, tfm: &str, dpi: u32) -> bool {
+        self.search().data_tree_has_pk(tfm, dpi)
     }
 }
 
@@ -115,8 +124,12 @@ pub(crate) struct UsedFonts<'a> {
     map: MapFile,
     glyphs: Option<GlyphList>,
     err: Option<PdfError>,
-    /// Map files not read yet, read when a font has no map entry.
-    fallback_maps: Vec<PathBuf>,
+    /// The name of the default map (`pdftex.map`); the further maps of the same name
+    /// are looked up only when a font has no entry in it (SPEC §8.1), so a run whose
+    /// fonts are all in the first tree's map never searches the later trees for theirs.
+    map_name: String,
+    /// Have the further maps been added?
+    fallback_done: bool,
 }
 
 impl<'a> UsedFonts<'a> {
@@ -133,8 +146,7 @@ impl<'a> UsedFonts<'a> {
         }
         let map = files
             .find_font_file(&opts.font_map, FileKind::FontMap)
-            .and_then(|p| std::fs::read(p).ok())
-            .map(MapFile::new)
+            .and_then(|p| MapFile::open(&p).ok())
             .unwrap_or_default();
         UsedFonts {
             fonts: BTreeMap::new(),
@@ -145,23 +157,30 @@ impl<'a> UsedFonts<'a> {
             map,
             glyphs,
             err,
-            fallback_maps: files.fallback_map_files(&opts.font_map),
+            map_name: opts.font_map.clone(),
+            fallback_done: false,
         }
     }
 
-    fn entry(&mut self, tfm: &str) -> Option<Rc<MapEntry>> {
+    /// The map entry of `tfm` (drawn at `dpi` if it is a bitmap font).
+    fn entry(&mut self, tfm: &str, dpi: u32) -> Option<Rc<MapEntry>> {
         if let Some(e) = self.entries.get(tfm) {
             return e.clone();
         }
         let mut e = self.map.get(tfm);
-        if e.is_none() && !self.fallback_maps.is_empty() {
-            // the font comes from a later tree: add its maps (SPEC §8.1)
-            for p in std::mem::take(&mut self.fallback_maps) {
-                if let Ok(b) = std::fs::read(&p) {
-                    self.map.add(&MapFile::new(b));
+        if e.is_none() && !self.fallback_done && !self.files.bitmap_in_data_tree(tfm, dpi) {
+            // the font may come from a later tree: add its maps (SPEC §8.1)
+            self.fallback_done = true;
+            let mut added = false;
+            for p in self.files.fallback_map_files(&self.map_name) {
+                if let Ok(m) = MapFile::open(&p) {
+                    self.map.add(m);
+                    added = true;
                 }
             }
-            e = self.map.get(tfm);
+            if added {
+                e = self.map.get(tfm);
+            }
         }
         let e = e.map(Rc::new);
         self.entries.insert(tfm.to_string(), e.clone());
@@ -196,11 +215,11 @@ impl<'a> UsedFonts<'a> {
         let f = store.get(f).expand_of.unwrap_or(f);
         let font = store.get(f);
         let name = font.name.clone();
-        let kind = if let Some(e) = self.entry(&name) {
+        // pdfTeX's \pdfpkresolution (600) scaled by the font's magnification
+        let dpi = pk_dpi(font);
+        let kind = if let Some(e) = self.entry(&name, dpi) {
             Kind::Mapped(e)
         } else {
-            // pdfTeX's \pdfpkresolution (600) scaled by the font's magnification
-            let dpi = pk_dpi(font);
             match self.pk(&name, dpi) {
                 Some(p) => Kind::Bitmap(p),
                 None => Kind::Missing,

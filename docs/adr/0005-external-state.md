@@ -23,3 +23,9 @@ and `unsafe impl Sync` (an `ls-R` index and a font-map cache under
   missing (a failure under `FOLIO_REQUIRE_TEXLIVE=1`).
 
 **Why.** Shared mutable caches and subprocesses make tests flaky and order-dependent, especially when several runners or agents run in parallel.
+
+**Amendment (2026-11-05, ADR-0013).** The CLI also opts in to on-demand *data packs*: it
+downloads packs and indexes into `~/.cache/folio` (`$FOLIO_CACHE`), with `--offline` /
+`FOLIO_OFFLINE=1` to turn fetching off and `FOLIO_PACKS=never` to turn the tier off.
+`folio-data` only reads the index and the cache and records misses; it never downloads,
+writes or spawns. Tests and gates that run the binary set `FOLIO_PACKS=never`.

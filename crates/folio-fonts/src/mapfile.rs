@@ -15,6 +15,9 @@
 //! A map file can be large (TeX Live's is 5 MB), so [`MapFile`] indexes the lines by
 //! their first field and parses a line only when its font is looked up.
 
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
 /// One parsed map line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapEntry {
@@ -145,19 +148,31 @@ pub fn parse_line(line: &str) -> Option<MapEntry> {
 
 /// A map file indexed by TFM name. The first line for a name wins.
 ///
-/// The index is an open hash table over the raw bytes (no per-line allocation): a map of
-/// 45 000 lines is indexed in a few milliseconds.
+/// Indexing scans the file once for line starts and hashes each line's first field;
+/// nothing else is parsed or kept. A map read with [`MapFile::open`] is not held in
+/// memory: its index is about 16 bytes per line (TeX Live's 5 MB map is 0.8 MB of index), and
+/// a queried line is read back from the file. [`MapFile::add`] appends another map
+/// whose lines come after this one's.
 #[derive(Debug, Default)]
 pub struct MapFile {
-    text: Vec<u8>,
-    /// (name start, name end = where the rest of the line starts, line end, previous
-    /// entry in the bucket); a name may occur more than once (the first line wins)
-    entries: Vec<(u32, u32, u32, u32)>,
-    table: Vec<u32>,
-    mask: u64,
+    parts: Vec<Part>,
 }
 
-const NONE: u32 = u32::MAX;
+/// One map file of a [`MapFile`].
+#[derive(Debug)]
+struct Part {
+    src: Source,
+    index: Index,
+}
+
+#[derive(Debug)]
+enum Source {
+    Bytes(Vec<u8>),
+    File(PathBuf),
+}
+
+/// The read buffer of [`MapFile::open`] (grown only for a longer line).
+const CHUNK: usize = 64 * 1024;
 
 /// The index of the next `\n` at or after `from` (or `buf.len()`), 8 bytes at a time.
 fn next_newline(buf: &[u8], from: usize) -> usize {
@@ -181,101 +196,259 @@ fn next_newline(buf: &[u8], from: usize) -> usize {
         .map_or(buf.len(), |e| i + e)
 }
 
-fn hash(s: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in s {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
+const HASH_SEED: u32 = 0x811c_9dc5;
+
+fn hash_byte(h: u32, b: u8) -> u32 {
+    (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+}
+
+/// FNV-1a.
+fn hash(s: &[u8]) -> u32 {
+    s.iter().fold(HASH_SEED, |h, &b| hash_byte(h, b))
+}
+
+/// The TFM name of a map line (its first field); `None` for comment and blank lines.
+fn name_of(line: &[u8]) -> Option<&[u8]> {
+    let s = line.iter().position(|c| !c.is_ascii_whitespace())?;
+    if matches!(line[s], b'%' | b'#' | b'*' | b';') {
+        return None;
     }
-    h
+    let e = line[s..]
+        .iter()
+        .position(u8::is_ascii_whitespace)
+        .map_or(line.len(), |e| s + e);
+    Some(&line[s..e])
+}
+
+/// Is `c` ASCII whitespace (`u8::is_ascii_whitespace`: tab, newline, form feed,
+/// carriage return, space)?
+fn is_blank(c: u8) -> bool {
+    c <= b' ' && (1u64 << c) & 0x1_0000_3600 != 0
+}
+
+/// The hash of the TFM name of the line starting at `pos` (as [`name_of`]: `None` for
+/// comment and blank lines) and the index where the scan stopped: the end of the
+/// name, or the line's newline.
+fn scan_name(text: &[u8], pos: usize) -> (Option<u32>, usize) {
+    let mut i = pos;
+    while i < text.len() && text[i] != b'\n' && is_blank(text[i]) {
+        i += 1;
+    }
+    match text.get(i) {
+        None | Some(b'\n' | b'%' | b'#' | b'*' | b';') => return (None, i),
+        Some(_) => {}
+    }
+    let mut h = HASH_SEED;
+    while i < text.len() && !is_blank(text[i]) {
+        h = hash_byte(h, text[i]);
+        i += 1;
+    }
+    (Some(h), i)
+}
+
+/// The line starts of a map file by the hash of their TFM name: a chained hash table.
+#[derive(Debug)]
+struct Index {
+    /// `hash(name) << 32 | line start`, in file order.
+    entries: Vec<u64>,
+    /// The previous entry in the same bucket (`NONE` ends a chain).
+    next: Vec<u32>,
+    /// Bucket → the last entry inserted.
+    heads: Vec<u32>,
+}
+
+const NONE: u32 = u32::MAX;
+
+impl Index {
+    /// An index for a file of about `size` bytes.
+    fn new(size: usize) -> Index {
+        // about 120 bytes per line in TeX Live's map
+        let lines = size / 100 + 16;
+        Index {
+            entries: Vec::with_capacity(lines),
+            next: Vec::with_capacity(lines),
+            heads: vec![NONE; lines.next_power_of_two()],
+        }
+    }
+
+    fn slot(&self, h: u32) -> usize {
+        h as usize & (self.heads.len() - 1)
+    }
+
+    /// Indexes the lines of `text`, which start at file offset `base`. The name is
+    /// hashed as it is scanned, and the rest of the line is only searched for its end.
+    fn lines(&mut self, text: &[u8], base: u64) {
+        let mut pos = 0;
+        while pos < text.len() {
+            let (h, stop) = scan_name(text, pos);
+            let end = if text.get(stop) == Some(&b'\n') {
+                stop
+            } else {
+                next_newline(text, stop)
+            };
+            if let Some(h) = h {
+                self.push(h, base + pos as u64);
+            }
+            pos = end + 1;
+        }
+    }
+
+    fn push(&mut self, h: u32, start: u64) {
+        if start > u64::from(u32::MAX) || self.entries.len() >= NONE as usize {
+            return;
+        }
+        let s = self.slot(h);
+        self.next.push(self.heads[s]);
+        self.heads[s] = self.entries.len() as u32;
+        self.entries.push(u64::from(h) << 32 | start);
+    }
+
+    fn finish(mut self) -> Index {
+        self.entries.shrink_to_fit();
+        self.next.shrink_to_fit();
+        self
+    }
+
+    /// The starts of the lines whose name hashes to `hash(name)`, in file order.
+    fn candidates(&self, name: &[u8]) -> Vec<usize> {
+        let h = hash(name);
+        let mut out = Vec::new();
+        let mut cur = self.heads[self.slot(h)];
+        while cur != NONE {
+            let e = self.entries[cur as usize];
+            if (e >> 32) as u32 == h {
+                out.push((e & 0xffff_ffff) as usize);
+            }
+            cur = self.next[cur as usize];
+        }
+        out.reverse();
+        out
+    }
+}
+
+impl Part {
+    /// The line starting at `start`, without its newline.
+    fn line(&self, start: usize) -> Option<std::borrow::Cow<'_, [u8]>> {
+        match &self.src {
+            Source::Bytes(b) => {
+                let rest = b.get(start..)?;
+                Some(rest[..next_newline(rest, 0)].into())
+            }
+            Source::File(p) => {
+                let mut f = std::fs::File::open(p).ok()?;
+                f.seek(SeekFrom::Start(start as u64)).ok()?;
+                let mut out = Vec::new();
+                let mut buf = [0u8; 512];
+                loop {
+                    let n = f.read(&mut buf).ok()?;
+                    let chunk = &buf[..n];
+                    let end = next_newline(chunk, 0);
+                    out.extend_from_slice(&chunk[..end]);
+                    if n == 0 || end < n {
+                        return Some(out.into());
+                    }
+                }
+            }
+        }
+    }
+
+    /// The first line whose TFM name is `name`.
+    fn find(&self, name: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
+        self.index
+            .candidates(name)
+            .into_iter()
+            .filter_map(|start| self.line(start))
+            .find(|l| name_of(l) == Some(name))
+    }
+
+    /// Every TFM name of the part.
+    fn names(&self) -> Vec<Vec<u8>> {
+        let text = match &self.src {
+            Source::Bytes(b) => std::borrow::Cow::Borrowed(b),
+            Source::File(p) => std::borrow::Cow::Owned(std::fs::read(p).unwrap_or_default()),
+        };
+        text.split(|&c| c == b'\n')
+            .filter_map(name_of)
+            .map(<[u8]>::to_vec)
+            .collect()
+    }
+}
+
+/// Indexes the lines of `r` (about `size` bytes, starting at file offset `base`) in one
+/// pass through a fixed-size buffer.
+fn index_reader(mut r: impl Read, mut base: u64, size: usize) -> std::io::Result<Index> {
+    let mut index = Index::new(size);
+    let mut buf = vec![0u8; CHUNK];
+    let mut have = 0;
+    loop {
+        let n = match r.read(&mut buf[have..]) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if n == 0 {
+            index.lines(&buf[..have], base);
+            return Ok(index);
+        }
+        have += n;
+        // the complete lines; `base` is the file offset of `buf[0]`
+        let done = buf[..have]
+            .iter()
+            .rposition(|&c| c == b'\n')
+            .map_or(0, |i| i + 1);
+        index.lines(&buf[..done], base);
+        buf.copy_within(done..have, 0);
+        have -= done;
+        base += done as u64;
+        if have == buf.len() {
+            buf.resize(buf.len() * 2, 0);
+        }
+    }
 }
 
 impl MapFile {
     /// Indexes the bytes of a map file.
     pub fn new(text: impl Into<Vec<u8>>) -> MapFile {
         let text = text.into();
-        // about 120 bytes per line in TeX Live's map
-        let lines = text.len() / 64 + 16;
-        let buckets = (lines * 2).next_power_of_two();
-        let mut m = MapFile {
-            text,
-            entries: Vec::with_capacity(lines),
-            table: vec![NONE; buckets],
-            mask: buckets as u64 - 1,
-        };
-        let mut pos = 0;
-        let n = m.text.len();
-        while pos < n {
-            let end = next_newline(&m.text, pos);
-            m.index_line(pos, end);
-            pos = end + 1;
+        let mut index = Index::new(text.len());
+        index.lines(&text, 0);
+        MapFile {
+            parts: vec![Part {
+                index: index.finish(),
+                src: Source::Bytes(text),
+            }],
         }
-        m
     }
 
-    fn name_of(&self, start: usize, end: usize) -> Option<(usize, usize)> {
-        let line = &self.text[start..end];
-        let s = line.iter().position(|c| !c.is_ascii_whitespace())?;
-        if matches!(line[s], b'%' | b'#' | b'*' | b';') {
-            return None;
-        }
-        let e = line[s..]
-            .iter()
-            .position(u8::is_ascii_whitespace)
-            .map_or(line.len(), |e| s + e);
-        Some((start + s, start + e))
-    }
-
-    /// The first line for `name` (chains run from the last line inserted back to the
-    /// first, so the last match is the earliest line).
-    fn find(&self, name: &[u8]) -> Option<usize> {
-        let mut cur = self.table[(hash(name) & self.mask) as usize];
-        let mut found = None;
-        while cur != NONE {
-            let (ns, ne, _, prev) = self.entries[cur as usize];
-            if &self.text[ns as usize..ne as usize] == name {
-                found = Some(cur as usize);
-            }
-            cur = prev;
-        }
-        found
-    }
-
-    fn index_line(&mut self, start: usize, end: usize) {
-        let Some((a, b)) = self.name_of(start, end) else {
-            return;
-        };
-        let slot = (hash(&self.text[a..b]) & self.mask) as usize;
-        let idx = self.entries.len() as u32;
-        self.entries
-            .push((a as u32, b as u32, end as u32, self.table[slot]));
-        self.table[slot] = idx;
+    /// Indexes the map file at `path` in one pass through a fixed-size buffer; its
+    /// lines are read back from the file when they are looked up.
+    pub fn open(path: &Path) -> std::io::Result<MapFile> {
+        let f = std::fs::File::open(path)?;
+        let size = f.metadata().map_or(0, |m| m.len());
+        let index = index_reader(f, 0, usize::try_from(size).unwrap_or(0))?;
+        Ok(MapFile {
+            parts: vec![Part {
+                index: index.finish(),
+                src: Source::File(path.to_path_buf()),
+            }],
+        })
     }
 
     /// The entry of `tfm`, if the file has one.
     pub fn get(&self, tfm: &str) -> Option<MapEntry> {
-        let i = self.find(tfm.as_bytes())?;
-        let (s, _, e, _) = self.entries[i];
-        parse_line(&String::from_utf8_lossy(&self.text[s as usize..e as usize]))
+        let line = self.parts.iter().find_map(|p| p.find(tfm.as_bytes()))?;
+        parse_line(&String::from_utf8_lossy(&line))
     }
 
     /// Adds the entries of `other` whose TFM names this file does not have
-    /// (`\pdfmapfile{+...}`).
-    pub fn add(&mut self, other: &MapFile) {
-        // other's lines go after ours, so ours win (the first line for a name wins)
-        let mut text = std::mem::take(&mut self.text);
-        text.push(b'\n');
-        text.extend_from_slice(&other.text);
-        *self = MapFile::new(text);
+    /// (`\pdfmapfile{+...}`): its lines go after ours, so ours win.
+    pub fn add(&mut self, other: MapFile) {
+        self.parts.extend(other.parts);
     }
 
     /// The number of TFM names.
     pub fn len(&self) -> usize {
-        let mut names: Vec<&[u8]> = self
-            .entries
-            .iter()
-            .map(|&(a, b, _, _)| &self.text[a as usize..b as usize])
-            .collect();
+        let mut names: Vec<Vec<u8>> = self.parts.iter().flat_map(Part::names).collect();
         names.sort_unstable();
         names.dedup();
         names.len()
@@ -283,13 +456,14 @@ impl MapFile {
 
     /// Has the file no entries?
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.parts.iter().all(|p| p.index.entries.is_empty())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     // SPEC §8.2: the map line syntax.
     #[test]
@@ -328,9 +502,60 @@ mod tests {
         let mut m = MapFile::new("a A <a.pfb\n% c\na B <b.pfb\nc C <c.pfb\n");
         assert_eq!(m.get("a").map(|e| e.ps_name), Some("A".into()));
         let other = MapFile::new("c X <x.pfb\nd D <d.pfb");
-        m.add(&other);
+        m.add(other);
         assert_eq!(m.get("c").map(|e| e.ps_name), Some("C".into()));
         assert_eq!(m.get("d").map(|e| e.ps_name), Some("D".into()));
         assert_eq!(m.len(), 3);
+    }
+
+    // SPEC §8.2: the indexing scan finds the same names as the parser.
+    #[test]
+    fn s8_2_map_name_scan() {
+        for c in 0..=255u8 {
+            assert_eq!(is_blank(c), c.is_ascii_whitespace(), "{c}");
+        }
+        for line in [
+            "a b",
+            "  \tname\r",
+            "% c",
+            "",
+            " ",
+            "x",
+            "\u{c}y z",
+            ";s",
+            "q\"r",
+        ] {
+            let text = format!("{line}\nnext");
+            let (h, stop) = scan_name(text.as_bytes(), 0);
+            assert_eq!(h, name_of(line.as_bytes()).map(hash), "{line:?}");
+            assert!(stop <= line.len());
+        }
+    }
+
+    // SPEC §8.2: a map read from a file is indexed in one pass through a small buffer
+    // (lines split across reads, CRLF, no final newline) and read back on demand.
+    #[test]
+    fn s8_2_map_file_from_disk() {
+        let mut text = String::from("% header\r\n");
+        for i in 0..5000 {
+            let _ = write!(text, "f{i} F{i} <f{i}.pfb\r\n");
+        }
+        text.push_str("f7 Second <s.pfb\n  last Last <last.pfb");
+        let p = std::env::temp_dir().join(format!("folio-map-{}.map", std::process::id()));
+        std::fs::write(&p, &text).expect("temp file");
+        let m = MapFile::open(&p).expect("readable");
+        assert_eq!(m.get("f7").map(|e| e.ps_name), Some("F7".into()));
+        assert_eq!(
+            m.get("f4999").map(|e| e.font_file),
+            Some(Some("f4999.pfb".into()))
+        );
+        assert_eq!(m.get("last").map(|e| e.ps_name), Some("Last".into()));
+        assert_eq!(m.get("f"), None);
+        assert_eq!(m.len(), 5001);
+        let mut first = MapFile::new("f7 Mine <m.pfb\n");
+        first.add(m);
+        assert_eq!(first.get("f7").map(|e| e.ps_name), Some("Mine".into()));
+        assert_eq!(first.get("f8").map(|e| e.ps_name), Some("F8".into()));
+        let _ = std::fs::remove_file(&p);
     }
 }

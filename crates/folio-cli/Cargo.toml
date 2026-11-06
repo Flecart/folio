@@ -20,6 +20,7 @@ folio-pdf.workspace = true
 folio-doc.workspace = true
 folio-bib.workspace = true
 folio-data.workspace = true
+folio-packs = { workspace = true, features = ["net"] }
 
 [dev-dependencies]
 folio-testkit.workspace = true

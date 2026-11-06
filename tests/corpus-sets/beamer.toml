@@ -1,0 +1,290 @@
+# The `beamer` set of the real-document corpus: presentations (cargo xtask corpus beamer
+# ...; see xtask/src/corpus/mod.rs).
+#
+# beamer is out of scope for folio's native typesetting (SPEC §9.3): this set measures
+# what folio does with talks anyway (fallback diagnostics, degraded or empty output),
+# the baseline for a future native beamer module. Only metadata lives here; the sources
+# are fetched into $FOLIO_CORPUS_CACHE/beamer (default ~/.cache/folio/corpus/beamer/).
+#
+# Selection (2026-11-05), by theme and feature:
+# - themes: default, Darmstadt, Warsaw, Berkeley, Madrid (+spruce), CambridgeUS (+beaver),
+#   Luebeck, metropolis (pdflatex: falls back from Fira to the default sans), focus,
+#   trigon, and custom themes (JD, uvt, lecture style);
+# - features: \pause, \only, \onslide, \uncover, <n-> overlays, blocks, columns,
+#   \includegraphics, TikZ in slides, handout mode (lshort's handouts.tex natively; the
+#   Warsaw template through `wrap`), notes (`show notes`), article mode (beamerarticle),
+#   16:9 / 16:10 / 5:4 aspect ratios, biblatex in a talk.
+# TeX Live sources come from the frozen TL 2023 archive (stable sha256). Every licence
+# was read from the source (`licence_source`).
+#
+# arXiv: talks that ship beamer sources are rare and those found (2407.15919, 2209.07497,
+# 2005.06864, 0910.5077) carry the arXiv non-exclusive licence, not CC-BY; none included.
+
+[[doc]]
+id = "beamer-conference-talk"
+title = "beamer example: a conference talk (Darmstadt, TikZ)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamer.doc.tar.xz"
+sha256 = "52e9ab9d658c3aa39aa12f29b060f335e6ff0645313f95ec5fdfa9da262e6e12"
+subdir = "doc/latex/beamer"
+main = "examples/a-conference-talk/beamerexample-conference-talk.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c OR GPL-2.0-or-later"
+licence_source = "file header; doc/latex/beamer/LICENSE.md"
+category = "talk"
+class = "beamer"
+tags = ["theme:Darmstadt", "tikz", "overlays", "navigation"]
+
+[[doc]]
+id = "beamer-solutions-generic"
+title = "beamer solutions: generic talk (Warsaw)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamer.doc.tar.xz"
+sha256 = "52e9ab9d658c3aa39aa12f29b060f335e6ff0645313f95ec5fdfa9da262e6e12"
+subdir = "doc/latex/beamer"
+main = "solutions/generic-talks/generic-ornate-15min-45min.en.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c OR GFDL-1.3-or-later"
+licence_source = "doc/latex/beamer/LICENSE.md (documentation files)"
+category = "talk"
+class = "beamer"
+tags = ["theme:Warsaw", "overlays", "sections", "toc"]
+
+[[doc]]
+id = "beamer-solutions-generic-handout"
+title = "beamer solutions: generic talk, handout mode"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamer.doc.tar.xz"
+sha256 = "52e9ab9d658c3aa39aa12f29b060f335e6ff0645313f95ec5fdfa9da262e6e12"
+subdir = "doc/latex/beamer"
+main = "solutions/generic-talks/generic-ornate-15min-45min.en.tex"
+wrap = "\\PassOptionsToClass{handout}{beamer}"
+engine = "pdflatex"
+licence = "LPPL-1.3c OR GFDL-1.3-or-later"
+licence_source = "doc/latex/beamer/LICENSE.md (documentation files)"
+category = "talk"
+class = "beamer"
+tags = ["theme:Warsaw", "handout", "PassOptionsToClass"]
+
+[[doc]]
+id = "beamer-solutions-conference"
+title = "beamer solutions: conference talk (Warsaw)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamer.doc.tar.xz"
+sha256 = "52e9ab9d658c3aa39aa12f29b060f335e6ff0645313f95ec5fdfa9da262e6e12"
+subdir = "doc/latex/beamer"
+main = "solutions/conference-talks/conference-ornate-20min.en.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c OR GFDL-1.3-or-later"
+licence_source = "doc/latex/beamer/LICENSE.md (documentation files)"
+category = "talk"
+class = "beamer"
+tags = ["theme:Warsaw", "overlays", "sections", "bibliography"]
+
+[[doc]]
+id = "beamer-lecture"
+title = "beamer example: a lecture (custom style, German)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamer.doc.tar.xz"
+sha256 = "52e9ab9d658c3aa39aa12f29b060f335e6ff0645313f95ec5fdfa9da262e6e12"
+subdir = "doc/latex/beamer"
+main = "examples/a-lecture/beamerexample-lecture-beamer-version.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c OR GPL-2.0-or-later"
+licence_source = "file header; doc/latex/beamer/LICENSE.md"
+category = "lecture"
+class = "beamer"
+tags = ["custom-style", "tikz", "colortbl", "overlays", "babel:german"]
+
+[[doc]]
+id = "beamer-lecture-article"
+title = "beamer example: the same lecture in article mode (beamerarticle)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamer.doc.tar.xz"
+sha256 = "52e9ab9d658c3aa39aa12f29b060f335e6ff0645313f95ec5fdfa9da262e6e12"
+subdir = "doc/latex/beamer"
+main = "examples/a-lecture/beamerexample-lecture-print-version.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c OR GPL-2.0-or-later"
+licence_source = "file header; doc/latex/beamer/LICENSE.md"
+category = "lecture"
+class = "extarticle"
+tags = ["beamerarticle", "article-mode", "mathptmx", "geometry", "tikz"]
+
+[[doc]]
+id = "metropolis-demo"
+title = "metropolis theme demo"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamertheme-metropolis.doc.tar.xz"
+sha256 = "2bfaf9d5280c438e74e2131df3443c99da073e1be8d61774e7cbc060ad2e0275"
+subdir = "doc/latex/beamertheme-metropolis"
+main = "demo.tex"
+engine = "pdflatex"
+licence = "CC-BY-SA-4.0"
+licence_source = "doc/latex/beamertheme-metropolis/README.md"
+category = "talk"
+class = "beamer"
+tags = ["theme:metropolis", "pgfplots", "tikz", "columns", "blocks", "biblatex", "appendix"]
+
+[[doc]]
+id = "focus-demo"
+title = "focus theme demo"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamertheme-focus.doc.tar.xz"
+sha256 = "99e72cdf40a7396554833e303abea15f959ffe33828dbf08d35eb0a040b7c0f9"
+subdir = "doc/latex/beamertheme-focus"
+main = "focus-demo.tex"
+engine = "pdflatex"
+licence = "GPL-3.0"
+licence_source = "doc/latex/beamertheme-focus/README.md, LICENSE.md"
+category = "talk"
+class = "beamer"
+tags = ["theme:focus", "FiraSans", "blocks", "columns", "pause", "bibtex"]
+
+[[doc]]
+id = "trigon-demo"
+title = "trigon theme demo (16:9)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/beamertheme-trigon.doc.tar.xz"
+sha256 = "63b52f2c3314b25c9631c513aa2976ec206b007e79b323ce9f0beb332d6623f7"
+subdir = "doc/latex/beamertheme-trigon"
+main = "trigon_demo.tex"
+engine = "pdflatex"
+licence = "CC-BY-SA-4.0"
+licence_source = "doc/latex/beamertheme-trigon/README.md"
+category = "talk"
+class = "beamer"
+tags = ["theme:trigon", "aspectratio=169", "tikz", "includegraphics"]
+
+[[doc]]
+id = "mil4-quickbeamer2"
+title = "(More) Math into LaTeX sample: quickbeamer2 (Berkeley)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/math-into-latex-4.doc.tar.xz"
+sha256 = "dee1a8b9ace78b5f25c4c9e8ebed4ae2232d48068d8d95ca786e4f2c4ef0d747"
+subdir = "doc/latex/math-into-latex-4"
+main = "quickbeamer2.tex"
+engine = "pdflatex"
+licence = "public-domain"
+licence_source = "doc/latex/math-into-latex-4/README (\"The samples are in the public domain\")"
+category = "talk"
+class = "beamer"
+tags = ["theme:Berkeley", "sidebar", "includegraphics", "overlays"]
+
+[[doc]]
+id = "lshort-talk"
+title = "lshort's beamer presentation"
+source = "git"
+url = "https://github.com/oetiker/lshort"
+rev = "7aba43e34661cdb57accb2c6c065e6e4730e32f3"
+subdir = "beamer"
+main = "presentation.tex"
+engine = "pdflatex"
+licence = "GPL-2.0"
+licence_source = "LICENSE (GPL version 2 text, repository root at the pinned commit; the TL catalogue lists lshort as gpl2)"
+category = "talk"
+class = "beamer"
+tags = ["custom-colortheme", "includegraphics", "overlays"]
+
+[[doc]]
+id = "lshort-talk-handout"
+title = "lshort's beamer presentation, handout build"
+source = "git"
+url = "https://github.com/oetiker/lshort"
+rev = "7aba43e34661cdb57accb2c6c065e6e4730e32f3"
+subdir = "beamer"
+main = "handouts.tex"
+engine = "pdflatex"
+licence = "GPL-2.0"
+licence_source = "LICENSE (GPL version 2 text, repository root at the pinned commit; the TL catalogue lists lshort as gpl2)"
+category = "talk"
+class = "article"
+tags = ["handout", "pgfpages", "includes-the-talk-pdf"]
+
+[[doc]]
+id = "lmu-slides-madrid"
+title = "LMU thesis template: defense slides (Madrid + spruce)"
+source = "git"
+url = "https://github.com/changkun/lmu-thesis-latex"
+rev = "348c7d8320e44a190af68d02f1240d076ae76b13"
+main = "slides.tex"
+engine = "pdflatex"
+licence = "MIT"
+licence_source = "LICENSE"
+category = "talk"
+class = "beamer"
+tags = ["theme:Madrid", "colortheme:spruce", "tikz", "pause", "algorithm2e", "listings", "utf8x"]
+
+[[doc]]
+id = "parallel-sort-cambridgeus"
+title = "Parallel sorting project talk (CambridgeUS)"
+source = "git"
+url = "https://github.com/naps62/parallel-sort"
+rev = "23ffbc48e06c4ad79d41a103e09a750c5c4eef56"
+subdir = "doc/first"
+main = "slides.tex"
+engine = "pdflatex"
+licence = "MIT"
+licence_source = "LICENSE"
+category = "talk"
+class = "beamer"
+tags = ["theme:CambridgeUS", "utf8x", "epstopdf", "includegraphics"]
+skip = "does not build with TeX Live 2023 pdflatex: ucs/utf8x breaks on \\url inside \\author (100 errors, no PDF)"
+
+[[doc]]
+id = "splitshow-notes"
+title = "SplitShow demo: slides with notes (Luebeck)"
+source = "git"
+url = "https://github.com/mpflanzer/splitshow"
+rev = "c1d55be8ce679fe609c1a43089481c3f1005244c"
+subdir = "doc/demo"
+main = "SplitShowDemo.tex"
+engine = "pdflatex"
+licence = "MIT"
+licence_source = "LICENSE"
+category = "talk"
+class = "beamer"
+tags = ["theme:Luebeck", "colortheme:seahorse", "notes", "show-notes", "embedfile"]
+
+[[doc]]
+id = "thesis-defense-1610"
+title = "Thesis defense talk (16:10, custom theme, TikZ)"
+source = "git"
+url = "https://github.com/ojdo/thesis-defense"
+rev = "38b78e15ff3ea298d04a9c6fd6b8f8e90ba2ddd9"
+main = "defense.tex"
+engine = "pdflatex"
+licence = "CC-BY-SA-4.0"
+licence_source = "LICENSE"
+category = "talk"
+class = "beamer"
+tags = ["custom-theme", "aspectratio=1610", "tikz", "uncover", "only", "columns", "includegraphics"]
+
+[[doc]]
+id = "nice-academic-169"
+title = "Nice Academic Beamer template (16:9, uvt theme)"
+source = "git"
+url = "https://github.com/eurbanoa/Nice-Academic-Beamer"
+rev = "0330fd595bebf41aa6e798f7b39b48841459057a"
+main = "main.tex"
+engine = "pdflatex"
+licence = "CC-BY-4.0"
+licence_source = "LICENSE"
+category = "talk"
+class = "beamer"
+tags = ["custom-theme", "aspectratio=169", "blocks", "includegraphics"]
+
+[[doc]]
+id = "nmf-ps-talk"
+title = "Non-negative matrix factorization talk (Phoenix Seminary 2020)"
+source = "git"
+url = "https://github.com/jjmccollum/nmf-ps-talk"
+rev = "1174477e31ac7743d71bc88d152f3a0d9104881e"
+main = "tex/main/nmf-ps-talk.tex"
+engine = "pdflatex"
+licence = "CC-BY-4.0"
+licence_source = "LICENSE"
+category = "talk"
+class = "beamer"
+tags = ["tikz", "columns", "includegraphics", "bibliography"]
+skip = "needs XeTeX (its preamble stops with \"XeTeX is required to compile this document\")"

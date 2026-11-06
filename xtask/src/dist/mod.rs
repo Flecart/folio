@@ -12,6 +12,10 @@
 //!     compiles the corpus and tests/dist against the data tree only (the CI gate);
 //!     with TeX Live installed (or --compare) also against TeX Live: every file found
 //!     there must be in the data tree, and the PDFs are compared
+//! cargo xtask dist packs [--tlpdb FILE] [--texmf-root DIR].. [--index-version V] [--split MIB]
+//!                        [--only PKG,..] [--minisign-key FILE | --test-key] [--pin] [--out DIR]
+//!     builds the on-demand data packs and their index into target/packs/<version>/
+//!     (ADR-0013; see packs.rs)
 //! cargo xtask dist release [--allow-dirty] [--image IMAGE] [--allow-drift] [--texmf-root DIR]..
 //!     the reproducible release build (RELEASING.md): the complete corresponding source
 //!     (git tree + vendored crates, builds offline), the binary built from it in a
@@ -23,6 +27,7 @@ pub mod build;
 mod check;
 mod formats;
 pub mod manifest;
+pub mod packs;
 mod release;
 pub mod select;
 pub mod version;
@@ -174,6 +179,11 @@ pub fn main(args: &[String]) -> Result<()> {
         Some("check") => check_cmd(&parse(&args[1..])?),
         Some("build") => build_cmd(&parse(&args[1..])?),
         Some("release") => release::release(&parse(&args[1..])?),
+        Some("packs") => packs::run(
+            &packs::parse(&args[1..], default_roots())?,
+            Path::new(DEFAULT_TLPDB),
+            &dist_dir(),
+        ),
         _ => build_cmd(&parse(args)?),
     }
 }

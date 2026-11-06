@@ -395,3 +395,15 @@ fn s5_6_array_vline_and_hline_are_rules() {
     let f = ml.formula(&body, folio_math::Style::Text, false);
     assert!(f.warnings.is_empty(), "{:?}", f.warnings);
 }
+
+#[test]
+fn s6_5_old_font_switches_set_the_family_for_the_group() {
+    // `{\rm d}` is `\mathrm{d}`, `{\bf x}` `\mathbf{x}`, `{\cal A}` `\mathcal{A}`; the
+    // switch ends with its group
+    let Some(e) = env() else { return };
+    let dump = |s: &str| dump_box(&t(&e, s), true, &e.store);
+    assert_eq!(dump(r"x{\rm d}y"), dump(r"x\mathrm{d}y"));
+    assert_eq!(dump(r"{\bf x}y"), dump(r"\mathbf{x}y"));
+    assert_eq!(dump(r"{\cal A}B"), dump(r"\mathcal{A}B"));
+    assert_eq!(dump(r"\ensuremath{a}b"), dump(r"ab"));
+}

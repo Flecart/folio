@@ -17,6 +17,10 @@
 //!                           (also FOLIO_SYSTEM_TEXMF=never)
 //!   --trace-files[=FILE]    log every data-file lookup (also FOLIO_TRACE_FILES=FILE)
 //! folio doctor [--data-dir DIR] [--no-system-texmf]
+//! folio fetch [--lock] <doc>.tex.. | folio fetch --locked
+//!                           fetch the data packs documents need (ADR-0013)
+//! folio cache list|verify|gc [--all]|dir
+//!                           the data-pack cache
 //!                           show the data trees and the fallback engine in use
 //! ```
 //!
@@ -30,6 +34,8 @@
 //! PK fonts that are not installed yet (`KpseResolver::with_mktexpk`), as pdfTeX does.
 //!
 //! Exit status: 0 (ok), 1 (errors), 2 (fatal).
+
+mod packs;
 
 use folio_diag::{codes, ColorChoice, DiagSink, Diagnostic, Renderer, Severity, SourceMap};
 use std::fmt::Write as _;
@@ -108,11 +114,13 @@ fn data_config(a: &DataArgs) -> Result<Data, String> {
         .as_deref()
         .map(folio_data::extra_trees)
         .unwrap_or_default();
+    let packs = packs::pack_config(bundle.as_deref());
     Ok(Data {
         config: folio_data::DataConfig {
             bundle,
             extra,
             system: !(a.no_system || env_no_system),
+            packs,
         },
         source,
     })
@@ -123,10 +131,14 @@ const USAGE: &str =
                      [--color=auto|always|never] [--hermetic] [--data-dir DIR] \
                      [--no-system-texmf] [--trace-files[=FILE]] <doc>.tex
        folio doctor [--data-dir DIR] [--no-system-texmf]
+       folio fetch [--lock] <doc>.tex.. | folio fetch --locked
+       folio cache list|verify|gc [--all]|dir
 
 Data files are looked up in the folio data tree, the first of: --data-dir DIR,
 $FOLIO_DATA, <exe>/../share/folio/texmf, /usr/share/folio/texmf; then in an installed
-TeX Live, unless --no-system-texmf (or FOLIO_SYSTEM_TEXMF=never) is given.";
+TeX Live, unless --no-system-texmf (or FOLIO_SYSTEM_TEXMF=never) is given. Files in
+neither come from the data packs, fetched on demand into the cache (--offline or
+FOLIO_OFFLINE=1 turns fetching off; ADR-0013).";
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
@@ -165,6 +177,8 @@ fn parse_args() -> Result<Args, String> {
                 data.data_dir = Some(PathBuf::from(&s["--data-dir=".len()..]));
             }
             "--no-system-texmf" => data.no_system = true,
+            // read by the pack session (folio-cli/src/packs.rs) like the variable
+            "--offline" => std::env::set_var("FOLIO_OFFLINE", "1"),
             "--trace-files" => trace = TraceTo::Stderr,
             s if s.starts_with("--trace-files=") => {
                 trace = TraceTo::File(PathBuf::from(&s["--trace-files=".len()..]));
@@ -299,6 +313,8 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path) -> Result<(), String> {
             .map_or(0, |d| d.subsec_nanos())
     ));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    // `\include{dir/file}` writes `dir/file.aux` into the output directory
+    mirror_dirs(dir, &out, 3);
     let r = fallback_runs(exe, dir, file, &stem, &out, texinputs.as_deref()).and_then(|()| {
         std::fs::copy(out.join(format!("{stem}.pdf")), output)
             .map(|_| ())
@@ -306,6 +322,25 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path) -> Result<(), String> {
     });
     let _ = std::fs::remove_dir_all(&out);
     r
+}
+
+/// Creates in `out` the sub-directories of `dir` (not hidden ones), `depth` levels deep.
+fn mirror_dirs(dir: &Path, out: &Path, depth: u32) {
+    if depth == 0 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let name = e.file_name();
+        if e.file_type().is_ok_and(|t| t.is_dir()) && !name.to_string_lossy().starts_with('.') {
+            let o = out.join(&name);
+            if std::fs::create_dir_all(&o).is_ok() {
+                mirror_dirs(&e.path(), &o, depth - 1);
+            }
+        }
+    }
 }
 
 fn fallback_runs(
@@ -405,8 +440,11 @@ fn version_line() -> String {
 }
 
 fn main() -> ExitCode {
-    if std::env::args().nth(1).as_deref() == Some("doctor") {
-        return ExitCode::from(doctor(std::env::args().skip(2)));
+    match std::env::args().nth(1).as_deref() {
+        Some("doctor") => return ExitCode::from(doctor(std::env::args().skip(2))),
+        Some("fetch") => return ExitCode::from(packs::fetch_cmd(std::env::args().skip(2))),
+        Some("cache") => return ExitCode::from(packs::cache_cmd(std::env::args().skip(2))),
+        _ => {}
     }
     let args = match parse_args() {
         Ok(a) => a,
@@ -432,7 +470,13 @@ fn main() -> ExitCode {
             }
         };
     }
-    let code = run(&args);
+    // data packs (ADR-0013): a run that misses packs returns RETRY; they are fetched
+    // and the document is compiled again
+    let mut code = run(&args);
+    while code == packs::RETRY {
+        packs::fetch_pending();
+        code = run(&args);
+    }
     ExitCode::from(code)
 }
 
@@ -479,6 +523,7 @@ fn print_trees(d: &Data) {
         Ok(p) => println!("fallback engine: pdflatex ({})", p.display()),
         Err(e) => println!("fallback engine: unavailable ({e})"),
     }
+    packs::print_status(d.config.packs.as_ref());
 }
 
 /// `folio doctor`: the data trees, the fallback engine, and where key files resolve.
@@ -635,7 +680,8 @@ fn run(args: &Args) -> u8 {
         .clone()
         .unwrap_or_else(|| args.input.with_extension("pdf"));
     let bytes = match std::fs::read(&args.input) {
-        Ok(b) => b,
+        // an 8-bit (latin1) source is read as ISO 8859-1 (SPEC §2.1)
+        Ok(b) => folio_doc::decode_source(&b).into_owned().into_bytes(),
         Err(e) => {
             eprintln!("fatal: cannot read `{}`: {e}", args.input.display());
             return 2;
@@ -646,8 +692,13 @@ fn run(args: &Args) -> u8 {
     // directory (SPEC §5.8 "Document files"); \input/\include are spliced in before parsing
     let base_dir = folio_doc::SearchDirs::for_main_file(&args.input);
     let bytes = match std::str::from_utf8(&bytes) {
-        Ok(t) if t.contains("\\input") || t.contains("\\include") => {
-            let (t, missing) = folio_doc::inline_inputs(t, &base_dir);
+        Ok(t) if folio_doc::has_inputs(t) => {
+            let job = args
+                .input
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let (t, missing) = folio_doc::inline_inputs_job(t, &base_dir, &job);
             for m in missing {
                 sink.emit(Diagnostic::new(
                     codes::DOC_INPUT,
@@ -693,10 +744,11 @@ fn run(args: &Args) -> u8 {
                     use folio_layout::FileResolver;
                     k.find(f, folio_layout::FileKind::Tex)
                 };
-                let (t, spliced) = folio_doc::packages::splice_packages(t, &base_dir, &find, *mode);
-                (t.into_bytes(), spliced)
+                let (t, spliced, map) =
+                    folio_doc::packages::splice_packages_mapped(t, &base_dir, &find, *mode);
+                (t.into_bytes(), spliced, map)
             }
-            Err(_) => (bytes.clone(), Vec::new()),
+            Err(_) => (bytes.clone(), Vec::new(), folio_diag::SpliceMap::default()),
         };
         let (file, d) = folio_syntax::load_source(&mut sm2, &name, &text.0);
         s2.extend(d);
@@ -704,6 +756,12 @@ fn run(args: &Args) -> u8 {
             eprint!("{}", renderer.render_all(s2.diagnostics(), &sm2));
             return 2;
         };
+        // diagnostics in package text name the package file and line (A2)
+        if !text.1.is_empty() {
+            if let Ok(parent) = std::str::from_utf8(&bytes) {
+                text.2.install(&mut sm2, file, (&name, parent));
+            }
+        }
         let (ast, d) = folio_syntax::parse(&sm2, file);
         s2.extend(d);
         let ex = folio_syntax::expand_with(
@@ -723,10 +781,10 @@ fn run(args: &Args) -> u8 {
             pre_note(&mut sink, &names);
             continue;
         }
-        attempt = Some((sm2, file, ex, s2));
+        attempt = Some((sm2, file, ex, s2, text.2));
         break;
     }
-    let Some((sm2, file, ex, s2)) = attempt else {
+    let Some((sm2, file, ex, s2, pkg_map)) = attempt else {
         return 2;
     };
     let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
@@ -734,10 +792,18 @@ fn run(args: &Args) -> u8 {
     sink = s2;
     sink.extend(notes.iter().cloned());
     tm.lap("load+expand");
-    let plain = !sm.file(file).text().contains("\\documentclass");
+    // plain TeX: the main file names no class (an executed class's `\LoadClass` is not
+    // a `\documentclass` of the spliced text)
+    let main_class = folio_doc::support::named_class(&String::from_utf8_lossy(&bytes));
+    let plain = main_class.is_none();
+    // SPEC §9.3: a class folio can neither lay out natively nor execute whole
+    let class_gap = match folio_doc::support::class_support(&ex, main_class.as_deref()) {
+        folio_doc::support::ClassSupport::Unsupported(u) => Some(u.describe()),
+        _ => None,
+    };
     let wants = match args.fallback {
         Fallback::Never => false,
-        Fallback::Auto => ex.needs_fallback || plain,
+        Fallback::Auto => ex.needs_fallback || plain || class_gap.is_some(),
         Fallback::Pdflatex => true,
     };
     let engine = if wants {
@@ -774,6 +840,8 @@ fn run(args: &Args) -> u8 {
             "of --fallback=pdflatex".to_string()
         } else if plain {
             "it has no \\documentclass (plain TeX, SPEC §0)".to_string()
+        } else if let (Some(gap), false) = (&class_gap, ex.needs_fallback) {
+            format!("its {gap} (SPEC §9.3)")
         } else {
             let names: Vec<String> = ex
                 .unsupported
@@ -806,6 +874,14 @@ fn run(args: &Args) -> u8 {
             }
         };
     }
+    // compiled natively anyway (--fallback=never, or no engine): say so (SPEC §9.3)
+    let class_note = class_gap.map(|gap| {
+        Diagnostic::new(codes::UNSUPPORTED_CLASS, gap).with_note(
+            "the native output approximates the class; `--fallback=auto` with pdflatex \
+             installed compiles it with the class's own layout",
+        )
+    });
+    sink.extend(class_note.iter().cloned());
     let doc = folio_doc::build(
         &ex.ast,
         folio_doc::BuildOptions { today: today() },
@@ -818,11 +894,25 @@ fn run(args: &Args) -> u8 {
         Some(bbl) => {
             let mut text = sm.file(file).text().to_string();
             let (a, b) = (bbl.span.0 as usize, bbl.span.1 as usize);
+            let mut bmap = folio_diag::SpliceMap::default();
             if a <= b && b <= text.len() && text.is_char_boundary(a) && text.is_char_boundary(b) {
-                text.replace_range(a..b, &bbl.text);
+                // the `.bbl` is a contained region (SPEC §10): an error in it ends at its
+                // end and never reaches the rest of the document
+                let region = folio_doc::bib::contain(&bbl.text);
+                bmap.copy(0, a, 0);
+                let f = bmap.add_file(
+                    format!("{}.bbl", name.trim_end_matches(".tex")),
+                    region.clone(),
+                );
+                let mut inner = folio_diag::SpliceMap::default();
+                inner.copy(0, region.len(), 0);
+                bmap.nested(a, f, inner);
+                bmap.copy(a + region.len(), text.len() - b, b);
+                text.replace_range(a..b, &region);
             }
             let mut s3 = pre.clone();
             s3.extend(notes.iter().cloned());
+            s3.extend(class_note.iter().cloned());
             s3.extend(bbl.diags);
             let mut sm3 = SourceMap::new();
             let (f3, d) = folio_syntax::load_source(&mut sm3, &name, text.as_bytes());
@@ -831,6 +921,10 @@ fn run(args: &Args) -> u8 {
                 eprint!("{}", renderer.render_all(s3.diagnostics(), &sm3));
                 return 2;
             };
+            if let Ok(parent) = std::str::from_utf8(&bytes) {
+                bmap.compose(&pkg_map)
+                    .install(&mut sm3, f3, (&name, parent));
+            }
             let (ast3, d) = folio_syntax::parse(&sm3, f3);
             s3.extend(d);
             let ex3 = folio_syntax::expand_with(
@@ -864,9 +958,40 @@ fn run(args: &Args) -> u8 {
     let r = folio_doc::fixpoint(&doc, &ex.ast, &kpse, &opts);
     sink.extend(r.laid.diags.iter().cloned());
     tm.lap("layout");
+    // SPEC §9.3/§10: errors never discard the document. A body with text that still
+    // comes out without a page is a folio bug: the fallback engine takes it if it can.
+    if r.laid.pages.is_empty() && body_has_text(&String::from_utf8_lossy(&bytes)) {
+        if args.fallback == Fallback::Auto {
+            if let Ok(engine) = fallback_engine(false) {
+                if !args.quiet {
+                    eprintln!(
+                        "note: compiling `{name}` with {} (SPEC §9.3) because the native output \
+                         has no page",
+                        engine.display()
+                    );
+                }
+                let r = run_fallback(&engine, &args.input, &output);
+                return match r {
+                    Ok(()) => 0,
+                    Err(e) => {
+                        eprintln!("fatal: {e}");
+                        2
+                    }
+                };
+            }
+        }
+        sink.emit(Diagnostic::new(
+            codes::EMPTY_OUTPUT,
+            format!("`{name}` has body text but the native output has no page"),
+        ));
+    }
     let pdf_opts = folio_pdf::PdfOptions::from_env();
     let pdf = folio_doc::write_pdf_with(&doc, &r, &kpse, pdf_opts);
     tm.lap("pdf");
+    packs::set_quiet(args.quiet);
+    if let Some(c) = packs::after_compile(kpse.search(), &mut sink) {
+        return c; // packs to fetch first: this run's output is dropped
+    }
     match pdf {
         Ok(bytes) => {
             if let Err(e) = std::fs::write(&output, bytes) {
@@ -952,6 +1077,42 @@ fn run(args: &Args) -> u8 {
         }
     }
     status as u8
+}
+
+/// `true` if the text between `\begin{document}` and `\end{document}` has a letter
+/// outside comments and command names (SPEC §10: such a document has a page).
+fn body_has_text(src: &str) -> bool {
+    let Some(b) = src.find("\\begin{document}") else {
+        return false;
+    };
+    let body = &src[b + "\\begin{document}".len()..];
+    let body = body.find("\\end{document}").map_or(body, |e| &body[..e]);
+    for line in body.lines() {
+        let mut prev_backslash = false;
+        let mut in_name = false;
+        for c in line.chars() {
+            if c == '%' && !prev_backslash {
+                break;
+            }
+            if prev_backslash {
+                in_name = c.is_alphabetic();
+                prev_backslash = false;
+                continue;
+            }
+            if c == '\\' {
+                prev_backslash = true;
+                continue;
+            }
+            if in_name && c.is_alphabetic() {
+                continue;
+            }
+            in_name = false;
+            if c.is_alphabetic() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Notes that executing these packages blew the expansion limits (§5.8).

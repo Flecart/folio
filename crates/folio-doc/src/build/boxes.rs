@@ -20,6 +20,9 @@ pub(crate) struct TcbDef {
     default: Option<Vec<NodeId>>,
 }
 
+/// A tcolorbox being built: the box so far, its `fonttitle` and `subtitle style`.
+type TcbParent = (TcBox, Vec<Piece<NodeId>>, Vec<Piece<NodeId>>);
+
 /// Package state kept by the builder.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BoxState {
@@ -34,6 +37,9 @@ pub(crate) struct BoxState {
     pub(crate) main_caption: bool,
     /// `\begin{document}` has been seen.
     pub(crate) in_body: bool,
+    /// The tcolorboxes being built, innermost last: what `\tcbsubtitle` takes from its
+    /// box (the box so far, `fonttitle` and `subtitle style`).
+    parents: Vec<TcbParent>,
 }
 
 impl Builder<'_> {
@@ -147,7 +153,13 @@ impl Builder<'_> {
     }
 
     /// Commands of the P5e packages; `true` if handled.
-    pub(super) fn boxes_command(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) -> bool {
+    pub(super) fn boxes_command(
+        &mut self,
+        id: NodeId,
+        name: &str,
+        c: &Command,
+        out: &mut Vec<Node>,
+    ) -> bool {
         let args = &c.args;
         match name {
             "newtcolorbox" | "renewtcolorbox" => {
@@ -180,6 +192,7 @@ impl Builder<'_> {
                 }
                 self.boxes.tcbset.extend(p);
             }
+            "tcbsubtitle" => self.tcbsubtitle(id, c, out),
             "tcbuselibrary" | "usetikzlibrary" | "usepgflibrary" | "tikzset" | "pgfkeys"
             | "includecomment" | "excludecomment" | "listofalgorithms" => {}
             "captionsetup" => {
@@ -436,12 +449,27 @@ impl Builder<'_> {
                 all.extend(part);
             }
         }
+        self.tcolorbox_of(id, all, &e.body, out);
+    }
+
+    /// A tcolorbox of the option pieces `all` around the body `body`.
+    fn tcolorbox_of(
+        &mut self,
+        id: NodeId,
+        all: Vec<Piece<NodeId>>,
+        body_ids: &[NodeId],
+        out: &mut Vec<Node>,
+    ) {
         let items = self.tcb_expand(keyval::parse(all), 0);
         let mut b = tcb_defaults();
         let mut title: Option<Vec<Piece<NodeId>>> = None;
         let mut fonttitle: Vec<Piece<NodeId>> = Vec::new();
         let mut fontupper: Vec<Piece<NodeId>> = Vec::new();
+        let mut subtitle: Vec<Piece<NodeId>> = Vec::new();
         for it in &items {
+            if it.key == "subtitle style" {
+                subtitle = it.value.clone().unwrap_or_default();
+            }
             self.tcb_key(id, it, &mut b, &mut title, &mut fonttitle, &mut fontupper);
         }
         if let Some(t) = title {
@@ -450,9 +478,53 @@ impl Builder<'_> {
             b.title = Some(nodes);
         }
         let mut body = self.kv_nodes(&fontupper);
-        self.list(&e.body, &mut body);
+        self.boxes.parents.push((b.clone(), fonttitle, subtitle));
+        self.list(body_ids, &mut body);
+        self.boxes.parents.pop();
         b.body = body;
         out.push(Node::TcBox(Box::new(b)));
+    }
+
+    /// `\tcbsubtitle[opts]{text}` (tcolorbox.sty): a box of the interior's width
+    /// (`oversize`) in the title's colours and font, with `subtitle style` and `opts`.
+    fn tcbsubtitle(&mut self, id: NodeId, c: &Command, out: &mut Vec<Node>) {
+        let Some((p, fonttitle, style)) = self.boxes.parents.last().cloned() else {
+            let body = self.conv_arg(c.args.get(1));
+            out.push(Node::ParBreak);
+            out.extend(body);
+            out.push(Node::ParBreak);
+            return;
+        };
+        let back = if p.title_filled {
+            p.colbacktitle.clone()
+        } else {
+            p.colframe.clone()
+        };
+        let mut all =
+            vec![Piece::Text(format!(
+            "sharp corners, before skip={{0.5\\baselineskip}}, after skip={{0.5\\baselineskip}}, \
+             colframe={}, colback={back}, colupper={}, boxsep={}, left={}, right={}, top={}, \
+             bottom={}, boxrule={}, leftrule=0pt, rightrule=0pt, oversize, fontupper=",
+            p.colframe, p.coltitle, p.boxsep.0, p.pad[0].0, p.pad[1].0, p.pad_title[2].0,
+            p.pad_title[3].0, p.titlerule.0
+        ))];
+        all.push(Piece::Text("{".into()));
+        all.extend(fonttitle);
+        all.push(Piece::Text("}".into()));
+        if !style.is_empty() {
+            all.push(Piece::Text(",".into()));
+            all.extend(style);
+        }
+        let own = self.arg_pieces(c.args.first());
+        if !own.is_empty() {
+            all.push(Piece::Text(",".into()));
+            all.extend(own);
+        }
+        let body: Vec<NodeId> = match c.args.get(1).map(|a| &a.value) {
+            Some(ArgValue::Nodes(n)) => n.clone(),
+            _ => Vec::new(),
+        };
+        self.tcolorbox_of(id, all, &body, out);
     }
 
     /// pgfkeys' style handlers: `name/.style={..}` (re)defines a style,
@@ -612,11 +684,13 @@ impl Builder<'_> {
             "unbreakable" => b.breakable = false,
             "halign" | "halign upper" => b.center = text == "center",
             "coltext" | "colupper" => b.coltext = Some(text),
+            "frame hidden" => b.frame_hidden = true,
+            "interior hidden" => b.interior_hidden = true,
+            "oversize" => b.oversize = true,
             // drawing engines and skins do not change the layout of a standard box
             "enhanced"
             | "standard"
             | "skin"
-            | "frame hidden"
             | "boxed title"
             | "parbox"
             | "autoparskip"
@@ -638,7 +712,6 @@ impl Builder<'_> {
             | "pad at break*"
             | "segmentation style"
             | "arc is curved"
-            | "interior hidden"
             | "subtitle style"
             | "colbacklower"
             | "fontlower" => {}
@@ -679,6 +752,9 @@ fn tcb_defaults() -> TcBox {
         title_filled: false,
         breakable: false,
         center: false,
+        frame_hidden: false,
+        interior_hidden: false,
+        oversize: false,
     }
 }
 

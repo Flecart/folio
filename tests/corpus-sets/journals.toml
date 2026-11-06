@@ -1,0 +1,212 @@
+# The `journals` set of the real-document corpus: the journal and conference templates
+# the publishers ship, one document per class *variant* (cargo xtask corpus journals ...;
+# see xtask/src/corpus/mod.rs). The arXiv set covers the common defaults (IEEEtran
+# conference, acmart sigconf, elsarticle preprint, revtex aps/prl); this set exercises the
+# other options of the same classes (IEEEtran journal/compsoc/transmag, acmart acmsmall/
+# manuscript/sigplan, elsarticle author-year, revtex AIP) and the AMS and Springer classes.
+#
+# Only metadata lives here: the sources are fetched into $FOLIO_CORPUS_CACHE/journals
+# (default ~/.cache/folio/corpus/journals/). Never copy a source into the repo.
+# Sources: the frozen TeX Live 2023 archive (stable sha256 pins); licences read from the
+# files and READMEs (`licence_source`) and cross-checked with the TeX Live catalogue.
+#
+# Candidates investigated and excluded:
+# - ieeeconf (IEEEconf.cls): its TL doc archive has only a README, no sample document.
+# - svjour3 (Springer journals): not in TeX Live; Springer's template zip has no licence.
+# - KOMA-Script letters (scrlttr2): koma-script.doc is not in the TL 2023 final archive.
+
+[[doc]]
+id = "ieeetran-bare-jrnl"
+title = "IEEEtran bare journal template"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/ieeetran.doc.tar.xz"
+sha256 = "0f95ed32062d2b3b1c1eafe0b8b6556fea968b13f103d223606b877055c99806"
+subdir = "doc/latex/ieeetran"
+main = "bare_jrnl.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "file header; TL catalogue"
+category = "journal"
+class = "IEEEtran"
+tags = ["option:journal", "twocolumn", "bibtex-less"]
+
+[[doc]]
+id = "ieeetran-bare-conf-compsoc"
+title = "IEEEtran bare conference template, Computer Society"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/ieeetran.doc.tar.xz"
+sha256 = "0f95ed32062d2b3b1c1eafe0b8b6556fea968b13f103d223606b877055c99806"
+subdir = "doc/latex/ieeetran"
+main = "bare_conf_compsoc.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "file header; TL catalogue"
+category = "conference"
+class = "IEEEtran"
+tags = ["option:conference", "option:compsoc", "twocolumn"]
+
+[[doc]]
+id = "ieeetran-bare-jrnl-transmag"
+title = "IEEEtran bare journal template, Transactions on Magnetics"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/ieeetran.doc.tar.xz"
+sha256 = "0f95ed32062d2b3b1c1eafe0b8b6556fea968b13f103d223606b877055c99806"
+subdir = "doc/latex/ieeetran"
+main = "bare_jrnl_transmag.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3"
+licence_source = "file header; TL catalogue"
+category = "journal"
+class = "IEEEtran"
+tags = ["option:journal", "option:transmag", "twocolumn"]
+
+[[doc]]
+id = "acmart-acmsmall"
+title = "acmart sample: ACM small journal format"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/acmart.doc.tar.xz"
+sha256 = "a9e055163c0f2a77e262baa9d54a58ea6deeb499896542d5cd36680fd83f8062"
+subdir = "doc/latex/acmart/samples"
+main = "sample-acmsmall.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/acmart/README; TL catalogue"
+category = "journal"
+class = "acmart"
+tags = ["option:acmsmall", "bibtex", "onecolumn"]
+
+[[doc]]
+id = "acmart-manuscript"
+title = "acmart sample: manuscript review format"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/acmart.doc.tar.xz"
+sha256 = "a9e055163c0f2a77e262baa9d54a58ea6deeb499896542d5cd36680fd83f8062"
+subdir = "doc/latex/acmart/samples"
+main = "sample-manuscript.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/acmart/README; TL catalogue"
+category = "journal"
+class = "acmart"
+tags = ["option:manuscript", "option:review", "line-numbers", "bibtex"]
+
+[[doc]]
+id = "acmart-sigplan"
+title = "acmart sample: SIGPLAN proceedings"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/acmart.doc.tar.xz"
+sha256 = "a9e055163c0f2a77e262baa9d54a58ea6deeb499896542d5cd36680fd83f8062"
+subdir = "doc/latex/acmart/samples"
+main = "sample-sigplan.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/acmart/README; TL catalogue"
+category = "conference"
+class = "acmart"
+tags = ["option:sigplan", "twocolumn", "bibtex"]
+
+[[doc]]
+id = "elsarticle-template-num"
+title = "elsarticle numbered-citation template (preprint, 12pt)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/elsarticle.doc.tar.xz"
+sha256 = "21632a4bb8dc6aa5ef83cf273e08f6e3b746200350f8ffa9b584f6f6ea18c0cf"
+subdir = "doc/latex/elsarticle"
+main = "elsarticle-template-num.tex"
+engine = "pdflatex"
+licence = "LPPL-1.2"
+licence_source = "doc/latex/elsarticle/README; TL catalogue"
+category = "journal"
+class = "elsarticle"
+tags = ["option:preprint", "option:12pt", "natbib"]
+
+[[doc]]
+id = "elsarticle-template-harv"
+title = "elsarticle author-year template"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/elsarticle.doc.tar.xz"
+sha256 = "21632a4bb8dc6aa5ef83cf273e08f6e3b746200350f8ffa9b584f6f6ea18c0cf"
+subdir = "doc/latex/elsarticle"
+main = "elsarticle-template-harv.tex"
+engine = "pdflatex"
+licence = "LPPL-1.2"
+licence_source = "doc/latex/elsarticle/README; TL catalogue"
+category = "journal"
+class = "elsarticle"
+tags = ["option:authoryear", "natbib"]
+
+[[doc]]
+id = "llncsdoc"
+title = "llncs class documentation (Springer LNCS)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/llncs.doc.tar.xz"
+sha256 = "e045bc367535eba39515bbcb710a5bf89856cd223c1b0c7a7cf9e7a42f982168"
+subdir = "doc/latex/llncs"
+main = "llncsdoc.tex"
+engine = "pdflatex"
+licence = "CC-BY-4.0"
+licence_source = "doc/latex/llncs/README.md"
+category = "manual"
+class = "llncs"
+tags = ["springer", "llncs"]
+skip = "needs llncsdoc.sty, which ships in the llncs runtime package, not in llncs.doc; the archive alone does not build"
+
+[[doc]]
+id = "amsart-template"
+title = "AMS article template"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/amscls.doc.tar.xz"
+sha256 = "5727796c763ed3544548d883eede5f0afd5c26669ff22fe6ba8f889c4d75575c"
+subdir = "doc/latex/amscls"
+main = "amsart-template.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/amscls/00LICENSE.txt; TL catalogue"
+category = "math"
+class = "amsart"
+tags = ["ams", "theorems"]
+
+[[doc]]
+id = "amsproc-template"
+title = "AMS proceedings template"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/amscls.doc.tar.xz"
+sha256 = "5727796c763ed3544548d883eede5f0afd5c26669ff22fe6ba8f889c4d75575c"
+subdir = "doc/latex/amscls"
+main = "amsproc-template.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "doc/latex/amscls/00LICENSE.txt; TL catalogue"
+category = "math"
+class = "amsproc"
+tags = ["ams", "theorems"]
+
+[[doc]]
+id = "revtex-apssamp"
+title = "REVTeX 4.2 APS sample (reprint)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/revtex.doc.tar.xz"
+sha256 = "2a25ccba3d16c3c5045375f5a2e7e4dd1a8db5ad4cd893216900304c0ceeb944"
+subdir = "doc/latex/revtex/sample/aps"
+main = "apssamp.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "TL catalogue; doc/latex/revtex/README"
+category = "physics"
+class = "revtex4-2"
+tags = ["option:reprint", "option:aps", "twocolumn", "bibtex"]
+
+[[doc]]
+id = "revtex-aipsamp"
+title = "REVTeX 4.2 AIP sample (JMP)"
+source = "tarball"
+url = "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/revtex.doc.tar.xz"
+sha256 = "2a25ccba3d16c3c5045375f5a2e7e4dd1a8db5ad4cd893216900304c0ceeb944"
+subdir = "doc/latex/revtex/sample/aip"
+main = "aipsamp.tex"
+engine = "pdflatex"
+licence = "LPPL-1.3c"
+licence_source = "TL catalogue; doc/latex/revtex/README"
+category = "physics"
+class = "revtex4-2"
+tags = ["option:aip", "option:jmp", "bibtex"]

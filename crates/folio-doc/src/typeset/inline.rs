@@ -104,7 +104,7 @@ pub fn build_hlist(fonts: &FontStore, items: Vec<HItem>, in_par: bool) -> NodeLi
     b.finish()
 }
 
-fn glyph(fonts: &FontStore, f: FontId, c: u16) -> Option<Glyph> {
+pub(crate) fn glyph(fonts: &FontStore, f: FontId, c: u16) -> Option<Glyph> {
     let m = fonts.get(f).char(c)?;
     Some(Glyph {
         font: f,
@@ -584,10 +584,14 @@ impl Engine<'_> {
     pub(crate) fn reference(&mut self, kind: RefKind, keys: &[String], text: Option<&[Node]>) {
         let doc = self.doc;
         if let Some(t) = text {
-            self.group(t);
+            let anchor = keys.first().map(|k| self.ref_target(k));
+            self.linked(anchor, super::links::LinkKind::Internal, |e| e.group(t));
             return;
         }
         let mut out = String::new();
+        // with several keys, the byte ranges of `out` linked to each key (key index):
+        // cleveref's hyperref links the name and first number, then each number
+        let mut marks: Vec<(usize, usize, usize)> = Vec::new();
         let lookup = |k: &str| doc.labels.get(k);
         let name_of = |counter: &str, cap: bool, plural: bool| -> String {
             let base = match counter {
@@ -656,6 +660,7 @@ impl Engine<'_> {
                     if i > 0 {
                         out.push(',');
                     }
+                    let start = out.len();
                     if let Some(l) = lookup(k) {
                         if kind == RefKind::SubRef {
                             out.push_str(l.value.trim_start_matches(char::is_numeric));
@@ -668,6 +673,7 @@ impl Engine<'_> {
                         missing(self, k);
                         out.push_str("??");
                     }
+                    marks.push((start, out.len(), i));
                 }
             }
             RefKind::EqRef => {
@@ -748,16 +754,17 @@ impl Engine<'_> {
                     out.push_str(&if capital { cap(&n) } else { n });
                 } else {
                     // group consecutive labels by counter type
-                    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-                    for (_, l) in &infos {
+                    let mut groups: Vec<(String, Vec<(usize, String)>)> = Vec::new();
+                    for (ki, (_, l)) in infos.iter().enumerate() {
                         let l = l.expect("checked");
                         let ty = match l.counter.as_str() {
                             "subsection" | "subsubsection" => "section".to_string(),
                             c => c.to_string(),
                         };
+                        let v = (ki, fmt_value(&l.counter, &l.value));
                         match groups.last_mut() {
-                            Some((t, v)) if *t == ty => v.push(fmt_value(&l.counter, &l.value)),
-                            _ => groups.push((ty, vec![fmt_value(&l.counter, &l.value)])),
+                            Some((t, vs)) if *t == ty => vs.push(v),
+                            _ => groups.push((ty, vec![v])),
                         }
                     }
                     let ng = groups.len();
@@ -772,22 +779,51 @@ impl Engine<'_> {
                         } else {
                             n
                         };
+                        let start = out.len();
                         out.push_str(&n);
                         out.push('\u{a0}');
                         if kind == RefKind::CrefRange && vals.len() == 2 {
-                            out.push_str(&format!("{} to {}", vals[0], vals[1]));
+                            out.push_str(&vals[0].1);
+                            marks.push((start, out.len(), vals[0].0));
+                            out.push_str(" to ");
+                            let s1 = out.len();
+                            out.push_str(&vals[1].1);
+                            marks.push((s1, out.len(), vals[1].0));
                         } else {
-                            for (i, v) in vals.iter().enumerate() {
+                            for (i, (ki, v)) in vals.iter().enumerate() {
                                 if i > 0 {
                                     out.push_str(if i + 1 == vals.len() { " and " } else { ", " });
                                 }
+                                let s0 = if i == 0 { start } else { out.len() };
                                 out.push_str(v);
+                                marks.push((s0, out.len(), *ki));
                             }
                         }
                     }
                 }
             }
         }
+        if keys.len() < 2 || marks.is_empty() {
+            let anchor = keys.first().map(|k| self.ref_target(k));
+            self.linked(anchor, super::links::LinkKind::Internal, |e| {
+                e.ref_text(&out);
+            });
+            return;
+        }
+        let mut pos = 0;
+        for (s, e, i) in marks {
+            self.ref_text(&out[pos..s]);
+            let anchor = Some(self.ref_target(&keys[i]));
+            self.linked(anchor, super::links::LinkKind::Internal, |x| {
+                x.ref_text(&out[s..e]);
+            });
+            pos = e;
+        }
+        self.ref_text(&out[pos..]);
+    }
+
+    /// The text of a reference: `\u{a0}` is a tie.
+    fn ref_text(&mut self, out: &str) {
         let mut first = true;
         for part in out.split('\u{a0}') {
             if !first {

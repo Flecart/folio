@@ -1,0 +1,18 @@
+% beamer's smoothbars outer theme (beamerouterthemesmoothbars.sty), its shadings
+% drawn flat
+\setbeamercolor{frametitle}{parent=palette primary}
+\setbeamercolor{subsection in head/foot}{parent=palette secondary}
+\setbeamercolor{section in head/foot}{parent=palette quaternary}
+\folio@compress
+\defbeamertemplate*{headline}{smoothbars theme}{%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.25ex,dp=3.75ex]{section in head/foot}%
+    \insertnavigation{\paperwidth}%
+  \end{beamercolorbox}\par
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.125ex,dp=1.125ex,leftskip=.3cm,rightskip=.3cm plus1fil]{subsection in head/foot}%
+    \usebeamerfont{subsection in head/foot}\insertsubsectionhead
+  \end{beamercolorbox}}
+\defbeamertemplate*{frametitle}{smoothbars theme}{%
+  \begin{beamercolorbox}[wd=\beamer@framewidth,leftskip=.3cm,rightskip=.3cm plus1fil,ht=2.5ex,dp=1.5ex]{frametitle}%
+    \usebeamerfont{frametitle}\insertframetitle
+  \end{beamercolorbox}\par
+  \folio@framesubtitlebox}

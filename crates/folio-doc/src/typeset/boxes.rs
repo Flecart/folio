@@ -415,10 +415,19 @@ impl Engine<'_> {
     /// between tcolorbox's before and after skips.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn tcbox(&mut self, b: &TcBox) {
-        let width = match &b.width {
+        let mut width = match &b.width {
             Some(w) => self.dimen_of(&w.0),
             None => self.line_width(),
         };
+        // `oversize`: \linewidth plus the rules, `boxsep` and paddings, moved left by the
+        // left ones (`enlarge left by`), with the box's final values
+        let mut shift = Scaled::ZERO;
+        if b.oversize {
+            let [l, lu, bsep, ru, r] = [&b.rules[0], &b.pad[0], &b.boxsep, &b.pad[1], &b.rules[1]]
+                .map(|x| self.dimen_of(&x.0));
+            width = self.line_width() + l + lu + bsep.mul_int(2) + ru + r;
+            shift = -(l + lu + bsep);
+        }
         let [lr, rr, tr, br] = [0, 1, 2, 3].map(|k| self.dimen_of(&b.rules[k].0));
         let trule = self.dimen_of(&b.titlerule.0);
         let sep = self.dimen_of(&b.boxsep.0);
@@ -492,10 +501,11 @@ impl Engine<'_> {
         let inner_h = height - tr - br - h_padtitle;
         let [nw, ne, sw, se] = b.rounded;
         let pick = |on: bool, r: Scaled| if on { r } else { Scaled::ZERO };
-        // the frame, the interior and the title area
-        let mut list = vec![fill(
-            c_frame,
-            rounded_rect(
+        // the frame, the interior and the title area (`frame hidden`, `interior hidden`:
+        // not drawn; a frame around a hidden interior is the ring between the two)
+        let mut list = Vec::new();
+        if !b.frame_hidden {
+            let mut segs = rounded_rect(
                 (Scaled::ZERO, Scaled::ZERO),
                 (width, height),
                 [
@@ -504,9 +514,26 @@ impl Engine<'_> {
                     pick(sw, outer),
                     pick(se, outer),
                 ],
-            ),
-        )];
-        if title.is_some() {
+            );
+            let ring = b.interior_hidden;
+            if ring {
+                segs.extend(rounded_rect(
+                    (lr, br),
+                    (width - rr, height - tr),
+                    [pick(nw, arc), pick(ne, arc), pick(sw, arc), pick(se, arc)],
+                ));
+            }
+            list.push(LNode::Whatsit(Box::new(Whatsit::Fill(Box::new(
+                FillPath {
+                    color: c_frame,
+                    even_odd: ring,
+                    segments: segs,
+                },
+            )))));
+        }
+        if b.interior_hidden {
+            // nothing under the text
+        } else if title.is_some() {
             list.push(fill(
                 c_back,
                 rounded_rect(
@@ -571,7 +598,7 @@ impl Engine<'_> {
         };
         // the box is a \noindent paragraph of one line at the left margin
         let left = self.left_margin();
-        let line = hbox_nat(vec![LNode::kern(left), pic.into_hlist()]);
+        let line = hbox_nat(vec![LNode::kern(left + shift), pic.into_hlist()]);
         let bskip = self.baselineskip();
         // \nointerlineskip; right after a heading (LaTeX's \if@nobreak) the box gets the
         // usual interline glue, as pdflatex sets it, and the paragraph ends the heading's
@@ -584,9 +611,11 @@ impl Engine<'_> {
             c.nobreak = false;
         }
         self.append_box(line, bskip);
-        // after skip
+        // after skip: balanced, the depth of a strut; else `\nointerlineskip`
         if b.balanced {
             self.set_ctx_prev_depth(Some(super::table::strutbox(bs).1));
+        } else {
+            self.set_ctx_prev_depth(None);
         }
         self.addvspace(sub(after, parskip));
     }

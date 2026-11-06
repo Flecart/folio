@@ -1,0 +1,37 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 11 iterations 2 converged true
+page 1 lines 10 text ac47355d0eae32fb
+  first "Intro"
+  last  "Short"
+page 2 lines 9 text b46e602765a1ff23
+  first "Intro"
+  last  "Short"
+page 3 lines 11 text a98235641e077a4c
+  first "Intro"
+  last  "Short"
+page 4 lines 11 text 49dd806b395fa5c7
+  first "Intro"
+  last  "Short"
+page 5 lines 11 text a98235641e077a4c
+  first "Intro"
+  last  "Short"
+page 6 lines 11 text a98235641e077a4c
+  first "Intro"
+  last  "Short"
+page 7 lines 14 text f903221f6f5839f8
+  first "Intro"
+  last  "Short"
+page 8 lines 14 text f903221f6f5839f8
+  first "Intro"
+  last  "Short"
+page 9 lines 7 text 103f4bd352b79a37
+  first "Intro"
+  last  "Short"
+page 10 lines 2 text fd394a5659c56f50
+  first "Plain"
+  last  "Bold on two and one."
+page 11 lines 2 text 32d7a896eff38a5e
+  first "Plain"
+  last  "Bold on two and two."

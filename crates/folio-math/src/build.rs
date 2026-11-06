@@ -694,6 +694,13 @@ impl<'a> Builder<'a> {
     fn composite(&mut self, name: &str, out: &mut MList) -> bool {
         let ams = self.amsmath;
         match name {
+            // revtex (revsymb): \agt and \alt stacked over a tilde, as amssymb's
+            "agt" | "alt" => {
+                let sym = if name == "agt" { "gtrsim" } else { "lesssim" };
+                if let Some(m) = self.sym(sym) {
+                    out.push(Item::noad(NoadKind::Rel, Field::Char(m)));
+                }
+            }
             // large operators and their limits conventions
             "int" | "oint" => {
                 let op = if name == "int" { "intop" } else { "ointop" };
@@ -1348,7 +1355,23 @@ impl<'a> Builder<'a> {
                 let f = self.fam_field(self.marg(c, 0), fam);
                 out.push(Item::noad(NoadKind::Ord, f));
             }
-            "boldsymbol" => {
+            // the old font switches: the family for the rest of the group (`{\bf x}`)
+            "rm" | "bf" | "it" | "sf" | "tt" | "cal" | "mit" => {
+                self.fam = Some(match name {
+                    "rm" => Fam::RM,
+                    "bf" => Fam::BF,
+                    "it" => Fam::IT,
+                    "sf" => Fam::SF,
+                    "tt" => Fam::TT,
+                    "cal" => Fam::SY,
+                    _ => Fam::MI,
+                });
+            }
+            "ensuremath" => {
+                let l = self.list(self.marg(c, 0));
+                out.extend(l);
+            }
+            "boldsymbol" | "bm" => {
                 let l = self.list(self.marg(c, 0));
                 let kind = binrel_class(&l);
                 out.push(deferred(kind, Deferred::Bold(l)));
@@ -1585,8 +1608,12 @@ impl<'a> Builder<'a> {
                 out.push(Item::Node(Node::Penalty(10000)));
                 out.push(Item::Node(Node::glue(self.text_space())));
             }
+            // `\vspace` in a display is LaTeX's `\vadjust{\vskip ..}`, not part of the
+            // formula; it is dropped (D-037). amsthm's `\qedhere`: the QED mark stays at
+            // the end of the proof (D-041)
             "/" | "@" | "-" | "relax" | "protect" | "nolinebreak" | "m@th"
-            | "allowdisplaybreaks" | "displaybreak" | "boldmath" | "unboldmath" | "normalfont" => {}
+            | "allowdisplaybreaks" | "displaybreak" | "boldmath" | "unboldmath" | "normalfont"
+            | "vspace" | "qedhere" => {}
             "nobreak" => out.push(Item::Node(Node::Penalty(10000))),
             "allowbreak" => out.push(Item::Node(Node::Penalty(0))),
             "nonscript" => out.push(Item::NonScript),
@@ -1686,8 +1713,9 @@ impl<'a> Builder<'a> {
                     ));
                 }
             }
-            "mbox" | "hbox" | "makebox" => {
-                // \mbox: an hbox at the text size
+            "mbox" | "hbox" | "makebox" | "fbox" | "framebox" | "raisebox" | "parbox" | "rule"
+            | "resizebox" | "scalebox" | "rotatebox" | "colorbox" | "fcolorbox" => {
+                // \mbox and the other text-mode boxes: an hbox at the text size
                 out.push(Item::noad(
                     NoadKind::Ord,
                     Field::MList(vec![Item::Text {
@@ -1816,6 +1844,39 @@ impl<'a> Builder<'a> {
     /// Greedy rendering of an unknown command (§3.3, D-007): its arguments
     /// as groups.
     fn unknown(&mut self, name: &str, c: &Command, out: &mut MList) {
+        // beamer's overlay commands in a formula (SPEC §5.10.2): the material, shown on
+        // every slide (`\alt`: the first branch, `\temporal`: the middle one)
+        let pick = match name {
+            "only" | "uncover" | "visible" | "onslide" | "alert" | "structure" | "alt" => Some(0),
+            "temporal" => Some(1),
+            _ => None,
+        };
+        if let Some(k) = pick {
+            let braces: Vec<&[NodeId]> = c
+                .args
+                .iter()
+                .filter(|a| matches!(a.shape, folio_syntax::ast::ArgShape::Brace))
+                .filter_map(|a| a.nodes())
+                .collect();
+            if let Some(n) = braces.get(k) {
+                let n = n.to_vec();
+                let it = self.group_item(&n);
+                out.push(it);
+            }
+            return;
+        }
+        if name == "invisible" {
+            let content = self.list(&self.marg_last(c));
+            out.push(deferred(
+                NoadKind::Ord,
+                Deferred::Phantom {
+                    content,
+                    h: true,
+                    v: true,
+                },
+            ));
+            return;
+        }
         self.warnings
             .push(MathWarning::UnknownCommand(format!("\\{name}")));
         for a in &c.args {
