@@ -8,3 +8,4 @@ crates/folio-bib/tests/oracle/bibs/custom.bib
 crates/folio-bib/tests/oracle/bibs/zotero.bib
 crates/folio-bib/tests/oracle/expected/paper*.bbl
 crates/folio-bib/tests/oracle/paper.keys
+/.claude/

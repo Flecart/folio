@@ -125,6 +125,7 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         nesting: 0,
         nesting_reported: false,
         pending_global: false,
+        region_closed: false,
         unknown_seen: ast.stats.unknown_commands.iter().map(|u| u.name).collect(),
         diags: Vec::new(),
         sigs: crate::sigtable::SignatureTable::kernel(),
@@ -145,6 +146,7 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         pkg_bytes: 0,
         counter_vals: FxHashMap::default(),
         float_prologue: FxHashMap::default(),
+        env_hooks: FxHashMap::default(),
         document_class: None,
     };
     ex.seed_constants();
@@ -329,6 +331,8 @@ struct Expander<'a> {
     nesting: u32,
     nesting_reported: bool,
     pending_global: bool,
+    /// [`Expander::close_region`] closed an opener region (read by `run_stack`).
+    region_closed: bool,
     unknown_seen: std::collections::HashSet<Sym>,
     diags: Vec<Diagnostic>,
     /// Built-in signatures: the kernel plus the files of the loaded packages (§4.4).
@@ -369,7 +373,13 @@ struct Expander<'a> {
     /// (`\renewenvironment{table}{\setlength..\@float{table}}`): run at the start of
     /// every such float's body (§5.8).
     float_prologue: FxHashMap<Sym, Vec<NodeId>>,
+    /// etoolbox's `\AtBeginEnvironment`/`\AtEndEnvironment` code per environment
+    /// (`false`: begin, `true`: end), with the closure it was given in (§4.4).
+    env_hooks: FxHashMap<(Sym, bool), Vec<EnvHook>>,
 }
+
+/// Environment-hook code with the closure it was given in.
+type EnvHook = (Vec<NodeId>, EnvRef);
 
 fn shape_matches(kind: &ArgKind, shape: ArgShape) -> bool {
     matches!(
@@ -671,20 +681,46 @@ impl Expander<'_> {
         out: &mut Vec<NodeId>,
         cx: &Ctxt,
     ) {
-        let mut stack: Vec<Item> = ids
+        let stack: Vec<Item> = ids
             .iter()
             .rev()
             .map(|&i| Item::Node(i, env.clone(), cx.clone()))
             .collect();
+        self.run_stack(stack, math, out);
+    }
+
+    /// Expands a sequence of stack items (outermost first) into `out`.
+    fn expand_items(&mut self, items: Vec<Item>, math: bool, out: &mut Vec<NodeId>) {
+        self.run_stack(items.into_iter().rev().collect(), math, out);
+    }
+
+    /// Expands the items of `stack` (innermost last). After a command whose body leaves a
+    /// math environment open (`\be`, D-002) the material up to its closer is expanded in
+    /// math mode (the macros' math variants, §4.2).
+    fn run_stack(&mut self, mut stack: Vec<Item>, math: bool, out: &mut Vec<NodeId>) {
+        let mut region: Option<bool> = None;
         while let Some(item) = stack.pop() {
+            let m = region.unwrap_or(math);
             match item {
                 Item::Leftover(arg, env, cx) => {
                     self.cur_pkg = cx.pkg;
-                    self.leftover(&arg, &env, math, out, &cx);
+                    self.leftover(&arg, &env, m, out, &cx);
                 }
                 Item::Node(id, env, cx) => {
                     self.cur_pkg = cx.pkg;
-                    self.item(id, &env, math, out, &cx, &mut stack);
+                    let n = out.len();
+                    self.item(id, &env, m, out, &cx, &mut stack);
+                    if std::mem::take(&mut self.region_closed) {
+                        region = None;
+                    } else if out.len() > n {
+                        if let Some(&last) = out.last() {
+                            match self.out.kind(last) {
+                                NodeKind::Environment(e) if e.dangling => region = Some(e.math),
+                                NodeKind::Math(x) if x.dangling => region = Some(true),
+                                _ => {}
+                            }
+                        }
+                    }
                 }
                 Item::Text(sym, span, cx) => {
                     out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
@@ -693,24 +729,24 @@ impl Expander<'_> {
         }
     }
 
-    /// Expands a sequence of stack items (outermost first) into `out`.
-    fn expand_items(&mut self, items: Vec<Item>, math: bool, out: &mut Vec<NodeId>) {
-        let mut stack: Vec<Item> = items.into_iter().rev().collect();
-        while let Some(item) = stack.pop() {
-            match item {
-                Item::Leftover(arg, env, cx) => {
-                    self.cur_pkg = cx.pkg;
-                    self.leftover(&arg, &env, math, out, &cx);
-                }
-                Item::Node(id, env, cx) => {
-                    self.cur_pkg = cx.pkg;
-                    self.item(id, &env, math, out, &cx, &mut stack);
-                }
-                Item::Text(sym, span, cx) => {
-                    out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
-                }
-            }
-        }
+    /// A closer (`\end{eqnarray}` of a `\ee` body) after the material of an opener
+    /// region: moves the material into the environment the opener left open and closes
+    /// it (D-002). `false` if `out` has no such open environment.
+    fn close_region(&mut self, name: Sym, out: &mut Vec<NodeId>) -> bool {
+        let want = self.out.str(name).to_owned();
+        let Some(k) = out.iter().rposition(|&n| match self.out.kind(n) {
+            NodeKind::Environment(e) => e.dangling && self.out.str(e.name) == want,
+            NodeKind::Math(m) => m.dangling && want == "\\[",
+            _ => false,
+        }) else {
+            return false;
+        };
+        let container = out[k];
+        let material = out.split_off(k + 1);
+        self.append_into(container, material);
+        self.close_container(container);
+        self.region_closed = true;
+        true
     }
 
     fn leftover(&mut self, arg: &Arg, env: &EnvRef, math: bool, out: &mut Vec<NodeId>, cx: &Ctxt) {
@@ -930,6 +966,11 @@ impl Expander<'_> {
                     span,
                     origin,
                 ));
+            }
+            NodeKind::Closer(name) => {
+                if !self.close_region(*name, out) {
+                    out.push(self.copy_node(id, origin));
+                }
             }
             _ => out.push(self.copy_node(id, origin)),
         }
@@ -1503,7 +1544,16 @@ impl Expander<'_> {
                             .and_then(|n| self.out.plain_text(n))
                     };
                     match name {
-                        "equal" => toks.push(T::Val(arg(0)? == arg(1)?)),
+                        "equal" => {
+                            c.args.get(1)?;
+                            toks.push(T::Val(match (arg(0), arg(1)) {
+                                (Some(a), Some(b)) => a == b,
+                                // expanded material that is not plain text (math, a
+                                // command) never equals plain text: `\equal{#2}{}`
+                                (Some(_), None) | (None, Some(_)) => false,
+                                (None, None) => return None,
+                            }));
+                        }
                         "isodd" => toks.push(T::Val(arg(0)?.trim().parse::<i64>().ok()? % 2 != 0)),
                         "boolean" => {
                             let key = self
@@ -1753,12 +1803,14 @@ impl Expander<'_> {
                 pkg: cx.pkg || self.is_package_code(&def.begin),
             };
             let mut prefix = Vec::new();
+            self.run_env_hooks(e.name, false, math, &mut prefix, cx);
             self.expand_list(&def.begin, &new_env, math, &mut prefix, &ncx);
             let mut inner = Vec::new();
             if !body_arg {
                 self.expand_list(&e.body, env, e.math, &mut inner, cx);
             }
             let mut suffix = Vec::new();
+            self.run_env_hooks(e.name, true, math, &mut suffix, cx);
             self.expand_list(&def.end, &new_env, math, &mut suffix, &ncx);
             self.pop_scope();
             let merged = self.merge(prefix, inner, suffix);
@@ -1778,7 +1830,9 @@ impl Expander<'_> {
         if let Some(pre) = self.float_prologue.get(&e.name).cloned() {
             self.expand_list(&pre, &None, false, &mut body, cx);
         }
+        self.run_env_hooks(e.name, false, e.math, &mut body, cx);
         self.expand_list(&e.body, env, e.math, &mut body, cx);
+        self.run_env_hooks(e.name, true, e.math, &mut body, cx);
         if is_document {
             self.run_hooks(true, false, &mut body);
         }
@@ -1790,6 +1844,23 @@ impl Expander<'_> {
             ..e.clone()
         };
         out.push(self.emit_node(NodeKind::Environment(Box::new(node)), span, origin));
+    }
+
+    /// Expands the `\AtBeginEnvironment` (`end`: `\AtEndEnvironment`) code of `name`.
+    fn run_env_hooks(
+        &mut self,
+        name: Sym,
+        end: bool,
+        math: bool,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+    ) {
+        let Some(hooks) = self.env_hooks.get(&(name, end)).cloned() else {
+            return;
+        };
+        for (code, env) in hooks {
+            self.expand_list(&code, &env, math, out, cx);
+        }
     }
 
     /// The chain of dangling containers at the end of `list` (outermost first).

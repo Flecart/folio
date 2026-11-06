@@ -1,0 +1,229 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages algorithm,algorithmic
+Space
+Text "Text"
+Space
+Text "before"
+Space
+Text "the"
+Space
+Text "algorithm."
+Space
+Float Algorithm [t]:
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.8pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
+  ParBreak
+  NoIndent
+  Group:
+    Font(Series(Bold))
+    Text "Algorithm 1"
+  Space
+  Text "Training"
+  Space
+  Text "loop"
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Anchor("@a1")
+  Label("alg:train")
+  Space
+  ParBreak
+  Group:
+    Space
+    List Itemize inline=false
+      Item "Input:"
+        Text "data"
+        Space
+        Math display=false nodes=1
+        Text ","
+        Space
+        Text "rate"
+        Space
+        Math display=false nodes=1
+        Space
+      Item "Ensure:"
+        Text "parameters"
+        Space
+        Math display=false nodes=1
+        Space
+      Item "1:"
+        Math display=false nodes=3
+        Space
+      Item "2:"
+        Group:
+          Font(Series(Bold))
+          Text "for"
+          ItalicCorr
+        ControlSpace
+        Math display=false nodes=3
+        Space
+        Group:
+          Font(Series(Bold))
+          Text "to"
+          ItalicCorr
+        Group:
+        Space
+        Math display=false nodes=1
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "do"
+          ItalicCorr
+        Space
+      Item "3:"
+        Text "sample"
+        Space
+        Text "a"
+        Space
+        Text "batch"
+        Space
+        Math display=false nodes=3
+        Space
+        Text "and"
+        Space
+        Text "compute"
+        Space
+        Text "the"
+        Space
+        Text "gradient"
+        Space
+        Text "of"
+        Space
+        Text "the"
+        Space
+        Text "loss"
+        Space
+        Text "over"
+        Space
+        Text "the"
+        Space
+        Text "whole"
+        Space
+        Text "batch,"
+        Space
+        Text "a"
+        Space
+        Text "line"
+        Space
+        Text "that"
+        Space
+        Text "wraps"
+        Space
+      Item "4:"
+        Group:
+          Font(Series(Bold))
+          Text "if"
+          ItalicCorr
+        ControlSpace
+        Math display=false nodes=5
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "then"
+          ItalicCorr
+        ControlSpace
+        Text "\u{f07b}large\u{f07d}"
+        Space
+      Item "5:"
+        Math display=false nodes=9
+        Space
+        Text "\u{f07b}clip\u{f07d}"
+        Label("line:clip")
+        Space
+      Item "6:"
+        Group:
+          Font(Series(Bold))
+          Text "else"
+          ItalicCorr
+      Item "7:"
+        Text "nothing"
+        Space
+      Item "8:"
+        Group:
+          Font(Series(Bold))
+          Text "end"
+          ItalicCorr
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "if"
+          ItalicCorr
+      Item "9:"
+        Group:
+          Font(Series(Bold))
+          Text "end"
+          ItalicCorr
+        ControlSpace
+        Group:
+          Font(Series(Bold))
+          Text "for"
+          ItalicCorr
+      Item "10:"
+        Group:
+          Font(Series(Bold))
+          Text "return"
+          ItalicCorr
+        Group:
+        Space
+        ControlSpace
+        Math display=false nodes=1
+        Space
+  Space
+  ParBreak
+  VSkip { len: LengthExpr("2pt"), add: false }
+  Rule { raise: None, width: LengthExpr(""), height: LengthExpr("0.4pt") }
+Space
+Text "See"
+Space
+Text "Algorithm"
+Tie
+Ref { kind: Ref, keys: ["alg:train"], text: None }
+Text ","
+Space
+Text "line"
+Tie
+Ref { kind: Ref, keys: ["line:clip"], text: None }
+Text ","
+Space
+Text "and"
+Space
+ParBreak
+Group:
+  Space
+  List Itemize inline=false
+    Item ""
+      Text "plain"
+      Space
+    Item ""
+      Group:
+        Font(Series(Bold))
+        Text "while"
+        ItalicCorr
+      ControlSpace
+      Math display=false nodes=1
+      ControlSpace
+      Group:
+        Font(Series(Bold))
+        Text "do"
+        ItalicCorr
+      Space
+    Item ""
+      Math display=false nodes=1
+      Space
+    Item ""
+      Group:
+        Font(Series(Bold))
+        Text "end"
+        ItalicCorr
+      ControlSpace
+      Group:
+        Font(Series(Bold))
+        Text "while"
+        ItalicCorr
+Space
+label alg:train = 1 (algorithm)
+label line:clip = 5 (ALG@line)

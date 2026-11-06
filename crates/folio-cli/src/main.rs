@@ -890,7 +890,11 @@ fn run(args: &Args) -> u8 {
     // SPEC §7.1: the bibliography stage runs in process, and the document is built
     // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there)
     let locator = folio_bib::Locator::from_search(search.for_program("bibtex"));
-    let (sm, doc, ex) = match folio_doc::bib::prepare_with(&doc, &base_dir, &locator) {
+    let job = std::path::Path::new(&name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (sm, doc, ex) = match folio_doc::bib::prepare_job(&doc, &base_dir, &locator, &job) {
         Some(bbl) => {
             let mut text = sm.file(file).text().to_string();
             // the first build only located the bibliography: free it (and its AST)

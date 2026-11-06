@@ -1,0 +1,48 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages cite,environ,expl3,infwarerr,kvdefinekeys,kvsetkeys,ltxcmds,pdftexcmds
+Space
+Heading 1 Some("1") "Results"
+Label("sec:main_result")
+Space
+Text "See"
+Space
+Cite { cmd: "cite", keys: ["c", "a", "b", "e"], notes: (None, None) }
+Space
+Text "and"
+Space
+Cite { cmd: "cite", keys: ["d", "a"], notes: (None, None) }
+Text ","
+Space
+Text "numbers"
+Space
+Cite { cmd: "citen", keys: ["b", "c"], notes: (None, None) }
+Text ","
+Space
+Text "Figure"
+Tie
+Ref { kind: Ref, keys: ["sec:main_result"], text: None }
+Space
+Text "and"
+Space
+Cite { cmd: "cite", keys: ["key_with_underscore"], notes: (None, None) }
+Text "."
+Space
+Group:
+  Heading 1 None "Acknowledgments"
+  Space
+  Text "We"
+  Space
+  Text "thank"
+  Space
+  Text "the"
+  Space
+  Text "reviewers."
+  Space
+Space
+Bibliography([BibItem { label: "1", key: "a", text: [Text("A."), Space, Text("Author."), Space, Text("First.")] }, BibItem { label: "2", key: "b", text: [Text("B."), Space, Text("Author."), Space, Text("Second.")] }, BibItem { label: "3", key: "c", text: [Text("C."), Space, Text("Author."), Space, Text("Third.")] }, BibItem { label: "4", key: "d", text: [Text("D."), Space, Text("Author."), Space, Text("Fourth.")] }, BibItem { label: "5", key: "e", text: [Text("E."), Space, Text("Author."), Space, Text("Fifth.")] }, BibItem { label: "6", key: "key_with_underscore", text: [Text("F."), Space, Text("Author."), Space, Text("Sixth.")] }])
+Space
+label sec:main_result = 1 (section)
+toc Contents 1 "1" "Results"

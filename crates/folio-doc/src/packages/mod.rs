@@ -68,6 +68,8 @@ pub(crate) struct State {
     pub(crate) icml: crate::classes::IcmlState,
     /// beamer's state (in beamer documents and `beamerarticle`).
     pub(crate) beamer: Option<Box<beamer::BeamerState>>,
+    /// algorithm/algorithmic(x) state.
+    pub(crate) alg: algorithmic::AlgState,
 }
 
 /// A command as a handler sees it.
@@ -139,6 +141,10 @@ pub(crate) struct Module {
     /// Environments the document defines through the package (`\newtcolorbox`): asked
     /// after the kernel's user-defined lists and theorems, before name dispatch.
     pub(crate) defined_environment: Option<EnvFn>,
+    /// The macro layer of a package as TeX (package name, text): spliced after the
+    /// package's `\usepackage` like a package file and executed in the class-author
+    /// subset (SPEC §5.8), so the commands it defines can be redefined as in LaTeX.
+    pub(crate) preludes: &'static [(&'static str, &'static str)],
 }
 
 impl Module {
@@ -151,6 +157,7 @@ impl Module {
         any_command: None,
         any_environment: None,
         defined_environment: None,
+        preludes: &[],
     };
 }
 
@@ -251,6 +258,15 @@ impl Dispatch {
 pub(crate) fn dispatch() -> &'static Dispatch {
     static D: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(MODULES));
     &D
+}
+
+/// The TeX macro layer a module ships for package `name` ([`Module::preludes`]).
+pub(crate) fn prelude(name: &str) -> Option<&'static str> {
+    MODULES
+        .iter()
+        .flat_map(|m| m.preludes.iter())
+        .find(|(n, _)| *n == name)
+        .map(|&(_, t)| t)
 }
 
 /// `true` if folio-doc implements `name` natively: a module lists it, or it is a

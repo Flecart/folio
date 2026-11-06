@@ -224,11 +224,12 @@ User macros are **AST-level, hygienic-by-position templates**, not token-list re
 | Form | Semantics |
 |---|---|
 | `\newcommand{\x}[n][default]{body}` | error if `\x` is defined; the definition is then ignored |
-| `\renewcommand` | error if `\x` is *not* defined; it is defined anyway |
+| `\renewcommand` | error if `\x` is *not* defined; it is defined anyway (no error for `\the<counter>` and internal `@` names, which native code defines: D-043) |
 | `\providecommand` | define only if undefined |
 | `\DeclareRobustCommand` | same as `\newcommand` without the error (robustness is meaningless here) |
 | `\NewDocumentCommand{\x}{sig}{body}` (+ Renew/Provide/Declare) | full xparse signatures |
 | `\newenvironment{e}[n][d]{begin}{end}` (+ renew, NewDocumentEnvironment) | `#1..` are usable in *begin*; in *end* they are also available (D-002) |
+| environ's `\NewEnviron{e}[n][d]{code}[final]` (+ `\RenewEnviron`) | an environment whose body is `\BODY` in *code* (an `+b` argument after the `n`) |
 | `\def\x#1#2{body}` | undelimited parameters only; equivalent to `\newcommand` without the existence check. Delimited parameter text (`\def\x#1.{}`) is §9.3 (unsupported, warning, fallback) |
 | `\let\a\b` | `\a` becomes an alias of `\b`'s *current* definition (a snapshot) |
 | `\DeclareMathOperator{\op}{text}` (+ `*`) | math operator |
@@ -256,9 +257,14 @@ Environment begin code may leave environments (or `\[`) open, and the end code t
 them, innermost first: `\newenvironment{mytab}{\begin{tabular}{ll}}{\end{tabular}}`. The
 body of a use is placed inside the innermost open environment and parsed in its mode (an
 alignment, math, ...). An end code that does not close exactly what the begin code left
-open is an error (`E0205`). A *command* body that opens or closes environments without
-balancing them (`\newcommand\be{\begin{equation}}`) is token-level behaviour: §9.3
-(`W0111`).
+open is an error (`E0205`). A *command* body may likewise only open environments
+(`\newcommand\be{\begin{eqnarray}}`, `\def\bdm{\[}`) or only close them
+(`\newcommand\ee{\end{eqnarray}}`): a use of the opener starts a region, parsed in the
+mode of the innermost environment it opens (math, an alignment) and ended by the next use
+of a closer at the same brace and environment depth; the expander moves the region's
+material into the environment (D-002) and expands it in that mode (macros take their math
+version). A body that both opens and closes without balancing is token-level behaviour:
+§9.3 (`W0111`).
 
 **§4.2 Expansion.** A macro call is replaced by its body AST. Each `#n` is substituted
 by argument *n*'s AST. The body is parsed **once, at definition time**, using the
@@ -271,7 +277,13 @@ Details:
   An argument whose `#n` occurs only in math in both versions (`\newcommand\m[1]{$#1$}`)
   is parsed in math mode at the use site, and one that occurs only in text
   (`\newcommand\t[1]{\text{#1}}`) in text mode; otherwise the argument takes the mode of
-  the use site.
+  the use site. An argument whose `#n` occurs only in label, key or code arguments
+  (`\def\sec#1{Section~\ref{#1}}`, `\newcommand\figref[1]{Figure~\ref{#1}}`) is read as
+  they are: `_`, `^`, `&` and `#` there are no mode errors (`E0110`).
+- A parameterless body that is just another command with arguments, none of them given
+  (`\renewcommand\cite{\citep}`, `\def\m{\mathbf}`, `\newcommand\newcite{\citet}`), makes
+  the name an *alias*: a use is parsed with that command's signature and stands for it,
+  as TeX would read the arguments after the expansion.
 - Arguments are substituted unexpanded; the result is expanded again. Each argument keeps
   the definitions of its use site (closures), so nested definitions work: in a body nested
   `d` levels deep, `#n` written with `2^d` hashes (`#1`, `##1`, `####1`) refers to the
@@ -318,7 +330,9 @@ Details:
   `\if..` of a `\loop` (which is §9.3).
 - The expander evaluates what it can decide in source order: declared booleans (local to
   groups unless `\global`), `\iftrue`/`\iffalse`, `\IfBooleanTF`/`\IfValueTF` on the
-  substituted argument, and `\ifthenelse` tests built from `\equal` on literal text,
+  substituted argument, and `\ifthenelse` tests built from `\equal` on literal text (an
+  argument that is not plain text, such as a formula, never equals plain text:
+  `\equal{#2}{}` is false for `$a,b$`),
   `\isodd` and integer comparisons of literals, `\boolean`, `\not`, `\and`, `\or`
   (`\not` binds tightest, then `\and`). Tests that depend on counters or lengths
   (`\value`, `\lengthtest`) stay in the expanded tree for the document stage (P3).
@@ -373,9 +387,10 @@ Details:
   `\ifnumodd` on integer literals; `\csdef`/`\csgdef`/`\csedef`/`\csxdef` (as `\@namedef`),
   `\csuse`, `\eappto`/`\xappto` (as `\appto`), `\AfterPreamble`/`\AfterEndPreamble` (as
   `\AtBeginDocument`), and `\newrobustcmd`/`\renewrobustcmd`/`\providerobustcmd` (as
-  `\newcommand`). Hooks and patches that act on token lists (`\AtBeginEnvironment`,
-  `\patchcmd`, `\pretocmd`, `\apptocmd`, `\preto`, `\robustify`, list macros) are accepted
-  and have no effect. A test the expander cannot decide stays in the tree (the document
+  `\newcommand`). `\AtBeginEnvironment{e}{code}` and `\AtEndEnvironment{e}{code}` run
+  *code* at the start (end) of every later `e` environment, inside it. Hooks and patches
+  that act on token lists (`\BeforeBeginEnvironment`, `\patchcmd`, `\pretocmd`,
+  `\apptocmd`, `\preto`, `\robustify`, list macros) are accepted and have no effect. A test the expander cannot decide stays in the tree (the document
   stage renders its last argument, §3.3).
 - A control word that starts with `if` and has no signature is decided as a boolean if
   a `\newif` declared it by the time it is expanded (package code often uses a boolean
@@ -430,6 +445,9 @@ Cite, Footnote, Link, Image, Box{kind, width}, Kern/HSpace, LineBreak, Color.
 **§5.3 Fonts.** NFSS semantics: the axes family/series/shape/size/encoding. `\textbf`,
 `\bfseries`, `\emph` (toggles italic/upright), and the size commands `\tiny..\Huge`, which
 use the class's size table. Declarations (`\bfseries`) last until the end of the group.
+The text font commands (`\textbf{..}`, `\textit`, `\textrm`, `\emph`, ...) end with the
+italic correction of their last character (`\check@icr`), upright fonts included, except
+before `.` and `,`.
 Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
 - A shape (encoding, family, series, shape, size) is resolved by reading the font
   definition file `<enc><family>.fd` through kpathsea and interpreting its
@@ -554,6 +572,10 @@ Normative details (implemented by `folio-math`):
   at the right margin or moved to their own line when they do not fit, rows with
   `\openup\jot` interline glue and `\interdisplaylinepenalty` (10000). The document layer
   supplies the equation numbers as boxes and `\intertext` paragraphs.
+  The kernel's `eqnarray` is its `\halign to\displaywidth`: three fields (`\hfil$\displaystyle#$`,
+  `\hskip2\arraycolsep\hfil${#}$\hfil` in text style, `\hskip2\arraycolsep$\displaystyle#$\hfil`)
+  between `\@centering` tabskips, the number in a zero-width box at the right margin, a
+  number per row (`\nonumber`), plain interline glue and `\jot` between rows.
 
 **§5.7 Classes.** `article`, `report`, `book`, `amsart`, `beamer` (§5.10), and `memoir`
 (best effort) are *native class modules*. They provide the size tables, the sectioning
@@ -632,9 +654,8 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   line; `preprint`: *Preprint* and the date; otherwise *Preliminary work* and
   anonymous authors, institution and address, and the submission ruler, §6.3 item 6);
   the abstract is a centred `\large\bfseries` *Abstract* over a `quote`. `stfloats` is
-  accepted (a `figure*[b]` goes to the top of a later page), `algorithmic` sets each
-  statement on its own line with its keyword in bold, and `todonotes`' `\todo` notes are
-  not drawn (`W0301`).
+  accepted (a `figure*[b]` goes to the top of a later page), and `todonotes`' `\todo`
+  notes are not drawn (`W0301`).
 - Headings follow an explicit `\@startsection` model: `\addpenalty{-300}` and
   `\addvspace{beforeskip}` (in ex of `\normalsize`; skipped right after another heading),
   the number box `\thesection\quad` as hanging indentation, `\interlinepenalty` 10000,
@@ -990,8 +1011,9 @@ Details (P3):
     every float.
   - *url*: `\url` may break after url.sty's `\UrlBreaks` (`.@\/!_|;>])?,&'+=#`, penalty
     700, `\binoppenalty`) and `\UrlBigBreaks` (`:`, and `-` with the `hyphens` option,
-    penalty 500), never after the last character. A package loaded twice keeps the
-    union of its options.
+    penalty 500), never after the last character. `\urldef{\cmd}\url{text}` makes `\cmd`
+    a macro standing for that `\url` (ACM-Reference-Format's `.bbl`). A package loaded
+    twice keeps the union of its options.
   - *tabular* (array, booktabs, tabularx; `crates/folio-doc/src/typeset/table.rs`): a
     table is array.sty's `\halign` in a `\vtop` (`[t]`: the first item's height), a
     `\vbox` (`[b]`) or a `\vcenter` (on the math axis). Every column has a template:
@@ -1047,8 +1069,31 @@ Details (P3):
     appears), as in LaTeX.
   - `comment` environments are dropped; `\nicefrac{a}{b}` sets `a` raised in the
     script size, `/` and `b`; `tikz` loads with `\usetikzlibrary` as a no-op and
-    pictures are left out (`W0301`, phase 3); `algorithm` is a float package (no
-    algorithmic).
+    pictures are left out (`W0301`, phase 3).
+  - **Pseudocode.** `algorithm` is a float (counter `algorithm`, name `\ALG@name`
+    *Algorithm*, `\floatname{algorithm}{..}`; options `plain`/`ruled`/`boxed` and
+    `section`..): `ruled` (the default, float.sty's `\fs@ruled`) is a 0.8pt rule, 2pt,
+    the caption paragraph `{\bfseries Algorithm n} text` at the top, 2pt, a 0.4pt rule,
+    2pt, the body (a list at its top has no `\topsep`, as in minipage mode), 2pt and a
+    0.4pt rule; `plain` keeps the ordinary caption. `algorithmic` (algorithmic.sty),
+    `algorithmicx` with `algpseudocode`, and `algcompatible` define their commands and
+    keywords in folio's own TeX (`folio-doc/src/packages/algorithmic/*.tex`, spliced after
+    the `\usepackage` like a package file and run in the class-author subset), so
+    `\renewcommand{\algorithmicrequire}{..}`, `\algrenewcommand` and `\algnewcommand`
+    work as in LaTeX. They lower to five native primitives: `\FolioAlgLine` (a numbered
+    line), `\FolioAlgOpen`/`\FolioAlgClose` (a block), `\FolioAlgItem{label}` (an
+    unnumbered line with that label: `\Require`, `\Ensure`, `\Statex`) and
+    `\FolioAlgEnd{text}` (an end line; none with the `noend` option). The `algorithmic`
+    environment is their list (`\begin{algorithmic}[n]` numbers every *n*-th line): labels
+    `\footnotesize n:` (`\alglinenumber`, algorithmic's `\ALC@linenosize` and delimiter)
+    right-aligned in a 1.2em box (0.5em unnumbered), `\labelsep` 0.5em, `\topsep` 0.2em, no
+    item, paragraph or `\partopsep` skips. A block indents its lines by
+    `\algorithmicindent`: algorithmicx's macro (1.5em, algcompatible 1em) on the line's
+    first line only (`\hskip\ALG@tlm`), algorithmic.sty's length (1em) for the whole line
+    (its nested lists). `\label` in a line refers to its number; `\algstore{n}` and
+    `\algrestore{n}` continue the numbering. Not modelled: `\algdef` and the block
+    definers (`W0001`), `\algrenewtext`, the empty `\nointerlineskip` line a `noend`
+    end leaves (folio omits it: a following line is up to a depth higher).
 - **Document files (D-028).** A relative name in `\input`, `\include`, `\usepackage`
   (a local `.sty`/`.cls`), `\bibliography`, `\bibliographystyle`, `\includegraphics` and
   `\IfFileExists` is looked up in the *document directories*, in order: the project root
@@ -1630,8 +1675,10 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   `thebibliography` splits its body at `\bibitem`; an item's label is its number, or
   natbib's `Short(Year)Long` split at the first `(` and the following `)`. The list is
   LaTeX's (`\section*{\refname}`, labels `[n]` in a box of the widest label's width
-  plus `\labelsep`) or natbib's (`\bibhang` 1em hanging indentation, `\bibsep` =
-  `\itemsep` + `\parsep` of `\@listi`, `\sloppy`, `\sfcode\`.` 1000).
+  plus `\labelsep`, `\itemsep` + `\parsep` of `\@listi` between items in the standard
+  classes) or natbib's (`\bibhang` 1em hanging indentation, `\bibsep` =
+  `\itemsep` + `\parsep` of `\@listi`, `\sloppy`); both have `\sfcode\`.` 1000 (no
+  sentence space after an initial).
 - **Citation formats.** Without natbib, `\cite{a,b}[n]` is `[1, 2, n]`. natbib's
   options are processed in its declaration order (`numbers`, `super`, `authoryear`,
   `round`, `square`, `angle`, `curly`, `comma`, `semicolon`); unless one of them selects
@@ -1645,7 +1692,13 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   capitalised forms capitalise the first letter; `\cite` is `\citet` (author–year) or
   `\citep` (numerical). Numerical: `[1, 2]`, `\citet` is `Short [n]`, `sort` and
   `compress` order the numbers and write runs of three or more as `1–3`, `super`
-  raises them. An undefined key prints a bold `?` (`W0305`).
+  raises them. An undefined key prints a bold `?` (`W0305`). With `cite.sty` (and no
+  natbib) the numbers are sorted and runs of three or more compressed (`nosort`,
+  `nocompress`), separated by `,` and a thin space (`\citepunct`: `.13em plus .1em minus
+  .1em`; `space`: an interword space, `nospace`: none); `\citen`/`\citeonline` give the
+  numbers without brackets; `super` raises them. When the style or every database of `\bibliography` is
+  missing and the document has its own `<jobname>.bbl` (as arXiv sources do), that file is
+  used.
 
 ---
 

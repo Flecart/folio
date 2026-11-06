@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 19 text e2ffaa88af64c30f
+  first "Algorithm 1 Euclid's algorithm"
+  last  "1"

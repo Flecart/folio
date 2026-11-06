@@ -59,6 +59,7 @@ Space
 Group:
   Font(Series(Bold))
   Text "Bold"
+  ItalicCorr
 Text ","
 Space
 Group:
@@ -78,11 +79,13 @@ Group:
   Text "Small"
   Space
   Text "Caps"
+  ItalicCorr
 Text ","
 Space
 Group:
   Font(Family(Mono))
   Text "typewriter"
+  ItalicCorr
 Text ","
 Space
 Group:
@@ -90,6 +93,7 @@ Group:
   Text "sans"
   Space
   Text "serif"
+  ItalicCorr
 Text ","
 Space
 Group:

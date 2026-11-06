@@ -30,6 +30,20 @@ pub(crate) struct NatCfg {
     pub compress: bool,
     /// Text after the separator's space (`IEEEtran`'s `[1], [2]`: `],` + space + `[`).
     pub sep_after: String,
+    /// The space after the separator: cite.sty's `\citepunct` is a thin `.13em` (its
+    /// `space` option: an interword space, `nospace`: none).
+    pub sep_space: SepSpace,
+}
+
+/// The space after a citation separator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SepSpace {
+    /// An interword space.
+    Word,
+    /// cite.sty's `\hskip.13em plus.1em minus.1em`.
+    Thin,
+    /// None.
+    None,
 }
 
 /// natbib's options processed in declaration order (`\ProcessOptions`), then the
@@ -41,6 +55,7 @@ pub(crate) fn natbib_config(
 ) -> NatCfg {
     let mut c = NatCfg {
         sep_after: String::new(),
+        sep_space: SepSpace::Word,
         natbib: opts.is_some(),
         numbers: false,
         sup: false,
@@ -149,6 +164,22 @@ impl Engine<'_> {
             s.bib.style.as_deref(),
             s.bib.author_year || s.bib.labels.is_empty(),
         );
+        if let Some(o) = s.packages.get("cite").filter(|_| !c.natbib) {
+            // cite.sty (SPEC §7.1): sorted, ranges compressed, `,` + a thin space
+            let has = |k: &str| o.iter().any(|x| x == k);
+            c.sort = !has("nosort");
+            c.compress = !has("nocompress");
+            c.sep_space = if has("space") {
+                SepSpace::Word
+            } else if has("nospace") {
+                SepSpace::None
+            } else {
+                SepSpace::Thin
+            };
+            if has("super") || has("superscript") {
+                c.sup = true;
+            }
+        }
         if !c.natbib && s.class_style.module == Some("IEEEtran") {
             // IEEEtran's \@citess: every number in its own brackets, `[1], [2]`
             c.sep = "],".into();
@@ -232,6 +263,12 @@ impl Engine<'_> {
             }
         };
         let labels: Vec<Option<BibLabel>> = keys.iter().map(|k| self.label(k)).collect();
+        // cite.sty's `\citen`/`\citeonline`: the numbers alone
+        let base = if base == "citen" || base == "citeonline" {
+            "citenum".to_string()
+        } else {
+            base
+        };
         let base = if base == "cite" {
             if cfg.numbers || !cfg.natbib {
                 "citep".to_string()
@@ -357,7 +394,7 @@ impl Engine<'_> {
                     if cfg.numbers || !cfg.natbib {
                         if i > 0 {
                             self.text(&cfg.sep);
-                            space(self);
+                            self.cite_sep_space(cfg.sep_space);
                             if !cfg.sep_after.is_empty() {
                                 self.text(&cfg.sep_after);
                             }
@@ -434,7 +471,7 @@ impl Engine<'_> {
         for p in parts.into_iter().map(Some).chain(others) {
             if !first {
                 self.text(&cfg.sep);
-                self.space();
+                self.cite_sep_space(cfg.sep_space);
             }
             first = false;
             match p {
@@ -448,6 +485,21 @@ impl Engine<'_> {
                 }
                 None => self.missing_cite(),
             }
+        }
+    }
+
+    fn cite_sep_space(&mut self, s: SepSpace) {
+        match s {
+            SepSpace::Word => self.space(),
+            SepSpace::Thin => {
+                let em = self.em();
+                self.push_node(LNode::glue(Glue::new(
+                    em.xn_over_d(13, 100),
+                    em.xn_over_d(1, 10),
+                    em.xn_over_d(1, 10),
+                )));
+            }
+            SepSpace::None => {}
         }
     }
 
@@ -507,7 +559,14 @@ impl Engine<'_> {
             shrink: lp.item_sep.shrink + lp.par_sep.shrink,
             ..lp.item_sep
         };
-        let item_sep = if cfg.natbib { bibsep } else { lp.item_sep };
+        // the kernel's thebibliography is a \list too: \itemsep plus the \parskip of its
+        // paragraphs (\parsep) between items, as natbib's \bibsep
+        let kernel = self.doc.settings.class_style.module.is_none();
+        let item_sep = if cfg.natbib || kernel {
+            bibsep
+        } else {
+            lp.item_sep
+        };
         self.par_end();
         let parskip = self.register("parskip").unwrap_or(Glue::ZERO);
         let top = Glue {
@@ -571,8 +630,9 @@ impl Engine<'_> {
             }
             self.anchor(&format!("cite.{}", it.key));
             self.nodes(&it.text);
-            // natbib's \sfcode`\.\@m: no extra space after periods (initials)
-            if cfg.natbib {
+            // thebibliography's (and natbib's) \sfcode`\.\@m: no extra space after
+            // periods (initials)
+            {
                 if let Some(p) = self.cur_par() {
                     let mut items = Vec::with_capacity(p.items.len());
                     for i in std::mem::take(&mut p.items) {

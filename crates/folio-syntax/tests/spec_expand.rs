@@ -153,9 +153,71 @@ fn s4_1_unbalanced_environment_definition() {
 
 #[test]
 fn s4_1_unbalanced_command_body_is_unsupported() {
-    let (p, e, _) = expand(r"\newcommand\be{\begin{equation}}\newcommand\ee{\end{equation}}");
-    assert_eq!(codes(&p.diags), vec!["W0111", "W0111"]);
+    // a body that closes one environment and opens another is token-level behaviour
+    let (p, e, _) = expand(r"\newcommand\xmid{\end{itemize}\begin{enumerate}}");
+    assert_eq!(codes(&p.diags), vec!["W0111"]);
     assert!(e.needs_fallback);
+}
+
+#[test]
+fn s4_1_command_bodies_open_and_close_environments() {
+    // `\be .. \ee`: the region between is parsed in the environment's mode and moved
+    // into it, its macros expanded in their math version
+    let src = r"\newcommand\be{\begin{eqnarray}}\newcommand\ee{\end{eqnarray}}\newcommand\Se{S_{x}}\be a_1 &=& \Se \\ b^2 &=& c\ee after";
+    let (p, e, d) = expand(src);
+    assert!(
+        p.diags.is_empty() && d.is_empty(),
+        "{}{}",
+        render(&p.sm, &p.diags),
+        render(&p.sm, &d)
+    );
+    assert!(!e.needs_fallback);
+    let dump = e.ast.dump(false);
+    assert!(dump.contains("Env eqnarray math\n"), "{dump}");
+    let tail = expanded_source(src);
+    assert!(
+        tail.ends_with(r"\begin{eqnarray}a_{1}&=&S_{x}\\b^{2}&=&c\end{eqnarray}after"),
+        "{tail}"
+    );
+    // `\[`..`\]` and an equation with a label argument
+    assert_eq!(ex(r"\def\bdm{\[}\def\edm{\]}\bdm x_1\edm y"), r"\[x_{1}\]y");
+    let src = r"\newcommand\beq[1]{\begin{equation}\label{#1}}\newcommand\eeq{\end{equation}}\beq{e_1}x^2\eeq";
+    let (p, _, d) = expand(src);
+    assert!(
+        p.diags.is_empty() && d.is_empty(),
+        "{}",
+        render(&p.sm, &p.diags)
+    );
+}
+
+#[test]
+fn s4_1_newenviron_body() {
+    let src = r"\usepackage{environ}\NewEnviron{twice}{[\BODY|\BODY]}\begin{twice}ab\end{twice}";
+    assert_eq!(ex(src), r"\usepackage{environ}{[ab|ab]}");
+}
+
+#[test]
+fn s4_1_urldef() {
+    // url's `\urldef{\cmd}\url{..}` (ACM-Reference-Format's `.bbl`)
+    let src = "\\usepackage{url}\\urldef\\tempurl%\n\\url{https://x.org/a_b%20c}\nsee \\tempurl.";
+    let (p, _, d) = expand(src);
+    assert!(
+        p.diags.is_empty() && d.is_empty(),
+        "{}",
+        render(&p.sm, &p.diags)
+    );
+    assert!(
+        expanded_source(src).ends_with(r"see \url{https://x.org/a_b%20c}."),
+        "{}",
+        expanded_source(src)
+    );
+}
+
+#[test]
+fn s4_1_renewcommand_of_counter_representations_d043() {
+    let (p, _, _) =
+        expand(r"\makeatletter\renewcommand\thetheorem{A}\renewcommand\@makefntext[1]{#1}");
+    assert!(p.diags.is_empty(), "{}", render(&p.sm, &p.diags));
 }
 
 // ---- §4.2 expansion ---------------------------------------------------------------------
@@ -181,6 +243,39 @@ fn s4_2_argument_mode_follows_parameter_use() {
         render(&p.sm, &p.diags)
     );
     assert!(e.ast.dump(false).contains("Scripts"));
+}
+
+#[test]
+fn s4_2_label_arguments_are_lenient() {
+    // #1 only reaches label arguments: `_` in it is no mode error
+    let src =
+        r"\def\sec#1{Section~\ref{#1}}\newcommand\figref[1]{Figure~\ref{#1}}\sec{a_b} \figref{c_d}";
+    let (p, _, d) = expand(src);
+    assert!(
+        p.diags.is_empty() && d.is_empty(),
+        "{}",
+        render(&p.sm, &p.diags)
+    );
+    // a parameter also used in text stays an ordinary argument
+    let (p, _, _) = expand(r"\newcommand\both[1]{\ref{#1} #1}\both{a_b}");
+    assert_eq!(codes(&p.diags), vec!["E0110"]);
+}
+
+#[test]
+fn s4_2_command_aliases_take_the_signature() {
+    // `\renewcommand\cite{\citep}`-style aliases read their arguments as the command does
+    let src = r"\newcommand\mycite{\cite}\def\m{\mathbf}\mycite{a_b} $\m D_O$";
+    let (p, _, d) = expand(src);
+    assert!(
+        p.diags.is_empty() && d.is_empty(),
+        "{}",
+        render(&p.sm, &p.diags)
+    );
+    assert!(
+        expanded_source(src).ends_with(r"\cite{a_b} $\mathbf{D}_{O}$"),
+        "{}",
+        expanded_source(src)
+    );
 }
 
 #[test]
@@ -364,6 +459,22 @@ fn s4_4_ifthenelse() {
             r"{pre}\ifthenelse{{\value{{page}} > 1}}{{T}}{{F}}"
         )),
         r"\usepackage{ifthen}\ifthenelse{\value{page} > 1}{T}{F}"
+    );
+}
+
+#[test]
+fn s4_4_equal_of_material_and_plain_text() {
+    // a formula never equals plain text: algpseudocode's `\ifthenelse{\equal{#2}{}}`
+    let src = r"\usepackage{ifthen}\newcommand\call[2]{#1\ifthenelse{\equal{#2}{}}{}{(#2)}}\call{f}{$x$} \call{g}{}";
+    assert_eq!(ex(src), r"\usepackage{ifthen}f($x$) g");
+}
+
+#[test]
+fn s4_4_environment_hooks() {
+    let src = r"\usepackage{etoolbox}\AtBeginEnvironment{quote}{\small}\AtEndEnvironment{quote}{!}\begin{quote}a\end{quote}";
+    assert_eq!(
+        ex(src),
+        r"\usepackage{etoolbox}\begin{quote}\small a!\end{quote}"
     );
 }
 

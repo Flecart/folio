@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 20 text 54466724cef353b2
+  first "Algorithm 1 Training loop"
+  last  "1"

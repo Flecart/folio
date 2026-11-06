@@ -1,0 +1,71 @@
+% folio's algorithmic (SPEC §5.8): algorithmic.sty's keywords and commands over the
+% native layout (\FolioAlg.., see algorithmicx.tex); `\algorithmicindent' is a length.
+\newlength{\algorithmicindent}
+\setlength{\algorithmicindent}{1em}
+\newcommand{\algorithmicrequire}{\textbf{Require:}}
+\newcommand{\algorithmicensure}{\textbf{Ensure:}}
+\newcommand{\algorithmiccomment}[1]{\{#1\}}
+\newcommand{\algorithmicend}{\textbf{end}}
+\newcommand{\algorithmicif}{\textbf{if}}
+\newcommand{\algorithmicthen}{\textbf{then}}
+\newcommand{\algorithmicelse}{\textbf{else}}
+\newcommand{\algorithmicelsif}{\algorithmicelse\ \algorithmicif}
+\newcommand{\algorithmicendif}{\algorithmicend\ \algorithmicif}
+\newcommand{\algorithmicfor}{\textbf{for}}
+\newcommand{\algorithmicforall}{\textbf{for all}}
+\newcommand{\algorithmicdo}{\textbf{do}}
+\newcommand{\algorithmicendfor}{\algorithmicend\ \algorithmicfor}
+\newcommand{\algorithmicwhile}{\textbf{while}}
+\newcommand{\algorithmicendwhile}{\algorithmicend\ \algorithmicwhile}
+\newcommand{\algorithmicloop}{\textbf{loop}}
+\newcommand{\algorithmicendloop}{\algorithmicend\ \algorithmicloop}
+\newcommand{\algorithmicrepeat}{\textbf{repeat}}
+\newcommand{\algorithmicuntil}{\textbf{until}}
+\newcommand{\algorithmicprint}{\textbf{print}}
+\newcommand{\algorithmicreturn}{\textbf{return}}
+\newcommand{\algorithmicand}{\textbf{and}}
+\newcommand{\algorithmicor}{\textbf{or}}
+\newcommand{\algorithmicxor}{\textbf{xor}}
+\newcommand{\algorithmicnot}{\textbf{not}}
+\newcommand{\algorithmicto}{\textbf{to}}
+\newcommand{\algorithmicinputs}{\textbf{inputs}}
+\newcommand{\algorithmicoutputs}{\textbf{outputs}}
+\newcommand{\algorithmicglobals}{\textbf{globals}}
+\newcommand{\algorithmicbody}{\textbf{do}}
+\newcommand{\algorithmictrue}{\textbf{true}}
+\newcommand{\algorithmicfalse}{\textbf{false}}
+\newcommand{\FolioALCcom}[1]{\ifthenelse{\equal{#1}{default}}{}{\ \algorithmiccomment{#1}}}
+\newcommand{\REQUIRE}{\FolioAlgItem{\algorithmicrequire}}
+\newcommand{\ENSURE}{\FolioAlgItem{\algorithmicensure}}
+\newcommand{\PRINT}{\FolioAlgLine\algorithmicprint{} \ }
+\newcommand{\RETURN}{\FolioAlgLine\algorithmicreturn{} \ }
+\newcommand{\TRUE}{\algorithmictrue{}}
+\newcommand{\FALSE}{\algorithmicfalse{}}
+\newcommand{\AND}{\algorithmicand{} }
+\newcommand{\OR}{\algorithmicor{} }
+\newcommand{\XOR}{\algorithmicxor{} }
+\newcommand{\NOT}{\algorithmicnot{} }
+\newcommand{\TO}{\algorithmicto{} }
+\newcommand{\STATE}{\FolioAlgLine}
+\newcommand{\STMT}{\FolioAlgLine}
+\newcommand{\COMMENT}[1]{\algorithmiccomment{#1}}
+\newcommand{\INPUTS}[1][default]{\FolioAlgLine\algorithmicinputs\ \FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\ENDINPUTS}{\FolioAlgClose}
+\newcommand{\OUTPUTS}[1][default]{\FolioAlgLine\algorithmicoutputs\ \FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\ENDOUTPUTS}{\FolioAlgClose}
+\newcommand{\GLOBALS}{\FolioAlgLine\algorithmicglobals\ }
+\newcommand{\BODY}[1][default]{\FolioAlgLine\algorithmicbody\ \FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\ENDBODY}{\FolioAlgClose}
+\newcommand{\IF}[2][default]{\FolioAlgLine\algorithmicif\ #2\ \algorithmicthen\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\ELSE}[1][default]{\FolioAlgClose\FolioAlgLine\algorithmicelse\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\ELSIF}[2][default]{\FolioAlgClose\FolioAlgLine\algorithmicelsif\ #2\ \algorithmicthen\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\FOR}[2][default]{\FolioAlgLine\algorithmicfor\ #2\ \algorithmicdo\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\FORALL}[2][default]{\FolioAlgLine\algorithmicforall\ #2\ \algorithmicdo\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\WHILE}[2][default]{\FolioAlgLine\algorithmicwhile\ #2\ \algorithmicdo\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\LOOP}[1][default]{\FolioAlgLine\algorithmicloop\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\REPEAT}[1][default]{\FolioAlgLine\algorithmicrepeat\FolioALCcom{#1}\FolioAlgOpen}
+\newcommand{\UNTIL}[1]{\FolioAlgClose\FolioAlgLine\algorithmicuntil\ #1}
+\newcommand{\ENDIF}{\FolioAlgClose\FolioAlgEnd{\algorithmicendif}}
+\newcommand{\ENDFOR}{\FolioAlgClose\FolioAlgEnd{\algorithmicendfor}}
+\newcommand{\ENDWHILE}{\FolioAlgClose\FolioAlgEnd{\algorithmicendwhile}}
+\newcommand{\ENDLOOP}{\FolioAlgClose\FolioAlgEnd{\algorithmicendloop}}

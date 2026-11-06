@@ -23,5 +23,6 @@ Group:
   Text "garde"
   Space
   Text "sans"
+  ItalicCorr
 Text "."
 Space

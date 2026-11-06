@@ -425,6 +425,7 @@ Slide 6.2 "Plain"
     Text "on"
     Space
     Text "two"
+    ItalicCorr
   Space
   Text "and"
   Space

@@ -118,10 +118,19 @@ impl Expander<'_> {
                 let r = self.arg_int(c, 0, env, cx).map(|n| n % 2 != 0);
                 Self::decide(r.map(|r| if r { 1 } else { 2 }), c, env, cx, stack)
             }
-            // ---- hooks and patches act on token lists folio does not have: dropped
-            "AtBeginEnvironment"
-            | "AtEndEnvironment"
-            | "BeforeBeginEnvironment"
+            // environment hooks: run inside the environment, at its begin or end (§4.4)
+            "AtBeginEnvironment" | "AtEndEnvironment" => {
+                let name = self.text_of_arg(c, 0, env, cx).trim().to_owned();
+                let code = c.args.get(1).and_then(Arg::nodes).unwrap_or(&[]).to_vec();
+                let key = (self.sym(&name), nm == "AtEndEnvironment");
+                self.env_hooks
+                    .entry(key)
+                    .or_default()
+                    .push((code, env.clone()));
+                true
+            }
+            // ---- other hooks and patches act on token lists folio does not have: dropped
+            "BeforeBeginEnvironment"
             | "AfterEndEnvironment"
             | "patchcmd"
             | "pretocmd"

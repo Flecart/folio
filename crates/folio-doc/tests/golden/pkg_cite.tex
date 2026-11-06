@@ -1,0 +1,24 @@
+\documentclass{article}
+% SPEC §7.1: cite.sty (sorted, compressed numbers, thin space after commas, \citen);
+% §4.1: environ's \NewEnviron with \BODY; §5.8: programming libraries load silently
+\usepackage{cite}
+\usepackage{environ}
+\usepackage{expl3,ltxcmds,infwarerr,pdftexcmds,kvsetkeys,kvdefinekeys}
+\NewEnviron{ack}{\section*{Acknowledgments}\BODY}
+\newcommand{\figref}[1]{Figure~\ref{#1}}
+\begin{document}
+\section{Results}\label{sec:main_result}
+See \cite{c,a,b,e} and \cite{d, a}, numbers \citen{b,c}, \figref{sec:main_result}
+and \cite{key_with_underscore}.
+\begin{ack}
+We thank the reviewers.
+\end{ack}
+\begin{thebibliography}{9}
+\bibitem{a} A. Author. First.
+\bibitem{b} B. Author. Second.
+\bibitem{c} C. Author. Third.
+\bibitem{d} D. Author. Fourth.
+\bibitem{e} E. Author. Fifth.
+\bibitem{key_with_underscore} F. Author. Sixth.
+\end{thebibliography}
+\end{document}

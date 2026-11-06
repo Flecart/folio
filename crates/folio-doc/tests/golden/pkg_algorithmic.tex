@@ -1,0 +1,31 @@
+\documentclass{article}
+% SPEC §5.8: algorithm.sty's ruled float and algorithmic.sty (folio's TeX layer over
+% the native layout): renamed keywords, numbered lines, blocks, comments, noend off
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\begin{document}
+Text before the algorithm.
+\begin{algorithm}[t]
+\caption{Training loop}\label{alg:train}
+\begin{algorithmic}[1]
+\REQUIRE data $D$, rate $\eta$
+\ENSURE parameters $\theta$
+\STATE $\theta \gets 0$
+\FOR{$t = 1$ \TO $T$}
+\STATE sample a batch $B \subset D$ and compute the gradient of the loss over the whole batch, a line that wraps
+\IF[large]{$\|g\| > c$}
+\STATE $g \gets c\, g / \|g\|$ \COMMENT{clip}\label{line:clip}
+\ELSE
+\STATE nothing
+\ENDIF
+\ENDFOR
+\RETURN $\theta$
+\end{algorithmic}
+\end{algorithm}
+See Algorithm~\ref{alg:train}, line~\ref{line:clip}, and
+\begin{algorithmic}
+\STATE plain
+\WHILE{$x$} \STATE $y$ \ENDWHILE
+\end{algorithmic}
+\end{document}

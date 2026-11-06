@@ -88,20 +88,19 @@ Shared files, additive edits only (add your line or arm; don't reorder, reformat
 ### "I want to…"
 - **Support a new LaTeX package** (ADR-0008, SPEC §5.8).
   1. Identity: a row in `folio-syntax/src/manifest.rs` (`native(name, sig!("name"), &[requires])`) and `signatures/<name>.sig` for its argument signatures. That is all a package needs whose commands only take arguments; for simple packages you may instead let the `.sty` execute in the class-author subset (no row: `execute: IfFound`).
-  2. Behaviour: one module in `folio-doc/src/packages/` — a file `<name>.rs`, or a directory `<name>/` with `mod.rs` (the declaration), `build.rs`, `typeset.rs` — plus its line in `packages::MODULES` (and `mod <name>;` above it). Lower everything to existing tree nodes; a new tree node (with its typesetter arm and a `typeset.rs` mounted by `#[path]` in `typeset/mod.rs`) only when no existing node fits, and never a new layout-IR variant (ADR-0006). Typed state goes in `packages::State` (`b.pkg.<name>`). The smallest complete example is `packages/algorithmic.rs`:
+  2. Behaviour: one module in `folio-doc/src/packages/` — a file `<name>.rs`, or a directory `<name>/` with `mod.rs` (the declaration), `build.rs`, `typeset.rs` — plus its line in `packages::MODULES` (and `mod <name>;` above it). Lower everything to existing tree nodes; a new tree node (with its typesetter arm and a `typeset.rs` mounted by `#[path]` in `typeset/mod.rs`) only when no existing node fits, and never a new layout-IR variant (ADR-0006). Typed state goes in `packages::State` (`b.pkg.<name>`). A small complete example is `packages/graphicx.rs`:
      ```rust
      pub(crate) const MODULE: Module = Module {
-         packages: &["algorithmic"],                         // manifest names
-         commands: &[(&["STATE", "IF", /* .. */], statement), (&["COMMENT"], comment)],
-         environments: &[(&["algorithmic"], algorithmic)],
-         ..Module::EMPTY                                      // + load, any_command, ...
+         packages: &["graphicx"],                            // manifest names
+         commands: &[(&["includegraphics"], includegraphics), (&["scalebox"], scalebox)],
+         ..Module::EMPTY                                      // + load, environments, preludes, ...
      };
-     fn comment(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
-         out.push(Node::HFill(1));
-         out.extend(b.conv_arg(call.cmd.args.first()));
+     fn scalebox(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+         // read call.cmd.args, push tree nodes to out
          true                                                 // false: not mine, pass it on
      }
      ```
+     A package whose commands are mostly macros over a few layout primitives can ship that macro layer as TeX: `preludes: &[("name", include_str!("name.tex"))]` is spliced after the `\usepackage` like a package file and runs in the class-author subset, so documents can `\renewcommand` its keywords (`packages/algorithmic/`: algorithmic, algorithmicx/algpseudocode, algcompatible over five `\FolioAlg..` primitives).
      `load: Some(f)` reads `\usepackage` options (`packages/page.rs`, `fonts.rs`); `defined_environment` serves environments the document defines through the package (`\newtcolorbox`); `any_command` is for dispatch not by name (beamer overlays) — avoid it. The `packages::tests` check the module against the manifest and the kernel.
   3. Add a golden doc in `crates/folio-doc/tests/golden/`; a test enforces that every native package has one.
 - **Support a new document class** (or a style that sets the whole page, like ICML's): write a native class module, never rely on executing a big `.cls`.
@@ -110,6 +109,8 @@ Shared files, additive edits only (add your line or arm; don't reorder, reformat
   3. Title block, abstract and caption layouts are `ClassStyle` kinds, typeset in `folio-doc/src/typeset/titles.rs` (calibrate the skips against pdflatex with `pdftotext -bbox`). Class commands (`\institute`, `\affiliation`, …) are handlers in `packages/titleblock.rs` (add the class to its `packages`).
   4. Add a golden doc `crates/folio-doc/tests/golden/cls_<name>.tex` and a `tests/dist/common_class_<name>.tex`; add the class's `.bst`/fonts to `dist/selection.txt`.
 - **Support a book-family class** (one laid out as `book`/`report`/`article` plus its own data, like memoir or KOMA-Script): add it to `packages/bookclass/mod.rs` `lookup` (base class, defaults, option parsing), its geometry/size table/heading styles there, its document commands in `packages/bookclass/build.rs` and the module's tables (layout and style commands accepted silently: `MEMOIR_STYLE`, `KOMA_STYLE`), family-specific chapter heads and page styles keyed by `ClassInfo::family` in `typeset/blocks.rs`/`pages.rs`; manifest entry with `requires` `book`/`report` and a `.sig`; a golden `cls_<name>.tex`.
+- **Fix a mode error (`E0110` `_`/`^` outside math, `&` outside alignment) that a user macro causes:** the argument's mode comes from where its `#n` is used in the body (`folio-syntax/src/parser/defs.rs::register_command`: `text_args`/`math_args`/`lenient_args`, param bits in `parser/mod.rs::param_node`); label/key arguments are lenient through `@lenient`/`@larg=` in the `.sig` files (`\ref`, `\hyperref`, `\@namedef`). Aliases (`\renewcommand\cite{\citep}`) take the target's signature (`defs.rs::alias_entry`). Bodies that only open or close an environment (`\be`/`\ee`) are opener regions: `parser/mod.rs::opener_region` (parse mode) and `expand/mod.rs::run_stack`/`close_region` (splice into the environment). SPEC §4.1, §4.2.
+- **Support a package whose commands are macros over a few layout primitives** (pseudocode, keyword-heavy styles): ship the macro layer as TeX in the module (`Module::preludes`, spliced by `packages/splice.rs` after the `\usepackage`, transitively for `requires`) and implement only the primitives natively; example `packages/algorithmic/` (SPEC §5.8).
 - **Change line breaking, hyphenation or microtype:** `folio-layout/src/linebreak.rs`, `hyph*.rs`, `microtype.rs`. Guard each change with `tests/layout.rs`, which checks line breaks against pdflatex.
 - **Change tables or tcolorbox:** tables are `folio-doc/src/typeset/table.rs` (array.sty templates, booktabs, colortbl backgrounds; spec tests in `tests/tables_boxes.rs`), multirow/adjustbox/`\shortstack`/tcolorbox layout `packages/boxes/typeset.rs`, tcolorbox keys and styles (and `\tcbsubtitle`) `packages/boxes/build.rs`.
 - **Change code listings (`listings`):** keys, styles, languages and the lexer that splits lines into keyword/comment/string pieces are `folio-doc/src/packages/listings/build.rs`; line boxes, fixed columns, `breaklines`, numbers, frame and background fills are `packages/listings/typeset.rs`; `\lstinputlisting` is spliced in `lib.rs::inline_inputs`. Spec tests in `tests/fidelity.rs` (with the `\flushbottom`, float-page, list and theorem spacing tests).

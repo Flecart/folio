@@ -17,7 +17,10 @@
 \DeclareFontEncoding \DeclareFontFamily  m m m @targ=all @lenient
 \DeclareFontShape              m m m m m m @targ=all @lenient
 \DeclareFontSubstitution \DeclareFontEncodingDefaults  m m m m @targ=all @lenient
-\DeclareSymbolFont \DeclareMathAlphabet \DeclareErrorFont  m m m m m @targ=all @lenient
+\DeclareSymbolFont \DeclareErrorFont  m m m m m @targ=all @lenient
+\DeclareMathAlphabet            m m m m m @name=1 @targ=all @lenient
+\DeclareTextFontCommand         m m @name=1 @targ=all @lenient
+\DeclareOldFontCommand          m m m @name=1 @targ=all @lenient
 \SetSymbolFont \SetMathAlphabet  m m m m m m @targ=all @lenient
 \DeclareSymbolFontAlphabet     m m @targ=all @lenient
 \DeclareMathVersion            m @targ=all @lenient
@@ -33,7 +36,7 @@
 \InputIfFileExists             m m m @transparent
 \IfFileExists                  m m m @transparent
 \@ifpackageloaded \@ifclassloaded  m m m @transparent
-\@ifundefined                  m m m @transparent
+\@ifundefined                  m m m @transparent @larg=1
 \@ifnextchar                   m m m @name=1 @transparent
 \@ifstar                       m m @transparent
 \@firstofone                   m @transparent
@@ -57,8 +60,8 @@
 \@plus \@minus \sixt@@n \@m \@M \@MM
 \@vpt \@vipt \@viipt \@viiipt \@ixpt \@xpt \@xipt \@xiipt \@xivpt \@xviipt \@xxpt \@xxvpt
 \vpt \vipt \viipt \viiipt \ixpt \xpt \xipt \xiipt \xivpt \xviipt \xxpt \xxvpt
-\@namedef                       m m
-\@nameuse                       m
+\@namedef                       m m @larg=1
+\@nameuse                       m @lenient
 \g@addto@macro \appto \gappto   m m
 \protect \leavevmode \ignorespaces \unskip \noindent \indent \par \endgraf
 \nobreak \allowbreak \break
@@ -116,9 +119,11 @@
 \itemindent \listparindent \abovedisplayskip \belowdisplayskip \jot \mathindent
 \floatsep \textfloatsep \intextsep \dblfloatsep \dbltextfloatsep \topfraction \bottomfraction
 \textfraction \floatpagefraction \dbltopfraction \dblfloatpagefraction \footnotesep
+\abovecaptionskip \belowcaptionskip
 \z@ \p@ \m@ne \@ne \tw@ \thr@@ \@tempdima \@tempdimb \@tempcnta \@tempcntb
 \maxdimen \medskipamount \smallskipamount \bigskipamount \parfillskip \lineskip \lineskiplimit
 \tolerance \pretolerance \emergencystretch \hbadness \vbadness \hfuzz \vfuzz \clubpenalty
+\pdfoutput \pdfminorversion \pdfcompresslevel \pdfobjcompresslevel
 \widowpenalty \displaywidowpenalty \brokenpenalty \exhyphenpenalty \hyphenpenalty
 \interlinepenalty \linepenalty \predisplaypenalty \postdisplaypenalty \looseness
 \fontdimen \skip \dimen \count \box \wd \ht \dp
@@ -171,17 +176,24 @@
 \rmdefault \sfdefault \ttdefault \familydefault \seriesdefault \shapedefault \encodingdefault \bfdefault \mddefault \itdefault \sldefault \scdefault \updefault
 \linespread                    m @targ=all
 \centering \raggedright \raggedleft
+# the environments as declarations (`{\flushleft ..}`, `\center .. \endcenter`)
+\flushleft \flushright \center \endflushleft \endflushright \endcenter
+\extracolsep                   m
 \symbol                        m @targ=all
 \char                          -
 \unichar                       m
 \uppercase \lowercase \MakeUppercase \MakeLowercase \MakeTitlecase  m
 
 # ---- references, notes, bibliography --------------------------------------------
-\label \ref \pageref           m @targ=all @lenient
+\label                         m @targ=all @lenient
+# hyperref's `\ref*` (no link) is accepted everywhere
+\ref \pageref                  s m @targ=all @lenient
 \footnote \footnotetext        o m @targ=1
 \footnotemark                  o @targ=all
 \marginpar                     o m
 \cite                          o m @targ=all @lenient
+# url's `\url` is always known: a `.bbl`'s `\providecommand{\url}` then keeps it (§5.8)
+\url                           v
 \nocite                        m @targ=all @lenient
 \bibliography \bibliographystyle  m @targ=all @lenient
 \bibitem                       o m @targ=2 @lenient

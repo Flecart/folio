@@ -1,0 +1,41 @@
+% folio's algpseudocode (SPEC §5.8): algpseudocode.sty's keywords and blocks over the
+% native algorithmicx layout (algorithmicx.tex).
+\RequirePackage{algorithmicx}
+\newcommand\algorithmicend{\textbf{end}}
+\newcommand\algorithmicdo{\textbf{do}}
+\newcommand\algorithmicwhile{\textbf{while}}
+\newcommand\algorithmicfor{\textbf{for}}
+\newcommand\algorithmicforall{\textbf{for all}}
+\newcommand\algorithmicloop{\textbf{loop}}
+\newcommand\algorithmicrepeat{\textbf{repeat}}
+\newcommand\algorithmicuntil{\textbf{until}}
+\newcommand\algorithmicprocedure{\textbf{procedure}}
+\newcommand\algorithmicfunction{\textbf{function}}
+\newcommand\algorithmicif{\textbf{if}}
+\newcommand\algorithmicthen{\textbf{then}}
+\newcommand\algorithmicelse{\textbf{else}}
+\newcommand\algorithmicrequire{\textbf{Require:}}
+\newcommand\algorithmicensure{\textbf{Ensure:}}
+\newcommand\algorithmicreturn{\textbf{return}}
+\newcommand\textproc[1]{\textsc{#1}}
+\newcommand\While[1]{\FolioAlgLine\algorithmicwhile\ #1\ \algorithmicdo\FolioAlgOpen}
+\newcommand\EndWhile{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicwhile}}
+\newcommand\For[1]{\FolioAlgLine\algorithmicfor\ #1\ \algorithmicdo\FolioAlgOpen}
+\newcommand\ForAll[1]{\FolioAlgLine\algorithmicforall\ #1\ \algorithmicdo\FolioAlgOpen}
+\newcommand\EndFor{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicfor}}
+\newcommand\Loop{\FolioAlgLine\algorithmicloop\FolioAlgOpen}
+\newcommand\EndLoop{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicloop}}
+\newcommand\Repeat{\FolioAlgLine\algorithmicrepeat\FolioAlgOpen}
+\newcommand\Until[1]{\FolioAlgClose\FolioAlgLine\algorithmicuntil\ #1}
+\newcommand\If[1]{\FolioAlgLine\algorithmicif\ #1\ \algorithmicthen\FolioAlgOpen}
+\newcommand\ElsIf[1]{\FolioAlgClose\FolioAlgLine\algorithmicelse\ \algorithmicif\ #1\ \algorithmicthen\FolioAlgOpen}
+\newcommand\Else{\FolioAlgClose\FolioAlgLine\algorithmicelse\FolioAlgOpen}
+\newcommand\EndIf{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicif}}
+\newcommand\Procedure[2]{\FolioAlgLine\algorithmicprocedure\ \textproc{#1}\ifthenelse{\equal{#2}{}}{}{(#2)}\FolioAlgOpen}
+\newcommand\EndProcedure{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicprocedure}}
+\newcommand\Function[2]{\FolioAlgLine\algorithmicfunction\ \textproc{#1}\ifthenelse{\equal{#2}{}}{}{(#2)}\FolioAlgOpen}
+\newcommand\EndFunction{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicfunction}}
+\newcommand\Require{\FolioAlgItem{\algorithmicrequire}}
+\newcommand\Ensure{\FolioAlgItem{\algorithmicensure}}
+\newcommand\Return{\algorithmicreturn{} }
+\newcommand\Call[2]{\textproc{#1}\ifthenelse{\equal{#2}{}}{}{(#2)}}

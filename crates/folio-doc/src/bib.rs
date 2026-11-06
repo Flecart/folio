@@ -48,6 +48,39 @@ pub fn prepare_with(
     dirs: &crate::SearchDirs,
     loc: &folio_bib::Locator,
 ) -> Option<BblSplice> {
+    prepare_job(doc, dirs, loc, "")
+}
+
+/// [`prepare_with`] for the main file `jobname`: when the style or every database is
+/// missing, the document's own `<jobname>.bbl` (as arXiv sources ship it) is used.
+pub fn prepare_job(
+    doc: &Document,
+    dirs: &crate::SearchDirs,
+    loc: &folio_bib::Locator,
+    jobname: &str,
+) -> Option<BblSplice> {
+    let mut s = prepare_run(doc, dirs, loc)?;
+    if s.complete || jobname.is_empty() {
+        return Some(s.splice);
+    }
+    let name = format!("{jobname}.bbl");
+    if let Some(text) = dirs.find(&[&name]).and_then(|p| std::fs::read(p).ok()) {
+        s.splice.diags.push(Diagnostic::new(
+            codes::BIB_NO_STYLE,
+            format!("using the document's `{name}`"),
+        ));
+        s.splice.text = sanitize(&String::from_utf8_lossy(&text));
+    }
+    Some(s.splice)
+}
+
+/// A bibliography run: the splice, and whether the style and every database were found.
+struct Run {
+    splice: BblSplice,
+    complete: bool,
+}
+
+fn prepare_run(doc: &Document, dirs: &crate::SearchDirs, loc: &folio_bib::Locator) -> Option<Run> {
     let req = &doc.settings.bib;
     let span = req.span?;
     let mut diags = Vec::new();
@@ -56,10 +89,13 @@ pub fn prepare_with(
             codes::BIB_NO_STYLE,
             "no \\bibliographystyle; the bibliography is left out",
         ));
-        return Some(BblSplice {
-            span,
-            text: String::new(),
-            diags,
+        return Some(Run {
+            splice: BblSplice {
+                span,
+                text: String::new(),
+                diags,
+            },
+            complete: true,
         });
     };
     let Some(bst_path) = find(dirs, &style, "bst", |n| loc.find_style(n)) else {
@@ -67,24 +103,28 @@ pub fn prepare_with(
             codes::BIB_NO_STYLE,
             format!("bibliography style `{style}` not found; the bibliography is left out"),
         ));
-        return Some(BblSplice {
-            span,
-            text: String::new(),
-            diags,
+        return Some(Run {
+            splice: BblSplice {
+                span,
+                text: String::new(),
+                diags,
+            },
+            complete: false,
         });
     };
     let bst = std::fs::read(&bst_path).unwrap_or_default();
     let mut bibs = Vec::new();
+    let mut missing = 0;
     for f in &req.files {
-        match find(dirs, f, "bib", |n| loc.find_database(n)) {
-            Some(p) => {
-                let bytes = std::fs::read(&p).unwrap_or_default();
-                bibs.push(folio_bib::BibFile::parse_bytes(&format!("{f}.bib"), &bytes));
-            }
-            None => diags.push(Diagnostic::new(
+        if let Some(p) = find(dirs, f, "bib", |n| loc.find_database(n)) {
+            let bytes = std::fs::read(&p).unwrap_or_default();
+            bibs.push(folio_bib::BibFile::parse_bytes(&format!("{f}.bib"), &bytes));
+        } else {
+            missing += 1;
+            diags.push(Diagnostic::new(
                 codes::BIB_NO_STYLE,
                 format!("bibliography database `{f}` not found"),
-            )),
+            ));
         }
     }
     let cites = folio_bib::Citations::from_keys(req.cites.iter().cloned());
@@ -110,10 +150,13 @@ pub fn prepare_with(
         }
         diags.push(d);
     }
-    Some(BblSplice {
-        span,
-        text: sanitize(&bbl.text()),
-        diags,
+    Some(Run {
+        splice: BblSplice {
+            span,
+            text: sanitize(&bbl.text()),
+            diags,
+        },
+        complete: missing == 0 || missing < req.files.len(),
     })
 }
 

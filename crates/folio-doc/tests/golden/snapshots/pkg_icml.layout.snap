@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 2 iterations 2 converged true
-page 1 lines 73 text b9a9b25df42a034d
+page 1 lines 73 text bec0718e5be7ca6b
   first "An ICML Paper"
   last  "054"
 page 2 lines 58 text e8ddffb3f57d422d

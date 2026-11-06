@@ -97,6 +97,7 @@ pub fn splice_packages_mapped(
         find,
         mode,
         required: std::cell::RefCell::new(Vec::new()),
+        preludes: std::cell::RefCell::new(Vec::new()),
     };
     let (out, map) = splice_rec(&cx, text, &mut done, 0, false, &mut budget);
     (out, done, map)
@@ -110,6 +111,8 @@ struct Splice<'a> {
     /// The packages already looked at by [`Splice::native_requirements`], over the
     /// whole splice (each native requirement is loaded once).
     required: std::cell::RefCell<Vec<String>>,
+    /// The native packages whose TeX layer (`Module::preludes`) was spliced.
+    preludes: std::cell::RefCell<Vec<&'static str>>,
 }
 
 impl Splice<'_> {
@@ -511,6 +514,38 @@ fn splice_rec(
             };
             let kw = if u.class { "\\usepackage" } else { kw };
             let t = format!("{kw}{opts}{{{name}}}");
+            map.synthetic(out.len(), t.len(), i);
+            out.push_str(&t);
+        }
+        // the TeX macro layer of native packages (`Module::preludes`), theirs and their
+        // requirements', once each
+        let mut wanted: Vec<&str> = Vec::new();
+        let mut queue: Vec<&str> = native.iter().map(String::as_str).collect();
+        while let Some(n) = queue.pop() {
+            if wanted.contains(&n) {
+                continue;
+            }
+            wanted.push(n);
+            if let Some(spec) = folio_syntax::manifest::lookup(n) {
+                queue.extend(spec.requires.iter().copied());
+            }
+        }
+        for n in wanted.into_iter().rev() {
+            let Some(text) = crate::packages::prelude(n) else {
+                continue;
+            };
+            let Some(spec) = folio_syntax::manifest::lookup(n) else {
+                continue;
+            };
+            if cx.preludes.borrow().contains(&spec.name) {
+                continue;
+            }
+            cx.preludes.borrow_mut().push(spec.name);
+            let (inner, _) = splice_rec(cx, text, done, depth + 1, false, budget);
+            let t = format!(
+                "\\FolioPackage{{{n}}}{{{}}}%\n{inner}\n\\FolioEndPackage{{{n}}}",
+                u.opts.trim()
+            );
             map.synthetic(out.len(), t.len(), i);
             out.push_str(&t);
         }

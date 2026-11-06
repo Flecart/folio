@@ -29,6 +29,15 @@ AGENTS.md; this file is the human's queue.)
 
 ## Decisions
 
+- [ ] **D-043: `\renewcommand` of an unknown `\the..`/`@` name is no error.** Counter
+      representations (`\thetheorem`, hyperref's `\theHsection`) and class internals
+      (`\@makefntext`) are defined by code folio runs natively, so E0202 on them was noise
+      in 13 arXiv papers. The cost: a typo in such a name is no longer reported. Keep, or
+      narrow it (e.g. only names of known counters)?
+- [ ] **Pseudocode beyond algorithmicx's basics.** `algorithm2e` (5 corpus papers:
+      `\KwIn`, `\eIf`, `\tcp`, vertical block lines) and algorithmicx's `\algdef` block
+      definers are not supported (SPEC §5.8). Worth a native module next?
+
 - [ ] **Package commands used without `\usepackage` (ADR-0008 item 7).** Module commands
       work whether or not the package was loaded (`\cref` without cleveref). Keep that
       silent (today), or warn once per package ("`\cref` used without cleveref")? A

@@ -1,0 +1,37 @@
+\documentclass{article}
+% SPEC §5.8: algorithmicx/algpseudocode (folio's TeX layer over the
+% native layout): \algrenewcommand, procedures, \Call, comments, \Statex, numbering
+% every second line, \algstore/\algrestore
+\usepackage{algorithm}
+\usepackage{algorithmicx}
+\usepackage[noend]{algpseudocode}
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}
+\algnewcommand\LeftComment[1]{\Statex \(\triangleright\) #1}
+\begin{document}
+\begin{algorithm}[h]
+\caption{Euclid's algorithm}\label{alg:euclid}
+\begin{algorithmic}[2]
+\Require integers $a, b$
+\Procedure{Euclid}{$a,b$}\Comment{the g.c.d.\ of $a$ and $b$}
+\State $r\gets a\bmod b$
+\While{$r\not=0$}
+\LeftComment{swap}
+\State $a\gets b$; $b\gets r$\label{line:swap}
+\EndWhile
+\If{$b > 1$} \State \Return $\Call{Euclid}{b, r}$
+\ElsIf{$b = 1$} \State \Return $1$
+\Else \State \Return $b$
+\EndIf
+\EndProcedure
+\algstore{euclid}
+\end{algorithmic}
+\end{algorithm}
+Line~\ref{line:swap} of Algorithm~\ref{alg:euclid} continues:
+\begin{algorithmic}[1]
+\algrestore{euclid}
+\Function{Twice}{}
+\State $x \gets 2x$
+\EndFunction
+\For{$i \gets 1$ to $n$} \State skip \EndFor
+\end{algorithmic}
+\end{document}

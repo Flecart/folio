@@ -1,0 +1,37 @@
+% folio's algcompatible (SPEC §5.8): algorithmic's upper-case commands as an
+% algorithmicx language (1em blocks, comments in braces) over the native layout.
+\RequirePackage{algorithmicx}
+\providecommand\algorithmicend{\textbf{end}}
+\providecommand\algorithmicdo{\textbf{do}}
+\providecommand\algorithmicwhile{\textbf{while}}
+\providecommand\algorithmicfor{\textbf{for}}
+\providecommand\algorithmicforall{\textbf{for all}}
+\providecommand\algorithmicloop{\textbf{loop}}
+\providecommand\algorithmicrepeat{\textbf{repeat}}
+\providecommand\algorithmicuntil{\textbf{until}}
+\providecommand\algorithmicif{\textbf{if}}
+\providecommand\algorithmicthen{\textbf{then}}
+\providecommand\algorithmicelse{\textbf{else}}
+\providecommand\algorithmicrequire{\textbf{Require:}}
+\providecommand\algorithmicensure{\textbf{Ensure:}}
+\renewcommand\algorithmiccomment[1]{\{#1\}}
+\renewcommand\algorithmicindent{1em}
+\newcommand\FolioALGcom[1]{\ifthenelse{\equal{#1}{default}}{}{\ \algorithmiccomment{#1}}}
+\newcommand\WHILE[2][default]{\FolioAlgLine\algorithmicwhile\ #2\ \algorithmicdo\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\ENDWHILE{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicwhile}}
+\newcommand\FOR[2][default]{\FolioAlgLine\algorithmicfor\ #2\ \algorithmicdo\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\FORALL[2][default]{\FolioAlgLine\algorithmicforall\ #2\ \algorithmicdo\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\ENDFOR{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicfor}}
+\newcommand\LOOP[1][default]{\FolioAlgLine\algorithmicloop\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\ENDLOOP{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicloop}}
+\newcommand\REPEAT[1][default]{\FolioAlgLine\algorithmicrepeat\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\UNTIL[1]{\FolioAlgClose\FolioAlgLine\algorithmicuntil\ #1}
+\newcommand\IF[2][default]{\FolioAlgLine\algorithmicif\ #2\ \algorithmicthen\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\ELSIF[2][default]{\FolioAlgClose\FolioAlgLine\algorithmicelse\ \algorithmicif\ #2\ \algorithmicthen\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\ELSE[1][default]{\FolioAlgClose\FolioAlgLine\algorithmicelse\FolioALGcom{#1}\FolioAlgOpen}
+\newcommand\ENDIF{\FolioAlgClose\FolioAlgEnd{\algorithmicend\ \algorithmicif}}
+\newcommand\REQUIRE{\FolioAlgItem{\algorithmicrequire}}
+\newcommand\ENSURE{\FolioAlgItem{\algorithmicensure}}
+\newcommand\STATE{\FolioAlgLine}
+\newcommand\STATEx{\FolioAlgItem{}}
+\newcommand\COMMENT[1]{\algorithmiccomment{#1}}
