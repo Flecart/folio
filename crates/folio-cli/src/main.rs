@@ -16,6 +16,9 @@
 //!   --no-system-texmf       don't fall back to an installed TeX Live for data files
 //!                           (also FOLIO_SYSTEM_TEXMF=never)
 //!   --trace-files[=FILE]    log every data-file lookup (also FOLIO_TRACE_FILES=FILE)
+//!   --synctex, -synctex=N   write <doc>.synctex.gz next to the PDF when the fallback
+//!                           engine compiles the document; a native compile warns W0807
+//!                           (N = 0 turns it off, as in pdflatex)
 //! folio doctor [--data-dir DIR] [--no-system-texmf]
 //! folio fetch [--lock] <doc>.tex.. | folio fetch --locked
 //!                           fetch the data packs documents need (ADR-0013)
@@ -67,6 +70,8 @@ struct Args {
     data: DataArgs,
     /// `--trace-files`.
     trace: TraceTo,
+    /// `--synctex` / `-synctex=N` (N ≠ 0).
+    synctex: bool,
     version: bool,
 }
 
@@ -129,7 +134,7 @@ fn data_config(a: &DataArgs) -> Result<Data, String> {
 const USAGE: &str =
     "usage: folio [-o FILE] [--quiet] [--timings] [--fallback=auto|never|pdflatex] \
                      [--color=auto|always|never] [--hermetic] [--data-dir DIR] \
-                     [--no-system-texmf] [--trace-files[=FILE]] <doc>.tex
+                     [--no-system-texmf] [--trace-files[=FILE]] [--synctex] <doc>.tex
        folio doctor [--data-dir DIR] [--no-system-texmf]
        folio fetch [--lock] <doc>.tex.. | folio fetch --locked
        folio cache list|verify|gc [--all]|dir
@@ -158,6 +163,7 @@ fn parse_args() -> Result<Args, String> {
         .filter(|v| !v.is_empty())
         .map_or(TraceTo::Off, |v| TraceTo::File(PathBuf::from(v)));
     let mut version = false;
+    let mut synctex = false;
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--output" => {
@@ -196,6 +202,15 @@ fn parse_args() -> Result<Args, String> {
                     other => return Err(format!("invalid --fallback value `{other}`")),
                 };
             }
+            // pdflatex's spelling (`-synctex=1`, what editors pass) and the GNU one
+            s if s.trim_start_matches('-') == "synctex" => synctex = true,
+            s if s.trim_start_matches('-').starts_with("synctex=") => {
+                let v = &s[s.find('=').map_or(s.len(), |i| i + 1)..];
+                synctex = match v.parse::<i64>() {
+                    Ok(n) => n != 0,
+                    Err(_) => return Err(format!("invalid --synctex value `{v}`")),
+                };
+            }
             s if s.starts_with("--color") => {
                 let v = s.strip_prefix("--color=").unwrap_or("auto");
                 color = match v {
@@ -228,6 +243,7 @@ fn parse_args() -> Result<Args, String> {
         hermetic,
         data,
         trace,
+        synctex,
         version,
     })
 }
@@ -293,7 +309,10 @@ fn find_program(name: &str) -> Option<PathBuf> {
 /// The engine runs in the main file's directory; when that is not the working directory
 /// (the project root), the root is put first on `TEXINPUTS` (and `BIBINPUTS`/`BSTINPUTS`
 /// for BibTeX), so TeX finds the same files as folio (SPEC §5.8 "Document files").
-fn run_fallback(exe: &Path, input: &Path, output: &Path) -> Result<(), String> {
+///
+/// With `synctex`, the engine runs with `-synctex=1` and its `.synctex.gz` is copied next
+/// to `output`, named after it (where viewers look for it).
+fn run_fallback(exe: &Path, input: &Path, output: &Path, synctex: bool) -> Result<(), String> {
     let dir = input
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -315,11 +334,21 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     // `\include{dir/file}` writes `dir/file.aux` into the output directory
     mirror_dirs(dir, &out, 3);
-    let r = fallback_runs(exe, dir, file, &stem, &out, texinputs.as_deref()).and_then(|()| {
-        std::fs::copy(out.join(format!("{stem}.pdf")), output)
-            .map(|_| ())
-            .map_err(|e| format!("cannot write {}: {e}", output.display()))
-    });
+    let r = fallback_runs(exe, dir, file, &stem, &out, texinputs.as_deref(), synctex)
+        .and_then(|()| {
+            std::fs::copy(out.join(format!("{stem}.pdf")), output)
+                .map(|_| ())
+                .map_err(|e| format!("cannot write {}: {e}", output.display()))
+        })
+        .and_then(|()| {
+            if !synctex {
+                return Ok(());
+            }
+            let dest = output.with_extension("synctex.gz");
+            std::fs::copy(out.join(format!("{stem}.synctex.gz")), &dest)
+                .map(|_| ())
+                .map_err(|e| format!("cannot write {}: {e}", dest.display()))
+        });
     let _ = std::fs::remove_dir_all(&out);
     r
 }
@@ -350,6 +379,7 @@ fn fallback_runs(
     stem: &str,
     out: &Path,
     texinputs: Option<&std::ffi::OsStr>,
+    synctex: bool,
 ) -> Result<(), String> {
     let name = exe.file_name().map_or_else(
         || exe.display().to_string(),
@@ -360,6 +390,9 @@ fn fallback_runs(
         let mut cmd = std::process::Command::new(exe);
         if let Some(t) = texinputs {
             cmd.env("TEXINPUTS", t);
+        }
+        if synctex {
+            cmd.arg("-synctex=1");
         }
         let st = cmd
             .current_dir(dir)
@@ -861,7 +894,7 @@ fn run(args: &Args) -> u8 {
                 engine.display()
             );
         }
-        let r = run_fallback(&engine, &args.input, &output);
+        let r = run_fallback(&engine, &args.input, &output, args.synctex);
         tm.lap("fallback");
         if args.timings {
             print_timings(&tm, start);
@@ -978,7 +1011,7 @@ fn run(args: &Args) -> u8 {
                         engine.display()
                     );
                 }
-                let r = run_fallback(&engine, &args.input, &output);
+                let r = run_fallback(&engine, &args.input, &output, args.synctex);
                 return match r {
                     Ok(()) => 0,
                     Err(e) => {
@@ -991,6 +1024,12 @@ fn run(args: &Args) -> u8 {
         sink.emit(Diagnostic::new(
             codes::EMPTY_OUTPUT,
             format!("`{name}` has body text but the native output has no page"),
+        ));
+    }
+    if args.synctex {
+        sink.emit(Diagnostic::new(
+            codes::SYNCTEX_NATIVE,
+            format!("`{name}` was compiled natively, so no SyncTeX file is written"),
         ));
     }
     let pdf_opts = folio_pdf::PdfOptions::from_env();

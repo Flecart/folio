@@ -2327,7 +2327,11 @@ a temporary directory (holding the main directory's sub-directories, three level
 `\include`'s `.aux` files): after the first run BibTeX runs once when the `.aux` names
 databases (with the document directories on `BIBINPUTS`/`BSTINPUTS`), and the engine runs
 again while its log asks for a rerun (at most 4 runs). The PDF is copied where folio would
-have written it; the auxiliary files are discarded.
+have written it; the auxiliary files are discarded, except that with `--synctex` (or
+pdflatex's spelling `-synctex=N`, N ≠ 0, which editors pass; `-synctex=0` turns it off) the
+engine also runs with `-synctex=1` and its `.synctex.gz` is copied next to the PDF, named
+after it. The native compiler writes no SyncTeX data yet: with `--synctex`, a native compile
+writes the PDF and reports warning `W0807`.
 
 ---
 

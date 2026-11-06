@@ -390,6 +390,14 @@ codes! {
          allow-list (non-free, or unknown in TeX Live's database), or because it was not \
          available when the index was built. The message gives the reason. Install TeX \
          Live, which folio searches after the packs.");
+    /// §9.3: `--synctex` on a native compile.
+    SYNCTEX_NATIVE = ("W0807", Warning, "no SyncTeX file for a native compile",
+        "`--synctex` (also pdflatex's `-synctex=N`) asks for a `<doc>.synctex.gz` for \
+         editor forward and inverse search. Folio writes one only when the document is \
+         compiled by the fallback engine (SPEC §9.3); the native compiler does not write \
+         SyncTeX data yet, so the PDF is written without it. Pass `--fallback=pdflatex` \
+         (with TeX Live installed) for SyncTeX, or drop `--synctex` to silence this \
+         warning.");
 
     // ---- E09xx: internal errors (folio bugs, never the document's fault) -----------
     /// SPEC §10: an internal inconsistency, e.g. a stage reported a code that is not
