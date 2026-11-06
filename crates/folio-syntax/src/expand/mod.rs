@@ -109,8 +109,35 @@ pub fn expand(ast: &Ast, sink: &mut DiagSink) -> Expansion {
     expand_with(ast, ExpandOptions::default(), sink)
 }
 
-/// Expands `ast`, reporting into `sink`.
+/// The stack the expander runs on. Expansion recurses a few frames per macro level and
+/// is bounded by [`ExpandOptions::recursion_limit`] (1000 by default), so it must not
+/// depend on the caller's stack (2 MiB on a test thread, less in a debug build's
+/// terms): the limit has to be reached, and reported as E0203, before the stack ends.
+/// The size is reserved, not committed; only the pages used count towards RSS.
+const EXPAND_STACK: usize = 256 << 20;
+
+/// Expands `ast`, reporting into `sink`. Runs on a thread of its own with a 256 MiB
+/// stack (reserved, not committed), joined before returning, so deep macro recursion
+/// reaches the recursion limit (E0203) instead of the end of the caller's stack.
 pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expansion {
+    let mut opts = Some(options);
+    let done = std::thread::scope(|scope| {
+        let spawned = std::thread::Builder::new()
+            .name("folio-expand".into())
+            .stack_size(EXPAND_STACK)
+            .spawn_scoped(scope, || {
+                expand_here(ast, opts.take().unwrap_or_default(), &mut *sink)
+            });
+        // no thread (resource limits): expand on the caller's stack below
+        spawned
+            .ok()
+            .map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+    });
+    done.unwrap_or_else(|| expand_here(ast, opts.take().unwrap_or_default(), sink))
+}
+
+/// [`expand_with`] on the current thread's stack.
+fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expansion {
     let mut out = Ast::new(ast.file);
     out.interner = ast.interner.clone();
     out.stats = ast.stats.clone();
@@ -1326,6 +1353,53 @@ impl Expander<'_> {
         }
     }
 
+    /// `\verbatiminput`/`\input` inside the end code of an environment that wrote its
+    /// verbatim body to a file (D-082): read that body back. Kept out of [`Self::command`]
+    /// so the recursive expansion frame stays small (the recursion-limit test runs on the
+    /// default test-thread stack).
+    #[inline(never)]
+    fn echo_read(
+        &mut self,
+        name: Sym,
+        span: Span,
+        origin: Option<Span>,
+        math: bool,
+        out: &mut Vec<NodeId>,
+        cx: &Ctxt,
+    ) -> bool {
+        let Some(echo) = self.echo.clone() else {
+            return false;
+        };
+        // the file an `Echo` environment's begin code wrote (D-082)
+        match self.src.str(name) {
+            "verbatiminput" | "VerbatimInput" => {
+                let body = vec![self.copy_node(echo.verb, origin)];
+                let node = Environment {
+                    name: self.out.intern("verbatim"),
+                    args: Vec::new(),
+                    body,
+                    math: false,
+                    known: true,
+                    begin_span: span,
+                    end_span: None,
+                    dangling: false,
+                };
+                out.push(self.emit_node(NodeKind::Environment(Box::new(node)), span, origin));
+                return true;
+            }
+            "input" | "include" => {
+                let mut v = Vec::new();
+                self.push_scope();
+                self.expand_list(&echo.parsed, &echo.env, math, &mut v, cx);
+                self.pop_scope();
+                out.push(self.emit_node(NodeKind::Group(v), span, origin));
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
+
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn command(
         &mut self,
@@ -1340,34 +1414,8 @@ impl Expander<'_> {
         let span = self.src.span(id);
         let origin = cx.origin;
         let name = c.name;
-        if let Some(echo) = self.echo.clone() {
-            // the file an `Echo` environment's begin code wrote (D-082)
-            match self.src.str(name) {
-                "verbatiminput" | "VerbatimInput" => {
-                    let body = vec![self.copy_node(echo.verb, origin)];
-                    let node = Environment {
-                        name: self.out.intern("verbatim"),
-                        args: Vec::new(),
-                        body,
-                        math: false,
-                        known: true,
-                        begin_span: span,
-                        end_span: None,
-                        dangling: false,
-                    };
-                    out.push(self.emit_node(NodeKind::Environment(Box::new(node)), span, origin));
-                    return;
-                }
-                "input" | "include" => {
-                    let mut v = Vec::new();
-                    self.push_scope();
-                    self.expand_list(&echo.parsed, &echo.env, math, &mut v, cx);
-                    self.pop_scope();
-                    out.push(self.emit_node(NodeKind::Group(v), span, origin));
-                    return;
-                }
-                _ => {}
-            }
+        if self.echo.is_some() && self.echo_read(name, span, origin, math, out, cx) {
+            return;
         }
         if let Some(m) = self.lookup(name).cloned() {
             match m {
