@@ -3622,6 +3622,32 @@ impl Builder<'_> {
                     .unwrap_or_else(|| "\\defaultaddspace".into());
                 HRule::Space(LengthExpr(len))
             }
+            // TeX's \noalign between rows: the vertical space or rule it holds (SPEC §5.8, tabular)
+            "noalign" => {
+                let src = self.arg_src(c.args.first()).unwrap_or_default();
+                // the expander writes `\vskip 4pt` as `\par\vskip{4pt}`
+                let t = src.trim().trim_start_matches("\\par").trim();
+                let len = if let Some(l) = t
+                    .strip_prefix("\\vskip")
+                    .or_else(|| t.strip_prefix("\\vspace*"))
+                    .or_else(|| t.strip_prefix("\\vspace"))
+                {
+                    l.trim()
+                        .trim_start_matches('{')
+                        .trim_end_matches('}')
+                        .trim()
+                        .to_owned()
+                } else {
+                    match t {
+                        "\\smallskip" => "\\smallskipamount".to_owned(),
+                        "\\medskip" => "\\medskipamount".to_owned(),
+                        "\\bigskip" => "\\bigskipamount".to_owned(),
+                        "\\hrule" => return Some(HRule::Hline),
+                        _ => return None,
+                    }
+                };
+                HRule::Space(LengthExpr(len))
+            }
             "cline" | "cmidrule" => {
                 let t = self.arg_text(c.args.last()).unwrap_or_default();
                 let (a, b) = t.split_once('-').unwrap_or((&t, &t));

@@ -63,6 +63,12 @@
 \@namedef                       m m @larg=1
 \@nameuse                       m @lenient
 \g@addto@macro \appto \gappto   m m
+# between alignment rows: its vertical space or rule (tabular); elsewhere no effect
+\noalign                        m @lenient
+# the material as text (the expander, SPEC §4.4)
+\detokenize                     m @lenient
+# keyval/xkeyval key setting (graphicx and hyperref always load keyval): accepted, no effect
+\setkeys                        s o m o m @lenient
 \protect \leavevmode \ignorespaces \unskip \noindent \indent \par \endgraf
 \nobreak \allowbreak \break
 \linebreak \nolinebreak \pagebreak \nopagebreak  o @targ=all
@@ -283,7 +289,8 @@
 \else                          - @kind=else
 \or                            - @kind=or
 \fi                            - @kind=fi
-\ifnum \ifdim \ifodd \if \ifcat \ifcase \ifvmode \ifhmode \ifmmode \ifinner \ifvoid \ifhbox \ifvbox \ifeof \iffontchar \ifincsname  - @kind=ifprim @unsupported=primitiveif
+\ifvmode \ifhmode \ifmmode    - @kind=ifmode
+\ifnum \ifdim \ifodd \if \ifcat \ifcase \ifinner \ifvoid \ifhbox \ifvbox \ifeof \iffontchar \ifincsname  - @kind=ifprim @unsupported=primitiveif
 \ifdefined                     - @kind=ifdefined
 \ifcsname                      - @kind=ifcsname
 \ifx                           - @kind=ifx
@@ -297,7 +304,7 @@
 \vsplit \lastbox               - @unsupported=box
 \loop                          - @unsupported=loop
 \repeat                        - @kind=fi @unsupported=loop
-\afterassignment \aftergroup \futurelet \meaning \detokenize \scantokens \everyeof \everypar \everymath \everydisplay \everyhbox \everyvbox \everycr \toks \immediate \write \openout \closeout \read \openin \closein \special \mark \marks \insert \vadjust \halign \valign \noalign \omit \span \errmessage  - @unsupported=primitive
+\afterassignment \aftergroup \futurelet \meaning \scantokens \everyeof \everypar \everymath \everydisplay \everyhbox \everyvbox \everycr \toks \immediate \write \openout \closeout \read \openin \closein \special \mark \marks \insert \vadjust \halign \valign \omit \span \errmessage  - @unsupported=primitive
 
 # ---- math (kernel) -------------------------------------------------------------------
 \( \) \[ \]

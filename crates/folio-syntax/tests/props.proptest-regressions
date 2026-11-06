@@ -15,3 +15,4 @@ cc e0a92379fe0cf0546354f7021de74dd93cdfdd5aa883cc34dce6c56d2d4edfcd # shrinks to
 cc 467289d384694544d4034812999a144233fb40ebaa751fa99614da447e0e9d08 # shrinks to g = "\\def\\left("
 cc 7029c5a001a04768cfef91508679cec4d8b885a91fd246d6adef95869fdb4571 # shrinks to g = "\\begin{verbatim}"
 cc 00fa18baf707643ff4ebd1ac7658ca94e9b297912751e3ddd3f98e9d8535972c # shrinks to g = "\\let\\x\\verb|\\x"
+cc d25f46f2c4f3f6e982f51014844e5c02829a414cb6264123984c4124db67b9bd # shrinks to g = "\\def\\\\newcommand#1\\begin{}\\\\left("

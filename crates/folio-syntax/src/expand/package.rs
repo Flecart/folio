@@ -1,6 +1,9 @@
 //! The options machinery of the class-author subset (SPEC §5.8): `\FolioPackage`
 //! regions, `\DeclareOption`, `\ExecuteOptions`, `\ProcessOptions`,
-//! `\PassOptionsToPackage`, `\CurrentOption`.
+//! `\PassOptionsToPackage`, `\CurrentOption`, and key=value options: kvoptions'
+//! `\DeclareBoolOption`/`\DeclareComplementaryOption`/`\DeclareStringOption`/
+//! `\ProcessKeyvalOptions` and xkeyval's `\define@boolkey`/`\ProcessOptionsX`
+//! (boolean options are `\newif` switches the expander decides, §4.4).
 
 use super::{EnvRef, Expander, Meaning};
 use crate::ast::{Arg, ArgShape, ArgValue, Command, NodeId, NodeKind, Sym};
@@ -18,6 +21,21 @@ pub(super) struct PkgFrame {
     pub star: Option<(Vec<NodeId>, EnvRef)>,
     /// `\ProcessOptions` ran.
     pub processed: bool,
+    /// kvoptions' `prefix` (`\SetupKeyvalOptions`); the default is `<name>@`.
+    pub kv_prefix: Option<String>,
+    /// The key=value options declared so far (kvoptions, xkeyval).
+    pub kv: Vec<(String, KvOpt)>,
+}
+
+/// One declared key=value option (SPEC §5.8).
+#[derive(Debug, Clone)]
+pub(super) enum KvOpt {
+    /// A boolean: the switch `\if<name>` (without `if`).
+    Bool(String),
+    /// `\DeclareComplementaryOption`: sets this boolean option to the opposite.
+    Complement(String),
+    /// A string option: the macro holding its value.
+    Str(String),
 }
 
 /// The source offset of a command (its first argument's span; the region markers
@@ -67,6 +85,7 @@ impl Expander<'_> {
     }
 
     /// The package commands of §5.8. Returns `true` if `c` was consumed.
+    #[allow(clippy::too_many_lines)] // one arm per command
     pub(super) fn package_command(
         &mut self,
         nm: &str,
@@ -92,6 +111,8 @@ impl Expander<'_> {
                     declared: Vec::new(),
                     star: None,
                     processed: false,
+                    kv_prefix: None,
+                    kv: Vec::new(),
                 });
                 true
             }
@@ -164,6 +185,19 @@ impl Expander<'_> {
                 self.process_options(star, out, cx);
                 true
             }
+            "SetupKeyvalOptions"
+            | "DeclareBoolOption"
+            | "DeclareComplementaryOption"
+            | "DeclareStringOption"
+            | "ProcessKeyvalOptions"
+            | "ProcessLocalKeyvalOptions"
+            | "define@boolkey"
+            | "ProcessOptionsX"
+                if !self.pkgs.is_empty() =>
+            {
+                self.keyval_option(nm, c, env, cx);
+                true
+            }
             "PassOptionsToPackage" | "PassOptionsToClass" => {
                 let opts = split_opts(&self.text_of_arg(c, 0, env, cx));
                 let pkgs = split_opts(&self.text_of_arg(c, 1, env, cx));
@@ -176,6 +210,118 @@ impl Expander<'_> {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// kvoptions and xkeyval option declarations and processing (SPEC §5.8).
+    #[allow(clippy::too_many_lines)] // one arm per command
+    fn keyval_option(&mut self, nm: &str, c: &Command, env: &EnvRef, cx: &super::Ctxt) {
+        let prefix = {
+            let Some(f) = self.pkgs.last() else { return };
+            f.kv_prefix
+                .clone()
+                .unwrap_or_else(|| format!("{}@", self.out.str(f.name)))
+        };
+        let arg = |e: &mut Self, i: usize| e.text_of_arg(c, i, env, cx).trim().to_owned();
+        match nm {
+            "SetupKeyvalOptions" => {
+                let text = arg(self, 0);
+                let mut family = None;
+                let mut pre = None;
+                for kv in text.split(',') {
+                    match kv.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
+                        Some(("family", v)) => family = Some(v.to_owned()),
+                        Some(("prefix", v)) => pre = Some(v.to_owned()),
+                        _ => {}
+                    }
+                }
+                if let Some(p) = pre.or_else(|| family.map(|f| format!("{f}@"))) {
+                    if let Some(f) = self.pkgs.last_mut() {
+                        f.kv_prefix = Some(p);
+                    }
+                }
+            }
+            "DeclareBoolOption" => {
+                let init = arg(self, 0) == "true";
+                let name = arg(self, 1);
+                let switch = format!("{prefix}{name}");
+                let sym = self.sym(&format!("if{switch}"));
+                self.set_bool(sym, init, true);
+                if let Some(f) = self.pkgs.last_mut() {
+                    f.kv.push((name, KvOpt::Bool(switch)));
+                }
+            }
+            "DeclareComplementaryOption" => {
+                let (name, target) = (arg(self, 0), arg(self, 1));
+                if let Some(f) = self.pkgs.last_mut() {
+                    f.kv.push((name, KvOpt::Complement(target)));
+                }
+            }
+            "DeclareStringOption" => {
+                let (init, name) = (arg(self, 0), arg(self, 1));
+                let mac = format!("{prefix}{name}");
+                let sym = self.sym(&mac);
+                self.define(sym, Meaning::Text(init), true);
+                if let Some(f) = self.pkgs.last_mut() {
+                    f.kv.push((name, KvOpt::Str(mac)));
+                }
+            }
+            "define@boolkey" => {
+                let (fam, mp, key) = (arg(self, 1), arg(self, 2), arg(self, 3));
+                let mp = if mp.is_empty() {
+                    format!("KV@{fam}@")
+                } else {
+                    mp
+                };
+                let switch = format!("{mp}{key}");
+                let sym = self.sym(&format!("if{switch}"));
+                self.set_bool(sym, false, true);
+                if let Some(f) = self.pkgs.last_mut() {
+                    f.kv.push((key, KvOpt::Bool(switch)));
+                }
+            }
+            _ => {
+                // `\ProcessKeyvalOptions*` / `\ProcessOptionsX*`: the class options too
+                let star = matches!(c.args.first().map(|a| &a.value), Some(ArgValue::Bool(true)));
+                let Some(f) = self.pkgs.last() else { return };
+                let mut opts = f.options.clone();
+                let kv = f.kv.clone();
+                if star {
+                    opts.extend(self.class_options.iter().cloned());
+                }
+                for o in opts {
+                    let (k, v) = match o.split_once('=') {
+                        Some((k, v)) => (k.trim().to_owned(), Some(v.trim().to_owned())),
+                        None => (o.trim().to_owned(), None),
+                    };
+                    let Some((_, opt)) = kv.iter().rev().find(|(n, _)| *n == k) else {
+                        continue;
+                    };
+                    let on = v.as_deref() != Some("false");
+                    match opt {
+                        KvOpt::Bool(sw) => {
+                            let sym = self.sym(&format!("if{sw}"));
+                            self.set_bool(sym, on, true);
+                        }
+                        KvOpt::Complement(target) => {
+                            let sw = kv.iter().rev().find_map(|(n, o)| match o {
+                                KvOpt::Bool(sw) if n == target => Some(sw.clone()),
+                                _ => None,
+                            });
+                            if let Some(sw) = sw {
+                                let sym = self.sym(&format!("if{sw}"));
+                                self.set_bool(sym, !on, true);
+                            }
+                        }
+                        KvOpt::Str(mac) => {
+                            if let Some(v) = v {
+                                let sym = self.sym(mac);
+                                self.define(sym, Meaning::Text(v), true);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

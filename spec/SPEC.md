@@ -240,10 +240,30 @@ User macros are **AST-level, hygienic-by-position templates**, not token-list re
 | `\NewDocumentCommand{\x}{sig}{body}` (+ Renew/Provide/Declare) | full xparse signatures |
 | `\newenvironment{e}[n][d]{begin}{end}` (+ renew, NewDocumentEnvironment) | `#1..` are usable in *begin*; in *end* they are also available (D-002) |
 | environ's `\NewEnviron{e}[n][d]{code}[final]` (+ `\RenewEnviron`) | an environment whose body is `\BODY` in *code* (an `+b` argument after the `n`) |
-| `\def\x#1#2{body}` | undelimited parameters only; equivalent to `\newcommand` without the existence check. Delimited parameter text (`\def\x#1.{}`) is §9.3 (unsupported, warning, fallback) |
+| `\def\x#1#2{body}` | equivalent to `\newcommand` without the existence check. Delimited parameter text maps onto argument kinds where it can (below); other shapes are §9.3 (unsupported, warning, fallback) |
 | `\let\a\b` | `\a` becomes an alias of `\b`'s *current* definition (a snapshot) |
 | `\DeclareMathOperator{\op}{text}` (+ `*`) | math operator |
 | `\newtheorem`, `\newcounter`, `\setcounter`, `\addtocounter`, `\stepcounter`, `\value`, `\arabic`/`\roman`/`\alph`/... | native (§5.4) |
+
+**Delimited parameters** (`\def` outside package code). Each parameter of a `\def`'s
+parameter text with a delimiter becomes an argument kind of the macro's signature, so its
+uses are parsed by the definition's shape: `[#1]` is an optional `[..]` argument, `(#1)`
+(any two different single characters around the parameter) a required delimited one, and
+`#1<delimiter>` (a control word such as `\eal`, or characters such as `.` or `,`; literal
+text before the first parameter is matched and skipped when present) reads the material up
+to the delimiter at brace level 0, skipping comments and escaped characters, and consumes
+the delimiter: `\def\bal#1\eal{\begin{align}#1\end{align}}` makes `\bal x&=1\\ y&=2
+\eal` an `align`. The argument is parsed in the mode its `#n` has in the body (§4.2: an
+alignment body makes it lenient). It never reaches past `\begin{document}` or
+`\end{document}` (§10); a use whose delimiter does not follow is `E0107` (in a macro
+body, where the delimiter may come from an argument, a §9.3 construct reported when the
+body is expanded). A delimited `\def` of an already defined name inside an open
+`\bgroup`/`\begingroup` stays §9.3: folio does not scope definitions by them, and the
+new shape would outlive the group. Still §9.3: a
+literal with no parameter (`\def\x.{}`), a lead before an undelimited parameter, `#{`,
+and a parameter delimited by an end of line (meaningful only under `\obeylines`). Inside
+a macro body the parameters of a nested `\def` are `##1`.. (`\def\do##1{..}`), which are
+undelimited.
 
 "Defined" means: a built-in signature or a user definition is visible at that point.
 A class's signature file may mark a kernel name `@undefined` when the class does not
@@ -393,6 +413,34 @@ Details:
   prints a command's name instead of running it.
   `\@ifstar{T}{F}` is the same test with `*`, and consumes the star. `\bgroup` and
   `\egroup` are commands without arguments and without effect in the document.
+- *Kernel switches.* Before any class sets them, the kernel's `\newif` switches have
+  their LaTeX values: `\if@tempswa` false, `\if@filesw` true, `\if@compatibility`,
+  `\if@twocolumn`, `\if@twoside`, `\if@reversemargin`, `\if@openright` false,
+  `\if@mainmatter` true, and the list and section internals (`\if@nobreak`,
+  `\if@noskipsec`, `\if@inlabel`, `\if@newlist`, `\if@afterindent`, ...). `iftex` also
+  declares `\iftutex`, `\ifptex`, `\ifuptex`, `\ifluametatex` false.
+- *Mode tests* (D-090). `\ifmmode` is true where the conditional is expanded in math
+  (a macro body takes the mode of its use), `\ifhmode` is true in text, `\ifvmode` is
+  false: folio treats text material as horizontal mode.
+- *Key=value option switches* (§5.8). kvoptions' `\DeclareBoolOption[init]{key}` declares
+  the switch `\if<prefix><key>` (prefix from `\SetupKeyvalOptions{family=..,prefix=..}`,
+  default `<package>@`), `\DeclareComplementaryOption{a}{b}` sets `b` to the opposite,
+  `\DeclareStringOption[init]{key}` the macro `\<prefix><key>`; `\ProcessKeyvalOptions`
+  (`*`: with the class options) sets them from the package's `key` or `key=value`
+  options. xkeyval's `\define@boolkey{fam}[mp]{key}[default]{code}` declares
+  `\if<mp><key>` (default `mp` `KV@<fam>@`), set by `\ProcessOptionsX`.
+- *`\expandafter` idioms* (outside package code) whose effect is structural: `\expandafter\ifx\csname
+  x\endcsname\relax T\else F\fi` is `\ifcsname x\endcsname F\else T\fi`;
+  `\expandafter\def\csname name\endcsname` (and `\gdef`, `\edef`, `\xdef`, `\let`,
+  `\newcommand`, `\renewcommand`, `\providecommand`, `\DeclareRobustCommand`) defines the
+  literal `name` (no commands or parameters in it); `\expandafter\def\expandafter\x
+  \expandafter{\x more}` appends to `\x` (`\appto`, `\gappto` for `\gdef`). Other uses of
+  `\expandafter` are §9.3.
+- `\detokenize{..}` is its material as text, as written (a `#n` replaced by its
+  argument first), so a long string with `_` or `#` prints as typed.
+- `\ifx A B` with an argument that is empty or has several tokens compares the first two
+  tokens of the test after substitution, as TeX does: `\ifx\relax#1\relax` with an empty
+  `#1` compares `\relax` with the first token of the true branch (which is consumed).
 - etoolbox (a signature file, executed by the expander): `\newbool`/`\providebool`
   (the boolean `\if<name>` of `\newif`), `\setbool{x}{true}`, `\booltrue`, `\boolfalse`,
   `\ifbool{x}{T}{F}`, `\notbool`; toggles `\newtoggle`, `\providetoggle`, `\settoggle`,
@@ -1204,7 +1252,10 @@ Details (P3):
     `\bottomrule`) unless a booktabs rule or `\addlinespace` comes next (booktabs'
     rule classes); `\cmidrule[w](lr){a-b}` is a rule over the templates a..b,
     shortened by `\cmidrulekern` on the sides named, and consecutive `\cmidrule`s
-    share one line (`\vskip-w` between them); `\addlinespace[s]` is `\vskip s`.
+    share one line (`\vskip-w` between them); `\addlinespace[s]` is `\vskip s`. TeX's
+    `\noalign{..}` between rows holds the same: `\vskip s`, `\vspace{s}`,
+    `\smallskip`/`\medskip`/`\bigskip` add that space, `\hrule` is `\hline`, anything
+    else is dropped.
   - *makecell* (native; its `.sty` is not executed): `\makecell[pos]{a\\b}` stacks its
     lines centred like `\shortstack` (`pos` t, b or c), `\thead` the same in
     `\footnotesize`; `\setcellgapes`, `\makegapedcells`, `\Xhline` and `\Xcline` are
@@ -1279,6 +1330,10 @@ Details (P3):
     (`\left..\right`) unless starred. braket's `\bra`, `\ket`, `\braket{a|b}`, `\set`
     and the growing `\Bra`, `\Ket`, `\Braket`, `\Set`. `inconsolata` sets `\ttdefault`
     to `zi4`; `upquote` is accepted.
+  - **soul** is folio's TeX (`packages/soul/soul.tex`, D-092): `\hl`, `\ul`, `\st`,
+    `\so` set their argument as ordinary text (it breaks across lines; no highlight,
+    underline, strike or letter spacing), `\caps` in small capitals; `\sethlcolor`,
+    `\setulcolor`, `\setstcolor`, `\setul`, `\soulregister` are accepted.
 - **Document files (D-028).** A relative name in `\input`, `\include`, `\usepackage`
   (a local `.sty`/`.cls`), `\bibliography`, `\bibliographystyle`, `\includegraphics` and
   `\IfFileExists` is looked up in the *document directories*, in order: the project root
@@ -1469,7 +1524,12 @@ files are never executed.
   (`tree` and `smoothtree` as `split`) as templates in the subset above. The base theme
   `default` comes with the class. Inner themes are native choices: `default` (triangles,
   plain blocks), `circles`, `rectangles` (squares), `rounded` (balls, rounded blocks and
-  title, `shadow=true`). Another theme is reported once (W0301) and the default is used.
+  title, `shadow=true`). Three contributed themes are approximated the same way:
+  `metropolis`, `focus` (its colours, frame title bar, section and subsection pages as
+  plain unnumbered frames) and `trigon` (its light colours, `\titleframe`, a section page
+  at every `\section`; no triangle backgrounds or logos). `\subsectionpage` uses a theme's
+  `subsection page` template when it has one, else the section page's. Another theme is
+  reported once (W0301) and the default is used.
 - *§5.10.6 Article mode.* With `beamerarticle` the document stays an article: frames are
   their bodies, the frame title is `\paragraph*{title}\ \par`, blocks are paragraphs with
   their title in bold (`alertblock`: bold italic, `exampleblock`: italic) between
@@ -2014,12 +2074,20 @@ timestamps unless requested. Normative details:
   `iCCP` and similar chunks, but writes the same pixels since it applies no gamma by
   default); a gray/RGB `tRNS` key is a `/Mask` colour-key array (IDAT still copied); palette
   images with `tRNS` keep the copied indices and get an `/SMask`; gray+alpha and RGBA images
-  are inflated and unfiltered row by row, split into colour and alpha, refiltered with each
-  row's PNG filter and deflated (miniz level 1) as they go, so no decoded bitmap is held, and a
-  fully opaque alpha channel is dropped. PNGs are encoded on worker threads, largest first,
-  and written in image order (the output does not depend on scheduling). An interlaced PNG
-  is inflated whole, its seven Adam7 passes are put back into rows, and it is then written
-  as above. 16-bit samples are kept (`/BitsPerComponent 16`). The resolution is the `pHYs`
+  are inflated and unfiltered row by row and split into colour and alpha; a fully
+  transparent pixel takes the colour of the pixel before it in the row (the pixel above for
+  the leading ones; its colour is never seen, D-091); the rows are refiltered with each
+  row's PNG filter and deflated as they go (miniz level 1; level 6 for gray+alpha and
+  RGBA images of at least 4 MB decoded in a document with at most two of them, a choice
+  that depends on the document only), so no decoded bitmap is held, and a fully opaque alpha channel is dropped.
+  The streams of an image of at least 4 MB are compressed in strips of 256 KiB of rows on
+  up to four of the cores the other images leave free; strips are raw deflate blocks ended by a sync flush, joined into one zlib
+  stream with the combined Adler-32, so the output does not depend on the number of
+  threads. PNGs are encoded on worker threads, largest first, and written in image order
+  (the output does not depend on scheduling). An interlaced PNG is inflated whole into a
+  buffer of the passes' size, its seven Adam7 passes are put back into rows, and it is then
+  written as above (gray+alpha and RGBA rows are re-encoded directly with the Up filter;
+  other interlaced images are recompressed and copied). 16-bit samples are kept (`/BitsPerComponent 16`). The resolution is the `pHYs`
   chunk's (pixels per metre × 0.0254, rounded), 72 dpi without one.
   A **JPEG** is copied as a `/DCTDecode` stream; its size, components (1 gray, 3 RGB,
   4 CMYK) and precision come from the start-of-frame marker, its resolution from the JFIF
@@ -2285,10 +2353,15 @@ text and structure, and **Level C** if it compiles. We track the percentage at e
 on the corpus and on a sample of real arXiv sources.
 
 **§9.3 Unsupported (with explicit diagnostics).** These are recognised and reported with a
-specific message:
+specific message. A construct inside a macro body (outside package code) is reported when
+the body is expanded in the document (once per construct): a definition that is never used,
+or used only by code folio replaces natively, never needs the fallback. A conditional the
+expander cannot decide in package code (while a package executes, or in a package's macro
+used by the document) is skipped like the package's other constructs (§5.8), without
+`W0107`.
 - catcode changes other than `\makeatletter` and verbatim;
 - `\expandafter`, `\csname`, `\edef`, `\noexpand`;
-- delimited `\def`;
+- delimited `\def` whose parameter text maps onto no argument kind (§4.1);
 - primitive `\if*` on tokens;
 - `\output`;
 - low-level `\vsplit` and `\lastbox`;

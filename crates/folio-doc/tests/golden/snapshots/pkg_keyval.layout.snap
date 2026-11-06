@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 5 text f206c2e961307a6f
+  first "Key=value options: xkeyval and kvoptions declare boolean switches that"
+  last  "1"

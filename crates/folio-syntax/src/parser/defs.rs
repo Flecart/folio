@@ -931,6 +931,7 @@ impl Parser<'_> {
         out.push(self.def_node(d, span.start, end.end));
     }
 
+    #[allow(clippy::too_many_lines)] // parameter text, shapes, body, registration
     fn parse_def(
         &mut self,
         form: DefForm,
@@ -940,23 +941,28 @@ impl Parser<'_> {
         level: u8,
         out: &mut Vec<NodeId>,
     ) {
-        let t = self.peek();
-        let name = match t.kind {
-            _ if self.is_document_begin(&t) => {
-                self.invalid_def(span, "expected a command name after `\\def`");
-                return;
-            }
-            TokenKind::ControlWord(w) => w.to_owned(),
-            TokenKind::ControlSymbol(c) => c.to_string(),
-            _ => {
-                self.invalid_def(span, "expected a command name after `\\def`");
-                return;
-            }
+        let (name, nspan) = if let Some(n) = self.csname_literal() {
+            n
+        } else {
+            let t = self.peek();
+            let name = match t.kind {
+                _ if self.is_document_begin(&t) => {
+                    self.invalid_def(span, "expected a command name after `\\def`");
+                    return;
+                }
+                TokenKind::ControlWord(w) => w.to_owned(),
+                TokenKind::ControlSymbol(c) => c.to_string(),
+                _ => {
+                    self.invalid_def(span, "expected a command name after `\\def`");
+                    return;
+                }
+            };
+            self.bump();
+            (name, self.tok_span(&t))
         };
-        self.bump();
-        let nspan = self.tok_span(&t);
         // parameter text up to `{`
         let ptext_start = self.raw_pos().0;
+        let own_hashes = 1u32 << self.template.len().min(7);
         let mut count = 0u8;
         let mut delimited = false;
         loop {
@@ -971,10 +977,11 @@ impl Parser<'_> {
                 | TokenKind::Eof
                 | TokenKind::EndGroup
                 | TokenKind::ParBreak => break,
+                // inside a macro body the parameters of a nested `\def` are `##1`..
                 TokenKind::Param {
-                    hashes: 1,
+                    hashes,
                     digit: Some(d),
-                } if d == count + 1 && !delimited => {
+                } if d == count + 1 && !delimited && u32::from(hashes) == own_hashes => {
                     count += 1;
                     self.bump();
                 }
@@ -997,14 +1004,26 @@ impl Parser<'_> {
             .get(ptext_start..ptext_end)
             .unwrap_or("")
             .to_owned();
-        if delimited {
-            self.report_unsupported(Unsupported::DelimitedDef, &name, nspan);
+        // SPEC §4.1: delimited parameter texts that map onto argument kinds (`#1\eal`,
+        // `[#1]`, `(#1)`) are ordinary signatures; other shapes stay §9.3 constructs
+        // inside a `\bgroup` the redefinition would outlive the group (folio does not
+        // scope by it): a defined name keeps its meaning, as before
+        let grouped = self.open_groups > 0 && self.table.command(&name).is_some();
+        let shaped = if delimited && self.pkgs.is_empty() && !grouped {
+            delimited_signature(&ptext, own_hashes, count)
+        } else {
+            None
+        };
+        if delimited && shaped.is_none() {
+            // in a macro body it is reported at the definition node when expanded
+            let at = if self.in_template() { span } else { nspan };
+            self.report_unsupported(Unsupported::DelimitedDef, &name, at);
         }
         let start = self.raw_pos();
         let body = self.parse_template(count, &TemplateKind::Command { math: false }, span);
         let (math_body, math_modes) = self.reparse_math_body(start, count, span);
-        let sig = Signature::newcommand(count as usize, None);
-        let effective = !delimited;
+        let effective = !delimited || shaped.is_some();
+        let sig = shaped.unwrap_or_else(|| Signature::newcommand(count as usize, None));
         if effective {
             self.warn_defined_after_use(&name, nspan);
             self.register_command(&name, sig.clone(), nspan, global, &body, &math_modes);
@@ -1071,21 +1090,25 @@ impl Parser<'_> {
     }
 
     fn parse_let(&mut self, cmd: crate::ast::Sym, global: bool, span: Span, out: &mut Vec<NodeId>) {
-        let t = self.peek();
-        let name = match t.kind {
-            _ if self.is_document_begin(&t) => {
-                self.invalid_def(span, "expected a command name after `\\let`");
-                return;
-            }
-            TokenKind::ControlWord(w) => w.to_owned(),
-            TokenKind::ControlSymbol(c) => c.to_string(),
-            _ => {
-                self.invalid_def(span, "expected a command name after `\\let`");
-                return;
-            }
+        let (name, nspan) = if let Some(n) = self.csname_literal() {
+            n
+        } else {
+            let t = self.peek();
+            let name = match t.kind {
+                _ if self.is_document_begin(&t) => {
+                    self.invalid_def(span, "expected a command name after `\\let`");
+                    return;
+                }
+                TokenKind::ControlWord(w) => w.to_owned(),
+                TokenKind::ControlSymbol(c) => c.to_string(),
+                _ => {
+                    self.invalid_def(span, "expected a command name after `\\let`");
+                    return;
+                }
+            };
+            self.bump();
+            (name, self.tok_span(&t))
         };
-        self.bump();
-        let nspan = self.tok_span(&t);
         self.skip_spaces();
         if self.eat_char('=').is_some() && self.peek().kind == TokenKind::Space {
             self.bump();
@@ -1453,6 +1476,7 @@ impl Parser<'_> {
     }
 
     /// Parses `\if.. branches \fi` (§4.4); the `\if..` token is consumed.
+    #[allow(clippy::too_many_lines)] // test, branches, recovery
     pub(crate) fn parse_conditional(
         &mut self,
         name: &str,
@@ -1467,10 +1491,25 @@ impl Parser<'_> {
             return;
         }
         let test = self.conditional_test(kind, ctx);
+        // `\expandafter\ifx\csname x\endcsname\relax`: "x is undefined" (§4.4)
+        let negated = self.idiom.take() == Some(super::Idiom::IfxCsname);
+        if negated {
+            self.skip_spaces();
+            if matches!(
+                self.peek().kind,
+                TokenKind::ControlWord("relax" | "undefined" | "@undefined")
+            ) {
+                self.bump();
+            }
+        }
         let falsy = kind == CondKind::False;
         self.false_conds += u32::from(falsy);
         self.in_branch += 1;
-        let lenient = ctx.lenient() || matches!(kind, CondKind::Primitive | CondKind::Unknown);
+        let lenient = ctx.lenient()
+            || matches!(
+                kind,
+                CondKind::Primitive | CondKind::Unknown | CondKind::Mode
+            );
         let cctx = Ctx::mode(ctx.math(), lenient).with(Ctx::COND);
         let mut branches = vec![Vec::new()];
         let mut else_branch: Option<Vec<NodeId>> = None;
@@ -1546,6 +1585,11 @@ impl Parser<'_> {
                 .collect();
             end = self.list_span(&all, span).end;
         }
+        if negated && branches.len() == 1 {
+            let then = std::mem::take(&mut branches[0]);
+            branches[0] = else_branch.take().unwrap_or_default();
+            else_branch = Some(then);
+        }
         let node = Conditional {
             name: sym,
             kind,
@@ -1559,6 +1603,161 @@ impl Parser<'_> {
             Span::new(self.file, span.start, end),
         ));
     }
+}
+
+impl Parser<'_> {
+    /// The common `\expandafter` idioms whose effect is structural (SPEC §4.4,
+    /// §9.3), read from the source after `\expandafter` (the peeked token):
+    /// `\expandafter\ifx\csname x\endcsname\relax` (a negated `\ifcsname`),
+    /// `\expandafter\def\csname name\endcsname` (and `\let`, `\newcommand`, ...)
+    /// with a literal name, and `\expandafter\def\expandafter\x\expandafter{\x ..}`
+    /// (appending to `\x`, as `\appto`). `false`: not an idiom, nothing consumed.
+    #[allow(clippy::too_many_lines)] // one arm per idiom
+    pub(crate) fn expandafter_idiom(&mut self, ctx: Ctx, out: &mut Vec<NodeId>) -> bool {
+        let (pos, _) = self.raw_pos();
+        let limit = self.lexer.end();
+        let Some(text) = self.src.get(pos..limit) else {
+            return false;
+        };
+        let Some(rest) = text.strip_prefix("\\expandafter") else {
+            return false;
+        };
+        let Some((next, after)) = control_word(rest) else {
+            return false;
+        };
+        match next {
+            "ifx" if control_word(after).is_some_and(|(w, _)| w == "csname") => {
+                self.bump();
+                self.skip_spaces();
+                let t = self.bump();
+                let span = self.tok_span(&t);
+                self.skip_spaces();
+                self.bump();
+                self.idiom = Some(super::Idiom::IfxCsname);
+                self.parse_conditional("ifcsname", span, CondKind::Csname, ctx, out);
+                true
+            }
+            "def"
+            | "gdef"
+            | "edef"
+            | "xdef"
+            | "let"
+            | "global"
+            | "newcommand"
+            | "renewcommand"
+            | "providecommand"
+            | "DeclareRobustCommand"
+                if control_word(after).is_some_and(|(w, _)| w == "csname")
+                    && literal_csname(control_word(after).map_or("", |(_, r)| r)).is_some() =>
+            {
+                self.bump();
+                self.skip_spaces();
+                let t = self.peek();
+                let TokenKind::ControlWord(w) = t.kind else {
+                    return true;
+                };
+                self.idiom = Some(super::Idiom::CsnameName);
+                let _ = self.control(w, t, ctx, out);
+                self.idiom = None;
+                true
+            }
+            "def" | "gdef" => {
+                // `\expandafter\def\expandafter\x\expandafter{\x ..}`
+                let Some(("expandafter", a)) = control_word(after) else {
+                    return false;
+                };
+                let Some((x, b)) = control_word(a) else {
+                    return false;
+                };
+                let Some(("expandafter", c)) = control_word(b) else {
+                    return false;
+                };
+                let Some(d) = c.strip_prefix('{') else {
+                    return false;
+                };
+                if control_word(d).is_none_or(|(y, _)| y != x) {
+                    return false;
+                }
+                let (x, global) = (x.to_owned(), next == "gdef");
+                let first = self.peek();
+                let start = self.tok_span(&first);
+                for _ in 0..5 {
+                    self.skip_spaces();
+                    self.bump();
+                }
+                let xspan = start;
+                let mut arg = self.parse_mandatory(ctx, true, start);
+                if let ArgValue::Nodes(n) = &mut arg.value {
+                    if let Some(i) = n
+                        .iter()
+                        .position(|&id| !matches!(self.ast.kind(id), NodeKind::Space))
+                    {
+                        n.remove(i);
+                    }
+                }
+                let target = self.command_node(&x, Vec::new(), true, false, xspan);
+                let args = vec![
+                    crate::ast::Arg {
+                        shape: crate::ast::ArgShape::Brace,
+                        value: ArgValue::Nodes(vec![target]),
+                        math: false,
+                        span: None,
+                    },
+                    arg,
+                ];
+                let end = self.raw_pos().0 as u32;
+                let span = Span::new(self.file, start.start, end.max(start.end));
+                let node = self.command_node(
+                    if global { "gappto" } else { "appto" },
+                    args,
+                    true,
+                    false,
+                    span,
+                );
+                out.push(node);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// After the `\expandafter\def\csname` idiom: the literal name, consumed with its
+    /// `\csname..\endcsname` (§4.4).
+    fn csname_literal(&mut self) -> Option<(String, Span)> {
+        if self.idiom != Some(super::Idiom::CsnameName) {
+            return None;
+        }
+        self.idiom = None;
+        self.skip_spaces();
+        let (pos, st) = self.raw_pos();
+        let text = self.src.get(pos..self.lexer.end())?;
+        let rest = text.strip_prefix("\\csname")?;
+        let (name, len) = literal_csname(rest)?;
+        let start = pos + "\\csname".len();
+        let span = self.sp(start as u32, (start + len) as u32);
+        self.reset_raw((start + len + "\\endcsname".len(), st));
+        Some((name, span))
+    }
+}
+
+/// A control word at the start of `s` (after spaces): its name and the text after it
+/// (spaces skipped).
+fn control_word(s: &str) -> Option<(&str, &str)> {
+    let s = s.trim_start_matches([' ', '\t', '\n']);
+    let rest = s.strip_prefix('\\')?;
+    let n = rest
+        .find(|c: char| !(c.is_ascii_alphabetic() || c == '@'))
+        .unwrap_or(rest.len());
+    (n > 0).then(|| (&rest[..n], rest[n..].trim_start_matches([' ', '\t', '\n'])))
+}
+
+/// The literal name before `\endcsname` at the start of `s` (no commands, groups or
+/// parameters in it) and the length of the text before `\endcsname`.
+fn literal_csname(s: &str) -> Option<(String, usize)> {
+    let end = s.find("\\endcsname")?;
+    let name = s[..end].trim();
+    (!name.is_empty() && !name.contains(['\\', '#', '{', '}', '%', '\n']))
+        .then(|| (name.to_owned(), end))
 }
 
 /// Parser state restored when a speculative parse is undone.
@@ -1580,4 +1779,134 @@ struct Saved {
     nesting_reported: bool,
     doc_begun: bool,
     in_branch: u32,
+}
+
+/// The signature of a `\def` parameter text with delimiters (SPEC §4.1), if every
+/// parameter maps onto an argument kind: undelimited (`m`), `[#1]` (`o`), `(#1)` and
+/// other single-character pairs (`r()`), and `#1<delimiter>` with an optional literal
+/// lead (`ArgKind::Until`). `hashes` is the number of `#` of one parameter here (2 in a
+/// macro body). `None` for anything else (no parameter, a lead before an undelimited
+/// parameter, `#{`).
+#[allow(clippy::too_many_lines)] // tokenizing the parameter text, then mapping it
+pub(crate) fn delimited_signature(ptext: &str, hashes: u32, count: u8) -> Option<Signature> {
+    use crate::signature::{ArgKind, ArgSpec};
+    enum P {
+        Param,
+        Lit(String),
+    }
+    let mut pieces: Vec<P> = Vec::new();
+    let lit = |pieces: &mut Vec<P>, t: &str| match pieces.last_mut() {
+        Some(P::Lit(s)) => s.push_str(t),
+        _ => pieces.push(P::Lit(t.to_owned())),
+    };
+    let b = ptext.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'#' => {
+                let mut j = i;
+                while j < b.len() && b[j] == b'#' {
+                    j += 1;
+                }
+                let n = u32::try_from(j - i).ok()?;
+                if n != hashes || j >= b.len() || !b[j].is_ascii_digit() {
+                    return None;
+                }
+                pieces.push(P::Param);
+                i = j + 1;
+            }
+            b'%' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                i += 1;
+                while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
+                    i += 1;
+                }
+            }
+            b'\\' => {
+                let mut j = i + 1;
+                if j < b.len() && (b[j].is_ascii_alphabetic() || b[j] == b'@') {
+                    while j < b.len() && (b[j].is_ascii_alphabetic() || b[j] == b'@') {
+                        j += 1;
+                    }
+                    lit(&mut pieces, &ptext[i..j]);
+                    while j < b.len() && b[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                } else {
+                    j = (j + 1).min(b.len());
+                    while j < b.len() && !ptext.is_char_boundary(j) {
+                        j += 1;
+                    }
+                    lit(&mut pieces, &ptext[i..j]);
+                }
+                i = j;
+            }
+            // an end of line delimits only under \obeylines (a catcode trick): §9.3
+            b'\n' if matches!(pieces.last(), Some(P::Param)) => return None,
+            c if c.is_ascii_whitespace() => {
+                if !matches!(pieces.last(), Some(P::Lit(s)) if s.ends_with(' ')) {
+                    lit(&mut pieces, " ");
+                }
+                i += 1;
+            }
+            _ => {
+                let mut j = i + 1;
+                while j < b.len() && !ptext.is_char_boundary(j) {
+                    j += 1;
+                }
+                lit(&mut pieces, &ptext[i..j]);
+                i = j;
+            }
+        }
+    }
+    let mut args = Vec::new();
+    let mut k = 0;
+    let mut lead = String::new();
+    if let Some(P::Lit(s)) = pieces.first() {
+        s.trim().clone_into(&mut lead);
+        k = 1;
+    }
+    while k < pieces.len() {
+        let P::Param = pieces[k] else { return None };
+        let delim = match pieces.get(k + 1) {
+            Some(P::Lit(s)) => {
+                k += 1;
+                let t = s.trim();
+                if t.is_empty() {
+                    " ".to_owned()
+                } else {
+                    t.to_owned()
+                }
+            }
+            _ => String::new(),
+        };
+        k += 1;
+        let one = |s: &str| {
+            let mut c = s.chars();
+            match (c.next(), c.next()) {
+                (Some(x), None) if x != '\\' && x != ' ' => Some(x),
+                _ => None,
+            }
+        };
+        let kind = match (lead.as_str(), delim.as_str()) {
+            ("", "") => ArgKind::Mandatory,
+            ("[", "]") => ArgKind::Optional { default: None },
+            (_, "") => return None,
+            (l, d) if one(l).is_some() && one(d).is_some() && l != d => ArgKind::Delimited {
+                open: one(l)?,
+                close: one(d)?,
+                required: true,
+                default: None,
+            },
+            (l, d) => ArgKind::Until {
+                lead: l.into(),
+                delim: d.into(),
+            },
+        };
+        args.push(ArgSpec { kind, long: true });
+        lead.clear();
+    }
+    (args.len() == usize::from(count) && count > 0).then_some(Signature { args })
 }

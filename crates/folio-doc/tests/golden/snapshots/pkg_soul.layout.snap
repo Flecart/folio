@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 3 text c91fde01f8300ee3
+  first "soul's highlighted, underlined, struck and spaced words are set as text that"
+  last  "1"

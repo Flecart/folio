@@ -148,7 +148,17 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
         float_prologue: FxHashMap::default(),
         env_hooks: FxHashMap::default(),
         document_class: None,
+        deferred: FxHashMap::default(),
     };
+    // SPEC §9.3: constructs in macro bodies count only once a body is expanded
+    let (deferred, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut ex.out.stats.unsupported)
+        .into_iter()
+        .partition(|u| u.deferred);
+    ex.out.stats.unsupported = kept;
+    for u in deferred {
+        ex.deferred
+            .insert((u.span.file, u.span.start), (u.kind, u.name));
+    }
     ex.seed_constants();
     let mut root = Vec::new();
     let children = ast.root_children().to_vec();
@@ -376,6 +386,9 @@ struct Expander<'a> {
     /// etoolbox's `\AtBeginEnvironment`/`\AtEndEnvironment` code per environment
     /// (`false`: begin, `true`: end), with the closure it was given in (§4.4).
     env_hooks: FxHashMap<(Sym, bool), Vec<EnvHook>>,
+    /// The §9.3 constructs found in macro bodies, by the start of their node: reported
+    /// the first time the node is expanded outside package code (SPEC §9.3).
+    deferred: FxHashMap<(folio_diag::FileId, u32), (crate::sigtable::Unsupported, Sym)>,
 }
 
 /// Environment-hook code with the closure it was given in.
@@ -393,6 +406,7 @@ fn shape_matches(kind: &ArgKind, shape: ArgShape) -> bool {
             | (ArgKind::Delimited { .. }, ArgShape::Delimited(..))
             | (ArgKind::Embellishment { .. }, ArgShape::Embellishment(_))
             | (ArgKind::Verbatim, ArgShape::Verbatim(_))
+            | (ArgKind::Until { .. }, ArgShape::Until)
     )
 }
 
@@ -475,6 +489,13 @@ impl Expander<'_> {
     }
 
     /// `true` if `body` was written inside an executed package region (§5.8).
+    /// `true` if `span` lies in the source of an executed package (§5.8).
+    fn in_package_source(&self, span: Span) -> bool {
+        let at = span.start;
+        self.pkg_regions.iter().any(|&(a, b)| a <= at && at < b)
+            || self.pkg_open.iter().any(|&a| a <= at)
+    }
+
     fn is_package_code(&self, body: &[NodeId]) -> bool {
         if self.pkg_regions.is_empty() && self.pkg_open.is_empty() {
             return false;
@@ -787,6 +808,11 @@ impl Expander<'_> {
         let node = src.node(id);
         let span = node.span;
         let origin = cx.origin;
+        if !self.deferred.is_empty() && self.pkgs.is_empty() {
+            if let Some((kind, name)) = self.deferred.remove(&(span.file, span.start)) {
+                self.report_deferred(kind, name, span);
+            }
+        }
         match &node.kind {
             NodeKind::Param { number, depth } => {
                 self.param(*number, *depth, span, env, out, cx, stack);
@@ -1138,7 +1164,9 @@ impl Expander<'_> {
                 Some(ArgValue::Verbatim(s)) => Bound::Verb(*s),
                 Some(ArgValue::Absent) | None => match (&spec.kind, default) {
                     (ArgKind::Star | ArgKind::Token(_), _) => Bound::Bool(false),
-                    (ArgKind::Mandatory, _) => Bound::Nodes(Vec::new(), env.clone()),
+                    (ArgKind::Mandatory | ArgKind::Until { .. }, _) => {
+                        Bound::Nodes(Vec::new(), env.clone())
+                    }
                     (_, Some(d)) => Bound::Nodes(d.clone(), closure.clone()),
                     _ => Bound::Absent,
                 },
@@ -1702,6 +1730,8 @@ impl Expander<'_> {
         cx: &Ctxt,
         stack: &mut Vec<Item>,
     ) {
+        // `\ifx` operands taken from the true branch (an empty `#1`, §4.4)
+        let mut skip = 0;
         let decided = match c.kind {
             CondKind::True => Some(true),
             CondKind::False => Some(false),
@@ -1714,7 +1744,18 @@ impl Expander<'_> {
                 }
                 b
             }
-            CondKind::Defined | CondKind::Csname | CondKind::Ifx => {
+            CondKind::Ifx => {
+                let b = self.decide_ifx(c, env).map(|(v, n)| {
+                    skip = n;
+                    v
+                });
+                if b.is_none() {
+                    let n = self.src.str(c.name).to_owned();
+                    self.report_undecidable(&n, self.src.span(id));
+                }
+                b
+            }
+            CondKind::Defined | CondKind::Csname => {
                 let b = self.decide_test(c.kind, &c.test, env, cx);
                 if b.is_none() {
                     let n = self.src.str(c.name).to_owned();
@@ -1723,10 +1764,19 @@ impl Expander<'_> {
                 b
             }
             CondKind::Primitive => None,
+            // §4.4, D-090: the mode where the conditional is expanded
+            CondKind::Mode => match self.src.str(c.name) {
+                "ifmmode" => Some(math),
+                "ifhmode" => Some(!math),
+                _ => Some(false),
+            },
         };
         let empty = Vec::new();
         match decided {
-            Some(true) => Self::push_nodes(stack, c.branches.first().unwrap_or(&empty), env, cx),
+            Some(true) => {
+                let b = c.branches.first().unwrap_or(&empty);
+                Self::push_nodes(stack, b.get(skip..).unwrap_or(&[]), env, cx);
+            }
             Some(false) => {
                 Self::push_nodes(stack, c.else_branch.as_ref().unwrap_or(&empty), env, cx);
             }

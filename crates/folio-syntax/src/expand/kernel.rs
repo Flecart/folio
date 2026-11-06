@@ -1,6 +1,8 @@
 //! Kernel commands the expander executes structurally (SPEC §4.4, §5.8): the
 //! `\@if..` tests, `\IfFileExists`, `\@namedef`/`\@nameuse`, `\g@addto@macro`,
-//! `\AtBeginDocument`/`\AtEndDocument`, and the bookkeeping of loaded packages.
+//! `\AtBeginDocument`/`\AtEndDocument`, the bookkeeping of loaded packages, and the
+//! kernel, class and engine switches (`KERNEL_SWITCHES`, `class_switches`,
+//! `engine_switches`).
 
 use super::{EnvRef, Expander, Item, MacroDef, Meaning};
 use crate::ast::{Arg, Command, NodeId, NodeKind};
@@ -36,12 +38,43 @@ const CONSTANTS: &[(&str, &str)] = &[
     ("@xxvpt", "24.88"),
 ];
 
+/// The LaTeX kernel's `\newif` switches and their initial values (§4.4).
+const KERNEL_SWITCHES: &[(&str, bool)] = &[
+    ("if@tempswa", false),
+    ("if@filesw", true),
+    ("if@compatibility", false),
+    ("if@twocolumn", false),
+    ("if@twoside", false),
+    ("if@reversemargin", false),
+    ("if@mainmatter", true),
+    ("if@openright", false),
+    ("if@nobreak", false),
+    ("if@noskipsec", true),
+    ("if@inlabel", false),
+    ("if@newlist", false),
+    ("if@noparitem", false),
+    ("if@noparlist", false),
+    ("if@minipage", false),
+    ("if@nmbrlist", false),
+    ("if@afterindent", true),
+    ("if@ignore", false),
+    ("if@insert", false),
+];
+
 impl Expander<'_> {
-    /// Defines [`CONSTANTS`] at document level.
+    /// Defines [`CONSTANTS`] at document level, and the kernel's switches with
+    /// their LaTeX values before any class sets them (§4.4): `\if@tempswa` false,
+    /// `\if@filesw` true (folio writes its auxiliary data), no compatibility
+    /// mode, one-sided one-column layout (a class's options then set the layout
+    /// switches, `class_switches`).
     pub(super) fn seed_constants(&mut self) {
         for (n, t) in CONSTANTS {
             let sym = self.sym(n);
             self.define(sym, Meaning::Text((*t).to_owned()), true);
+        }
+        for (n, v) in KERNEL_SWITCHES {
+            let sym = self.sym(n);
+            self.set_bool(sym, *v, true);
         }
     }
 
@@ -110,6 +143,11 @@ impl Expander<'_> {
                 ("ifLuaTeX", false),
                 ("ifluahbtex", false),
                 ("ifLuaHBTeX", false),
+                ("iftutex", false),
+                ("ifTUTeX", false),
+                ("ifptex", false),
+                ("ifuptex", false),
+                ("ifluametatex", false),
             ],
             _ => &[],
         };
@@ -228,6 +266,28 @@ impl Expander<'_> {
                 };
                 let yes = self.next_char_is(ch, stack, false);
                 Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
+                true
+            }
+            // `\detokenize{..}`: the material as text, as written (§4.4)
+            "detokenize" => {
+                let Some(n) = c.args.first().and_then(Arg::nodes) else {
+                    return false;
+                };
+                let has_param = n
+                    .iter()
+                    .any(|&id| matches!(self.src.kind(id), NodeKind::Param { .. }));
+                let text = if has_param {
+                    let mut v = Vec::new();
+                    self.expand_list(n, env, false, &mut v, cx);
+                    crate::print_nodes(&self.out, &v)
+                } else {
+                    crate::print_nodes(self.src, n)
+                };
+                let sym = self.sym(&text);
+                let span = n
+                    .first()
+                    .map_or(self.src.span(self.src.root), |&f| self.src.span(f));
+                out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
                 true
             }
             // `\string\cs`: the name `\cs` as text (its parsed arguments follow as
@@ -564,6 +624,8 @@ impl Expander<'_> {
                     declared: Vec::new(),
                     star: None,
                     processed: true,
+                    kv_prefix: None,
+                    kv: Vec::new(),
                 });
             }
             self.expand_list(&code, &env, math, out, &cx);

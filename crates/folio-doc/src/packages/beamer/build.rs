@@ -602,7 +602,15 @@ impl Builder<'_> {
             }
             "folio@maketitleframe" => self.bm().title_frame_plain = true,
             "sectionpage" | "subsectionpage" => {
-                if let Some(Tpl::Code(_)) = self.bm().templates.get("section page") {
+                // a theme's own `subsection page` template, else the section page's
+                if name == "subsectionpage"
+                    && matches!(
+                        self.bm().templates.get("subsection page"),
+                        Some(Tpl::Code(_))
+                    )
+                {
+                    out.extend(self.template("subsection page"));
+                } else if let Some(Tpl::Code(_)) = self.bm().templates.get("section page") {
                     out.extend(self.template("section page"));
                 } else {
                     let mut t = vec![Node::Par(ParDecl::Centering)];

@@ -62,6 +62,7 @@ mod natbib;
 mod page;
 mod physics;
 pub(crate) mod picture;
+mod soul;
 mod tables;
 pub(crate) mod tikz;
 mod titleblock;
@@ -213,6 +214,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &cleveref::MODULE,
     &dirtytalk::MODULE,
     &physics::MODULE,
+    &soul::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

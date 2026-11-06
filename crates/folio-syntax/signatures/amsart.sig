@@ -5,3 +5,5 @@
 \contrib                       o m
 \specialsection                s o m
 \Small \SMALL                  -
+# amsart.cls internals documents redefine (`\renewcommand{\subjclassname}{..}`)
+\subjclassname \tocsection \tocsubsection \tocsubsubsection  -

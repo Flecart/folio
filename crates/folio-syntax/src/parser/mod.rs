@@ -202,6 +202,15 @@ struct TemplateFrame {
     closers: Vec<Box<str>>,
 }
 
+/// An `\expandafter` idiom the next construct belongs to (SPEC §4.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Idiom {
+    /// The next conditional is `\expandafter\ifx\csname..\endcsname\relax`.
+    IfxCsname,
+    /// The next definition's name is `\csname literal\endcsname`.
+    CsnameName,
+}
+
 pub(crate) struct Parser<'s> {
     src: &'s str,
     file: FileId,
@@ -215,6 +224,11 @@ pub(crate) struct Parser<'s> {
     envs: Vec<OpenEnv>,
     pending_end: Option<PendingEnd>,
     template: Vec<TemplateFrame>,
+    /// The `\expandafter` idiom whose construct comes next (§4.4).
+    idiom: Option<Idiom>,
+    /// `\bgroup`/`\begingroup` groups open in the document text (folio does not scope
+    /// definitions by them: a delimited `\def` of a defined name inside one stays §9.3).
+    open_groups: u32,
     pending_global: bool,
     silent: u32,
     /// Depth of `@foreign` environment bodies: unknown commands are not reported.
@@ -338,6 +352,8 @@ impl<'s> Parser<'s> {
             envs: Vec::new(),
             pending_end: None,
             template: Vec::new(),
+            idiom: None,
+            open_groups: 0,
             pending_global: false,
             silent: 0,
             foreign: 0,
@@ -411,6 +427,7 @@ impl<'s> Parser<'s> {
                 name: sym,
                 span,
                 package,
+                deferred: false,
             });
             if let Some(p) = self.pkgs.last_mut() {
                 p.2 += 1;
@@ -439,12 +456,18 @@ impl<'s> Parser<'s> {
             }
             return;
         }
+        // in a macro body: reported when the body is expanded (SPEC §9.3)
+        let deferred = self.in_template();
         self.ast.stats.unsupported.push(UnsupportedHit {
             kind,
             name: sym,
             span,
             package: None,
+            deferred,
         });
+        if deferred {
+            return;
+        }
         let msg = match kind {
             Unsupported::Catcode if name == "ExplSyntaxOn" || name == "ExplSyntaxOff" => {
                 "`\\ExplSyntaxOn` changes catcodes (expl3); this region needs the fallback engine"
@@ -1093,6 +1116,16 @@ impl<'s> Parser<'s> {
         out: &mut Vec<NodeId>,
     ) -> Result<(), Stop> {
         let span = self.tok_span(&t);
+        if !self.in_template() {
+            match name {
+                "bgroup" | "begingroup" => self.open_groups += 1,
+                "egroup" | "endgroup" => self.open_groups = self.open_groups.saturating_sub(1),
+                _ => {}
+            }
+        }
+        if name == "expandafter" && self.pkgs.is_empty() && self.expandafter_idiom(ctx, out) {
+            return Ok(());
+        }
         // math delimiters (fixed, §3.1)
         if let TokenKind::ControlSymbol(c @ ('[' | ']' | '(' | ')')) = t.kind {
             return self.math_delim(c, span, ctx, out);
@@ -1770,6 +1803,7 @@ impl<'s> Parser<'s> {
         args
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per argument kind
     fn parse_args_inner(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
         if entry.box_spec {
             if let Some(args) = self.box_args(entry, ctx, cmd_span) {
@@ -1866,10 +1900,106 @@ impl<'s> Parser<'s> {
                 }
                 ArgKind::Verbatim => args.push(self.parse_verbatim_arg()),
                 ArgKind::Body => {}
+                ArgKind::Until { lead, delim } => {
+                    args.push(self.parse_until_arg(lead, delim, actx, cmd_span));
+                }
             }
             i += 1;
         }
         args
+    }
+
+    /// A TeX delimited parameter (`ArgKind::Until`, SPEC §4.1): the material up to
+    /// `delim` at brace depth 0 (comments and escaped braces skipped), parsed inside a
+    /// fence at the delimiter, which is then consumed. Not found: absent, `E0107`.
+    fn parse_until_arg(&mut self, lead: &str, delim: &str, ctx: Ctx, cmd_span: Span) -> Arg {
+        let (pos, st) = self.raw_pos();
+        let limit = self.lexer.end();
+        let text = self.src.get(pos..limit).unwrap_or("");
+        // the spaces after the command word are not part of the argument (§2.4)
+        let mut start = if st.skip_ws {
+            text.len() - text.trim_start_matches([' ', '\t']).len()
+        } else {
+            0
+        };
+        if !lead.is_empty() {
+            let t = text.trim_start_matches([' ', '\t', '\r', '\n']);
+            if t.starts_with(lead) {
+                start = text.len() - t.len() + lead.len();
+            }
+        }
+        let Some(at) = find_delimiter(&text[start..], delim) else {
+            if self.in_template() {
+                // in a macro body the delimiter may come from an argument at the use
+                // (`\def\do##1{\@match##1}`): §9.3 when the body is expanded
+                let name = self
+                    .src
+                    .get(cmd_span.range())
+                    .unwrap_or("")
+                    .trim_start_matches('\\')
+                    .to_owned();
+                self.report_unsupported(Unsupported::DelimitedDef, &name, cmd_span);
+                return Arg {
+                    shape: ArgShape::Until,
+                    value: ArgValue::Absent,
+                    math: ctx.math(),
+                    span: None,
+                };
+            }
+            self.emit(
+                Diagnostic::new(
+                    codes::MISSING_ARGUMENT,
+                    format!("missing the delimiter `{delim}` of this macro's argument"),
+                )
+                .with_primary(cmd_span, "its definition reads up to it"),
+            );
+            return Arg {
+                shape: ArgShape::Until,
+                value: ArgValue::Absent,
+                math: ctx.math(),
+                span: None,
+            };
+        };
+        let (from, to) = (pos + start, pos + start + at);
+        self.reset_to(from, st);
+        let envs = std::mem::take(&mut self.envs);
+        let braces = std::mem::replace(&mut self.brace_depth, 0);
+        let pending = self.pending_end.take();
+        self.push_fence(to, self.seq_depth + 1);
+        let mut nodes = Vec::new();
+        loop {
+            match self.parse_seq(ctx, &mut nodes) {
+                Stop::Eof => break,
+                _ => {
+                    if !self.drop_pending_end() {
+                        self.bump();
+                    }
+                }
+            }
+        }
+        self.pop_fence();
+        self.envs = envs;
+        self.brace_depth = braces;
+        self.pending_end = pending;
+        let (_, st) = self.raw_pos();
+        let after = to + delim.len();
+        let cs = delim.starts_with('\\')
+            && delim[1..].starts_with(|c: char| c.is_alphabetic() || c == '@');
+        self.peeked = None;
+        self.lexer.reset(
+            after,
+            LexState {
+                skip_ws: cs,
+                line_has_content: true,
+                ..st
+            },
+        );
+        Arg {
+            shape: ArgShape::Until,
+            value: ArgValue::Nodes(nodes),
+            math: ctx.math(),
+            span: Some(self.sp(from as u32, to as u32)),
+        }
     }
 
     /// `\hbox to <dim>{..}`, `\hbox spread <dim>\bgroup..\egroup` (`@boxspec`, SPEC §3.2):
@@ -3191,6 +3321,69 @@ impl<'s> Parser<'s> {
             self.sp(lspan.start, end),
         ));
     }
+}
+
+/// The byte offset in `text` of the parameter delimiter `delim` (a control word `\\x`,
+/// a control symbol, or characters) at brace depth 0, skipping comments and escaped
+/// characters (SPEC §4.1). `None` if it does not occur before an unmatched `}`.
+pub(crate) fn find_delimiter(text: &str, delim: &str) -> Option<usize> {
+    let b = text.as_bytes();
+    let d = delim.as_bytes();
+    let cs_word = d.len() > 1 && d[0] == b'\\' && (d[1].is_ascii_alphabetic() || d[1] == b'@');
+    let letter = |c: u8| c.is_ascii_alphabetic() || (c == b'@' && delim.contains('@'));
+    let mut depth = 0u32;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            b'{' => depth += 1,
+            b'}' => {
+                if depth == 0 {
+                    return None;
+                }
+                depth -= 1;
+            }
+            b'\\' => {
+                let mut j = i + 1;
+                if j < b.len() && letter(b[j]) {
+                    while j < b.len() && letter(b[j]) {
+                        j += 1;
+                    }
+                } else {
+                    j = (j + 1).min(b.len());
+                    while j < b.len() && !text.is_char_boundary(j) {
+                        j += 1;
+                    }
+                }
+                // never across the document's synchronisation points (SPEC §10)
+                if matches!(&b[i..j], b"\\begin" | b"\\end") && b[j..].starts_with(b"{document}") {
+                    return None;
+                }
+                if depth == 0 && &b[i..j] == d {
+                    return Some(i);
+                }
+                if depth == 0 && !cs_word && b[i..].starts_with(d) {
+                    return Some(i);
+                }
+                i = j;
+                continue;
+            }
+            _ => {}
+        }
+        if depth == 0 && !cs_word && !d.is_empty() && b[i..].starts_with(d) {
+            return Some(i);
+        }
+        if depth == 0 && d == b" " && b[i].is_ascii_whitespace() {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 #[cfg(test)]

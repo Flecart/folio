@@ -1,0 +1,63 @@
+% folio's approximation of the trigon theme (beamertheme-trigon, Sebastian Kuhlmann):
+% the light colour set and the templates in the subset folio builds natively; the
+% triangle backgrounds (TikZ) are not drawn and the logos are not set.
+% `\titleframe` and `\sectionframe` (at every `\section`) are plain unnumbered frames.
+\definecolor{tGreenBlue}{HTML}{00707F}
+\definecolor{tGreenBlueLight}{HTML}{5FA4B0}
+\definecolor{tOrange}{HTML}{F07F3C}
+\definecolor{tBeigePale}{HTML}{E6E6E1}
+\definecolor{tDarkBg}{HTML}{232931}
+\setbeamercolor{normal text}{fg=tDarkBg,bg=white}
+\setbeamercolor{background canvas}{bg=white}
+\setbeamercolor{example text}{fg=tGreenBlue}
+\setbeamercolor{alerted text}{fg=tOrange}
+\setbeamercolor{title}{fg=tGreenBlue}
+\setbeamercolor{titlelike}{parent=title}
+\setbeamercolor{frametitle}{fg=tGreenBlue}
+\setbeamercolor{structure}{fg=tGreenBlue}
+\setbeamercolor{section title}{fg=tGreenBlue}
+\setbeamercolor{block title}{fg=white,bg=tGreenBlue}
+\setbeamercolor{block body}{fg=tDarkBg,bg=tBeigePale}
+\setbeamercolor{block title alerted}{fg=white,bg=tOrange}
+\setbeamercolor{block title example}{fg=white,bg=tGreenBlueLight}
+\setbeamercolor{page number in head/foot}{fg=tDarkBg}
+\setbeamerfont{title}{size=\LARGE,series=\bfseries}
+\setbeamerfont{subtitle}{size=\large}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamerfont{section title}{size=\LARGE,series=\bfseries}
+\setbeamerfont{page number in head/foot}{size=\scriptsize}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{headline}{}
+\setbeamertemplate{frametitle}{%
+  \begin{beamercolorbox}[wd=\paperwidth,leftskip=0.05\paperwidth]{frametitle}%
+    \vskip.4cm
+    {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\insertframetitle}%
+    \vskip.3cm
+  \end{beamercolorbox}}
+\setbeamertemplate{footline}{%
+  \begin{beamercolorbox}[wd=\textwidth,sep=10pt]{page number in head/foot}%
+    \usebeamerfont{page number in head/foot}\hfill\insertframenumber
+  \end{beamercolorbox}}
+\setbeamertemplate{title page}{%
+  \vfill
+  \begin{center}
+    {\usebeamerfont{title}\usebeamercolor[fg]{title}\inserttitle\par}%
+    \vskip15pt
+    {\usebeamerfont{subtitle}\insertsubtitle\par}%
+    \vskip13pt
+    {\usebeamerfont{author}\insertauthor\par}%
+    \vskip5pt
+    {\usebeamerfont{date}\insertdate\par}%
+  \end{center}
+  \vfill}
+\setbeamertemplate{section page}{%
+  \vfill
+  \begin{center}
+    \usebeamercolor[fg]{section title}\usebeamerfont{section title}\insertsectionhead\par
+  \end{center}
+  \vfill}
+\providecommand*\biglogo[2][]{\def\logbig{\includegraphics[#1]{#2}}}
+\providecommand*\smalllogo[2][]{\def\logsmall{\includegraphics[#1]{#2}}}
+\providecommand\titleframe{\frame[plain,noframenumbering]{\titlepage}}
+\providecommand\sectionframe{\frame[plain,noframenumbering]{\sectionpage}}
+\AtBeginSection{\sectionframe}

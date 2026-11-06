@@ -22,3 +22,5 @@
 {teaserfigure}                 -
 {acks}                         -
 {sidebar} {marginfigure} {margintable}  -
+# acmart internals documents redefine
+\footnotetextcopyrightpermission  m

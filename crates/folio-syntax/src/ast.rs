@@ -115,6 +115,8 @@ pub enum ArgShape {
     Embellishment(char),
     /// Verbatim (`v`): braced if the char is `{`, else delimited by it.
     Verbatim(char),
+    /// The material before a TeX parameter delimiter (`\def\bal#1\eal`, §4.1).
+    Until,
 }
 
 /// The value of an argument.
@@ -606,6 +608,10 @@ pub struct UnsupportedHit {
     /// The executed package (§5.8) whose code contains it; such hits are skipped and do
     /// not make the document need the fallback.
     pub package: Option<Sym>,
+    /// Found in a macro body outside package code (SPEC §9.3): reported by the expander
+    /// only when the body is expanded in the document, so an unused definition never
+    /// needs the fallback. The expander removes these from its `unsupported` list.
+    pub deferred: bool,
 }
 
 /// `true` if a definition of `name` with this body declares a native table instead of
@@ -1015,6 +1021,7 @@ impl Dumper<'_> {
                 ArgShape::Delimited(o, c) => format!("{o}{c}"),
                 ArgShape::Embellishment(c) => format!("e{c}"),
                 ArgShape::Verbatim(c) => format!("v{c}"),
+                ArgShape::Until => "u".to_owned(),
             };
             let mode = if a.math { " math" } else { "" };
             match &a.value {

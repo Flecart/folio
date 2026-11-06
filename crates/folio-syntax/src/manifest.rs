@@ -258,6 +258,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("algorithm2e", sig!("algorithm2e"), &["xspace"]),
     // physics notation: TeX preludes over amsmath (folio-doc packages/physics)
     native("physics", None, &["amsmath"]),
+    // soul: TeX preludes, the text without its decoration (folio-doc packages/soul, D-092)
+    native("soul", None, &[]),
     module("braket"),
     module("stfloats"),
     native("todonotes", sig!("todonotes"), &[]),
@@ -341,7 +343,10 @@ pub const PACKAGES: &[PackageSpec] = &[
         ..module("etoolbox")
     },
     module("keyval"),
-    module("kvoptions"),
+    PackageSpec {
+        sig: sig!("kvoptions"),
+        ..module("kvoptions")
+    },
     native("xspace", sig!("xspace"), &[]),
     module("fixltx2e"),
     // ---- fonts and encodings
@@ -385,7 +390,10 @@ pub const PACKAGES: &[PackageSpec] = &[
     ignored("pgfkeys"),
     ignored("pgfrcs"),
     ignored("pgfsys"),
-    ignored("xkeyval"),
+    PackageSpec {
+        sig: sig!("xkeyval"),
+        ..ignored("xkeyval")
+    },
     module("kvsetkeys"),
     module("kvdefinekeys"),
     module("ltxcmds"),
