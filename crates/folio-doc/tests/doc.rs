@@ -120,7 +120,10 @@ fn s5_3_nfss_selects_ec_and_lm_fonts() {
         .unwrap();
     assert_eq!(r.tfm, "ectt1200");
     assert_eq!(r.hyphen_char, -1);
-    let r = n.resolve(&k, "T1", "lmr", "bx", "n", ten).unwrap();
+    // Latin Modern is the Debian package `lmodern` (CI installs it explicitly)
+    let r = n
+        .resolve(&k, "T1", "lmr", "bx", "n", ten)
+        .expect("T1 lmr/bx/n: are t1lmr.fd and ec-lmbx10.tfm installed (lmodern)?");
     assert_eq!(r.tfm, "ec-lmbx10");
     let r = n
         .resolve(&k, "OT1", "cmr", "m", "it", folio_layout::Scaled::pt(10).0)

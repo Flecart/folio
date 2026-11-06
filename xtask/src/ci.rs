@@ -144,7 +144,9 @@ pub fn ci(args: &[String]) -> Result<()> {
     // R5: a test whose TeX Live input is missing fails here instead of skipping
     // (folio-testkit). Install TeX Live basics + cm-super to run ci locally.
     let mut test = cargo();
-    test.env(TEXLIVE_ENV, "1").args(["test", "--workspace"]);
+    // --no-fail-fast: one run lists every failing test, not just the first binary's
+    test.env(TEXLIVE_ENV, "1")
+        .args(["test", "--workspace", "--no-fail-fast"]);
     gates.push(Gate {
         name: "test",
         cmd: test,
