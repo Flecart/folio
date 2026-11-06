@@ -1,0 +1,13 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 3 iterations 2 converged true
+page 1 lines 7 text 0c62ea10834c5e5d
+  first "Chapter 1"
+  last  "1"
+page 2 lines 4 text b2470fbfb36a64a4
+  first "Glossary"
+  last  "2"
+page 3 lines 3 text 2fb0e7c4ca1ff0d5
+  first "Acronyms"
+  last  "3"

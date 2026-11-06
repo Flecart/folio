@@ -332,12 +332,15 @@ impl Engine<'_> {
         }
         let bskip = params.baseline_skip;
         for line in para.lines {
+            let line_depth = line.hbox.depth;
             self.append_box(line.hbox, bskip);
+            let depth = line_depth;
             for m in line.migrated {
-                if let LNode::Insert(_) = &m {
-                    self.vpush(m);
-                } else {
-                    self.vpush(m);
+                match m {
+                    LNode::Insert(i) if i.class == super::pages::MARGIN => {
+                        self.vpush(super::margin_box(*i, depth));
+                    }
+                    m => self.vpush(m),
                 }
             }
             if line.penalty_after != 0 {
@@ -684,6 +687,18 @@ impl Engine<'_> {
                     missing(self, k);
                     out.push_str("(??)");
                 }
+            }
+            RefKind::PageRef if keys.len() > 1 => {
+                // a page list (glossaries' number list): each page once
+                let mut pages: Vec<String> = Vec::new();
+                for k in keys {
+                    if let Some(p) = self.page_of(&format!("L:{k}")) {
+                        if !pages.contains(&p) {
+                            pages.push(p);
+                        }
+                    }
+                }
+                out.push_str(&pages.join(", "));
             }
             RefKind::PageRef | RefKind::CPageRef => {
                 let k = keys.first().map_or("", String::as_str);

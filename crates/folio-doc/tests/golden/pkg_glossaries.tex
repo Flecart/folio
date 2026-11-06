@@ -1,0 +1,15 @@
+\documentclass{report}
+\usepackage[toc,acronym]{glossaries}
+\usepackage{glossaries-extra}
+\makeglossaries
+\newglossaryentry{set}{name={set},description={a collection of objects},plural={sets}}
+\newglossaryentry{tex}{name={\TeX},description={a typesetting system},first={\TeX\ (first)}}
+\newacronym{api}{API}{application programming interface}
+\begin{document}
+\chapter{One}
+A \gls{set} and two \glspl{set}. \Gls{set} again. \gls{tex} then \gls{tex}.
+The \gls{api}, then \gls{api}, \acrlong{api}, \acrfull{api}, \glspl{api}.
+\glsreset{api}\gls{api} once more; \glsentrydesc{set}.
+\printglossary
+\printacronyms
+\end{document}

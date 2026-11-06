@@ -1,9 +1,8 @@
 ---
 source: crates/folio-doc/tests/golden.rs
-assertion_line: 272
 ---
 class article 10pt ["10pt", "a4paper"]
-packages amsmath,amssymb,amsthm,babel,booktabs,caption,cleveref,enumitem,fontenc,geometry,graphicx,hyperref,inputenc,lmodern,mathtools,microtype,natbib,siunitx,subcaption,tikz,xcolor
+packages amsfonts,amsmath,amssymb,amstext,amsthm,babel,booktabs,caption,cleveref,enumitem,fontenc,geometry,graphicx,hyperref,inputenc,lmodern,mathtools,microtype,natbib,siunitx,subcaption,tikz,url,xcolor
 Space
 TitleBlock(TitleData { title: Some([Text("On"), Space, Text("the"), Space, Text("Kitchen"), Space, Text("Sink")]), authors: [[Text("A."), Tie, Text("Author"), Space], [Text("B."), Tie, Text("Author")]], date: Some([Text("January"), Space, Text("1,"), Space, Text("1970")]), thanks: [] })
 Abstract:

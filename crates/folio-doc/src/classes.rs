@@ -1089,7 +1089,8 @@ mod tests {
             .filter(|p| p.kind == Kind::Class && p.module)
         {
             assert!(
-                matches!(p.name, "article" | "report" | "book" | "amsart")
+                // exam is article plus `packages/exam.rs` (SPEC §5.7)
+                matches!(p.name, "article" | "report" | "book" | "amsart" | "exam")
                     || CLASSES.iter().any(|(n, _)| *n == p.name)
                     || crate::packages::bookclass::lookup(p.name, &[]).is_some()
                     // beamer is its own module (SPEC §5.10, `beamer/`)

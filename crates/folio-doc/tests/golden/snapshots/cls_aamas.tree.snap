@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class aamas 9pt ["sigconf", "anonymous"]
-packages amsfonts,amsmath,amssymb,booktabs,caption,float,geometry,graphicx,hyperref,microtype,natbib,setspace,xcolor
+packages amsfonts,amsmath,amssymb,amstext,booktabs,caption,float,geometry,graphicx,hyperref,microtype,natbib,setspace,url,xcolor
 Space
 Space
 Space

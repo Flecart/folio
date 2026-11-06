@@ -492,113 +492,59 @@ impl Engine<'_> {
             part(self, t, wt, false)
         });
         let wu = inner - sep.mul_int(2) - pad[0] - pad[1];
-        let upper = part(self, &b.body, wu, b.center);
-        let h_upper = upper.height + upper.depth;
-        let h_padtitle = title.as_ref().map_or(Scaled::ZERO, |t| {
-            trule + sep.mul_int(2) + padt[2] + padt[3] + t.height + t.depth
-        });
-        let height = h_padtitle + tr + br + sep.mul_int(2) + pad[2] + pad[3] + h_upper;
-        let inner_h = height - tr - br - h_padtitle;
-        let [nw, ne, sw, se] = b.rounded;
-        let pick = |on: bool, r: Scaled| if on { r } else { Scaled::ZERO };
-        // the frame, the interior and the title area (`frame hidden`, `interior hidden`:
-        // not drawn; a frame around a hidden interior is the ring between the two)
-        let mut list = Vec::new();
-        if !b.frame_hidden {
-            let mut segs = rounded_rect(
-                (Scaled::ZERO, Scaled::ZERO),
-                (width, height),
-                [
-                    pick(nw, outer),
-                    pick(ne, outer),
-                    pick(sw, outer),
-                    pick(se, outer),
-                ],
-            );
-            let ring = b.interior_hidden;
-            if ring {
-                segs.extend(rounded_rect(
-                    (lr, br),
-                    (width - rr, height - tr),
-                    [pick(nw, arc), pick(ne, arc), pick(sw, arc), pick(se, arc)],
-                ));
-            }
-            list.push(LNode::Whatsit(Box::new(Whatsit::Fill(Box::new(
-                FillPath {
-                    color: c_frame,
-                    even_odd: ring,
-                    segments: segs,
-                },
-            )))));
-        }
-        if b.interior_hidden {
-            // nothing under the text
-        } else if title.is_some() {
-            list.push(fill(
-                c_back,
-                rounded_rect(
-                    (lr, br),
-                    (width - rr, br + inner_h),
-                    [Scaled::ZERO, Scaled::ZERO, pick(sw, arc), pick(se, arc)],
-                ),
-            ));
-            if b.title_filled {
-                list.push(fill(
-                    c_backtitle,
-                    rounded_rect(
-                        (lr, br + inner_h + trule),
-                        (width - rr, height - tr),
-                        [pick(nw, arc), pick(ne, arc), Scaled::ZERO, Scaled::ZERO],
-                    ),
-                ));
-            }
-        } else {
-            list.push(fill(
-                c_back,
-                rounded_rect(
-                    (lr, br),
-                    (width - rr, height - tr),
-                    [pick(nw, arc), pick(ne, arc), pick(sw, arc), pick(se, arc)],
-                ),
-            ));
-        }
-        // the text boxes, top-aligned at their places
-        let placed = |bx: BoxNode, x: Scaled, fg: Option<Color>| -> LNode {
-            let mut row = Vec::new();
-            if let Some(c) = fg {
-                row.push(cop(ColorOp::Push(c)));
-            }
-            row.extend([LNode::kern(x), bx.into_vlist()]);
-            if fg.is_some() {
-                row.push(cop(ColorOp::Pop));
-            }
-            row.push(LNode::glue(fil()));
-            hbox_to(row, width).into_hlist()
-        };
-        let mut col = vec![LNode::kern(tr)];
-        if let Some(t) = title {
-            col.push(LNode::kern(sep + padt[2]));
-            col.push(placed(t, lr + sep + padt[0], c_title));
-            col.push(LNode::kern(padt[3] + sep + trule));
-        }
-        col.push(LNode::kern(sep + pad[2]));
-        col.push(placed(upper, lr + sep + pad[0], c_text));
-        col.push(LNode::kern(pad[3] + sep + br));
-        let mut colbox = vbox_nat(col);
-        colbox.width = width;
-        colbox.height = height;
-        colbox.depth = Scaled::ZERO;
-        list.push(colbox.into_vlist());
-        let pic = BoxNode {
+        let frame = TcbFrame {
             width,
-            height,
-            depth: Scaled::ZERO,
-            list,
-            ..BoxNode::default()
+            rules: [lr, rr, tr, br],
+            trule,
+            sep,
+            arc,
+            outer,
+            pad: [pad[0], pad[1], pad[2], pad[3]],
+            padt: [padt[0], padt[1], padt[2], padt[3]],
+            rounded: b.rounded,
+            frame_hidden: b.frame_hidden,
+            interior_hidden: b.interior_hidden,
+            title_filled: b.title_filled,
+            colors: [c_frame, c_back, c_backtitle],
+            c_title,
+            c_text,
+            x: self.left_margin() + shift,
         };
+        if b.breakable && self.is_main() && self.in_multicol == 0 {
+            // `breakable` (SPEC §5.8): the page loop splits the upper part where the
+            // page ends; every part gets its own frame, the first the title
+            self.push_state();
+            if b.center {
+                self.st_mut().align = crate::tree::ParDecl::Centering;
+            }
+            let list = self.vlist_of(&b.body, wu, true);
+            self.pop_state();
+            let rows: NodeList = list
+                .into_iter()
+                .skip_while(|n| matches!(n, LNode::Glue(_) | LNode::Penalty(_)))
+                .collect();
+            if let Some(c) = self.ctx.last_mut() {
+                c.nobreak = false;
+            }
+            self.vitem(VItem::Tcb(Box::new(TcbBreak {
+                frame,
+                title,
+                rows,
+                upper_width: wu,
+                first: true,
+            })));
+            self.set_ctx_prev_depth(if b.balanced {
+                Some(super::table::strutbox(bs).1)
+            } else {
+                None
+            });
+            self.addvspace(sub(after, parskip));
+            return;
+        }
+        let upper = part(self, &b.body, wu, b.center);
+        let pic = tcb_pic(&frame, title, upper);
         // the box is a \noindent paragraph of one line at the left margin
-        let left = self.left_margin();
-        let line = hbox_nat(vec![LNode::kern(left + shift), pic.into_hlist()]);
+        let line = hbox_nat(vec![LNode::kern(frame.x), pic.into_hlist()]);
         let bskip = self.baselineskip();
         // \nointerlineskip; right after a heading (LaTeX's \if@nobreak) the box gets the
         // usual interline glue, as pdflatex sets it, and the paragraph ends the heading's
@@ -724,6 +670,218 @@ impl Engine<'_> {
     }
 }
 
+/// The frame of a `tcolorbox` (standard skin), its lengths and colours resolved.
+#[derive(Debug, Clone)]
+pub(crate) struct TcbFrame {
+    width: Scaled,
+    /// Left, right, top, bottom rules.
+    rules: [Scaled; 4],
+    trule: Scaled,
+    sep: Scaled,
+    arc: Scaled,
+    outer: Scaled,
+    /// Left, right, top, bottom paddings of the upper part and of the title.
+    pad: [Scaled; 4],
+    padt: [Scaled; 4],
+    rounded: [bool; 4],
+    frame_hidden: bool,
+    interior_hidden: bool,
+    title_filled: bool,
+    /// `colframe`, `colback`, `colbacktitle`.
+    colors: [Color; 3],
+    c_title: Option<Color>,
+    c_text: Option<Color>,
+    /// The box's offset from the left of the line.
+    x: Scaled,
+}
+
+/// A `breakable` tcolorbox waiting for the page loop (SPEC §5.8): the upper part's
+/// vertical list is split where the page ends (TeX's `\vsplit`), each part framed.
+#[derive(Debug, Clone)]
+pub struct TcbBreak {
+    frame: TcbFrame,
+    /// The title (first part only).
+    title: Option<BoxNode>,
+    /// The upper part's vertical list.
+    rows: NodeList,
+    upper_width: Scaled,
+    /// No part was set yet.
+    first: bool,
+}
+
+fn is_box(n: &LNode) -> bool {
+    matches!(n, LNode::HList(_) | LNode::VList(_) | LNode::Rule(_))
+}
+
+impl TcbBreak {
+    /// The height a part adds to its upper material (rules, separations, paddings and,
+    /// on the first part, the title).
+    fn overhead(&self) -> Scaled {
+        let f = &self.frame;
+        let title = self.title.as_ref().map_or(Scaled::ZERO, |t| {
+            f.trule + f.sep.mul_int(2) + f.padt[2] + f.padt[3] + t.height + t.depth
+        });
+        title + f.rules[2] + f.rules[3] + f.sep.mul_int(2) + f.pad[2] + f.pad[3]
+    }
+
+    /// Splits off the next part for a page with `room` left: the line to contribute
+    /// and whether more parts follow; `None` when nothing fits and the page is not
+    /// empty (the part goes to the next page).
+    pub(crate) fn next_part(&mut self, room: Scaled, page_empty: bool) -> Option<(BoxNode, bool)> {
+        let avail = room - self.overhead();
+        let (brk, _) = folio_layout::page::vert_break(&self.rows, avail, Scaled::MAX_DIMEN);
+        let mut at = brk.unwrap_or(self.rows.len());
+        // `lines before break=2`: a first part needs two lines (or all there are)
+        let need = if self.first {
+            self.rows.iter().filter(|n| is_box(n)).count().min(2)
+        } else {
+            1
+        };
+        if self.rows[..at].iter().filter(|n| is_box(n)).count() < need {
+            if !page_empty {
+                return None;
+            }
+            // nothing fits even on an empty page: the first box anyway
+            at = self
+                .rows
+                .iter()
+                .position(is_box)
+                .map_or(self.rows.len(), |i| i + 1);
+        }
+        let rest = self.rows.split_off(at);
+        let rest = folio_layout::page::prune_page_top(rest, Glue::ZERO);
+        let mut part: NodeList = std::mem::replace(&mut self.rows, rest);
+        while matches!(
+            part.last(),
+            Some(LNode::Glue(_) | LNode::Penalty(_) | LNode::Kern(_))
+        ) {
+            part.pop();
+        }
+        let more = self.rows.iter().any(is_box);
+        self.first = false;
+        let mut upper = vbox_nat(part);
+        upper.width = self.upper_width;
+        let pic = tcb_pic(&self.frame, self.title.take(), upper);
+        Some((
+            hbox_nat(vec![LNode::kern(self.frame.x), pic.into_hlist()]),
+            more,
+        ))
+    }
+}
+
+/// The picture of a tcolorbox (part): the frame, the interior and the title area as
+/// filled paths, the title and upper boxes on top (SPEC §5.8).
+fn tcb_pic(f: &TcbFrame, title: Option<BoxNode>, upper: BoxNode) -> BoxNode {
+    let width = f.width;
+    let [lr, rr, tr, br] = f.rules;
+    let (trule, sep, arc, outer) = (f.trule, f.sep, f.arc, f.outer);
+    let (pad, padt) = (f.pad, f.padt);
+    let [c_frame, c_back, c_backtitle] = f.colors;
+    let h_upper = upper.height + upper.depth;
+    let h_padtitle = title.as_ref().map_or(Scaled::ZERO, |t| {
+        trule + sep.mul_int(2) + padt[2] + padt[3] + t.height + t.depth
+    });
+    let height = h_padtitle + tr + br + sep.mul_int(2) + pad[2] + pad[3] + h_upper;
+    let inner_h = height - tr - br - h_padtitle;
+    let [nw, ne, sw, se] = f.rounded;
+    let pick = |on: bool, r: Scaled| if on { r } else { Scaled::ZERO };
+    // the frame, the interior and the title area (`frame hidden`, `interior hidden`:
+    // not drawn; a frame around a hidden interior is the ring between the two)
+    let mut list = Vec::new();
+    if !f.frame_hidden {
+        let mut segs = rounded_rect(
+            (Scaled::ZERO, Scaled::ZERO),
+            (width, height),
+            [
+                pick(nw, outer),
+                pick(ne, outer),
+                pick(sw, outer),
+                pick(se, outer),
+            ],
+        );
+        let ring = f.interior_hidden;
+        if ring {
+            segs.extend(rounded_rect(
+                (lr, br),
+                (width - rr, height - tr),
+                [pick(nw, arc), pick(ne, arc), pick(sw, arc), pick(se, arc)],
+            ));
+        }
+        list.push(LNode::Whatsit(Box::new(Whatsit::Fill(Box::new(
+            FillPath {
+                color: c_frame,
+                even_odd: ring,
+                segments: segs,
+            },
+        )))));
+    }
+    if f.interior_hidden {
+        // nothing under the text
+    } else if title.is_some() {
+        list.push(fill(
+            c_back,
+            rounded_rect(
+                (lr, br),
+                (width - rr, br + inner_h),
+                [Scaled::ZERO, Scaled::ZERO, pick(sw, arc), pick(se, arc)],
+            ),
+        ));
+        if f.title_filled {
+            list.push(fill(
+                c_backtitle,
+                rounded_rect(
+                    (lr, br + inner_h + trule),
+                    (width - rr, height - tr),
+                    [pick(nw, arc), pick(ne, arc), Scaled::ZERO, Scaled::ZERO],
+                ),
+            ));
+        }
+    } else {
+        list.push(fill(
+            c_back,
+            rounded_rect(
+                (lr, br),
+                (width - rr, height - tr),
+                [pick(nw, arc), pick(ne, arc), pick(sw, arc), pick(se, arc)],
+            ),
+        ));
+    }
+    // the text boxes, top-aligned at their places
+    let placed = |bx: BoxNode, x: Scaled, fg: Option<Color>| -> LNode {
+        let mut row = Vec::new();
+        if let Some(c) = fg {
+            row.push(cop(ColorOp::Push(c)));
+        }
+        row.extend([LNode::kern(x), bx.into_vlist()]);
+        if fg.is_some() {
+            row.push(cop(ColorOp::Pop));
+        }
+        row.push(LNode::glue(fil()));
+        hbox_to(row, width).into_hlist()
+    };
+    let mut col = vec![LNode::kern(tr)];
+    if let Some(t) = title {
+        col.push(LNode::kern(sep + padt[2]));
+        col.push(placed(t, lr + sep + padt[0], f.c_title));
+        col.push(LNode::kern(padt[3] + sep + trule));
+    }
+    col.push(LNode::kern(sep + pad[2]));
+    col.push(placed(upper, lr + sep + pad[0], f.c_text));
+    col.push(LNode::kern(pad[3] + sep + br));
+    let mut colbox = vbox_nat(col);
+    colbox.width = width;
+    colbox.height = height;
+    colbox.depth = Scaled::ZERO;
+    list.push(colbox.into_vlist());
+    BoxNode {
+        width,
+        height,
+        depth: Scaled::ZERO,
+        list,
+        ..BoxNode::default()
+    }
+}
+
 /// A filled path whatsit (SPEC §6.1).
 fn fill(color: Color, segments: Vec<PathSeg>) -> LNode {
     LNode::Whatsit(Box::new(Whatsit::Fill(Box::new(FillPath {
@@ -737,7 +895,11 @@ fn fill(color: Color, segments: Vec<PathSeg>) -> LNode {
 /// NW, NE, SW, SE rounded by \pgfsetcornersarced: each corner is cut `r` back along
 /// both sides and joined by a Bézier curve with control points 0.5522847 of the way to
 /// the corner.
-fn rounded_rect(a: (Scaled, Scaled), b: (Scaled, Scaled), r: [Scaled; 4]) -> Vec<PathSeg> {
+pub(crate) fn rounded_rect(
+    a: (Scaled, Scaled),
+    b: (Scaled, Scaled),
+    r: [Scaled; 4],
+) -> Vec<PathSeg> {
     let k = |d: Scaled| Scaled((f64::from(d.0) * 0.552_284_7).round() as i32);
     let (x0, y0, x1, y1) = (a.0, a.1, b.0, b.1);
     let [nw, ne, sw, se] = r;

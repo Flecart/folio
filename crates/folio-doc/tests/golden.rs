@@ -389,6 +389,10 @@ mod packages {
         pkg_symbols => "pkg_symbols",
         pkg_tables => "pkg_tables",
         pkg_tcolorbox => "pkg_tcolorbox",
+        pkg_glossaries => "pkg_glossaries",
+        pkg_acronym => "pkg_acronym",
+        pkg_bookpages => "pkg_bookpages",
+        cls_exam => "cls_exam",
         pkg_tikz => "pkg_tikz",
         pkg_titlesec => "pkg_titlesec",
     }

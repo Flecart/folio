@@ -137,7 +137,7 @@
 \, \; \: \! \> \  \/ \- \@
 \mbox \fbox                    m @targ=all
 \strut                         -
-\makebox \framebox             o o m @targ=all
+\makebox \framebox             d() o o m @targ=all
 \shortstack                    o m @targ=all
 \doi                           v
 \parbox                        o o o m m @targ=all
@@ -180,7 +180,8 @@
 \label \ref \pageref           m @targ=all @lenient
 \footnote \footnotetext        o m @targ=1
 \footnotemark                  o @targ=all
-\marginpar                     o m
+\marginpar                     o m @targ=all
+\reversemarginpar \normalmarginpar  -
 \cite                          o m @targ=all @lenient
 \nocite                        m @targ=all @lenient
 \bibliography \bibliographystyle  m @targ=all @lenient
@@ -207,6 +208,16 @@
 {math}                         - @mathenv
 {thebibliography}              m @targ=all
 {picture}                      r() d() @targ=all
+# picture mode (folio-doc packages/picture, SPEC §5.4)
+\put                           r() m @targ=all
+\multiput                      r() r() m m @targ=all
+\line \vector                  r() m
+\circle                        s m
+\oval                          r() o
+\dashbox                       m r() o m @targ=all
+\qbezier                       o r() r() r()
+\thinlines \thicklines         -
+\linethickness                 m
 {verbatim} {verbatim*}         - @verbatim
 \verbatim \endverbatim         # in a user verbatim environment's code (§2.5)
 \string                        # the next command's name as text (§4.4)

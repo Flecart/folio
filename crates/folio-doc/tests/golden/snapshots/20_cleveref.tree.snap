@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages amsmath,amsthm,cleveref,hyperref
+packages amsmath,amstext,amsthm,cleveref,hyperref,url
 Space
 Heading 1 Some("1") "One"
 Label("s1")

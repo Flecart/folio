@@ -43,8 +43,10 @@ pub(crate) mod beamer;
 pub(crate) mod bookclass;
 pub(crate) mod boxes;
 pub(crate) mod color;
+pub(crate) mod exam;
 mod fancyhdr;
 mod fonts;
+mod glossaries;
 mod graphicx;
 mod hyperref;
 mod icml;
@@ -53,6 +55,7 @@ pub(crate) mod listings;
 mod lists;
 mod misc;
 mod page;
+pub(crate) mod picture;
 mod tables;
 mod titleblock;
 
@@ -68,6 +71,10 @@ pub(crate) struct State {
     pub(crate) icml: crate::classes::IcmlState,
     /// beamer's state (in beamer documents and `beamerarticle`).
     pub(crate) beamer: Option<Box<beamer::BeamerState>>,
+    /// glossaries/acronym entries.
+    pub(crate) gls: glossaries::GlsState,
+    /// The exam class's answers flag and question counter.
+    pub(crate) exam: exam::ExamState,
 }
 
 /// A command as a handler sees it.
@@ -174,6 +181,9 @@ pub(crate) const MODULES: &[&Module] = &[
     &lists::MODULE,
     &tables::MODULE,
     &misc::MODULE,
+    &glossaries::MODULE,
+    &picture::MODULE,
+    &exam::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

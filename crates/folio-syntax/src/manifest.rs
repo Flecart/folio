@@ -218,7 +218,9 @@ pub const PACKAGES: &[PackageSpec] = &[
     class("scrbook", sig!("koma"), &["book", "report"], true),
     class("scrreprt", sig!("koma"), &["report"], true),
     class("scrartcl", sig!("koma"), &[], true),
-    class("amsbook", sig!("book"), &["report"], true),
+    class("amsbook", sig!("amsbook"), &["report"], true),
+    // exam: article plus its question lists (folio-doc packages/exam.rs)
+    class("exam", sig!("exam"), &[], true),
     // ---- AMS
     native("amsmath", sig!("amsmath"), &["amstext"]),
     native("amstext", sig!("amstext"), &[]),
@@ -242,7 +244,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("hyperref", sig!("hyperref"), &["url"]),
     native("url", sig!("url"), &[]),
     module("nameref"),
-    module("bookmark"),
+    native("bookmark", sig!("bookmark"), &["hyperref"]),
     // ---- floats
     native("wrapfig", sig!("wrapfig"), &[]),
     native("subfigure", sig!("subfigure"), &[]),
@@ -256,6 +258,11 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("subfig"),
     module("afterpage"),
     native("placeins", sig!("placeins"), &[]),
+    native("nextpage", sig!("nextpage"), &[]),
+    native("marginnote", sig!("marginnote"), &[]),
+    native("glossaries", sig!("glossaries"), &[]),
+    native("glossaries-extra", sig!("glossaries"), &["glossaries"]),
+    native("acronym", sig!("acronym"), &[]),
     module("flafter"),
     // ---- tables
     native("booktabs", sig!("booktabs"), &[]),

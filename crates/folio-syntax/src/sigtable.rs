@@ -44,6 +44,7 @@
 //! | `@defenv=N:SIG` | argument N names a new environment with signature SIG (no spaces); SIG `newcommand(A,D)` takes `\newcommand`'s signature from `[n]` in argument A and `[default]` in argument D |
 //! | `@if=EXPR` | a boolean conditional set when the class/package loads: `EXPR` is `true`, `false`, or alternatives `a\|b` of `+`-joined options, `!` negating (`!conference+!technote`) |
 //! | `@defcmd=N:PREFIX:SIG` | argument N names a new command `\PREFIXname` with signature SIG |
+//! | `@undefined` | the class does not define this kernel name: loading the file removes it (`book`: `{abstract}`) |
 
 use crate::ast::AtomClass;
 use crate::signature::{ArgKind, Signature};
@@ -714,11 +715,6 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Parses one signature file into `(namespace, name, entry)` triples.
-///
-/// Format: one entry per line; `#` starts a comment. A line holds one or more names
-/// (`\cmd` for commands, `{env}` for environments), then an optional xparse signature
-/// (`-` for none), then `@flags`. See `signatures/README.md`.
 /// The `@if=` booleans of the signature file of a native class or package: (name
 /// without backslash, expression).
 pub fn option_booleans(package: &str) -> Vec<(String, String)> {
@@ -729,7 +725,7 @@ pub fn option_booleans(package: &str) -> Vec<(String, String)> {
         .map(|entries| {
             entries
                 .into_iter()
-                .filter_map(|(_, n, e)| e.option_if.map(|x| (n.into(), x.into())))
+                .filter_map(|(_, n, e)| e?.option_if.map(|x| (n.into(), x.into())))
                 .collect()
         })
         .unwrap_or_default()
@@ -750,7 +746,17 @@ pub fn option_value(expr: &str, options: &[String]) -> bool {
     })
 }
 
-pub fn parse_sig_file(file: &str, text: &str) -> Result<Vec<(Ns, Box<str>, Entry)>, SigFileError> {
+/// Parses one signature file into `(namespace, name, entry)` triples; the entry is `None`
+/// for a name the file marks `@undefined` (a class that does not define a kernel name).
+///
+/// Format: one entry per line; `#` starts a comment. A line holds one or more names
+/// (`\cmd` for commands, `{env}` for environments), then an optional xparse signature
+/// (`-` for none), then `@flags`. See the module docs.
+#[allow(clippy::type_complexity)]
+pub fn parse_sig_file(
+    file: &str,
+    text: &str,
+) -> Result<Vec<(Ns, Box<str>, Option<Entry>)>, SigFileError> {
     let origin: Arc<str> = Arc::from(file);
     let mut out = Vec::new();
     for (lineno, raw) in text.lines().enumerate() {
@@ -807,7 +813,9 @@ pub fn parse_sig_file(file: &str, text: &str) -> Result<Vec<(Ns, Box<str>, Entry
         let sig_text = if sig_text == "-" { "" } else { sig_text };
         let sig = Signature::parse(sig_text).map_err(|e| err(e.to_string()))?;
         let mut entry = Entry::command(sig, Origin::Builtin(origin.clone()));
-        let flags: Vec<&str> = flags_text.split_whitespace().collect();
+        let mut flags: Vec<&str> = flags_text.split_whitespace().collect();
+        let undefined = flags.iter().any(|f| *f == "@undefined");
+        flags.retain(|f| *f != "@undefined");
         parse_flags(&mut entry, &flags).map_err(err)?;
         if entry.sig.args.iter().any(|a| a.kind == ArgKind::Body)
             && names.iter().any(|n| n.0 == Ns::Command)
@@ -815,7 +823,7 @@ pub fn parse_sig_file(file: &str, text: &str) -> Result<Vec<(Ns, Box<str>, Entry
             return Err(err("`b` arguments are only allowed for environments".into()));
         }
         for (ns, name) in names {
-            out.push((ns, name.into(), entry.clone()));
+            out.push((ns, name.into(), (!undefined).then(|| entry.clone())));
         }
     }
     Ok(out)
@@ -903,7 +911,7 @@ impl SignatureTable {
                 for (ns, n, e) in entries {
                     Arc::make_mut(&mut self.base)
                         .map_mut(ns)
-                        .insert(n, Some(Arc::new(e)));
+                        .insert(n, e.map(Arc::new));
                 }
             }
         }
@@ -915,7 +923,7 @@ impl SignatureTable {
         for (ns, n, e) in parse_sig_file(name, text)? {
             Arc::make_mut(&mut self.base)
                 .map_mut(ns)
-                .insert(n, Some(Arc::new(e)));
+                .insert(n, e.map(Arc::new));
         }
         Ok(())
     }
@@ -1059,7 +1067,11 @@ impl SignatureTable {
 
     /// Iterates over the base-layer names of one namespace (for tooling and tests).
     pub fn base_names(&self, ns: Ns) -> impl Iterator<Item = &str> {
-        self.base.map(ns).keys().map(|k| &**k)
+        self.base
+            .map(ns)
+            .iter()
+            .filter(|(_, v)| v.is_some())
+            .map(|(k, _)| &**k)
     }
 
     /// The base-layer names of `ns` whose length in characters is within `d` of `len`
@@ -1130,10 +1142,13 @@ mod tests {
         )
         .expect("valid");
         assert_eq!(e.len(), 4);
-        assert_eq!(e[0].2.text_args, 0b101);
+        let entry = |i: usize| e[i].2.as_ref().expect("defined");
+        assert_eq!(entry(0).text_args, 0b101);
         assert_eq!(e[2].0, Ns::Env);
-        assert!(e[2].2.body.math && e[2].2.body.align);
-        assert_eq!(e[3].2.kind, EntryKind::MathSymbol(AtomClass::Ord));
+        assert!(entry(2).body.math && entry(2).body.align);
+        assert_eq!(entry(3).kind, EntryKind::MathSymbol(AtomClass::Ord));
+        let u = parse_sig_file("t", "{abstract} @undefined\n").expect("valid");
+        assert!(u[0].2.is_none(), "@undefined removes the name");
         assert!(parse_sig_file("t", "\\x @bogus").is_err());
         assert!(parse_sig_file("t", "\\x q").is_err());
         assert!(parse_sig_file("t", "nonsense").is_err());

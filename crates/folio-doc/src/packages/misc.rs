@@ -1,5 +1,5 @@
 //! Small packages, one handler each (SPEC §5.8): todonotes, siunitx, pifont, microtype's
-//! `\textls`, multicol, placeins and makeidx/imakeidx.
+//! `\textls`, multicol, placeins, makeidx/imakeidx and nextpage.
 
 use super::{Call, EnvCall, Module};
 use crate::build::Builder;
@@ -17,6 +17,8 @@ pub(crate) const MODULE: Module = Module {
         "placeins",
         "makeidx",
         "imakeidx",
+        "nextpage",
+        "marginnote",
     ],
     commands: &[
         (&["todo", "missingfigure"], todo),
@@ -40,6 +42,16 @@ pub(crate) const MODULE: Module = Module {
         (&["textls"], textls),
         (&["columnbreak"], columnbreak),
         (&["FloatBarrier"], float_barrier),
+        (&["marginnote"], marginnote),
+        (
+            &[
+                "cleartooddpage",
+                "movetooddpage",
+                "cleartoevenpage",
+                "movetoevenpage",
+            ],
+            next_page,
+        ),
         (&["index"], index),
         (&["printindex"], printindex),
         (&["todostyle", "presetkeys", "listoftodos"], super::ignore),
@@ -47,6 +59,24 @@ pub(crate) const MODULE: Module = Module {
     environments: &[(&["multicols", "multicols*"], multicols)],
     ..Module::EMPTY
 };
+
+/// marginnote's `\marginnote{text}[offset]`: a margin note like `\marginpar` (SPEC
+/// §5.4); the vertical offset is not applied.
+fn marginnote(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    let body = b.conv_arg(call.cmd.args.first());
+    out.push(Node::MarginNote { left: None, body });
+    true
+}
+
+/// nextpage (SPEC §5.8): `\cleartooddpage` is `\cleardoublepage` in one- and two-sided
+/// documents alike; `\cleartoevenpage` is a `\clearpage` (no blank page to an even one).
+/// The optional material for the blank page (`\thispagestyle{empty}`) is dropped.
+fn next_page(_b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    out.push(Node::ClearPage {
+        double: call.name.contains("odd"),
+    });
+    true
+}
 
 /// todonotes: the notes are not drawn.
 fn todo(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool {

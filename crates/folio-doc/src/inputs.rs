@@ -352,11 +352,23 @@ impl Splicer<'_> {
             Some(a) => (a, 1),
             None => (after, 0),
         };
-        let head = 1 + w.len() + star;
+        let mut head = 1 + w.len() + star;
+        // `\loadglsentries[type]{file}`: the glossary type does not matter here
+        let after = match after.strip_prefix('[').filter(|_| w == "loadglsentries") {
+            Some(a) => match a.find(']') {
+                Some(e) => {
+                    head += e + 2;
+                    &a[e + 1..]
+                }
+                None => after,
+            },
+            None => after,
+        };
         match w {
-            "input" | "include" | "subfile" => {
+            // glossaries' `\loadglsentries{file}` is an `\input` of entry definitions
+            "input" | "include" | "subfile" | "loadglsentries" => {
                 let kind = match w {
-                    "input" => Kind::Input,
+                    "input" | "loadglsentries" => Kind::Input,
                     "include" => Kind::Include,
                     _ => Kind::Subfile,
                 };

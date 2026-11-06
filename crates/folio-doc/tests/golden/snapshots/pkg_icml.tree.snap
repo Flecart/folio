@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 10pt []
-packages algorithm,algorithmic,caption,fancyhdr,icml2026,natbib,stfloats,todonotes,url,xcolor
+packages algorithm,algorithmic,caption,fancyhdr,float,icml2026,natbib,stfloats,todonotes,url,xcolor
 Space
 Columns(2):
   Space

@@ -234,7 +234,7 @@ impl Builder<'_> {
                         anchor: format!("@listof{list:?}"),
                     });
                 }
-                out.push(Node::ListOf(list));
+                out.push(self.list_call(list));
                 true
             }
             // KOMA-Script: unnumbered headings with a contents entry (`\addchap*`: none)

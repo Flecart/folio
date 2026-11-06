@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class article 11pt ["11pt"]
-packages amsmath,amssymb,booktabs,fontenc,hyperref,lmodern,microtype
+packages amsfonts,amsmath,amssymb,amstext,booktabs,fontenc,hyperref,lmodern,microtype,url
 Space
 ListOf(Contents)
 Heading 1 Some("1") "Section 1: reprehenderit"
@@ -1501,4 +1501,4 @@ Space
 Text "ad,"
 Space
 Text "deserunt"
-... 67294 lines in all, fnv1a64 dcb262d39b973dc2
+... 67294 lines in all, fnv1a64 ef6962534da77edc

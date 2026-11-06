@@ -316,7 +316,7 @@ impl Engine<'_> {
             Node::NiceFrac { num, den } => self.nicefrac(num, den),
             Node::TitleBlock(t) => self.title(t),
             Node::Abstract(b) => self.abstract_env(b),
-            Node::ListOf(l) => self.list_of(*l),
+            Node::ListOf(c) => self.list_of(c),
             Node::Bibliography(items) => self.bibliography(items),
             Node::Index => self.print_index(),
             Node::NewPage => {
@@ -328,7 +328,7 @@ impl Engine<'_> {
             }
             Node::ClearPage { double } => {
                 self.par_end();
-                if self.is_main() {
+                if self.is_main() && !self.clear_off() {
                     self.clear_page(*double && self.doc.class.twoside);
                 }
             }
@@ -392,6 +392,8 @@ impl Engine<'_> {
             Node::Columns { n, top } => self.columns(*n, top),
             Node::MultiCols { n, pre, body, star } => self.multicols(*n, pre, body, *star),
             Node::Beamer(b) => self.beamer_node(b),
+            Node::MarginNote { left, body } => self.margin_note(left.as_deref(), body),
+            Node::Picture(p) => self.picture(p),
             Node::ColumnBreak => {
                 if self.in_multicol > 0 {
                     // \columnbreak: \penalty-\@M (after the current line in a paragraph)
@@ -558,6 +560,73 @@ impl Engine<'_> {
         self.set_ctx_prev_depth(Some(Scaled::ZERO));
     }
 
+    /// `\marginpar` / `\marginnote` (SPEC §5.4): the note is a `\parbox[t]` of
+    /// `\marginparwidth` whose first baseline is the baseline of the line it is in (or
+    /// the last line before it), `\marginparsep` right of the text (left of it with
+    /// `\reversemarginpar`, or on even pages of a two-sided document, decided from the
+    /// page of the previous pass). It is set in the vertical list after that line as a
+    /// box of no height, so it takes no room; notes that would overlap are not moved.
+    fn margin_note(&mut self, left: Option<&[Node]>, body: &[Node]) {
+        // in two columns the side depends on the column, known only when it is shipped
+        // (DEVIATIONS D-030): the note is left out
+        if !self.is_main() || self.cols == 2 {
+            return;
+        }
+        let anchor = format!("@mp{}", self.margin_notes);
+        self.margin_notes += 1;
+        let page_even = self
+            .page_of(&anchor)
+            .and_then(|p| p.parse::<i64>().ok())
+            .is_some_and(|p| p % 2 == 0);
+        let reverse = self.doc.settings.names.contains_key("@reversemarginpar");
+        let on_left = reverse != (self.doc.class.twoside && page_even);
+        let width = self
+            .register("marginparwidth")
+            .map_or(Scaled::pt(57), |g| g.width);
+        let sep = self
+            .register("marginparsep")
+            .map_or(Scaled::pt(11), |g| g.width);
+        let text = match (on_left, left) {
+            (true, Some(l)) => l,
+            _ => body,
+        };
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        let list = self.vlist_of(text, width, true);
+        self.pop_state();
+        let list: NodeList = list
+            .into_iter()
+            .skip_while(|n| matches!(n, LNode::Glue(_) | LNode::Penalty(_)))
+            .collect();
+        let first_h = list
+            .iter()
+            .find_map(|n| match n {
+                LNode::HList(b) | LNode::VList(b) => Some(b.height),
+                _ => None,
+            })
+            .unwrap_or(Scaled::ZERO);
+        let mut note = super::vbox_nat(list);
+        note.width = width;
+        let tw = self.line_width();
+        let dx = if on_left { -(width + sep) } else { tw + sep };
+        let row = super::hbox_nat(vec![LNode::kern(dx), note.into_vlist()]);
+        let ins = folio_layout::Insert {
+            class: super::pages::MARGIN,
+            list: vec![row.into_hlist()],
+            height: first_h,
+            depth: Scaled::ZERO,
+            split_top_skip: Glue::ZERO,
+            float_cost: 0,
+        };
+        self.anchor(&anchor);
+        if self.cur_par().is_some() {
+            self.push_node(LNode::Insert(Box::new(ins)));
+        } else {
+            let d = self.ctx_prev_depth().unwrap_or(Scaled::ZERO);
+            self.vpush(super::margin_box(ins, d));
+        }
+    }
+
     /// `\vspace*{g}` in vertical mode (LaTeX's `\@vspacer`): an invisible rule that keeps
     /// the space at a page top, `\nobreak`, the skip and `\vskip\z@skip`; `\prevdepth`
     /// is what it was before the rule.
@@ -572,6 +641,12 @@ impl Engine<'_> {
         self.vskip(g);
         self.vskip(Glue::ZERO);
         self.set_ctx_prev_depth(pd);
+    }
+
+    /// `\let\clearpage\relax` is in effect (in the current group).
+    fn clear_off(&self) -> bool {
+        self.register("#noclear")
+            .is_some_and(|g| g.width > Scaled::ZERO)
     }
 
     pub(crate) fn is_main(&self) -> bool {
@@ -836,7 +911,7 @@ impl Engine<'_> {
         self.par_end();
         let double = self.doc.class.openright && !self.clear_single;
         self.clear_single = false;
-        if self.is_main() {
+        if self.is_main() && !self.clear_off() {
             self.clear_page(double && self.doc.class.twoside);
         }
         self.page_marker(PageMarker::PageStyle {
@@ -880,14 +955,25 @@ impl Engine<'_> {
             let _ = mark;
             return;
         }
-        if let Some(k) = self.doc.class.family.koma().copied() {
+        self.chapter_marks(number, mark, appendix);
+        self.chapter_title(number, title, appendix);
+    }
+
+    /// The marks of `\chapter` (`\chaptermark`, `\@mkboth` of a starred head).
+    fn chapter_marks(&mut self, number: Option<&str>, mark: &str, appendix: bool) {
+        let ps = self.doc.settings.page_style.clone();
+        if let Some(k) = self.doc.class.family.koma() {
             if !k.chapter_prefix {
-                self.koma_chapter_head(number, title, mark, &k);
+                if matches!(ps.as_str(), "headings" | "fancy" | "scrheadings") {
+                    let num = number.map(|n| format!("{n}\u{2002}")).unwrap_or_default();
+                    self.node(&Node::Mark {
+                        left: Some(format!("{num}{mark}")),
+                        right: String::new(),
+                    });
+                }
                 return;
             }
         }
-        // marks
-        let ps = self.doc.settings.page_style.clone();
         if matches!(ps.as_str(), "headings" | "fancy") {
             let num = number.map(|n| {
                 let name = if appendix { "Appendix" } else { "Chapter" };
@@ -898,6 +984,17 @@ impl Engine<'_> {
                 left: Some(t),
                 right: String::new(),
             });
+        }
+    }
+
+    /// `\@makechapterhead` / `\@makeschapterhead`: the head itself, from the space above
+    /// to the space below (no page break, marks or anchor).
+    fn chapter_title(&mut self, number: Option<&str>, title: &[Node], appendix: bool) {
+        if let Some(k) = self.doc.class.family.koma().copied() {
+            if !k.chapter_prefix {
+                self.koma_chapter_head(number, title, &k);
+                return;
+            }
         }
         // \vspace*{50\p@}
         self.vspace_star(Glue::fixed(Scaled::pt(50)));
@@ -945,17 +1042,8 @@ impl Engine<'_> {
         &mut self,
         number: Option<&str>,
         title: &[Node],
-        mark: &str,
         k: &crate::tree::KomaLayout,
     ) {
-        let ps = self.doc.settings.page_style.clone();
-        if matches!(ps.as_str(), "headings" | "fancy" | "scrheadings") {
-            let num = number.map(|n| format!("{n}\u{2002}")).unwrap_or_default();
-            self.node(&Node::Mark {
-                left: Some(format!("{num}{mark}")),
-                right: String::new(),
-            });
-        }
         let bs = class::size_table(self.doc.class.size)[Size::Normal.index()].1;
         // \chapterheadstartvskip: a \vbox{} pulled up by a \baselineskip, then the
         // 3.3\baselineskip
@@ -1575,16 +1663,17 @@ impl Engine<'_> {
     // ------------------------------------------------------------ TOC, LOF, LOT
 
     #[allow(clippy::too_many_lines)]
-    fn list_of(&mut self, which: ListOf) {
+    fn list_of(&mut self, call: &crate::tree::ListCall) {
         let doc = self.doc;
+        let which = call.list;
         let is_book = doc.class.has_chapters();
-        // \contentsname, \listfigurename, \listtablename (SPEC §5.4)
-        let (name, default) = match which {
-            ListOf::Contents => ("contentsname", "Contents"),
-            ListOf::Figures => ("listfigurename", "List of Figures"),
-            ListOf::Tables => ("listtablename", "List of Tables"),
+        // \contentsname, \listfigurename, \listtablename at the call (SPEC §5.4)
+        let default = match which {
+            ListOf::Contents => "Contents",
+            ListOf::Figures => "List of Figures",
+            ListOf::Tables => "List of Tables",
         };
-        let title = doc.settings.names.get(name).map_or(default, String::as_str);
+        let title = call.title.as_deref().unwrap_or(default);
         let title_nodes = vec![Node::Text(title.into())];
         let anchor = format!("@listof{which:?}");
         let mark = title.to_uppercase();
@@ -1624,8 +1713,8 @@ impl Engine<'_> {
                     last_chapter = None;
                 }
             }
-            let tocdepth = if is_book { 2 } else { 3 };
-            if e.level > tocdepth {
+            // \c@tocdepth when the list is read (figures and tables: level 1)
+            if i64::from(e.level) > call.depth {
                 continue;
             }
             let page = self.page_of(&e.anchor).unwrap_or_default();
@@ -2348,19 +2437,57 @@ impl Engine<'_> {
             }
         }
         let title = vec![Node::Text("Index".into())];
-        self.clear_single = true;
-        self.chapter_head(0, None, &title, "INDEX", "@index", false, true);
+        self.par_end();
         self.push_state();
+        // theindex sets `\columnsep 35\p@` after `\twocolumn`, so the columns keep the
+        // class's (`\@outputdblcol` puts `\hfil` between them)
+        let two_col = self.is_main();
+        let restore_one = two_col && self.cols < 2;
+        let old_w = self.ctx_last().width;
+        if two_col {
+            // \twocolumn[\@makeschapterhead{\indexname}] (book, report), else
+            // \twocolumn[\section*{\indexname}] (SPEC §7)
+            let tw = self.geom.text_width;
+            let chapters = self.doc.class.has_chapters();
+            let head = self.top_matter(tw, |e| {
+                if chapters {
+                    e.chapter_title(None, &title, false);
+                } else {
+                    e.heading(1, None, &title, "INDEX", "@index", false);
+                }
+            });
+            self.cols = 2;
+            let w = self.column_width();
+            if let Some(c) = self.ctx.first_mut() {
+                c.width = w;
+            }
+            self.vitem(VItem::Columns(2, Some(head)));
+            self.page_marker(PageMarker::PageStyle {
+                style: "plain".into(),
+                this_page: true,
+            });
+            self.anchor("@index");
+            if chapters {
+                self.chapter_marks(None, "INDEX", false);
+            } else if matches!(self.doc.settings.page_style.as_str(), "headings" | "fancy") {
+                self.node(&Node::Mark {
+                    left: Some("INDEX".into()),
+                    right: "INDEX".into(),
+                });
+            }
+        } else {
+            self.clear_single = true;
+            self.chapter_head(0, None, &title, "INDEX", "@index", false, true);
+            let colsep = self
+                .register("columnsep")
+                .map_or(Scaled::pt(10), |g| g.width);
+            self.ctx_last().width = (old_w - colsep).div_int(2);
+        }
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().lengths.insert(
             "parskip".into(),
             Glue::new(Scaled::ZERO, class::pt("0.3"), Scaled::ZERO),
         );
-        let colsep = self
-            .register("columnsep")
-            .map_or(Scaled::pt(10), |g| g.width);
-        let old_w = self.ctx_last().width;
-        self.ctx_last().width = (old_w - colsep).div_int(2);
         let hang = Scaled::pt(40);
         let mut last_initial: Option<char> = None;
         fn emit(e: &mut Engine<'_>, ent: &Ent, indent: Scaled, hang: Scaled) {
@@ -2421,7 +2548,15 @@ impl Engine<'_> {
             last_initial = initial;
             emit(self, ent, Scaled::ZERO, hang);
         }
-        self.ctx_last().width = old_w;
+        if restore_one {
+            // \if@restonecol\onecolumn\else\clearpage\fi
+            self.columns(1, &[]);
+        } else if two_col {
+            self.par_end();
+            self.clear_page(false);
+        } else {
+            self.ctx_last().width = old_w;
+        }
         self.pop_state();
     }
 

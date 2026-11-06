@@ -77,6 +77,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) theorem_style: String,
     /// Undo log of `\thex` redefinitions per open group (they are local, SPEC §5.4).
     pub(crate) format_undo: Vec<Vec<(String, Vec<FmtPart>)>>,
+    /// Per open `\begingroup`: whether `\let\clearpage\relax` was given in it.
+    noclear_groups: Vec<bool>,
     /// `\addcontentsline` is redefined to do nothing (`\renewcommand{\addcontentsline}[3]{}`):
     /// headings and captions write no contents entries (SPEC §5.4).
     pub(crate) toc_off: bool,
@@ -127,6 +129,7 @@ impl<'a> Builder<'a> {
             theorems: BTreeMap::new(),
             theorem_style: String::new(),
             format_undo: Vec::new(),
+            noclear_groups: Vec::new(),
             toc_off: false,
             list_defaults: ListDefaults::default(),
             new_lists: BTreeMap::new(),
@@ -667,6 +670,15 @@ impl Builder<'_> {
                 i += 1;
                 continue;
             }
+            // `\char<number>`: the slot of the current font (SPEC §5.3)
+            if self.ast.command_name(id) == Some("char") {
+                if let Some((code, j)) = char_code(self.ast, ids, i + 1) {
+                    let c = crate::encoding::raw_slot(code);
+                    self.push_text(out, &c.to_string());
+                    i = j;
+                    continue;
+                }
+            }
             // TeX register syntax: `\count255=0`, `\parindent=0pt`, `\tolerance 1000`
             if let Some(name) = self.ast.command_name(id) {
                 if is_register(name) {
@@ -726,6 +738,16 @@ impl Builder<'_> {
         }
     }
 
+    /// A list of contents, figures or tables as LaTeX reads it at this point: the
+    /// current `tocdepth` and title macro (SPEC §5.4).
+    pub(crate) fn list_call(&self, list: ListOf) -> Node {
+        Node::ListOf(crate::tree::ListCall {
+            list,
+            depth: self.counters.get("tocdepth"),
+            title: self.settings.names.get(list.name_macro()).cloned(),
+        })
+    }
+
     pub(crate) fn push_text(&mut self, out: &mut Vec<Node>, t: &str) {
         let t = if Language::from_babel(&self.language).german_shorthands() {
             german_shorthands(t)
@@ -760,6 +782,20 @@ impl Builder<'_> {
                     // any other macro (one that writes them) back on
                     self.toc_off = matches!(l.target, folio_syntax::ast::LetTarget::Command(t)
                         if ast.str(t).contains("gobble") || ast.str(t) == "relax");
+                }
+                if matches!(ast.str(l.name), "clearpage" | "cleardoublepage") {
+                    // `\let\clearpage\relax` in a group: the chapter heads and lists in it
+                    // start no new page (SPEC §5.7); local, as a length of the group
+                    let off = matches!(l.target, folio_syntax::ast::LetTarget::Command(t)
+                        if ast.str(t) == "relax" || ast.str(t) == "empty");
+                    if let Some(g) = self.noclear_groups.last_mut() {
+                        *g = true;
+                    }
+                    out.push(Node::SetLength {
+                        name: "#noclear".into(),
+                        value: LengthExpr(if off { "1sp" } else { "0sp" }.into()),
+                        add: false,
+                    });
                 }
             }
             NodeKind::Comment(_)
@@ -1186,6 +1222,8 @@ impl Builder<'_> {
             }
             "pagestyle" => {
                 let st = self.arg_text(a(0)).unwrap_or_default();
+                // fancyhdr's old interface: `fancyplain` is `fancy` (SPEC §6.4)
+                let st = if st == "fancyplain" { "fancy".into() } else { st };
                 self.settings.page_style.clone_from(&st);
                 out.push(Node::PageStyle {
                     style: st,
@@ -1243,9 +1281,9 @@ impl Builder<'_> {
             }
             "part" | "chapter" | "section" | "subsection" | "subsubsection" | "paragraph"
             | "subparagraph" => self.heading(&name, c, out),
-            "tableofcontents" => out.push(Node::ListOf(ListOf::Contents)),
-            "listoffigures" => out.push(Node::ListOf(ListOf::Figures)),
-            "listoftables" => out.push(Node::ListOf(ListOf::Tables)),
+            "tableofcontents" => out.push(self.list_call(ListOf::Contents)),
+            "listoffigures" => out.push(self.list_call(ListOf::Figures)),
+            "listoftables" => out.push(self.list_call(ListOf::Tables)),
             "addcontentsline" => {
                 let list = match self.arg_text(a(0)).as_deref() {
                     Some("lof") => ListOf::Figures,
@@ -1493,6 +1531,31 @@ impl Builder<'_> {
             "newpage" | "pagebreak" => out.push(Node::NewPage),
             "clearpage" => out.push(Node::ClearPage { double: false }),
             "cleardoublepage" => out.push(Node::ClearPage { double: true }),
+            // `\linespread{f}` in the preamble: `\baselinestretch` (SPEC §6.1)
+            "linespread" => {
+                if let Some(v) = self.arg_text(a(0)) {
+                    if !self.pkg.boxes.in_body {
+                        self.settings
+                            .names
+                            .insert("baselinestretch".into(), v.trim().to_string());
+                    }
+                }
+            }
+            // `\symbol{n}` = `\char n` (SPEC §5.3)
+            "symbol" => {
+                let t = self.arg_text(a(0)).unwrap_or_default();
+                let t = t.trim();
+                let code = match t.as_bytes().first() {
+                    Some(b'\'') => u32::from_str_radix(&t[1..], 8).ok(),
+                    Some(b'"') => u32::from_str_radix(&t[1..], 16).ok(),
+                    Some(b'`') => t[1..].trim_start_matches('\\').chars().next().map(u32::from),
+                    _ => t.parse().ok(),
+                };
+                if let Some(n) = code {
+                    let c = crate::encoding::raw_slot(n);
+                    self.push_text(out, &c.to_string());
+                }
+            }
             "twocolumn" => {
                 let top = match a(0).map(|x| &x.value) {
                     Some(ArgValue::Nodes(_)) => self.conv_arg(a(0)),
@@ -1531,12 +1594,20 @@ impl Builder<'_> {
                 });
             }
             "makebox" | "framebox" => {
-                let width = self.arg_src(a(0)).filter(|s| !s.is_empty()).map(LengthExpr);
+                // `\makebox(w,h)[pos]{..}` is picture mode's (packages/picture); outside a
+                // picture its width is `w\unitlength`
+                let width = match self.arg_src(a(0)) {
+                    Some(p) if !p.is_empty() => {
+                        let w = p.split(',').next().unwrap_or("0").trim().to_string();
+                        Some(LengthExpr(format!("{w}\\unitlength")))
+                    }
+                    _ => self.arg_src(a(1)).filter(|s| !s.is_empty()).map(LengthExpr),
+                };
                 let pos = self
-                    .arg_text(a(1))
+                    .arg_text(a(2))
                     .and_then(|s| s.chars().next())
                     .unwrap_or('c');
-                let body = self.conv_arg(a(2));
+                let body = self.conv_arg(a(3));
                 if name == "framebox" {
                     out.push(Node::Box {
                         kind: BoxKind::Frame,
@@ -1567,8 +1638,21 @@ impl Builder<'_> {
                     body,
                 });
             }
-            "begingroup" => self.format_undo.push(Vec::new()),
-            "endgroup" => self.end_format_group(),
+            "begingroup" => {
+                self.format_undo.push(Vec::new());
+                self.noclear_groups.push(false);
+            }
+            "endgroup" => {
+                self.end_format_group();
+                // `\let\clearpage\relax` ends with its `\begingroup`
+                if self.noclear_groups.pop() == Some(true) {
+                    out.push(Node::SetLength {
+                        name: "#noclear".into(),
+                        value: LengthExpr("0sp".into()),
+                        add: false,
+                    });
+                }
+            }
             "enlargethispage" => {
                 let len = self.arg_src(a(1)).unwrap_or_default();
                 out.push(Node::EnlargePage(LengthExpr(len)));
@@ -1674,6 +1758,8 @@ impl Builder<'_> {
             | "bibliographystyle"
             | "addbibresource"
             | "pdfbookmark"
+            | "bookmark"
+            | "bookmarksetup"
             | "phantomsection"
             | "sisetup"
             | "usetikzlibrary"
@@ -1720,7 +1806,6 @@ impl Builder<'_> {
             | "fontfamily"
             | "fontseries"
             | "fontshape"
-            | "linespread"
             | "urlstyle"
             | "frenchbsetup"
             | "babelprovide"
@@ -1752,14 +1837,23 @@ impl Builder<'_> {
             "hline" | "toprule" | "midrule" | "bottomrule" | "cline" | "cmidrule"
             | "addlinespace" | "endhead" | "endfirsthead" | "endfoot" | "endlastfoot"
             | "noalign" | "specialrule" | "morecmidrules" => {}
-            "newblock" | "marginpar" => {
-                if name == "marginpar" {
-                    self.warn_once(
-                        "marginpar",
-                        span,
-                        "`\\marginpar` is not supported yet; the note is dropped".into(),
-                    );
-                }
+            "newblock" => {}
+            "reversemarginpar" => {
+                self.settings
+                    .names
+                    .insert("@reversemarginpar".into(), String::new());
+            }
+            "normalmarginpar" => {
+                self.settings.names.remove("@reversemarginpar");
+            }
+            // `\marginpar[left]{text}` (SPEC §5.4)
+            "marginpar" => {
+                let left = match a(0).map(|x| &x.value) {
+                    Some(ArgValue::Nodes(_)) => Some(self.conv_arg(a(0))),
+                    _ => None,
+                };
+                let body = self.conv_arg(args.last());
+                out.push(Node::MarginNote { left, body });
             }
             "pagebreak*" => out.push(Node::NewPage),
             "thepage" => out.push(Node::PageVar(PageVar::Page)),
@@ -1817,6 +1911,8 @@ impl Builder<'_> {
             "report" | "book" => name.clone(),
             "amsart" | "article" => name.clone(),
             "beamer" => name.clone(),
+            // exam: article with its own geometry and question lists (packages/exam.rs)
+            "exam" => "article".into(),
             _ if module.is_some() => name.clone(),
             _ if family.is_some() => family.as_ref().map_or("book", |f| f.base).to_string(),
             other => {
@@ -1889,6 +1985,13 @@ impl Builder<'_> {
         }
         if let Some(m) = module {
             self.apply_class_module(m, span);
+        }
+        if name == "exam" {
+            for (k, v) in crate::packages::exam::lengths(&self.class.paper) {
+                self.settings.lengths.push((k.into(), LengthExpr(v), false));
+            }
+            self.settings.page_style = "empty".into();
+            self.pkg.exam.answers = self.class.options.iter().any(|o| o == "answers");
         }
         if self.class.name == "beamer" {
             let opts = self.class.options.clone();
@@ -1971,6 +2074,17 @@ impl Builder<'_> {
     pub(crate) fn load_package(&mut self, name: &str, opts: Vec<String>, span: Span) {
         // the module's load hook (ADR-0008); packages without a module were already
         // reported by the parser (W0003)
+        // the packages it loads first (`\RequirePackage`, the manifest's `requires`:
+        // tcolorbox loads xcolor, so its colours exist)
+        if let Some(spec) = folio_syntax::manifest::lookup(name) {
+            for req in spec.requires {
+                if spec.kind != folio_syntax::manifest::Kind::Class
+                    && !self.settings.packages.contains_key(*req)
+                {
+                    self.load_package(req, Vec::new(), span);
+                }
+            }
+        }
         let load = Load {
             name,
             options: &opts,
@@ -3613,6 +3727,59 @@ fn int_param(name: &str, v: &str) -> Option<i64> {
         return None;
     }
     v.trim().parse::<i64>().ok()
+}
+
+/// The `<number>` after `\char` at `ids[i..]` (TeX §440: decimal, `'`octal, `"`hex, or
+/// `` ` `` and a character or one-character command), with the one optional space after
+/// it; returns the code and the index after it.
+fn char_code(ast: &folio_syntax::Ast, ids: &[NodeId], mut i: usize) -> Option<(u32, usize)> {
+    while ids
+        .get(i)
+        .is_some_and(|&id| matches!(ast.kind(id), NodeKind::Space))
+    {
+        i += 1;
+    }
+    let first = ids.get(i).copied()?;
+    let text = match ast.kind(first) {
+        NodeKind::Text(t) => ast.str(*t),
+        _ => return None,
+    };
+    let after = |j: usize| {
+        // one optional space ends the number (TeX §443)
+        if ids
+            .get(j)
+            .is_some_and(|&id| matches!(ast.kind(id), NodeKind::Space))
+        {
+            j + 1
+        } else {
+            j
+        }
+    };
+    if let Some(rest) = text.strip_prefix('`') {
+        let code = match rest.chars().next() {
+            Some(c) if rest.chars().count() == 1 => u32::from(c),
+            None => {
+                let name = ast.command_name(*ids.get(i + 1)?)?;
+                let mut cs = name.chars();
+                let c = cs.next()?;
+                if cs.next().is_some() {
+                    return None;
+                }
+                return Some((u32::from(c), after(i + 2)));
+            }
+            _ => return None,
+        };
+        return Some((code, after(i + 1)));
+    }
+    let (radix, digits) = match text.as_bytes().first()? {
+        b'\'' => (8, &text[1..]),
+        b'"' => (16, &text[1..]),
+        b'0'..=b'9' => (10, text),
+        _ => return None,
+    };
+    // the whole text node must be the number (`\char92b` is rare; leave it alone)
+    let code = u32::from_str_radix(digits, radix).ok()?;
+    Some((code, after(i + 1)))
 }
 
 /// xspace's `\xspace` (SPEC §5.8): a space unless the next item is punctuation

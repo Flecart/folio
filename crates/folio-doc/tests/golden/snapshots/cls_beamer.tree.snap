@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 class beamer 11pt []
-packages amsmath,amssymb,amsthm,geometry,graphicx,hyperref,xcolor
+packages amsfonts,amsmath,amssymb,amstext,amsthm,geometry,graphicx,hyperref,url,xcolor
 Slide 1.1 ""
   Anchor("frame.1.1")
   Anchor("frame.1")

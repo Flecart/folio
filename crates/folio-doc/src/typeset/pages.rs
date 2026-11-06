@@ -19,6 +19,9 @@ use folio_layout::{
 /// a paragraph) out of a line into the vertical list.
 pub(crate) const VADJUST: u8 = 253;
 
+/// The insertion class that carries a margin note out of its line (SPEC §5.4).
+pub(crate) const MARGIN: u8 = 252;
+
 /// Float placement parameters (floats.md §F.1).
 #[derive(Clone, Copy, Debug)]
 pub struct FloatParams {
@@ -1063,6 +1066,22 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 }
                 VItem::Columns(n, top) => lp.columns(n, top),
                 VItem::MultiCol(m) => lp.multicol(*m),
+                VItem::Tcb(mut t) => loop {
+                    // TeX's \vsplit to the room left on the page (tcolorbox's
+                    // \tcb@split): one framed part per page
+                    let total = lp.pb.page_total();
+                    let room = lp.pb.page_goal() - total;
+                    match t.next_part(room, total <= Scaled::ZERO) {
+                        None => lp.contribute(LNode::Penalty(-10_000)),
+                        Some((part, more)) => {
+                            lp.contribute(part.into_hlist());
+                            if !more {
+                                break;
+                            }
+                            lp.contribute(LNode::Penalty(-10_000));
+                        }
+                    }
+                },
                 VItem::Enlarge(d) => {
                     // LaTeX's \@enlargepage: \advance\pagegoal (this page only)
                     lp.pb.reserve(-d);
