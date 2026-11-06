@@ -2519,7 +2519,7 @@ impl Builder<'_> {
                     .and_then(|s| s.chars().next())
                     .unwrap_or('c');
                 let w = self
-                    .arg_src(e.args.get(2).or(e.args.last()))
+                    .arg_src(e.args.get(3).or(e.args.last()))
                     .unwrap_or_default();
                 self.sub_counter += 1;
                 let saved_sub = self.sub_counter;

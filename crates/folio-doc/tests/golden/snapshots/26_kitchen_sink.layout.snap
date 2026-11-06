@@ -1,11 +1,10 @@
 ---
 source: crates/folio-doc/tests/golden.rs
-assertion_line: 274
 ---
 pages 2 iterations 2 converged true
 page 1 lines 20 text 7708e0a25e675e71
   first "On the Kitchen Sink"
   last  "1"
-page 2 lines 10 text c162d5a1cb850557
-  first "(a)"
+page 2 lines 8 text 5c26cae9cb5556f3
+  first "(a) PDF"
   last  "2"

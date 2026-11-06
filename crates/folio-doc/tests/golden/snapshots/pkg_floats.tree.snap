@@ -6,13 +6,13 @@ packages afterpage,algorithm,caption,float,placeins,subcaption,wrapfig
 Space
 Float Figure [H]:
   Par(Centering)
-  Box Par { width: LengthExpr(""), pos: 'c', minipage: true }:
+  Box Par { width: LengthExpr("0.4\\linewidth"), pos: 'c', minipage: true }:
     Text "A"
     Anchor("@a1")
     Caption "(a)" "Left"
     Label("sa")
   Space
-  Box Par { width: LengthExpr(""), pos: 'c', minipage: true }:
+  Box Par { width: LengthExpr("0.4\\linewidth"), pos: 'c', minipage: true }:
     Text "B"
     Anchor("@a2")
     Caption "(b)" "Right"

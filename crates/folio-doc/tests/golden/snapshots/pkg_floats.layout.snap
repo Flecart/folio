@@ -2,7 +2,7 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 1 iterations 2 converged true
-page 1 lines 15 text 8b8e5ed043967e10
+page 1 lines 13 text c50e9aa88e72d3d0
   first "Algorithm 1 Algo"
   last  "1"
 diag Warning W0001 x1

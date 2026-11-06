@@ -20,7 +20,7 @@ Space
 Float Figure [htbp]:
   Space
   Par(Centering)
-  Box Par { width: LengthExpr(""), pos: 'b', minipage: true }:
+  Box Par { width: LengthExpr("0.3\\textwidth"), pos: 'b', minipage: true }:
     Par(Centering)
     Image { path: "figure.pdf", opts: [("width", "\\linewidth")] }
     Anchor("@a2")
@@ -28,14 +28,14 @@ Float Figure [htbp]:
     Label("fig:pdf")
     Space
   Space
-  Box Par { width: LengthExpr(""), pos: 'b', minipage: true }:
+  Box Par { width: LengthExpr("0.3\\textwidth"), pos: 'b', minipage: true }:
     Par(Centering)
     Image { path: "gray.png", opts: [("width", "\\linewidth"), ("angle", "30")] }
     Anchor("@a3")
     Caption "(b)" "Rotated gray"
     Space
   Space
-  Box Par { width: LengthExpr(""), pos: 'b', minipage: true }:
+  Box Par { width: LengthExpr("0.3\\textwidth"), pos: 'b', minipage: true }:
     Par(Centering)
     Image { path: "alpha-rgba.png", opts: [("height", "2cm")] }
     Image { path: "palette.png", opts: [("height", "2cm")] }
