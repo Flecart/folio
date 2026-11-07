@@ -513,7 +513,9 @@ its skip so that a following `\addvspace` adds to it, `\vskip` does not, so
 `\addvspace` (the larger of the two) replaces it. In a paragraph `\vspace` is
 `\vadjust{\vskip #1\vskip\z@skip}`: the skip goes after the line it is on and still adds
 to the `\addvspace` of a heading or list that follows (`Text.\vspace{-5pt}` then
-`\paragraph{..}`). `\hrule [height h] [width w]` is a
+`\paragraph{..}`). Likewise `\\[len]` in a justified paragraph is `\vadjust{\vskip len}`
+after the line it ends (`\\*`: `\vadjust{\penalty10000}`); `\vadjust` material goes to
+the vertical list after its line and leaves `\prevdepth` as the line set it. `\hrule [height h] [width w]` is a
 rule of the line width (0.4pt high by default) in its own paragraph. The integer
 paragraph parameters `\tolerance`, `\pretolerance`, `\looseness`, `\hyphenpenalty`,
 `\exhyphenpenalty`, `\clubpenalty`, `\widowpenalty`, `\brokenpenalty`, `\linepenalty` and
@@ -722,7 +724,12 @@ Normative details (implemented by `folio-math`):
   glue relative to the line before. A display that starts in vertical mode starts a
   paragraph first, as TeX's `$$` does: its `\parskip`, interline glue and a line holding
   the indentation box come before the display (its `\predisplaysize` is the indent plus
-  2em); only an empty paragraph (`\noindent$$`) is dropped (§1145). LaTeX's own `\[`
+  2em); only an empty paragraph (`\noindent$$`) is dropped (§1145). After a display TeX is
+in the (empty) paragraph it resumes: text continues it without `\parskip` or
+indentation, a `\par` ends it without a line, a list or trivlist that follows starts in
+horizontal mode (no `\partopsep`), and a display right after a display drops it. The
+`\belowdisplayskip` (or its short form) is a `\lastskip`: a heading's or list's
+`\addvspace` takes the larger of the two. LaTeX's own `\[`
   and `displaymath` (without amsmath, which makes `\[` `equation*`) first do
   `\nointerlineskip\makebox[.6\linewidth]{}`, so that line has no interline glue and
   the long skips are used. `\vspace` inside math is dropped (D-037). `equation` holding a
@@ -915,8 +922,11 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `\clubpenalty` 10000 for the next paragraph). Levels 4 and 5 are run-in. `report`/`book`
   chapters clear the page (`\cleardoublepage` with `openright`), use the `plain` page
   style and allow no top floats on their first page. `\frontmatter`/`\mainmatter`/
-  `\backmatter`, `\appendix` and `\part` (with the empty back page in two-sided books)
-  are as in the classes; a `\cleardoublepage` blank page has the current page style
+  `\backmatter`, `\appendix` and `\part` are as in the classes: `\part`'s page is `\null
+  \vfil` title `\vfil\newpage` (the `\null` box takes `\topskip` and interline glue,
+  `\newpage` skips back the title's depth), followed by an empty page in two-sided
+  `openright` documents (book's default; not with `openany`), and in two columns it is
+  set in one column (`\onecolumn` .. `\twocolumn`); a `\cleardoublepage` blank page has the current page style
   (the `empty` style in the book families below). `book` uses `bk10/11/12.clo`: `\headsep`
   .25in/.275in/.275in and `\footskip` .35in/.38in/30pt, so its `\topmargin` differs from
   `report`'s.
@@ -1055,8 +1065,12 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   (`\addtolength{\textheight}{0.8in}` after `\usepackage{fullpage}` enlarges its block).
 - The `geometry` package computes the layout from `paper`, `margin`, `left`/`right`/
   `top`/`bottom`, `textwidth`/`textheight`, `headheight`, `headsep`, `footskip` and
-  `bindingoffset` (mirrored on even pages with `twoside`); without layout options its
-  default is a 0.7 scale. `\newgeometry` clears the page and keeps the paper and
+  `bindingoffset` (mirrored on even pages with `twoside`), `paperwidth`/`paperheight`/
+  `papersize`; without layout options its default is a 0.7 scale, and a direction
+  without options takes geometry's defaults for it (`hscale`/`vscale` 0.7, margins
+  1:1 horizontally or 2:3 with `twoside`, 2:3 vertically; also when only the text size
+  is given). `\setlength{\pdfpagewidth}`/`{\pdfpageheight}` set the paper and the media
+  box. `\newgeometry` clears the page and keeps the paper and
   head/foot sizes; `\restoregeometry` returns to the preamble layout. As in pdfTeX's
   default configuration, the PDF media box is A4 unless `geometry`, `hyperref` or a
   package that loads the `pdftex.def` driver (graphics, graphicx, color, xcolor, colortbl,
@@ -1282,15 +1296,32 @@ Details (P3):
   Trivlists (theorems, `center`) use the current values. natbib's `\bibsep` is the
   `\@listI` one (it is computed when natbib is loaded, before a style's assignments).
   Other classes (beamer, the book families) keep the preamble's skips.
-- **Lists and theorems** (`typeset/blocks.rs`). The first `\item` of a list right after a
+- **Lists and theorems** (`typeset/blocks.rs`). In a two-column standard class
+  `\leftmargini` is 2em (`\leftmarginv`, `\leftmarginvi` .5em); `\@listiii` (and the
+  levels below it) has `\partopsep` 1pt minus 1pt. `quotation` sets `\parsep` to 0pt
+  plus 1pt (`quote`, `verse` keep the level's). A trivlist (list, theorem, `center`) or a
+  heading after a run-in heading that has no text yet (`\if@noskipsec \leavevmode`)
+  puts the run-in heading on a line of its own; a heading after it still adds its
+  before-skip (a run-in heading sets `\@nobreakfalse`). IEEEtran's `center`/`flushleft`/`flushright` outside
+  lists take its own `\topsep` (0.5`\baselineskip`, `\partopsep` 0). The first `\item` of a list (and of a trivlist:
+  a theorem, `center`, `quote`, verbatim) right after a
   heading (`\if@nobreak`) is LaTeX's `\@nbitem`: `\addvspace{\@outerparskip -
   \parsep}` instead of the list's top skip, so the heading's after-skip (or, after a
   `\label` there, nothing: `\lastskip` is 0) meets the item's `\parskip`. Theorems are
   trivlists with the `\topsep`/`\partopsep` in effect at their depth (a class's or
-  package's list parameters): the kernel's `\newtheorem` skips `\topsep` (+ `\partopsep`
-  in vertical mode) above and below; with amsthm both are `\topsep` alone
-  (`\thm@preskip`, `\thm@postskip`), and `proof` is a trivlist with `\topsep` = 6pt plus
-  6pt. A blank line right after `\begin{thm}` (or `\begin{proof}`) is a `\par` in
+  package's list parameters): the kernel's `\newtheorem` (`\trivlist \item[\hskip
+  \labelsep{\bfseries #1\ #2}]\itshape`) starts in the current mode and skips `\topsep`
+  (+ `\partopsep` when it starts in vertical mode, after a blank line) above and below;
+  its head is bold *Theorem 1* without a period (elsarticle and llncs: with one), the
+  note in parentheses bold too, then `\labelsep` (.5em); IEEEtran's is `\topsep` 0pt,
+  an indented italic *Theorem 1:* and an upright body (compsoc: bold italic *Theorem
+  1.*, `\topsep` 0.2 of the normal `\baselineskip` plus 0.26 minus 0.05, the same after
+  it). With amsthm both skips are `\topsep` alone (`\thm@preskip`, `\thm@postskip`;
+  the `remark` style: `0.5\topsep` and a .5em head separation), and `proof` is a
+  trivlist with `\topsep` = 6pt plus 6pt. folio's anchors (a `\refstepcounter` it
+  records in the vertical list or at the end of a paragraph) are not material: they do
+  not stop an `\addvspace` or `\addpenalty` from reaching the last skip, and the space
+  before an anchor that ends a paragraph is removed with the paragraph's last space. A blank line right after `\begin{thm}` (or `\begin{proof}`) is a `\par` in
   vertical mode before the head's paragraph has started (`\@inlabel`): the body still runs
   in after the head.
   The kernel's `\begin{list}{label}{declarations}` is a list whose items without
@@ -1945,6 +1976,10 @@ The parts of TeX that are well designed are kept as specified algorithms.
 **§6.1 Boxes and glue.** Same model as TeX: hbox/vbox, glue with stretch/shrink orders,
 kerns, penalties, rules. Arithmetic is in **fixed-point scaled points (1/65536 pt)**, so
 results are deterministic across platforms. Normative details:
+- Interline glue is TeX's §679: `\baselineskip` less the previous depth and the box's
+  height, or `\lineskip` when that is less than `\lineskiplimit`; both are registers
+  (1pt and 0pt by default; IEEEtran sets both to 0pt, acmart `\lineskiplimit` to 1pt),
+  also in displays.
 - Dimensions are converted from units with TeX's rules (TeX: The Program §102, §458);
   `xn_over_d`, `badness` and `print_scaled` are TeX's integer functions.
 - `hpack`/`vpack` compute natural size, stretch and shrink per order and set the glue as
@@ -2130,7 +2165,11 @@ expansion when the `microtype` package is loaded (below). Normative details:
    in a `\vbox to\textheight`). `\twocolumn` and `\onecolumn` clear the page first;
    `\twocolumn[top]` sets `top` in a `\vbox` of `\textwidth` with `\@parboxrestore`,
    followed by `\vskip-\dbltextfloatsep`, and the columns of its page are shorter by its
-   height and `\dbltextfloatsep`. After each fired column the builder stops, so the next
+   height and `\dbltextfloatsep`. A `\chapter` (report, book, KOMA-Script) in two columns
+   is `\@topnewpage[\@makechapterhead]`: after the page is cleared the head is that
+   full-width box, without `\@afterheading` (the next paragraph is indented); a
+   `\clearpage` on its page outputs it (`\hbox{}` while `\@dbltopnum` is −1) and the next
+   page has full columns. After each fired column the builder stops, so the next
    column's goal (`\@colht`) and float reservations are set before its first item, as
    TeX runs `\output` there (D-030). A float's `\penalty-10004` is a breakpoint: if the
    page is already overfull where a float ends and an earlier break was feasible, the
@@ -2712,7 +2751,24 @@ recovery, not the document: it is left out of every metric and listed instead. F
 compared document the harness also reports its *first divergence*: the first reference
 page whose first or last words land on another page, the first line there that moved or
 is more than a line off, the source line it came from, and whether the drift jumps at a
-page (a cause there) or creeps (spacing).
+page (a cause there) or creeps (spacing). It also reports the *paragraph line-break
+agreement*: of the reference's paragraphs (pdftotext blocks split at indented lines, two
+lines or more) whose words all align with folio's, the share whose lines break at the
+same words (a hyphenated break counts inside its word), per document and summed per set.
+
+**Differential layout testing** (`cargo xtask difftest`, `xtask/src/difftest/`). For an
+area of layout (`floats`, `vspace`, `chapters`) a generator writes random but valid
+documents, reproducible from a seed, with *marker words* (`P12q`, `Ia3q`) at the start
+and end of every construct. Each is compiled by pdflatex and folio; a marker
+*mismatches* when it is missing or on another page or column, or its baseline (the
+word's `yMax` in `pdftotext -bbox`) differs by more than a tolerance (1.5bp). A
+mismatching document's *class* is the first pair of consecutive reference markers, in
+page, column and height order, whose distance differs by more than 0.3bp while both
+PDFs have the pair in one column (else the first marker that moved column or page);
+classes are ranked by documents. A mismatching document is reduced by delta debugging
+over its blocks, lines and preamble lines while its class (and, for a gap, about the
+same difference) persists. Reduced documents become spec tests with pdflatex's
+distances.
 
 **§9.3 Unsupported (with explicit diagnostics).** These are recognised and reported with a
 specific message. A construct inside a macro body (outside package code) is reported when

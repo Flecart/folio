@@ -275,7 +275,11 @@ impl Engine<'_> {
         if matches!(c.kind, super::CtxKind::HBox) {
             return;
         }
-        let Some(par) = c.par.take() else { return };
+        let Some(par) = c.par.take() else {
+            // `\par` ends the empty paragraph TeX resumes after a display
+            self.resume_after_display = false;
+            return;
+        };
         let mut params = self.par_params();
         params.language = par.lang;
         params.left_hyphen_min = par.mins.0;
@@ -300,10 +304,20 @@ impl Engine<'_> {
             }
         }
         let mut items = par.items;
-        // TeX §1096: a paragraph ending in glue loses it
+        // TeX §1096: a paragraph ending in glue loses it; anchors folio records at the end
+        // (a `\refstepcounter` of the environment that ends it) are not material LaTeX
+        // has there, so the space before them goes too
+        let mut anchors = Vec::new();
+        while let Some(HItem::Node(LNode::Whatsit(w))) = items.last() {
+            if !matches!(**w, Whatsit::Dest { .. }) {
+                break;
+            }
+            anchors.extend(items.pop());
+        }
         while matches!(items.last(), Some(HItem::Space(_) | HItem::CtrlSpace(_))) {
             items.pop();
         }
+        items.extend(anchors.into_iter().rev());
         // floats met in a paragraph of the main list wait for its end, not for the end of
         // a paragraph inside the next float's body or a footnote
         let main = self.is_main();
@@ -366,6 +380,14 @@ impl Engine<'_> {
                             pending_floats.remove(k);
                             self.vitem(VItem::Float(f));
                         }
+                    }
+                    LNode::Insert(i) if i.class == super::pages::VADJUST => {
+                        // \vadjust material: after the line, \prevdepth unchanged
+                        let pd = self.ctx_prev_depth();
+                        for n in i.list {
+                            self.vpush(n);
+                        }
+                        self.set_ctx_prev_depth(pd);
                     }
                     m => self.vpush(m),
                 }

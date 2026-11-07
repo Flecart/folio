@@ -20,6 +20,7 @@ mod codemap;
 mod conform;
 mod corpus;
 mod deny;
+mod difftest;
 mod dist;
 mod fuzz;
 mod hooks;
@@ -64,6 +65,11 @@ Commands:
   arxiv <cmd> [IDS..]    alias of `corpus arxiv <cmd>`
   bisect-package NAME    smallest line range of NAME.sty that makes folio drop or skip it
         [--doc FILE] [--sty FILE] [--bin FOLIO] [--class CLASS] [--keep]   (W0113)
+  difftest <AREA|all>    differential layout test: generated documents (areas floats,
+                         vspace, chapters, paragraphs), pdflatex vs folio marker positions, mismatch
+                         classes ranked; --reduce shrinks each mismatch to reduced.tex
+        [--n N] [--seed S] [-j J] [--reduce] [--keep DIR] [--bin F] [--no-build]
+        [--tol PT] [--doc FILE].. [-v] [--list]
   deny                   cargo-deny licences/bans/sources (deny.toml); skipped if absent
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
@@ -102,6 +108,7 @@ fn main() -> ExitCode {
         "conform" => conform::main(&args),
         "corpus" => corpus::main(&args),
         "bisect-package" => bisect::main(&args),
+        "difftest" => difftest::main(&args),
         "arxiv" => corpus::arxiv_alias(&args),
         "deny" => deny::main(&args),
         "fuzz" => fuzz::main(&args),

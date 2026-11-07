@@ -1,0 +1,21 @@
+% cargo xtask difftest --doc: compared with pdflatex in crates/folio-doc/tests/difftest.rs
+\documentclass{article}
+\raggedbottom
+\newtheorem{theorem}{Theorem}
+\begin{document}
+P1q alpha beta
+\paragraph{Pa2q gamma}
+\begin{itemize}
+\item Ia3q tau zeta forest cloud
+\end{itemize}
+P4q alpha
+\subparagraph{Sp5q gamma}
+\begin{description}
+\item[La6q] tau zeta forest cloud
+\end{description}
+P7q alpha
+\paragraph{Pa8q gamma}
+\begin{theorem} T9q alpha
+\end{theorem}
+P10q end
+\end{document}

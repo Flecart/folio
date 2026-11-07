@@ -1095,6 +1095,10 @@ impl Loop<'_> {
                         colht,
                         geom: Box::new(self.geom.clone()),
                     });
+                    // that page is output through `\@outputdblcol` (`\clearpage` adds an
+                    // `\hbox{}` while `\@dbltopnum` is -1), whose `\@startcolumn` takes
+                    // the full `\@colht` of the next page
+                    colroom = self.geom.text_height;
                 }
                 while !self.placer.s.deferlist.is_empty() {
                     match self.placer.dbl_float_page(true, self.geom.text_height) {
@@ -1559,7 +1563,7 @@ fn compose(
         let even = twoside && phys % 2 == 0;
         let (head, foot) = e.head_foot(&st, &num, &left_mark, &right_mark, even, &geom);
         // pdfTeX's media box is its configured default (A4 in TeX Live) unless a
-        // package sets \pdfpagewidth/\pdfpageheight: geometry, hyperref, and the
+        // package (or the document) sets \pdfpagewidth/\pdfpageheight: geometry, hyperref, and the
         // packages that load the pdftex.def driver (graphics, color, tikz, ...) (SPEC §8)
         let sets_media = [
             "geometry", "hyperref", "graphicx", "graphics", "color", "xcolor", "colortbl", "tikz",
@@ -1568,6 +1572,7 @@ fn compose(
         let (mw, mh) = if sets_media
             .iter()
             .any(|p| e.doc.settings.packages.contains_key(*p))
+            || e.register("#pdfmedia").is_some()
         {
             (geom.paper_width, geom.paper_height)
         } else {

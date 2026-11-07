@@ -255,6 +255,9 @@ fn ieeetran(o: &[String]) -> ClassModule {
         ("belowdisplayskip", "6.74997pt plus 4pt minus 2pt"),
         ("abovedisplayshortskip", "0pt plus 4pt"),
         ("belowdisplayshortskip", "6.74997pt plus 4pt minus 2pt"),
+        // `\lineskip 0pt \lineskiplimit 0pt`
+        ("lineskip", "0pt"),
+        ("lineskiplimit", "0pt"),
     ]);
     // the journal layout (the default without `conference`/`technote`/`peerreview`):
     // a taller text block, the header lower and the footer closer (pdflatex probe)
@@ -594,6 +597,8 @@ fn acmart_sigconf() -> ClassModule {
             ("textwidth", "506.295pt"),
             ("textheight", "626pt"),
             ("columnsep", "24pt"),
+            // `\lineskiplimit 1pt` (pdflatex probe)
+            ("lineskiplimit", "1pt"),
             ("oddsidemargin", "-18.26999pt"),
             ("evensidemargin", "-18.26999pt"),
             ("topmargin", "-15.26999pt"),

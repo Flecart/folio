@@ -48,7 +48,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::conform::{self, diverge, metrics, perf, vdiff};
+use crate::conform::{self, diverge, metrics, parbreak, perf, vdiff};
 use crate::util::{self, Exit, Result};
 
 pub use manifest::{Paper, Source};
@@ -1100,6 +1100,17 @@ pub fn divergence_of_pdfs(rpdf: &Path, cpdf: &Path, src: Option<&Path>) -> Value
     divergence_json(&bbox_text(rpdf), &bbox_text(cpdf), src)
 }
 
+/// The paragraph line-break agreement (`conform/parbreak.rs`) as stored in a result.
+pub fn parbreak_json(ref_bbox: &str, folio_bbox: &str) -> Value {
+    let p = parbreak::agreement(ref_bbox, folio_bbox);
+    json!({ "paragraphs": p.paragraphs, "matched": p.matched, "agree": p.agree })
+}
+
+/// [`parbreak_json`] of two PDFs.
+pub fn parbreak_of_pdfs(rpdf: &Path, cpdf: &Path) -> Value {
+    parbreak_json(&bbox_text(rpdf), &bbox_text(cpdf))
+}
+
 /// Lines for humans of a [`divergence_json`] value.
 pub fn describe_divergence(v: &Value) -> Vec<String> {
     let q = |s: &Value| {
@@ -1231,6 +1242,14 @@ fn compare(args: &[String]) -> Result<()> {
             .collect();
         println!("  p{n}: {}", f.join("; "));
     }
+    let pb = parbreak::agreement(&rex.bbox, &cex.bbox);
+    println!(
+        "paragraph line breaks: {} of {} matched paragraphs agree ({:.1}%; {} paragraphs)",
+        pb.agree,
+        pb.matched,
+        pb.percent(),
+        pb.paragraphs
+    );
     let div = divergence_json(&rex.bbox, &cex.bbox, src.as_deref());
     for l in describe_divergence(&div) {
         println!("{l}");
@@ -1240,6 +1259,8 @@ fn compare(args: &[String]) -> Result<()> {
         j["similarity"] = json!(sim);
         j["similarity_cols"] = json!(cols);
         j["first_divergence"] = div;
+        j["parbreak"] =
+            json!({ "paragraphs": pb.paragraphs, "matched": pb.matched, "agree": pb.agree });
         j["ref_tex_errors"] = json!(errs);
         write_json(&o, &j)?;
     }
@@ -1418,6 +1439,7 @@ fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -
             r["vdiff_cell"] = json!(v.cell());
             r["first_divergence"] =
                 divergence_json(&rex.bbox, &cex.bbox, Some(&cache.join("src").join(&key)));
+            r["parbreak"] = parbreak_json(&rex.bbox, &cex.bbox);
         }
     }
     // The build copy is large for books and no longer needed (the PDF is in ex/).

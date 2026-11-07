@@ -871,6 +871,12 @@ impl Engine<'_> {
         if let Some(g) = self.st().lengths.get("jot") {
             p.jot = g.width;
         }
+        if let Some(g) = self.register("lineskip") {
+            p.line_skip = g;
+        }
+        if let Some(g) = self.register("lineskiplimit") {
+            p.line_skip_limit = g.width;
+        }
         if let Some(g) = self.st().lengths.get("arraycolsep") {
             p.array_col_sep = g.width;
         }

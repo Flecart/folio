@@ -225,6 +225,8 @@ pub fn apply_geometry(
     let mut binding = Scaled::ZERO;
     let mut out = g.clone();
     let mut has_layout = false;
+    let (mut paper_w, mut paper_h) = (None, None);
+    let (mut include_head, mut include_foot) = (false, false);
     for (k, v) in opts {
         let val = || eval(v);
         match k.as_str() {
@@ -288,6 +290,22 @@ pub fn apply_geometry(
                 }
             }
             "bindingoffset" => binding = val().unwrap_or_default(),
+            "paperwidth" => paper_w = val(),
+            "paperheight" => paper_h = val(),
+            "papersize" => {
+                // `papersize={w,h}`
+                let v = v.trim().trim_start_matches('{').trim_end_matches('}');
+                if let Some((w, h)) = v.split_once(',') {
+                    paper_w = eval(w.trim());
+                    paper_h = eval(h.trim());
+                }
+            }
+            "includehead" => include_head = true,
+            "includefoot" => include_foot = true,
+            "includeheadfoot" | "includeall" => {
+                include_head = true;
+                include_foot = true;
+            }
             "landscape" => {}
             _ => {}
         }
@@ -295,6 +313,12 @@ pub fn apply_geometry(
     if let Some(p) = &paper_name {
         let (w, h) = paper(p);
         out.paper_width = w;
+        out.paper_height = h;
+    }
+    if let Some(w) = paper_w {
+        out.paper_width = w;
+    }
+    if let Some(h) = paper_h {
         out.paper_height = h;
     }
     let pw = out.paper_width - binding;
@@ -319,18 +343,49 @@ pub fn apply_geometry(
         (Some(l), Some(w), _) => (l, w),
         (Some(l), None, Some(r)) => (l, pw - l - r),
         (None, Some(w), Some(r)) => (pw - w - r, w),
+        // geometry's hmarginratio: 1:1, two-sided 2:3
+        (None, Some(w), None) if twoside => ((pw - w).xn_over_d(2, 5), w),
         (None, Some(w), None) => ((pw - w).div_int(2), w),
         (Some(l), None, None) => (l, pw - l.mul_int(2)),
         (None, None, Some(r)) => (r, pw - r.mul_int(2)),
+        // only vertical dimensions given: geometry's default hscale 0.7
+        (None, None, None) if has_layout => {
+            let w = pw.xn_over_d(7, 10);
+            let l = if twoside {
+                (pw - w).xn_over_d(2, 5)
+            } else {
+                (pw - w).div_int(2)
+            };
+            (l, w)
+        }
         (None, None, None) => (out.odd_left, out.text_width),
     };
+    // `includehead`/`includefoot`: the margins are measured to the head's top and the
+    // foot's baseline, so the text body is shorter by them (`top`..: the total body)
+    let head = if include_head {
+        out.head_height + out.head_sep
+    } else {
+        Scaled::ZERO
+    };
+    let foot = if include_foot {
+        out.foot_skip
+    } else {
+        Scaled::ZERO
+    };
+    let extra = head + foot;
     let (t, h) = match (top, th, bottom) {
-        (Some(t), Some(h), _) => (t, h),
-        (Some(t), None, Some(b)) => (t, ph - t - b),
-        (None, Some(h), Some(b)) => (ph - h - b, h),
-        (None, Some(h), None) => ((ph - h).div_int(2), h),
-        (Some(t), None, None) => (t, ph - t.mul_int(2)),
-        (None, None, Some(b)) => (b, ph - b.mul_int(2)),
+        (Some(t), Some(h), _) => (t + head, h),
+        (Some(t), None, Some(b)) => (t + head, ph - t - b - extra),
+        (None, Some(h), Some(b)) => (ph - h - b - foot, h),
+        // geometry's vmarginratio 2:3
+        (None, Some(h), None) => ((ph - h - extra).xn_over_d(2, 5) + head, h),
+        (Some(t), None, None) => (t + head, ph - t.mul_int(2) - extra),
+        (None, None, Some(b)) => (b + head, ph - b.mul_int(2) - extra),
+        // only horizontal dimensions given: geometry's default vscale 0.7
+        (None, None, None) if has_layout => {
+            let total = ph.xn_over_d(7, 10);
+            ((ph - total).xn_over_d(2, 5) + head, total - extra)
+        }
         (None, None, None) => (out.top + out.head_height + out.head_sep, out.text_height),
     };
     out.text_width = w;
@@ -584,6 +639,8 @@ pub fn list_params(size: u8, depth: u8) -> ListParams {
     } else {
         (top, par, item)
     };
+    // `\@listiii`: `\partopsep \p@ \@plus\z@ \@minus\p@` (deeper levels keep it)
+    let ptop = if depth >= 3 { g("1", "0", "1") } else { ptop };
     ListParams {
         left_margin_em: left,
         top_sep: top,
@@ -676,5 +733,52 @@ mod tests {
         let g = class_geometry(&c12);
         assert_eq!(g.text_width, Scaled::pt(390));
         assert_eq!(g.text_height, Scaled::pt(592));
+    }
+
+    // SPEC §5.8 geometry: pdflatex probes of article (letter paper) with geometry.
+    #[test]
+    fn s5_8_geometry_defaults_and_includehead() {
+        let c = ClassInfo {
+            name: "article".into(),
+            size: 10,
+            options: Vec::new(),
+            twoside: false,
+            twocolumn: false,
+            paper: "letterpaper".into(),
+            titlepage: false,
+            openright: false,
+            family: crate::tree::ClassFamily::Standard,
+        };
+        let base = class_geometry(&c);
+        let ev = |s: &str| Scaled::parse(s);
+        let opts = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            v.iter()
+                .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+                .collect()
+        };
+        let near = |a: Scaled, pt: &str| (a - Scaled::parse(pt).unwrap_or_default()).0.abs() < 700;
+        // only the text height: hscale 0.7, vmarginratio 2:3
+        let g = apply_geometry(&base, &opts(&[("textheight", "600pt")]), false, &ev);
+        assert!(near(g.text_width, "430.00462pt"), "{:?}", g.text_width);
+        assert!(near(g.top, "40.98799pt"), "{:?}", g.top);
+        // includehead: the margins reach the head; includeheadfoot also the foot
+        let g = apply_geometry(
+            &base,
+            &opts(&[("includehead", ""), ("top", "1in"), ("bottom", "1in")]),
+            false,
+            &ev,
+        );
+        assert!(near(g.text_height, "613.43001pt"), "{:?}", g.text_height);
+        assert!(near(g.top, "72.27pt"), "{:?}", g.top);
+        let g = apply_geometry(
+            &base,
+            &opts(&[("includeheadfoot", ""), ("top", "1in"), ("bottom", "1in")]),
+            false,
+            &ev,
+        );
+        assert!(near(g.text_height, "583.43001pt"), "{:?}", g.text_height);
+        // \pdfpage.. and papersize keys
+        let g = apply_geometry(&base, &opts(&[("papersize", "{400pt,500pt}")]), false, &ev);
+        assert_eq!(g.paper_height, Scaled::pt(500));
     }
 }

@@ -306,6 +306,9 @@ struct Agg {
     rss: Option<f64>,
     timed: usize,
     pages_ref: u64,
+    /// Paragraph line breaks summed over the compared documents: (paragraphs,
+    /// matched, agree).
+    parbreak: (u64, u64, u64),
 }
 
 fn aggregate(rows: &[&Row]) -> Agg {
@@ -374,7 +377,23 @@ fn aggregate(rows: &[&Row]) -> Agg {
             .iter()
             .filter_map(|x| x.r["pages"]["ref"].as_u64())
             .sum(),
+        parbreak: compared.iter().fold((0, 0, 0), |(p, m, a), x| {
+            let pb = &x.r["parbreak"];
+            let n = |k: &str| pb[k].as_u64().unwrap_or(0);
+            (p + n("paragraphs"), m + n("matched"), a + n("agree"))
+        }),
     }
+}
+
+/// `agree of matched (pct)` of a result's or a set's paragraph line breaks.
+fn parbreak_cell((p, m, a): (u64, u64, u64)) -> String {
+    if m == 0 {
+        return "-".into();
+    }
+    format!(
+        "{a}/{m} ({:.1}%, {p} paragraphs)",
+        100.0 * a as f64 / m as f64
+    )
 }
 
 fn fmt_status(m: &BTreeMap<String, usize>) -> String {
@@ -534,6 +553,11 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
         "- page count: equal {}, within ±1 {} (of {})",
         a.exact_pages, a.within1, a.compared
     );
+    let _ = writeln!(
+        md,
+        "- paragraph line breaks equal to the reference's (of the matched paragraphs): {}",
+        parbreak_cell(a.parbreak)
+    );
     let (bf, br): (i64, i64) = rows.iter().fold((0, 0), |(f, r), x| {
         (
             f + x.r["blank_pages"]["folio"].as_i64().unwrap_or(0),
@@ -679,7 +703,7 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
     let _ = writeln!(md, "\n### Documents\n");
     let _ = writeln!(
         md,
-        "| doc | source | class | licence | status | pages ref/folio | blank f/r | similarity | first divergence | G S C H L (pages) | folio s / MB | pdflatex run s / MB | build s (runs) | top warnings |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+        "| doc | source | class | licence | status | pages ref/folio | blank f/r | similarity | par. breaks | first divergence | G S C H L (pages) | folio s / MB | pdflatex run s / MB | build s (runs) | top warnings |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
     );
     for x in rows {
         let r = &x.r;
@@ -693,7 +717,7 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
         }
         let _ = writeln!(
             md,
-            "| {} | {} {} | {} | {} | {status} | {}/{} | {}/{} | {} | {} | {} | {} / {} | {} / {} | {} ({}) | {} |",
+            "| {} | {} {} | {} | {} | {status} | {}/{} | {}/{} | {} | {} | {} | {} | {} / {} | {} / {} | {} ({}) | {} |",
             x.paper.key(),
             x.paper.source.kind(),
             x.paper.source.pin(),
@@ -704,6 +728,15 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
             r["blank_pages"]["folio"],
             r["blank_pages"]["ref"],
             sim(r),
+            {
+                let n = |k: &str| r["parbreak"][k].as_u64().unwrap_or(0);
+                let (m, a) = (n("matched"), n("agree"));
+                if m == 0 {
+                    "-".to_string()
+                } else {
+                    format!("{:.0}%", 100.0 * a as f64 / m as f64)
+                }
+            },
             divergence_cell(r),
             r["vdiff_cell"].as_str().unwrap_or("-"),
             secs(&r["folio"]["secs"]),
@@ -719,6 +752,7 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
         "set": name,
         "docs": a.docs, "status": a.status, "compared": a.compared,
         "median_similarity": a.median_sim, "median_similarity_cols": a.median_sim_cols, "pages_equal": a.exact_pages, "pages_within1": a.within1,
+        "parbreak": { "paragraphs": a.parbreak.0, "matched": a.parbreak.1, "agree": a.parbreak.2 },
         "speed_run_geomean": a.speed, "speed_build_geomean": a.speed_build, "rss_ratio_geomean": a.rss,
         "ranked_gaps": ranked.iter().map(|((k, w), (ps, n))| json!({"kind": k, "cause": w, "docs": ps.len(), "occurrences": n, "ids": ps})).collect::<Vec<_>>(),
     })
@@ -976,6 +1010,13 @@ fn enrich(r: &mut Value, cache: &std::path::Path, key: &str) {
         if rpdf.is_file() && cpdf.is_file() {
             r["first_divergence"] =
                 super::divergence_of_pdfs(&rpdf, &cpdf, Some(&cache.join("src").join(key)));
+        }
+    }
+    if !r["parbreak"].is_object() && r["similarity"].is_number() && !ref_invalid(r) {
+        let rpdf = rdir.join("ex/ref.pdf");
+        let cpdf = cache.join("run").join(key).join("ex/folio.pdf");
+        if rpdf.is_file() && cpdf.is_file() {
+            r["parbreak"] = super::parbreak_of_pdfs(&rpdf, &cpdf);
         }
     }
 }

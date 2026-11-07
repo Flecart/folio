@@ -1,0 +1,23 @@
+% cargo xtask difftest --doc: compared with pdflatex in crates/folio-doc/tests/difftest.rs
+\documentclass{article}
+\newtheorem{lemma}{Lemma}
+\begin{document}
+P1q alpha beta gamma delta epsilon zeta theta iota kappa lambda omicron sigma B2q
+\[
+x = y
+\]
+\section{S3q}
+P4q beta gamma delta epsilon zeta theta iota kappa lambda omicron B5q
+\begin{equation}
+x = y
+\end{equation}
+\begin{description}
+\item[La6q] gamma delta epsilon zeta theta
+\end{description}
+P7q delta epsilon zeta theta iota kappa lambda omicron sigma B8q
+\begin{equation}
+x = y
+\end{equation}
+\begin{lemma} T9q epsilon zeta theta iota kappa lambda
+\end{lemma}
+\end{document}

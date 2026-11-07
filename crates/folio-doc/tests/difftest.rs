@@ -1,0 +1,234 @@
+//! Spec tests from `cargo xtask difftest` (SPEC §9.2): the documents under
+//! `tests/difftest/` are reductions of generated documents on which folio placed a
+//! marker word (`P3q`, `Ia12q`, ..) at another height than pdflatex. Each test measures
+//! the distance between two markers' baselines in folio's pages and compares it with
+//! pdflatex's (`pdftotext -bbox` of the reference, in bp; the value is in the test).
+#![allow(clippy::unwrap_used)]
+
+use folio_diag::{DiagSink, SourceMap};
+use folio_layout::{BoxNode, FileKind, FileResolver, Node as L, PageBox, Scaled};
+
+/// The pages of `src`, or `None` when the TeX fonts are missing.
+fn pages(src: &str) -> Option<Vec<PageBox>> {
+    let k = folio_layout::KpseResolver::new("pdflatex");
+    folio_testkit::require(k.find("cmr10.tfm", FileKind::Tfm), "cmr10.tfm")?;
+    let mut sm = SourceMap::new();
+    let f = sm.add_file("t.tex", src).unwrap();
+    let (ast, _) = folio_syntax::parse(&sm, f);
+    let mut sink = DiagSink::new();
+    let ex = folio_syntax::expand(&ast, &mut sink);
+    let doc = folio_doc::build(&ex.ast, folio_doc::BuildOptions::default(), &mut sink);
+    let r = folio_doc::fixpoint(&doc, &ex.ast, &k, &folio_doc::LayoutOptions::default());
+    Some(r.laid.pages)
+}
+
+fn fixture(name: &str) -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/difftest")
+        .join(name);
+    std::fs::read_to_string(p).unwrap()
+}
+
+/// The characters of an hlist (and the hlists in it), and the vlists in it with their
+/// top edges, for a line whose baseline is `base`.
+fn hlist_text(list: &[L], base: Scaled, text: &mut String, inner: &mut Vec<(Scaled, BoxNode)>) {
+    for n in list {
+        match n {
+            L::Glyph(g) => text.push(char::from(u8::try_from(g.ch).unwrap_or(b'?'))),
+            L::HList(b) => hlist_text(&b.list, base + b.shift, text, inner),
+            L::VList(b) => inner.push((base + b.shift - b.height, (**b).clone())),
+            L::Glue(_) => text.push(' '),
+            _ => {}
+        }
+    }
+}
+
+/// Every line of a vlist whose top edge is at `top`: (its text, its baseline), with the
+/// glue set as the box sets it.
+fn lines(b: &BoxNode, top: Scaled, out: &mut Vec<(String, Scaled)>) {
+    let mut y = top;
+    for n in &b.list {
+        match n {
+            L::Glue(g) => y += b.glue_set.set_width(&g.spec),
+            L::Kern(k) => y += k.width,
+            L::Rule(r) => y += r.height.unwrap_or_default() + r.depth.unwrap_or_default(),
+            L::VList(v) => {
+                lines(v, y, out);
+                y += v.height + v.depth;
+            }
+            L::HList(h) => {
+                let base = y + h.height;
+                let mut text = String::new();
+                let mut inner = Vec::new();
+                hlist_text(&h.list, base, &mut text, &mut inner);
+                out.push((text, base));
+                for (t, v) in inner {
+                    lines(&v, t, out);
+                }
+                y += h.height + h.depth;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The page (0-based) and baseline (pt from the page top) of the line holding `marker`.
+fn marker(p: &[PageBox], marker: &str) -> (usize, f64) {
+    for (i, pg) in p.iter().enumerate() {
+        let mut out = Vec::new();
+        lines(&pg.content, pg.y, &mut out);
+        if let Some((_, y)) = out
+            .iter()
+            .find(|(t, _)| t.split(' ').any(|w| w.trim_end_matches('.') == marker))
+        {
+            return (i, f64::from(y.0) / 65536.0);
+        }
+    }
+    panic!("{marker} not found")
+}
+
+/// TeX points to PDF big points (the unit of `pdftotext -bbox`).
+fn bp(pt: f64) -> f64 {
+    pt * 72.0 / 72.27
+}
+
+/// The distance in bp from `a`'s baseline down to `b`'s (same page).
+fn gap(p: &[PageBox], a: &str, b: &str) -> f64 {
+    let (pa, ya) = marker(p, a);
+    let (pb, yb) = marker(p, b);
+    assert_eq!(pa, pb, "{a} and {b} on different pages");
+    bp(yb - ya)
+}
+
+fn assert_gap(name: &str, a: &str, b: &str, pdflatex: f64) {
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    let g = gap(&p, a, b);
+    assert!(
+        (g - pdflatex).abs() < 0.05,
+        "{name}: {a}→{b} is {g:.3}bp, pdflatex {pdflatex:.3}bp"
+    );
+}
+
+/// SPEC §4.5: `\\[12pt]` in a paragraph is `\vadjust{\vskip 12pt}` after its line.
+#[test]
+fn s4_5_newline_with_skip_adds_it_after_the_line() {
+    assert_gap("newline_skip.tex", "P1q", "Br2q", 25.505);
+}
+
+/// SPEC §5.8: the kernel's `\newtheorem` (no amsthm) is a trivlist that starts in the
+/// current mode: after text no `\partopsep` (after a blank line it is added); the head
+/// is `\bfseries Theorem 1` without a period, then `\labelsep`.
+#[test]
+fn s5_8_kernel_theorem_skips_and_head() {
+    assert_gap("kernel_theorem.tex", "Z2q", "T3q", 22.515);
+    assert_gap("kernel_theorem.tex", "Z2q", "P5q", 58.580);
+    assert_gap("kernel_theorem.tex", "P5q", "T6q", 25.505);
+}
+
+/// SPEC §5.8: an anchor at the end of a paragraph (the theorem's `\refstepcounter`)
+/// does not keep the space before it: no empty line before the theorem.
+#[test]
+fn s5_8_anchor_at_paragraph_end_adds_no_line() {
+    assert_gap("theorem_at_end.tex", "Z2q", "T3q", 22.515);
+}
+
+/// SPEC §5.8: amsthm's `remark` style skips `0.5\topsep` above and below.
+#[test]
+fn s5_8_amsthm_remark_skips_half_topsep() {
+    assert_gap("amsthm_remark.tex", "P1q", "T2q", 15.94);
+    assert_gap("amsthm_remark.tex", "T2q", "P3q", 15.94);
+}
+
+/// SPEC §5.8: `quotation` sets `\parsep` to 0pt plus 1pt.
+#[test]
+fn s5_8_quotation_parsep() {
+    assert_gap("quotation.tex", "Qn2q", "Qn3q", 11.955);
+}
+
+/// SPEC §5.8: in a two-column standard class `\leftmargini` is 2em (the item text is
+/// wider: the lines break as pdflatex's).
+#[test]
+fn s5_8_two_column_first_level_margin() {
+    assert_gap("twocol_lists.tex", "Ia2q", "Z3q", 43.337);
+    assert_gap("twocol_lists.tex", "Ib4q", "Z5q", 43.337);
+}
+
+/// SPEC §5.6: after a display TeX is in the (empty) paragraph it resumes: a heading's
+/// `\addvspace` meets the `\belowdisplayskip` (the larger wins), a list or theorem
+/// starts in horizontal mode (no `\partopsep`) and its first paragraph gets `\parskip`;
+/// folio's anchors (`\refstepcounter`) are not a `\lastskip` barrier.
+#[test]
+fn s5_6_after_a_display() {
+    assert_gap("after_display.tex", "B2q", "P4q", 66.722);
+    assert_gap("after_display.tex", "B5q", "La6q", 43.836);
+    assert_gap("after_display.tex", "B8q", "T9q", 43.836);
+}
+
+/// SPEC §6.3 item 5: a chapter in two columns is `\@topnewpage[\@makechapterhead]`, a
+/// full-width box above the columns; after `\clearpage` the next page has full columns.
+#[test]
+fn s6_3_two_column_chapter_head() {
+    assert_gap("twocol_chapter.tex", "P2q", "Z3q", 57.783);
+    let Some(p) = pages(&fixture("twocol_chapter.tex")) else {
+        return;
+    };
+    let (_, top) = marker(&p, "P5q");
+    let (_, under_head) = marker(&p, "P2q");
+    // pdflatex: the first line under the head 161.51bp lower than a page's first line
+    let d = bp(under_head - top);
+    assert!((d - 161.510).abs() < 0.05, "{d}");
+    assert_eq!(p.len(), 3);
+}
+
+/// SPEC §5.7: `\part` is `\null\vfil` title `\vfil\newpage`: the empty box takes
+/// `\topskip` and interline glue, `\newpage` skips back the title's depth; `openany`
+/// leaves no empty page after it.
+#[test]
+fn s5_7_part_page() {
+    let Some(p) = pages(&fixture("part.tex")) else {
+        return;
+    };
+    assert_eq!(p.len(), 2);
+    let (_, y) = marker(&p, "Pt1q");
+    let (_, body) = marker(&p, "P2q");
+    // pdflatex: the title's yMax 228.645bp below the first line's; pdftotext puts
+    // yMax 0.1933 of the font size under the baseline, so the baselines are
+    // 228.645 − 0.1933 × (24.88 − 10.95) = 225.953bp apart
+    let d = bp(y - body);
+    assert!((d - 225.953).abs() < 0.05, "{d}");
+}
+
+/// SPEC §5.8: a run-in heading that has no text yet when a list, a theorem or another
+/// heading starts is a line of its own (`\if@noskipsec \leavevmode \fi`), and the next
+/// heading's before-skip applies (`\@nobreakfalse`).
+#[test]
+fn s5_8_run_in_heading_before_a_block() {
+    assert_gap("runin_list.tex", "Pa2q", "Ia3q", 19.925);
+    assert_gap("runin_list.tex", "Sp5q", "La6q", 19.926);
+    assert_gap("runin_list.tex", "Pa8q", "T9q", 19.925);
+    assert_gap("runin_heading.tex", "P1q", "Pa2q", 25.896);
+    assert_gap("runin_heading.tex", "Pa2q", "P4q", 46.278);
+    assert_gap("runin_heading.tex", "Sp5q", "Pa6q", 25.896);
+}
+
+/// SPEC §5.8: a theorem, `center` or `quote` right after a heading is `\@nbitem`: no
+/// `\topsep`, the heading's after-skip alone (also with amsthm).
+#[test]
+fn s5_8_trivlist_after_a_heading() {
+    for f in ["heading_trivlist.tex", "heading_trivlist_amsthm.tex"] {
+        assert_gap(f, "Sss2q", "T3q", 20.594);
+        assert_gap(f, "P4q", "C6q", 49.807);
+        assert_gap(f, "P7q", "Q9q", 58.724);
+    }
+}
+
+/// SPEC §6.1: the interline glue takes `\lineskip` and `\lineskiplimit` from the class
+/// (`IEEEtran`: both 0pt), also around a display whose fraction comes closer than the
+/// limit.
+#[test]
+fn s6_1_class_lineskip() {
+    assert_gap("ieeetran_lineskip.tex", "B2q", "P3q", 36.998);
+    assert_gap("ieeetran_lineskip.tex", "B4q", "A5q", 37.360);
+}

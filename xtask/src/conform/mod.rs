@@ -7,6 +7,7 @@
 
 pub(crate) mod diverge;
 pub(crate) mod metrics;
+pub(crate) mod parbreak;
 pub(crate) mod perf;
 pub(crate) mod vdiff;
 

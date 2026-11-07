@@ -2,9 +2,9 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 2 iterations 2 converged true
-page 1 lines 18 text 68a4a69fa828467f
+page 1 lines 19 text e33c3a6a2b542078
   first "1 Alignments"
   last  "1"
-page 2 lines 6 text 992b0905a7e15c9b
-  first "Theorem 2.2 (Pythagoras). For a right triangle, a2 + b2 = c2."
+page 2 lines 5 text ddb0e629458658a6
+  first "Proof. Trivial; see Theorem 2.2. Also g L(H) maybe."
   last  "2"

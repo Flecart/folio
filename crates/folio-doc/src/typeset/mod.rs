@@ -1185,7 +1185,7 @@ impl<'a> Engine<'a> {
         };
         match name.as_str() {
             "textwidth" | "textheight" | "oddsidemargin" | "evensidemargin" | "topmargin"
-            | "headheight" | "headsep" | "footskip" => {
+            | "headheight" | "headsep" | "footskip" | "pdfpagewidth" | "pdfpageheight" => {
                 let cur = self.register(&name).map_or(Scaled::ZERO, |x| x.width);
                 let v = if add { cur + g.width } else { g.width };
                 let inch = Scaled::parse("1in").unwrap_or_default();
@@ -1198,7 +1198,16 @@ impl<'a> Engine<'a> {
                     "topmargin" => self.geom.top = inch + voff + v,
                     "headheight" => self.geom.head_height = v,
                     "headsep" => self.geom.head_sep = v,
+                    // pdfTeX's page size (`\paperheight` alone does not change it)
+                    "pdfpagewidth" => self.geom.paper_width = v,
+                    "pdfpageheight" => self.geom.paper_height = v,
                     _ => self.geom.foot_skip = v,
+                }
+                if name.starts_with("pdfpage") {
+                    // the media box is the paper from now on (`typeset/pages.rs`)
+                    self.stack[0]
+                        .lengths
+                        .insert("#pdfmedia".into(), Glue::fixed(Scaled(1)));
                 }
                 if self.ctx.is_empty() {
                     self.base_geom = self.geom.clone();
@@ -1342,11 +1351,18 @@ impl<'a> Engine<'a> {
             LNode::HList(x) | LNode::VList(x) => (x.height, x.depth),
             _ => (Scaled::ZERO, Scaled::ZERO),
         };
-        let line_skip = Glue::fixed(Scaled::pt(1));
+        // `\lineskip` and `\lineskiplimit` (1pt and 0pt; IEEEtran: 0pt, acmart's limit
+        // 1pt): the interline glue when the boxes would come closer than the limit
+        let line_skip = self
+            .register("lineskip")
+            .unwrap_or(Glue::fixed(Scaled::pt(1)));
+        let limit = self
+            .register("lineskiplimit")
+            .map_or(Scaled::ZERO, |g| g.width);
         let c = self.ctx();
         if let Some(pd) = c.v.prev_depth {
             let d = bskip.width - pd - bh;
-            if d < Scaled::ZERO {
+            if d < limit {
                 c.v.items
                     .push(VItem::N(LNode::glue_kind(line_skip, GlueKind::LineSkip)));
             } else {
@@ -1360,11 +1376,16 @@ impl<'a> Engine<'a> {
         c.v.items.push(VItem::N(b));
     }
 
-    /// LaTeX's `\addvspace`: the larger of the last glue and `g`.
+    /// LaTeX's `\addvspace`: the larger of the last glue and `g`. `\lastskip` is any
+    /// glue, also the `\belowdisplayskip` a display ends with.
     pub(crate) fn addvspace(&mut self, g: Glue) {
         let c = self.ctx();
-        if let Some(VItem::N(LNode::Glue(last))) = c.v.items.last_mut() {
-            if last.kind == GlueKind::Normal {
+        let k = last_non_anchor(&c.v.items);
+        if let Some(VItem::N(LNode::Glue(last))) = k.and_then(|k| c.v.items.get_mut(k)) {
+            if matches!(
+                last.kind,
+                GlueKind::Normal | GlueKind::BelowDisplaySkip | GlueKind::BelowDisplayShortSkip
+            ) {
                 let l = last.spec;
                 if l.width < g.width {
                     last.spec = g;
@@ -1387,14 +1408,11 @@ impl<'a> Engine<'a> {
     /// LaTeX's `\addpenalty`: a penalty before trailing glue.
     pub(crate) fn addpenalty(&mut self, p: i32) {
         let c = self.ctx();
-        if let Some(VItem::N(LNode::Glue(_))) = c.v.items.last() {
-            let g = c.v.items.pop();
-            c.v.items.push(VItem::N(LNode::Penalty(p)));
-            if let Some(g) = g {
-                c.v.items.push(g);
+        match last_non_anchor(&c.v.items) {
+            Some(k) if matches!(c.v.items[k], VItem::N(LNode::Glue(_))) => {
+                c.v.items.insert(k, VItem::N(LNode::Penalty(p)));
             }
-        } else {
-            c.v.items.push(VItem::N(LNode::Penalty(p)));
+            _ => c.v.items.push(VItem::N(LNode::Penalty(p))),
         }
     }
 
@@ -1681,6 +1699,15 @@ impl Engine<'_> {
         self.image_cache.insert(key, r);
         r
     }
+}
+
+/// The index of the last item of a vertical list that is not an anchor (`Dest`): folio
+/// records anchors where LaTeX (without hyperref) puts nothing, so `\addvspace` and
+/// `\addpenalty` look through them to the `\lastskip`.
+fn last_non_anchor(items: &[VItem]) -> Option<usize> {
+    items.iter().rposition(
+        |it| !matches!(it, VItem::N(LNode::Whatsit(w)) if matches!(**w, Whatsit::Dest { .. })),
+    )
 }
 
 /// The family of `\normalfont` and of the document's start: `\familydefault`
