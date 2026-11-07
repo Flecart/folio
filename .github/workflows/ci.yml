@@ -29,7 +29,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             texlive-base texlive-binaries texlive-latex-base texlive-latex-recommended \
             texlive-latex-extra texlive-fonts-recommended texlive-fonts-extra \
-            texlive-bibtex-extra texlive-publishers cm-super lmodern poppler-utils \
+            texlive-bibtex-extra texlive-publishers cm-super lmodern tex-gyre poppler-utils \
             texlive-lang-german texlive-lang-french texlive-lang-english \
             texlive-lang-spanish texlive-lang-italian texlive-lang-portuguese \
             texlive-lang-polish texlive-lang-european
