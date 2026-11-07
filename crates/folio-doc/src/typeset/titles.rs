@@ -3,7 +3,9 @@
 //!
 //! Each `\maketitle` follows its class's `\@maketitle`: fonts, sizes and the skips
 //! between the parts are the class's, and in two-column mode the block is the
-//! optional argument of `\twocolumn` (`\@topnewpage`), as the classes set it.
+//! optional argument of `\twocolumn` (`\@topnewpage`), as the classes set it. Author
+//! rows: `IEEEtran`'s `\halign` blocks of natural width and its quantized title space,
+//! acmart's `\@mkauthors@iii` rows, revtex's grouped addresses.
 
 use super::{vbox_nat, Engine, PageMarker, VItem};
 use crate::classes::{AbstractKind, TitleKind};
@@ -27,6 +29,13 @@ pub(crate) fn words(s: &str) -> Vec<Node> {
 /// An author and the affiliations set under them.
 type AuthorBlock = (Vec<Node>, Vec<Vec<Node>>);
 
+/// The styles of an author block: names, then the other lines.
+type BlockStyle<'a, E> = (&'a dyn Fn(&mut E), &'a dyn Fn(&mut E));
+
+/// A revtex author group: first and last author + 1, its affiliations, its
+/// collaboration.
+type RevtexGroup<'a> = (usize, usize, Vec<&'a Vec<Node>>, Option<&'a Vec<Node>>);
+
 fn pt(s: &str) -> Scaled {
     crate::class::pt(s)
 }
@@ -44,8 +53,124 @@ fn lines(nodes: &[Node]) -> Vec<Vec<Node>> {
             }
         }
     }
-    out.retain(|l| l.iter().any(|n| !matches!(n, Node::Space)));
+    out.retain(|l| !is_blank(l));
     out
+}
+
+/// Splits nodes into lines at every `\\`, also inside groups: a group cut by a `\\`
+/// continues on the next line with its font declarations (`\IEEEauthorblockA{..\\..}`
+/// is a group of lines).
+fn deep_lines(nodes: &[Node]) -> Vec<Vec<Node>> {
+    let mut out = vec![Vec::new()];
+    for n in nodes {
+        match n {
+            Node::LineBreak { .. } => out.push(Vec::new()),
+            Node::Group(inner) if has_line_break(inner) => {
+                let parts = deep_lines(inner);
+                let decls: Vec<Node> = parts
+                    .first()
+                    .map(|p| {
+                        p.iter()
+                            .filter(|x| matches!(x, Node::Font(_)))
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for (i, part) in parts.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(Vec::new());
+                    }
+                    let mut g = if i > 0 { decls.clone() } else { Vec::new() };
+                    g.extend(part);
+                    if let Some(l) = out.last_mut() {
+                        l.push(Node::Group(g));
+                    }
+                }
+            }
+            other => {
+                if let Some(l) = out.last_mut() {
+                    l.push(other.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// revtex's `description` in the abstract (`frontmatter@description`): no margins, each
+/// item a paragraph run in after its label in bold with a colon. SPEC §5.7.
+fn revtex_abstract_descriptions(body: &[Node]) -> Vec<Node> {
+    let mut out = Vec::new();
+    for n in body {
+        match n {
+            Node::List {
+                kind: crate::tree::ListKind::Description,
+                items,
+                ..
+            } => {
+                for it in items {
+                    // \topsep and \itemsep (+ \parsep) of the abstract's \small
+                    out.push(Node::ParBreak);
+                    out.push(Node::VSkip {
+                        len: crate::tree::LengthExpr("3.2pt".into()),
+                        add: true,
+                    });
+                    out.push(Node::NoIndent);
+                    let mut label = vec![Node::Font(FontDecl::Series(Series::Bold))];
+                    label.extend(it.label.iter().cloned());
+                    label.push(Node::Text(":".into()));
+                    out.push(Node::Group(label));
+                    out.push(Node::Space);
+                    out.extend(
+                        it.body
+                            .iter()
+                            .skip_while(|x| matches!(x, Node::Space))
+                            .cloned(),
+                    );
+                    out.push(Node::ParBreak);
+                }
+                out.push(Node::VSkip {
+                    len: crate::tree::LengthExpr("3.2pt".into()),
+                    add: true,
+                });
+            }
+            other => out.push(other.clone()),
+        }
+    }
+    out
+}
+
+/// The nodes with each footnote replaced by its mark; the notes (mark, text) are
+/// appended to `notes` in order.
+fn take_notes(nodes: &[Node], notes: &mut Vec<(String, Vec<Node>)>) -> Vec<Node> {
+    nodes
+        .iter()
+        .map(|n| match n {
+            Node::Footnote { mark, body, .. } => {
+                notes.push((mark.clone(), body.clone()));
+                Node::FootnoteMark(mark.clone())
+            }
+            Node::Group(g) => Node::Group(take_notes(g, notes)),
+            other => other.clone(),
+        })
+        .collect()
+}
+
+/// `true` if the nodes set no ink: spaces, declarations and empty groups.
+fn is_blank(nodes: &[Node]) -> bool {
+    nodes.iter().all(|n| match n {
+        Node::Space | Node::Font(_) => true,
+        Node::Group(g) => is_blank(g),
+        _ => false,
+    })
+}
+
+fn has_line_break(nodes: &[Node]) -> bool {
+    nodes.iter().any(|n| match n {
+        Node::LineBreak { .. } => true,
+        Node::Group(g) => has_line_break(g),
+        _ => false,
+    })
 }
 
 impl Engine<'_> {
@@ -82,7 +207,68 @@ impl Engine<'_> {
         }
     }
 
-    /// Author blocks side by side (`\hfill` between them, as `IEEEtran`'s and acmart's
+    /// One author block: a `\vtop` of `width` with the centred lines of the names
+    /// (`name` style for the first `name_lines` lines) and of the affiliations (`rest`).
+    fn author_vtop(
+        &mut self,
+        who: &[Node],
+        affil: &[Vec<Node>],
+        width: Scaled,
+        name_lines: usize,
+        style: BlockStyle<'_, Self>,
+    ) -> folio_layout::BoxNode {
+        let (name, rest) = style;
+        let c = super::Ctx::new(super::CtxKind::VBox, width, Scaled::ZERO);
+        self.ctx.push(c);
+        self.push_state();
+        self.parbox_restore();
+        for (i, l) in lines(who).into_iter().enumerate() {
+            self.push_state();
+            if i < name_lines {
+                name(self);
+            } else {
+                rest(self);
+            }
+            self.centered_par(&l);
+            self.pop_state();
+        }
+        for a in affil {
+            self.push_state();
+            rest(self);
+            self.centered_lines(a);
+            self.pop_state();
+        }
+        self.par_end();
+        self.pop_state();
+        let list: Vec<LNode> = self
+            .ctx
+            .pop()
+            .map(|c| c.v.items)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| match i {
+                VItem::N(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        // \vtop: the baseline is that of the first line
+        let mut b = vbox_nat(list);
+        let first_h = b
+            .list
+            .iter()
+            .find_map(|n| match n {
+                LNode::HList(x) => Some(x.height),
+                _ => None,
+            })
+            .unwrap_or(Scaled::ZERO);
+        let total = b.height + b.depth;
+        b.height = first_h;
+        b.depth = total - first_h;
+        b.width = width;
+        b
+    }
+
+    /// Author blocks side by side (`\hfill` between them, as `IEEEtran`'s journal
     /// author rows): each block is centred in an equal share of the line; `name`
     /// styles the first line of a block, `rest` the others.
     fn author_row(
@@ -103,62 +289,256 @@ impl Engine<'_> {
                 let r = super::hbox_to(std::mem::take(&mut row), w);
                 self.append_box(r, Glue::ZERO);
             }
-            let c = super::Ctx::new(super::CtxKind::VBox, share, Scaled::ZERO);
-            self.ctx.push(c);
-            self.push_state();
-            self.parbox_restore();
-            let mut first = true;
-            for l in lines(who) {
-                self.push_state();
-                if first {
-                    name(self);
-                } else {
-                    rest(self);
-                }
-                first = false;
-                self.centered_par(&l);
-                self.pop_state();
-            }
-            for a in affil {
-                self.push_state();
-                rest(self);
-                self.centered_lines(a);
-                self.pop_state();
-            }
-            self.par_end();
-            self.pop_state();
-            let list: Vec<LNode> = self
-                .ctx
-                .pop()
-                .map(|c| c.v.items)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|i| match i {
-                    VItem::N(n) => Some(n),
-                    _ => None,
-                })
-                .collect();
-            // \vtop: the baseline is that of the first line
-            let mut b = vbox_nat(list);
-            let first_h = b
-                .list
-                .iter()
-                .find_map(|n| match n {
-                    LNode::HList(x) => Some(x.height),
-                    _ => None,
-                })
-                .unwrap_or(Scaled::ZERO);
-            let total = b.height + b.depth;
-            b.height = first_h;
-            b.depth = total - first_h;
-            b.width = share;
+            let b = self.author_vtop(who, affil, share, 1, (name, rest));
             row.push(b.into_vlist());
         }
         let r = super::hbox_to(row, w);
         let bs = self.baselineskip();
         self.append_box(r, bs);
-        let (_, d) = (Scaled::ZERO, Scaled::ZERO);
-        let _ = d;
+    }
+
+    /// acmart's conference author rows (`\@mkauthors@iii`, SPEC §5.7): the authors
+    /// given before an `\affiliation` share one block (their names, then the emails
+    /// and affiliations in the order given); with g blocks a row holds g of them (up to
+    /// 3), 2 for g = 4, 3 beyond; each block is (`\textwidth` − 1pc)/k − 1pc wide and
+    /// followed by `\hspace{1pc}` (dropped at the end of a row), the rows centred
+    /// and 1pc apart (`\lineskip`).
+    fn acm_author_rows(
+        &mut self,
+        authors: &[AuthorBlock],
+        name: &dyn Fn(&mut Self),
+        rest: &dyn Fn(&mut Self),
+    ) {
+        // the groups: an author whose entries are only emails joins the next one
+        let mut groups: Vec<(AuthorBlock, usize)> = Vec::new();
+        let mut pending: Option<(AuthorBlock, usize)> = None;
+        let is_email = |a: &Vec<Node>| matches!(a.as_slice(), [Node::Url(_)]);
+        for (who, affil) in authors {
+            let (mut g, mut names) = pending.take().unwrap_or_default();
+            if !g.0.is_empty() {
+                g.0.push(Node::LineBreak {
+                    space: None,
+                    star: false,
+                });
+            }
+            g.0.extend(who.iter().cloned());
+            g.1.extend(affil.iter().cloned());
+            names += lines(who).len().max(1);
+            let g = (g, names);
+            if affil.iter().all(is_email) {
+                pending = Some(g);
+            } else {
+                groups.push(g);
+            }
+        }
+        if let Some(g) = pending {
+            groups.push(g);
+        }
+        if groups.is_empty() {
+            return;
+        }
+        let k: i32 = match groups.len() {
+            1 => 1,
+            2 | 4 => 2,
+            _ => 3,
+        };
+        let w = self.line_width();
+        let sep = pt("12");
+        let wd = Scaled((w - sep).0 / k) - sep;
+        let bs = self.baselineskip();
+        let mut prev_d: Option<Scaled> = None;
+        for row in groups.chunks(usize::try_from(k).unwrap_or(1)) {
+            let mut list = vec![LNode::glue(Glue::fil())];
+            for (i, ((who, affil), names)) in row.iter().enumerate() {
+                if i > 0 {
+                    list.push(LNode::kern(sep));
+                }
+                // the block's names are its first lines, in the name style
+                let b = self.author_vtop(who, affil, wd, *names, (name, rest));
+                list.push(b.into_vlist());
+            }
+            list.push(LNode::glue(Glue::fil()));
+            let r = super::hbox_to(list, w);
+            if let Some(pd) = prev_d {
+                // \lineskip=1pc between the rows of tall blocks
+                let g = bs.width - pd - r.height;
+                self.vpush(LNode::glue(Glue::fixed(if g < Scaled::ZERO {
+                    sep
+                } else {
+                    g
+                })));
+                prev_d = Some(r.depth);
+                self.vpush(r.into_hlist());
+                if let Some(c) = self.ctx.last_mut() {
+                    c.v.prev_depth = prev_d;
+                }
+            } else {
+                prev_d = Some(r.depth);
+                self.append_box(r, bs);
+            }
+        }
+    }
+
+    /// `IEEEtran`'s (and ieeeconf's) conference author row: `\mbox{}\hfill` block
+    /// `\hfill` block .. `\hfill\mbox{}` in one paragraph, each block a centred
+    /// `\halign` of its natural width (`@IEEEauthorhalign`); the paragraph breaks at the
+    /// `\hfill`s when the blocks do not fit on one line (the glue at a break is
+    /// discarded). The rows of a block are spaced by struts alone (`\baselineskip` and
+    /// `\lineskip` 0): 70% above and 30% below the baseline of 2.6ex (name rows, in the
+    /// name font) or 2.75ex (affiliation rows); a block ended by `\and` has one more,
+    /// empty, row (the `\and`'s optional-argument test starts it). SPEC §5.7.
+    fn author_row_natural(
+        &mut self,
+        authors: &[AuthorBlock],
+        name: &dyn Fn(&mut Self),
+        rest: &dyn Fn(&mut Self),
+    ) {
+        if authors.is_empty() {
+            return;
+        }
+        let w = self.line_width();
+        let count = authors.len();
+        let mut blocks = Vec::new();
+        for (bi, (who, affil)) in authors.iter().enumerate() {
+            let mut lines_of: Vec<(bool, Vec<Node>)> = Vec::new();
+            let mut first = true;
+            for l in deep_lines(who).into_iter().filter(|l| !is_blank(l)) {
+                lines_of.push((first, l));
+                first = false;
+            }
+            for a in affil {
+                for l in deep_lines(a).into_iter().filter(|l| !is_blank(l)) {
+                    lines_of.push((false, l));
+                }
+            }
+            // `\IEEEauthorblockN`/`A` end their rows with `\crcr` (a `\\` here) and set
+            // the strut; plain author text has the default 2.7ex strut and no extra row
+            let last_break = who
+                .iter()
+                .rposition(|n| matches!(n, Node::LineBreak { .. }));
+            let crcr = last_break.is_some_and(|i| is_blank(&who[i + 1..]));
+            // material after the last `\crcr` (a `\thanks`, kept as an empty group)
+            // starts one more row, as `\and` does
+            let more = last_break.is_some_and(|i| {
+                who[i + 1..]
+                    .iter()
+                    .any(|n| !matches!(n, Node::Space | Node::Font(_)))
+            });
+            // each row: its box and its strut (height, depth)
+            let mut rows: Vec<(folio_layout::BoxNode, Scaled, Scaled)> = Vec::new();
+            let mut last_strut = (Scaled::ZERO, Scaled::ZERO);
+            for (is_name, l) in &lines_of {
+                self.push_state();
+                if *is_name {
+                    name(self);
+                } else {
+                    rest(self);
+                }
+                let b = self.hbox_of(l);
+                let ex = self.ex();
+                self.pop_state();
+                let total = if last_break.is_none() {
+                    ex.xn_over_d(27, 10)
+                } else if *is_name {
+                    ex.xn_over_d(26, 10)
+                } else {
+                    ex.xn_over_d(275, 100)
+                };
+                let sh = total.xn_over_d(7, 10);
+                let sd = total.xn_over_d(3, 10);
+                last_strut = (sh, sd);
+                rows.push((b, sh, sd));
+            }
+            let bw = rows
+                .iter()
+                .map(|r| r.0.width)
+                .fold(Scaled::ZERO, Scaled::max)
+                .min(w);
+            let mut list: Vec<LNode> = Vec::new();
+            let mut first_h = Scaled::ZERO;
+            let mut total = Scaled::ZERO;
+            for (i, (b, sh, sd)) in rows.into_iter().enumerate() {
+                let (h, d) = (b.height.max(sh), b.depth.max(sd));
+                let mut line = super::hbox_to(
+                    vec![
+                        LNode::glue(Glue::fil()),
+                        b.into_hlist(),
+                        LNode::glue(Glue::fil()),
+                    ],
+                    bw,
+                );
+                line.height = h;
+                line.depth = d;
+                if i == 0 {
+                    first_h = h;
+                }
+                total = total + h + d;
+                list.push(line.into_hlist());
+            }
+            if last_break.is_some() && (more || (bi + 1 < count && crcr)) {
+                let mut e = super::hbox_to(Vec::new(), bw);
+                e.height = last_strut.0;
+                e.depth = last_strut.1;
+                total = total + last_strut.0 + last_strut.1;
+                list.push(e.into_hlist());
+            }
+            // \vtop: the baseline is that of the first row
+            let mut b = vbox_nat(list);
+            b.height = first_h;
+            b.depth = total - first_h;
+            b.width = bw;
+            blocks.push(b);
+        }
+        // the lines of the paragraph: as many blocks as fit (the `\hfill`s have no width)
+        let mut rows: Vec<Vec<folio_layout::BoxNode>> = vec![Vec::new()];
+        let mut used = Scaled::ZERO;
+        for b in blocks {
+            if rows.last().is_some_and(|r| !r.is_empty()) && used + b.width > w {
+                rows.push(Vec::new());
+                used = Scaled::ZERO;
+            }
+            used += b.width;
+            if let Some(r) = rows.last_mut() {
+                r.push(b);
+            }
+        }
+        let n = rows.len();
+        let bs = self.baselineskip();
+        // the paragraph's lines, as one box: `\baselineskip`, else no glue between them
+        // (pdflatex: the lines of tall blocks touch)
+        let mut par: Vec<LNode> = Vec::new();
+        let (mut first_h, mut total, mut prev_d) = (Scaled::ZERO, Scaled::ZERO, None);
+        for (i, row) in rows.into_iter().enumerate() {
+            let mut list = Vec::new();
+            if i == 0 {
+                list.push(LNode::glue(Glue::fill()));
+            }
+            for (k, b) in row.into_iter().enumerate() {
+                if k > 0 {
+                    list.push(LNode::glue(Glue::fill()));
+                }
+                list.push(b.into_vlist());
+            }
+            if i + 1 == n {
+                list.push(LNode::glue(Glue::fill()));
+            }
+            let r = super::hbox_to(list, w);
+            if let Some(pd) = prev_d {
+                let g = (bs.width - pd - r.height).max(Scaled::ZERO);
+                par.push(LNode::glue(Glue::fixed(g)));
+                total += g;
+            } else {
+                first_h = r.height;
+            }
+            total = total + r.height + r.depth;
+            prev_d = Some(r.depth);
+            par.push(r.into_hlist());
+        }
+        let mut b = vbox_nat(par);
+        b.height = first_h;
+        b.depth = total - first_h;
+        b.width = w;
+        self.append_node(b.into_vlist(), bs);
     }
 
     /// Authors with their affiliations: an affiliation follows the author it was
@@ -184,6 +564,26 @@ impl Engine<'_> {
         self.par_end();
         let two = self.cols == 2 && self.is_main();
         let tw = self.geom.text_width;
+        // revtex: the notes of the title and the authors leave the block (their marks
+        // stay) and go to the foot of the first column, as `\footnotetext`s
+        let mut notes = Vec::new();
+        let stripped;
+        let t = if kind == TitleKind::Revtex {
+            let mut c = t.clone();
+            c.title = c.title.map(|x| take_notes(&x, &mut notes));
+            c.authors = c
+                .authors
+                .iter()
+                .map(|a| take_notes(a, &mut notes))
+                .collect();
+            for th in std::mem::take(&mut c.thanks) {
+                take_notes(&th, &mut notes);
+            }
+            stripped = c;
+            &stripped
+        } else {
+            t
+        };
         let build = |e: &mut Self| match kind {
             TitleKind::Ieee => e.ieee_title(t),
             TitleKind::Acm => e.acm_title(t),
@@ -201,6 +601,10 @@ impl Engine<'_> {
             self.par_end();
             self.pop_state();
         }
+        for (mark, body) in &notes {
+            self.footnotes += 1;
+            self.footnote_insert(mark, body, false, None);
+        }
         // what follows the top matter in the first column
         match kind {
             TitleKind::Acm => self.acm_abstract(t),
@@ -216,12 +620,41 @@ impl Engine<'_> {
     /// `IEEEtran`'s `\@maketitle` (conference): `\vskip\IEEEtitletopspace` (½
     /// `\baselineskip`) and 0.2em, the title in `\Huge`, 1em, the author row in
     /// `\sublargesize` (11/13.4pt) after `\vskip-0.25em`, `\addvspace{½\baselineskip}`.
+    /// ieeeconf's: `\begin{center}\vskip0.25in`, the title in `\LARGE`, the rest as
+    /// `IEEEtran`'s. In conference mode the author row is the `\hfill`-separated
+    /// `\halign` blocks ([`Self::author_row_natural`]).
     fn ieee_title(&mut self, t: &TitleData) {
         let em = self.class_size(Size::Normal).0;
-        self.vskip(Glue::fixed(pt("6") + em.xn_over_d(2, 10)));
+        let ieeeconf = self.doc.class.name == "ieeeconf";
+        let has = |e: &Self, o: &str| e.doc.class.options.iter().any(|x| x == o);
+        let conference = ieeeconf || has(self, "conference");
+        let transmag = !conference && has(self, "transmag");
+        // transmag sets its authors like a conference (`@IEEEauthorhalign`)
+        let rows = conference || transmag;
+        if ieeeconf {
+            // \vskip0.25in after the centre environment's \topsep (pdflatex probe)
+            self.vskip(Glue::fixed(pt("24.07")));
+        } else {
+            self.vskip(Glue::fixed(pt("6") + em.xn_over_d(2, 10)));
+        }
         if let Some(title) = &t.title {
             self.push_state();
-            self.size_cmd(Size::Huge2);
+            // ieeeconf's \LARGE; transmag's \Huge\bfseries\LARGE; compsoc conferences'
+            // `\normalsize\vskip 2\baselineskip\bfseries\Large` (the class's sans
+            // serif is Times there); the skip above the title measured against
+            // pdflatex (bare_conf_compsoc)
+            let compsoc_conf = conference && has(self, "compsoc");
+            if compsoc_conf {
+                self.vskip(Glue::fixed(pt("42.7")));
+                self.size_cmd(Size::Large2);
+            } else if ieeeconf || transmag {
+                self.size_cmd(Size::Large3);
+            } else {
+                self.size_cmd(Size::Huge2);
+            }
+            if transmag || compsoc_conf {
+                self.font_decl(FontDecl::Series(Series::Bold));
+            }
             self.centered_par(title);
             self.pop_state();
         }
@@ -232,18 +665,128 @@ impl Engine<'_> {
         let bs = self.baselineskip();
         self.append_box(folio_layout::BoxNode::default(), bs);
         self.pop_state();
-        self.vskip(Glue::fixed(-em.xn_over_d(25, 100)));
+        // \@IEEEauthorblockconfadjspace: -0.25em, compsoc conferences 0.75 of the
+        // unity \baselineskip; their affiliations are italic
+        let compsoc_conf = conference && has(self, "compsoc");
+        if compsoc_conf {
+            self.vskip(Glue::fixed(pt("9")));
+        } else {
+            self.vskip(Glue::fixed(-em.xn_over_d(25, 100)));
+        }
         let (authors, shared) = Self::authors_with_affils(t);
-        self.author_row(
-            &authors,
-            &|e: &mut Self| e.fsize(pt("11"), pt("13.4")),
-            &|e: &mut Self| e.size_cmd(Size::Normal),
-        );
+        let name = |e: &mut Self| e.fsize(pt("11"), pt("13.4"));
+        let rest = |e: &mut Self| {
+            e.size_cmd(Size::Normal);
+            if compsoc_conf {
+                e.font_decl(FontDecl::Shape(Shape::Italic));
+            }
+        };
+        if rows {
+            self.author_row_natural(&authors, &name, &rest);
+        } else {
+            self.author_row(&authors, &name, &rest);
+        }
         for a in shared {
             self.centered_lines(&a);
         }
-        // the struts of the author `\halign` (2.7ex rows) and `\addvspace{0.5\baselineskip}`
-        self.addvspace(Glue::fixed(pt("27.94")));
+        if let Some(text) = &t.under_authors {
+            // transmag: \vspace{0.5\baselineskip}, the abstract and index terms in a
+            // \parbox of \textwidth, \vspace{-1\baselineskip}
+            self.vskip(Glue::fixed(pt("6")));
+            self.push_state();
+            self.size_cmd(Size::Normal);
+            self.font_decl(FontDecl::Series(Series::Medium));
+            let w = self.line_width();
+            let list = self.vlist_of(text, w, false);
+            self.pop_state();
+            let mut b = vbox_nat(list);
+            b.width = w;
+            let bs = self.baselineskip();
+            self.append_node(b.into_vlist(), bs);
+            // `\vspace` is `\vskip..\vskip\z@skip`: the `\addvspace` below still adds
+            self.vskip(Glue::fixed(-pt("12")));
+            self.vskip(Glue::ZERO);
+        }
+        if rows {
+            // `\addvspace{0.5\baselineskip}` (the rows' struts are in the blocks)
+            self.addvspace(Glue::fixed(pt("6")));
+            if self.doc.class.twocolumn {
+                self.ieee_title_space(ieeeconf, conference);
+            }
+        } else {
+            // the journal's `\addvspace{0.5\baselineskip}` and quantized title space
+            self.addvspace(Glue::fixed(pt("6")));
+            if self.doc.class.twocolumn {
+                self.ieee_title_space(false, false);
+            }
+        }
+    }
+
+    /// The space under `IEEEtran`'s two-column title (`\IEEEquantizevspace`, ieeeconf's
+    /// `\@IEEEdynamictitlevspace`): about one `\baselineskip` (at least ¾; journals
+    /// 2½, at least 2), chosen so that the columns under the title hold a whole number of lines:
+    /// `IEEEtran` makes title + space − `\topskip` a multiple of `\baselineskip`,
+    /// ieeeconf `\textheight` − title − space − `\topskip`. SPEC §5.7.
+    fn ieee_title_space(&mut self, ieeeconf: bool, conference: bool) {
+        let u = {
+            self.push_state();
+            self.size_cmd(Size::Normal);
+            let b = self.baselineskip().width;
+            self.pop_state();
+            b
+        };
+        if u <= Scaled::ZERO {
+            return;
+        }
+        let items: Vec<LNode> = self
+            .ctx
+            .last()
+            .map(|c| {
+                c.v.items
+                    .iter()
+                    .filter_map(|i| match i {
+                        VItem::N(n) => Some(n.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let h = vbox_nat(items).height;
+        let topskip = self
+            .register("topskip")
+            .map_or(Scaled::pt(i32::from(self.doc.class.size)), |g| g.width);
+        // conferences 1 and ¾ `\baselineskip`, journals 2½ and 2
+        let (norm, min) = if conference {
+            (u, u.xn_over_d(3, 4))
+        } else {
+            (u.xn_over_d(5, 2), u.mul_int(2))
+        };
+        let c = if ieeeconf {
+            let m = self.geom.text_height - h - norm - topskip;
+            let int = Scaled(m.0.div_euclid(u.0) * u.0);
+            let r = int - m + u;
+            if r < Scaled(u.0 / 2) {
+                let c = norm - r;
+                if c < min {
+                    c + u
+                } else {
+                    c
+                }
+            } else {
+                norm - r + u
+            }
+        } else {
+            let a = h - topskip + norm;
+            let rem = Scaled(a.0 - (a.0 / u.0) * u.0);
+            let up = u - rem;
+            let c = if rem < up { norm - rem } else { norm + up };
+            if c < min {
+                c + rem + up
+            } else {
+                c
+            }
+        };
+        self.vskip(Glue::fixed(c));
     }
 
     /// acmart's top matter (`sigconf`): the title in `\Huge\sffamily\bfseries`, the
@@ -273,24 +816,57 @@ impl Engine<'_> {
             }
             authors = vec![(who, Vec::new())];
         }
-        self.author_row(
-            &authors,
-            &|e: &mut Self| e.size_cmd(Size::Large3),
-            &|e: &mut Self| {
-                e.size_cmd(if anonymous {
-                    Size::Large3
-                } else {
-                    Size::Large1
-                });
-            },
-        );
+        // \@authorfont and \@affiliationfont: sigconf \LARGE and \large, sigplan
+        // \Large and \normalsize
+        let sigplan = self.doc.class.options.iter().any(|o| o == "sigplan");
+        let (name_size, affil_size) = if sigplan {
+            (Size::Large2, Size::Normal)
+        } else {
+            (Size::Large3, Size::Large1)
+        };
+        let name = |e: &mut Self| e.size_cmd(name_size);
+        let rest = |e: &mut Self| {
+            e.size_cmd(if anonymous { name_size } else { affil_size });
+        };
+        if self.acm_conference_format() {
+            self.acm_author_rows(&authors, &name, &rest);
+        } else {
+            self.author_row(&authors, &name, &rest);
+        }
         for a in shared {
             self.push_state();
             self.size_cmd(Size::Large1);
             self.centered_lines(&a);
             self.pop_state();
         }
+        if let Some(teaser) = &t.under_authors {
+            // \@mkteasers: \par\bigskip, the figure (caption type `figure`), \medskip
+            self.par_end();
+            self.vskip(Glue::new(pt("12"), pt("4"), pt("4")));
+            self.push_state();
+            self.font_decl(FontDecl::Normal);
+            self.font_decl(FontDecl::Size(Size::Normal));
+            let w = self.line_width();
+            let list = self.vlist_of(teaser, w, false);
+            self.pop_state();
+            let mut b = vbox_nat(list);
+            b.width = w;
+            let bs = self.baselineskip();
+            self.append_node(b.into_vlist(), bs);
+            self.vskip(Glue::new(pt("6"), pt("2"), pt("2")));
+        }
         self.addvspace(Glue::fixed(pt("8")));
+    }
+
+    /// acmart's conference formats (`sigconf`, the default, and `sigplan`; also
+    /// aamas), whose title block `\@mkauthors@iii` sets the authors in rows.
+    fn acm_conference_format(&self) -> bool {
+        !self.doc.class.options.iter().any(|o| {
+            matches!(
+                o.as_str(),
+                "acmsmall" | "acmlarge" | "acmtog" | "manuscript"
+            )
+        })
     }
 
     /// acmart sets the abstract (and keywords) in the first column after the top
@@ -324,12 +900,13 @@ impl Engine<'_> {
             e.par_end();
         };
         if let Some(a) = &t.abstract_body {
-            run(self, "ABSTRACT", a);
+            // `\section*{\abstractname}` in the class's section font
+            run(self, if style.upper { "ABSTRACT" } else { "Abstract" }, a);
         }
         if let Some(k) = &t.keywords {
             // measured against pdflatex (sigconf): 9pt between the abstract and KEYWORDS
             self.vskip(Glue::fixed(pt("9")));
-            run(self, "KEYWORDS", k);
+            run(self, if style.upper { "KEYWORDS" } else { "Keywords" }, k);
         }
         self.aamas_bibstrip(t);
     }
@@ -440,9 +1017,12 @@ impl Engine<'_> {
         self.pop_state();
     }
 
-    /// revtex4-2's front matter (`aps`): the title in `\large\bfseries`, the authors in
-    /// `\normalsize`, affiliations in `\small\itshape`, the abstract in `\small`,
-    /// narrowed by 0.5in on each side.
+    /// revtex4-2's front matter (`aps`, `reprint`, grouped addresses; SPEC §5.7): the
+    /// title in `\large\bfseries`; the authors in groups, each group ended by its
+    /// affiliations (an author followed by an `\affiliation` closes the group) or by a
+    /// `\collaboration`: the names joined by `,` and `and` with their note marks, the
+    /// affiliations in `\small\itshape`, the collaboration as `(name)`; then `(Dated:
+    /// date)` in `\small` and the abstract, narrowed to 400pt.
     fn revtex_title(&mut self, t: &TitleData) {
         // the skips are measured against pdflatex (revtex's \frontmatter@title@above etc.)
         self.vskip(Glue::fixed(pt("1.66")));
@@ -453,30 +1033,195 @@ impl Engine<'_> {
             self.centered_par(title);
             self.pop_state();
         }
-        self.vskip(Glue::fixed(pt("12.47")));
-        for (i, a) in t.authors.iter().enumerate() {
-            self.centered_lines(a);
-            for (who, af) in &t.affils {
-                if *who == i || (*who == usize::MAX && i + 1 == t.authors.len()) {
-                    self.push_state();
-                    self.size_cmd(Size::Small);
-                    self.font_decl(FontDecl::Shape(Shape::Italic));
-                    self.centered_lines(af);
-                    self.pop_state();
-                }
+        // the groups: (first author, last author + 1, affiliations, collaboration)
+        let n = t.authors.len();
+        let mut groups: Vec<RevtexGroup<'_>> = Vec::new();
+        let mut start = 0;
+        for i in 0..n {
+            let affils: Vec<&Vec<Node>> = t
+                .affils
+                .iter()
+                .filter(|(w, _)| *w == i || (*w == usize::MAX && i + 1 == n))
+                .map(|(_, a)| a)
+                .collect();
+            let collab = t
+                .collaborations
+                .iter()
+                .find(|(k, _)| *k == i + 1)
+                .map(|(_, c)| c);
+            if !affils.is_empty() || collab.is_some() || i + 1 == n {
+                groups.push((start, i + 1, affils, collab));
+                start = i + 1;
             }
         }
-        if let Some(a) = &t.abstract_body {
-            self.vskip(Glue::fixed(pt("11.48")));
+        // aps's \frontmatter@authorformat: \centering with `\@flushglue` 0pt plus
+        // .3\hsize, so the interword spaces stretch too
+        self.push_state();
+        let flush = Glue::new(
+            Scaled::ZERO,
+            self.line_width().xn_over_d(3, 10),
+            Scaled::ZERO,
+        );
+        self.st_mut().lengths.insert("leftskip".into(), flush);
+        self.st_mut().lengths.insert("rightskip".into(), flush);
+        let superscript = self
+            .doc
+            .class
+            .options
+            .iter()
+            .any(|o| o == "superscriptaddress");
+        if superscript {
+            self.revtex_superscript_addresses(t, &groups);
+            groups.clear();
+        }
+        for (gi, (a, z, affils, collab)) in groups.into_iter().enumerate() {
+            self.vskip(Glue::fixed(pt(if gi == 0 { "12.47" } else { "12.0" })));
+            // `A, B, and C` (`A and B`)
+            let mut names: Vec<Node> = Vec::new();
+            for (k, au) in t.authors[a..z].iter().enumerate() {
+                if k > 0 {
+                    if z - a > 2 {
+                        names.push(Node::Text(",".into()));
+                    }
+                    names.push(Node::Space);
+                    if k + 1 == z - a {
+                        names.push(Node::Text("and".into()));
+                        names.push(Node::Space);
+                    }
+                }
+                names.extend(au.iter().cloned());
+            }
+            self.centered_par(&names);
+            // an author's several affiliations are joined by `and`
+            let mut joined: Vec<Node> = Vec::new();
+            for (k, af) in affils.iter().enumerate() {
+                if k > 0 {
+                    joined.push(Node::Space);
+                    joined.push(Node::Text("and".into()));
+                    joined.push(Node::LineBreak {
+                        space: None,
+                        star: false,
+                    });
+                }
+                joined.extend(af.iter().cloned());
+            }
+            if !joined.is_empty() {
+                self.push_state();
+                self.size_cmd(Size::Small);
+                self.font_decl(FontDecl::Shape(Shape::Italic));
+                self.centered_lines(&joined);
+                self.pop_state();
+            }
+            if let Some(c) = collab {
+                self.vskip(Glue::fixed(pt("2.1")));
+                let mut v = vec![Node::Text("(".into())];
+                v.extend(c.iter().cloned());
+                v.push(Node::Text(")".into()));
+                self.centered_par(&v);
+            }
+        }
+        self.pop_state();
+        // (Dated: ..), when a `\date` is given (revtex's default is empty)
+        if let Some(x) = t.date.as_ref().filter(|x| !is_blank(x)) {
             self.push_state();
-            let pi = self.class_size(Size::Normal).0;
+            self.size_cmd(Size::Small);
+            let mut d = words("(Dated:");
+            d.push(Node::Space);
+            d.extend(x.iter().cloned());
+            d.push(Node::Text(")".into()));
+            self.centered_par(&d);
+            self.pop_state();
+        }
+        if let Some(a) = &t.abstract_body {
+            self.vskip(Glue::fixed(pt("7.4")));
+            self.push_state();
+            // \small \parindent1em, 400pt wide (\frontmatter@abstractwidth)
+            let pi = self.class_size(Size::Small).0;
             self.st_mut()
                 .lengths
                 .insert("parindent".into(), Glue::fixed(pi));
-            self.narrow_block(pt("55.75"), Size::Small, a);
+            let a = revtex_abstract_descriptions(a);
+            let margin = Scaled((self.line_width() - pt("400")).0 / 2).max(Scaled::ZERO);
+            self.narrow_block(margin, Size::Small, &a);
             self.pop_state();
         }
-        self.vskip(Glue::fixed(pt("20")));
+        self.vskip(Glue::fixed(pt("16.4")));
+    }
+
+    /// revtex's `superscriptaddress`: all names in one paragraph, each followed by the
+    /// superscript numbers of its affiliations (numbered in order of first use) and its
+    /// note marks; then each affiliation once, after its number, in `\small\itshape`;
+    /// the collaborations after them. SPEC §5.7.
+    fn revtex_superscript_addresses(&mut self, t: &TitleData, groups: &[RevtexGroup<'_>]) {
+        let mut distinct: Vec<(String, &Vec<Node>)> = Vec::new();
+        let mut names: Vec<Node> = Vec::new();
+        let n = t.authors.len();
+        for (a, z, affils, _) in groups {
+            for i in *a..*z {
+                let mut au = t.authors[i].clone();
+                // the note marks at the end of the name join the affiliation numbers
+                let mut notes = Vec::new();
+                while let Some(last) = au.last() {
+                    match last {
+                        Node::FootnoteMark(m) => {
+                            notes.insert(0, m.clone());
+                            au.pop();
+                        }
+                        Node::Space => {
+                            au.pop();
+                        }
+                        _ => break,
+                    }
+                }
+                let mut marks = Vec::new();
+                for af in affils {
+                    let key = crate::tree::plain_text(af);
+                    let k = distinct
+                        .iter()
+                        .position(|(d, _)| *d == key)
+                        .unwrap_or_else(|| {
+                            distinct.push((key, af));
+                            distinct.len() - 1
+                        });
+                    marks.push((k + 1).to_string());
+                }
+                marks.extend(notes);
+                if i > 0 {
+                    if n > 2 {
+                        names.push(Node::Text(",".into()));
+                    }
+                    names.push(Node::Space);
+                    if i + 1 == n {
+                        names.push(Node::Text("and".into()));
+                        names.push(Node::Space);
+                    }
+                }
+                names.extend(au);
+                if !marks.is_empty() {
+                    names.push(Node::FootnoteMark(marks.join(",")));
+                }
+            }
+        }
+        self.vskip(Glue::fixed(pt("12.47")));
+        self.centered_par(&names);
+        // \frontmatter@above@affiliation@script: \addvspace{3.5\p@}
+        self.addvspace(Glue::fixed(pt("3.5")));
+        self.push_state();
+        self.size_cmd(Size::Small);
+        self.font_decl(FontDecl::Shape(Shape::Italic));
+        for (k, (_, af)) in distinct.iter().enumerate() {
+            let mut v = vec![Node::FootnoteMark((k + 1).to_string())];
+            v.extend(af.iter().cloned());
+            self.centered_lines(&v);
+        }
+        self.pop_state();
+        for (_, c) in &t.collaborations {
+            self.vskip(Glue::fixed(pt("2.1")));
+            let mut v = vec![Node::Text("(".into())];
+            v.extend(c.iter().cloned());
+            v.push(Node::Text(")".into()));
+            self.centered_par(&v);
+        }
     }
 
     /// A block of paragraphs narrowed by `margin` on both sides, in `size`.
@@ -618,6 +1363,28 @@ impl Engine<'_> {
             AbstractKind::Article => false,
             AbstractKind::InTitle => {
                 self.nodes(body);
+                true
+            }
+            AbstractKind::Ieee if self.doc.class.options.iter().any(|o| o == "transmag") => {
+                // transmag: no name, `\parindent 1em \small\bfseries\indent`, then
+                // \vspace{1.34ex}
+                self.par_end();
+                self.push_state();
+                let em = self.class_size(Size::Normal).0;
+                self.size_cmd(Size::Small);
+                self.font_decl(FontDecl::Series(Series::Bold));
+                self.ensure_par();
+                self.push_node(LNode::kern(em));
+                let body: Vec<Node> = body
+                    .iter()
+                    .skip_while(|n| matches!(n, Node::Space | Node::ParBreak))
+                    .cloned()
+                    .collect();
+                self.nodes(&body);
+                self.par_end();
+                let ex = self.ex();
+                self.vskip(Glue::fixed(ex.xn_over_d(134, 100)));
+                self.pop_state();
                 true
             }
             AbstractKind::Ieee => {

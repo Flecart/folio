@@ -165,6 +165,7 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
         sigs: crate::sigtable::SignatureTable::kernel(),
         declared: article_counters(),
         loaded: Vec::new(),
+        load_options: FxHashMap::default(),
         at_begin: Vec::new(),
         at_end: Vec::new(),
         in_document: false,
@@ -386,6 +387,8 @@ struct Expander<'a> {
     declared: std::collections::HashSet<String>,
     /// Classes and packages loaded so far (`\@ifpackageloaded`).
     loaded: Vec<String>,
+    /// The options each package or class was loaded with (`\@ifpackagewith`).
+    load_options: FxHashMap<String, Vec<String>>,
     at_begin: Vec<Hook>,
     at_end: Vec<Hook>,
     in_document: bool,

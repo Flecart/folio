@@ -522,6 +522,38 @@ fn acmart(o: &[String]) -> ClassModule {
         Some("sigplan") => {
             m.size = 10;
             m.sizes = ten;
+            // sigplan's heads (acmart.cls): \@secfont \bfseries\Large (not uppercased),
+            // \@subsecfont and \@subsubsecfont \bfseries, \@parfont \bfseries\itshape;
+            // the skips in its 12pt \baselineskip
+            for (lvl, s) in &mut m.sections {
+                match *lvl {
+                    1 | 2 => {
+                        s.upper = false;
+                        s.before = (9000, 2000, 200);
+                        s.after = (3000, 0, 0);
+                        if *lvl == 2 {
+                            s.size = Size::Normal;
+                        }
+                    }
+                    3 => {
+                        s.before = (6000, 2000, 200);
+                        s.sans = false;
+                        s.italic = false;
+                        s.bold = true;
+                    }
+                    _ => {
+                        s.before = (6000, 2000, 200);
+                        s.bold = true;
+                    }
+                }
+            }
+            // `\captionsetup{labelfont={bf}, textfont={normalfont}, labelsep=period}`
+            m.caption = &[
+                ("", "labelfont", "bf"),
+                ("", "textfont", "normalfont"),
+                ("", "labelsep", "period"),
+                ("table", "position", "top"),
+            ];
             set(&mut m, ten_skips);
             set(
                 &mut m,
@@ -732,6 +764,8 @@ fn ieeeconf(o: &[String]) -> ClassModule {
     let mut o = o.to_vec();
     o.push("conference".into());
     let mut m = ieeetran(&o);
+    // ieeeconf's 10pt `\LARGE` is 16/20pt (`IEEEtran`'s 17/20pt)
+    m.sizes[7] = ("16", "20");
     for (k, v) in [
         ("textwidth", "505.89pt"),
         ("textheight", "684pt"),

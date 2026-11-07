@@ -1042,7 +1042,17 @@ impl Engine<'_> {
             list = pre;
         }
         let ins = make_insert(FOOTINS, list, Glue::fixed(fsep), strut_dp, 20_000);
-        self.push_node(ins);
+        // in vertical mode (a `\footnotetext` after `\maketitle`: the class's `\@thanks`)
+        // the insertion goes to the vertical list; it starts no paragraph (SPEC §5.4)
+        if self
+            .ctx
+            .last()
+            .is_some_and(|c| c.par.is_none() && !matches!(c.kind, super::CtxKind::HBox))
+        {
+            self.vpush(ins);
+        } else {
+            self.push_node(ins);
+        }
     }
 
     fn fn_mark_box(&mut self, mark: &str) -> BoxNode {

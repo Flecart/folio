@@ -2,8 +2,10 @@
 //! (SPEC §5.7, `classes.rs`): `IEEEtran`, acmart, llncs, elsarticle and revtex. They fill
 //! the title data the class's `ClassStyle` typesets (`typeset/titles.rs`); also
 //! elsarticle's `graphicalabstract`/`highlights` pages and key-value `\affiliation`,
-//! `\journal`, `IEEEtran`'s `\IEEEPARstart` and `\IEEEmembership`. amsart's front matter
-//! is `amsart.rs`.
+//! `\journal`, `IEEEtran`'s `\IEEEPARstart` and `\IEEEmembership`, `\IEEEauthorrefmark`,
+//! `\IEEEtitleabstractindextext` and its `\appendices` heads; revtex's front-matter notes
+//! (`\thanks`, `\altaffiliation`, `\email`, `\homepage` as footnotes) and
+//! `\collaboration`; acmart's `teaserfigure`. amsart's front matter is `amsart.rs`.
 
 use super::{Call, EnvCall, Module};
 use crate::build::Builder;
@@ -24,9 +26,16 @@ pub(crate) const MODULE: Module = Module {
     ],
     commands: &[
         (
-            &["institute", "address", "affiliation", "altaffiliation"],
-            affiliation,
+            &[
+                "thanks",
+                "altaffiliation",
+                "email",
+                "homepage",
+                "collaboration",
+            ],
+            revtex_note,
         ),
+        (&["institute", "address", "affiliation"], affiliation),
         (
             &[
                 "institution",
@@ -41,15 +50,22 @@ pub(crate) const MODULE: Module = Module {
         ),
         (&["IEEEauthorblockN", "IEEEauthorblockA"], ieee_author_block),
         (&["IEEEPARstart"], ieee_parstart),
+        (&["appendices", "section"], ieee_appendices),
+        (
+            &[
+                "IEEEtitleabstractindextext",
+                "IEEEdisplaynontitleabstractindextext",
+                "IEEEauthorrefmark",
+            ],
+            ieee_title_text,
+        ),
         (&["keywords"], keywords),
         (
             &[
-                "email",
                 "orcid",
                 "orcidID",
                 "inst",
                 "ead",
-                "homepage",
                 "ccsdesc",
                 "settopmatter",
                 "setcopyright",
@@ -101,9 +117,74 @@ pub(crate) const MODULE: Module = Module {
         (&["CCSXML"], ccsxml),
         (&["frontmatter"], frontmatter),
         (&["highlights", "graphicalabstract"], els_page),
+        (&["teaserfigure"], teaser),
     ],
     ..Module::EMPTY
 };
+
+/// revtex's front-matter notes (SPEC §5.7): `\thanks` (after `\title`: the title's),
+/// `\altaffiliation[pre]{..}`, `\email[pre]{..}` and `\homepage[pre]{..}` are footnotes
+/// of the last author, marked `*`, `†`, `‡`.. in the order given (the mark after the
+/// name, the text at the foot of the first column); `\collaboration{..}` closes the
+/// group of the authors given before it.
+fn revtex_note(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    if b.settings.class_style.title != crate::classes::TitleKind::Revtex {
+        // the other classes: an affiliation, or metadata (acmart's email line)
+        return match call.name {
+            "altaffiliation" => affiliation(b, call, out),
+            "email" | "homepage" => metadata(b, call, out),
+            _ => false,
+        };
+    }
+    let args = &call.cmd.args;
+    let body = b.conv_arg(args.last());
+    if call.name == "collaboration" {
+        let n = b.title.authors.len();
+        b.title.collaborations.push((n, body));
+        return true;
+    }
+    let mut text = Vec::new();
+    if call.name != "thanks" {
+        // the optional prefix (`\altaffiliation[Also at ]{..}`)
+        if let Some(pre) = args
+            .iter()
+            .find(|x| matches!(x.shape, folio_syntax::ast::ArgShape::Bracket))
+        {
+            text.extend(b.conv_arg(Some(pre)));
+        }
+    }
+    if call.name == "homepage" || call.name == "email" {
+        let u = b.arg_text(args.last()).unwrap_or_default();
+        text.push(Node::Url(u.trim().to_string()));
+    } else {
+        text.extend(body);
+    }
+    let n = {
+        let c = &mut super::api::state::<RevtexNotes>(b).0;
+        *c += 1;
+        *c
+    };
+    let note = Node::Footnote {
+        mark: crate::build::fnsymbol(n),
+        body: text,
+        minipage: false,
+    };
+    match b.title.authors.last_mut() {
+        Some(a) => a.push(note),
+        None => {
+            if let Some(t) = b.title.title.as_mut() {
+                t.push(note);
+            } else {
+                b.title.thanks.push(vec![note]);
+            }
+        }
+    }
+    true
+}
+
+/// The number of revtex front-matter notes so far.
+#[derive(Default)]
+struct RevtexNotes(usize);
 
 /// `\institute`, `\address`, `\affiliation`: an affiliation of the last author.
 fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool {
@@ -210,6 +291,90 @@ fn address_line(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bo
     });
     true
 }
+
+/// `IEEEtran`'s abstract-and-index-terms text and author marks (SPEC §5.7):
+/// `\IEEEtitleabstractindextext{..}` is set by `\maketitle` under the authors in the
+/// transmag and compsoc journal formats, else where `\IEEEdisplaynontitleabstractindextext`
+/// stands; `\IEEEauthorrefmark{n}` is a superscript mark, the number in transmag, else
+/// the n-th footnote symbol.
+fn ieee_title_text(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    if b.settings.class_style.module != Some("IEEEtran") {
+        return false;
+    }
+    let has = |b: &Builder<'_>, o: &str| b.class.options.iter().any(|x| x == o);
+    let in_title = has(b, "transmag") || (has(b, "compsoc") && !has(b, "conference"));
+    match call.name {
+        "IEEEauthorrefmark" => {
+            let n = b.arg_text(call.cmd.args.last()).unwrap_or_default();
+            let n = n.trim().to_string();
+            let mark = if has(b, "transmag") {
+                n
+            } else {
+                n.parse::<usize>().map_or(n.clone(), crate::build::fnsymbol)
+            };
+            out.push(Node::FootnoteMark(mark));
+        }
+        "IEEEtitleabstractindextext" => {
+            let body = b.conv_arg(call.cmd.args.last());
+            if in_title {
+                b.title.under_authors = Some(body);
+            } else {
+                super::api::state::<IeeeAbstractText>(b).0 = Some(body);
+            }
+        }
+        _ => {
+            if let Some(body) = super::api::state::<IeeeAbstractText>(b).0.take() {
+                out.extend(body);
+            }
+        }
+    }
+    true
+}
+
+/// `IEEEtran`'s `\appendices` (SPEC §5.7): each later `\section{title}` is an
+/// unnumbered head `Appendix A` with the title on a line of its own (`Appendix B` alone
+/// for an empty title); `\ref` gives the letter.
+fn ieee_appendices(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    if b.settings.class_style.module != Some("IEEEtran") {
+        return false;
+    }
+    if call.name == "appendices" {
+        super::api::state::<IeeeAppendices>(b).0 = true;
+        return false; // the kernel resets and letters the section counter
+    }
+    let args = &call.cmd.args;
+    let star = matches!(args.first().map(|x| &x.value), Some(ArgValue::Bool(true)));
+    if star || !super::api::state::<IeeeAppendices>(b).0 {
+        return false;
+    }
+    let title = b.conv_arg(args.get(2));
+    let plain = crate::tree::plain_text(&title);
+    let _ = b.refstep("section", plain);
+    let letter = b.counters.the("section");
+    let mut head = vec![Node::Text("Appendix".into()), Node::Tie, Node::Text(letter)];
+    // the contents entry: `Appendix A: title`
+    let mut entry = head.clone();
+    if title.iter().any(|n| !matches!(n, Node::Space)) {
+        entry.push(Node::Text(":".into()));
+        entry.push(Node::Space);
+        entry.extend(title.iter().cloned());
+        head.push(Node::LineBreak {
+            space: None,
+            star: true,
+        });
+        head.extend(title);
+    }
+    b.heading_of("section", true, true, Some(entry), head, out);
+    true
+}
+
+/// `\appendices` was given (`IEEEtran`).
+#[derive(Default)]
+struct IeeeAppendices(bool);
+
+/// `\IEEEtitleabstractindextext`'s text, kept for `\IEEEdisplaynontitleabstractindextext`.
+#[derive(Default)]
+struct IeeeAbstractText(Option<Vec<Node>>);
 
 /// `IEEEtran`'s `\IEEEPARstart{T}{his}`: the first word in capitals (the two-line drop
 /// cap is not modelled, D-063).
@@ -338,7 +503,20 @@ fn keywords_env(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) ->
     if b.settings.class_style.abstract_kind == crate::classes::AbstractKind::InTitle {
         b.title.keywords = Some(body);
     } else {
-        // IEEEtran: \small\bfseries\textit{Index Terms}---
+        // IEEEtran: \small\bfseries\textit{Index Terms}---; transmag's after
+        // \vspace{1\baselineskip} and indented by its \parindent (1em)
+        if b.class.options.iter().any(|o| o == "transmag") {
+            // the environment is \small throughout: its \baselineskip (10pt) is the
+            // paragraph's and the \vspace's
+            out.push(Node::ParBreak);
+            out.push(Node::Font(FontDecl::Size(Size::Small)));
+            out.push(Node::VSkip {
+                len: crate::tree::LengthExpr("10pt".into()),
+                add: false,
+            });
+            out.push(Node::NoIndent);
+            out.push(Node::Kern(crate::tree::LengthExpr("10pt".into())));
+        }
         let mut k = vec![
             Node::Font(FontDecl::Size(Size::Small)),
             Node::Font(FontDecl::Series(Series::Bold)),
@@ -352,6 +530,17 @@ fn keywords_env(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) ->
         out.push(Node::Group(k));
         out.push(Node::ParBreak);
     }
+    true
+}
+
+/// acmart's `teaserfigure`: a figure (numbered, with its caption) that `\maketitle`
+/// sets under the author block, across the page (SPEC §5.7).
+fn teaser(b: &mut Builder<'_>, call: &EnvCall<'_>, _out: &mut Vec<Node>) -> bool {
+    if b.settings.class_style.title != crate::classes::TitleKind::Acm {
+        return false;
+    }
+    let body = b.float_body(crate::tree::FloatKind::Figure, call.env);
+    b.title.under_authors = Some(body);
     true
 }
 

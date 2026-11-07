@@ -2,6 +2,6 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 1 iterations 2 converged true
-page 1 lines 9 text 0af049c8ede910cc
+page 1 lines 10 text 41d89ee725d88211
   first "1"
   last  "An appendix."

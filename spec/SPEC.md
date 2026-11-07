@@ -74,7 +74,10 @@ are reported by the parser (§3), not the lexer.
 Letters include `@` only inside `.sty`/`.cls` files or between `\makeatletter`/`\makeatother`.
 That is the one supported catcode switch, and it is handled lexically: it takes effect at
 the token `\makeatletter` and lasts until `\makeatother` or the end of the file, regardless
-of groups (D-010). `\` followed by any other single character is a *control symbol*
+of groups (D-010). In a package region (§5.8) `@` is a letter throughout: a
+`\makeatletter`/`\makeatother` there sits in a macro body in practice (quantumarticle's
+`\@maketitle`) and takes effect only when that macro runs, so it does not change how the
+file is read (D-121). `\` followed by any other single character is a *control symbol*
 (`\\`, `\,`, `\%`, `\&`, ...); `\` followed by a space, tab or line end is the control
 space `\ `. A `\` at the end of the input is an error.
 
@@ -517,8 +520,14 @@ paragraph parameters `\tolerance`, `\pretolerance`, `\looseness`, `\hyphenpenalt
 `\interlinepenalty` assigned with `\name[=]n` are read by the line breaker (§6.2); in the
 preamble (and so in executed packages) such assignments, like `\sloppy`, are the
 document's defaults. `\endlinechar`, `\newlinechar` and `\escapechar` assignments are
-read and have no effect (character classes are fixed, §2.2). A register not followed by
-a glue is left as it is.
+read and have no effect (character classes are fixed, §2.2). The other integer
+parameters of TeX, e-TeX and pdfTeX (`\savingvdiscards`, `\savinghyphcodes`,
+`\predisplaydirection`, `\lastlinefit`, `\tracingonline`.., `\pdfadjustspacing`..) are
+registers too: `\name[=]n` is an assignment that prints nothing and that folio reads
+nowhere (D-120). A register value may be a kernel constant (`\tolerance\@M`,
+`\savingvdiscards=\@ne`, `\parindent\z@`); an integer ends at its last digit, so the
+text after it is text again (`\tolerance\@M Hello`). A register not followed by a value
+is left as it is.
 
 ---
 
@@ -777,13 +786,44 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   counter formats, value macros) and loads the class's packages; a `10pt`/`11pt`/`12pt`
   option is kept. The rest is a class style the typesetter reads:
   - *title block*: IEEEtran (`\Huge` title, the author row in 11/13.4pt with
-    `\IEEEauthorblockN`/`A` lines side by side), acmart (`\Huge` sans bold title, authors
+    `\IEEEauthorblockN`/`A` lines side by side; in `conference` (and ieeeconf, transmag)
+    as `@IEEEauthorhalign`: `\mbox{}\hfill` block `\hfill` block .. `\hfill\mbox{}` in
+    one paragraph that breaks at the `\hfill`s, each block a centred column of its natural
+    width whose rows are spaced by struts alone, 70% above and 30% below the baseline of
+    2.6ex in the name font (`\IEEEauthorblockN` rows), 2.75ex (`\IEEEauthorblockA` rows)
+    or 2.7ex (plain author text); a block whose last row ended with `\crcr` gets one more,
+    empty, row when `\and` or a `\thanks` follows; the lines of the paragraph touch (no
+    `\lineskip`); then `\addvspace{0.5\baselineskip}` and, in two columns, the title
+    space of `\IEEEquantizevspace`: about 1 `\baselineskip` (at least ¾; journals 2½, at
+    least 2) chosen so that title + space − `\topskip` is a multiple of
+    `\baselineskip` (ieeeconf's older `\@IEEEdynamictitlevspace`: `\textheight` − title −
+    space − `\topskip`); the compsoc conferences' title is `\bfseries\Large` after
+    2 `\baselineskip`s more, the author row 0.75 `\baselineskip` lower and the
+    affiliations italic; ieeeconf's title is `\LARGE` (16/20pt) after
+    `\vskip0.25in`; transmag's `\LARGE\bfseries`, with `\IEEEtitleabstractindextext`'s
+    abstract (no name, `\small\bfseries`, indented 1em, `\vspace{1.34ex}` after) and
+    index terms (`\vspace{1\baselineskip}`, indented) under the authors in a box of
+    `\textwidth` (the compsoc journals put it there too; the other formats print it at
+    `\IEEEdisplaynontitleabstractindextext`); `\IEEEauthorrefmark{n}` is a superscript
+    n in transmag, else the n-th footnote symbol; after `\appendices` a `\section{title}`
+    is the unnumbered head *Appendix A* with the title on its own line (*Appendix B* alone
+    for an empty title), `\ref` giving the letter), acmart (`\Huge` sans bold title, authors
     in `\LARGE` with their `\affiliation`'s `\institution`/`\department` lines and the
     `\city`, `\state`, `\country` run on one line joined by `, ` in `\large`, the
     street address and postcode not printed, the `\email` on a line of its own; with
     `anonymous` the author is *Anonymous Author(s)* with *Submission Id: n* as a second
     `\LARGE` line; the abstract and `\keywords` follow in the first column under
-    `ABSTRACT` and `KEYWORDS` headings in the section font, 9pt apart). acmart's sigconf
+    `ABSTRACT` and `KEYWORDS` headings in the section font, 9pt apart; in the conference
+    formats the authors given before an `\affiliation` share one block (their names,
+    then their emails and the affiliation in the order given), and with g blocks a row
+    holds g of them up to 3 (2 for g = 4, 3 beyond), each (`\textwidth` − 1pc)/k − 1pc
+    wide, 1pc apart, the rows centred and 1pc apart (`\@mkauthors@iii`); a
+    `teaserfigure` (a numbered figure with its caption) follows the authors after
+    `\bigskip`, then `\medskip`; `sigplan` has `\Large` names and `\normalsize`
+    affiliations, `\section` in `\bfseries\Large` not uppercased (so *Abstract*,
+    *Keywords*), `\subsection` and the run-in `\subsubsection` `\bfseries`, `\paragraph`
+    `\bfseries\itshape`, skips in its 12pt `\baselineskip`, and captions with a bold
+    label, upright text and a period). acmart's sigconf
     data also has: `\frenchspacing`, no `\sloppy` although two-column (`\tolerance` 200),
     `\clubpenalty`, `\widowpenalty` and `\brokenpenalty` 10000, `\urlstyle{rm}`,
     `\headrulewidth` and `\footrulewidth` 0pt, float pages filled from the top
@@ -803,7 +843,19 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     `\institute` lines in `\small`), elsarticle (`frontmatter`: `\Large` title, authors,
     `\address` lines in `\footnotesize\itshape`, the abstract between two rules, the
     `pprintTitle` page style with *Preprint submitted to Elsevier* and the date), revtex
-    (bold title, authors with italic affiliations, the abstract narrowed by 55.75pt;
+    (aps `reprint` with grouped addresses: the `\large\bfseries` title; the authors in
+    groups, a group ended by an author's `\affiliation`s or by a `\collaboration`, its
+    names joined by `,` and `and` with their note marks, its affiliations (several joined
+    by `and`) in `\small\itshape`, the collaboration as *(name)*, all centred with
+    `\@flushglue` 0pt plus .3`\hsize` so the interword spaces stretch too; with
+    `superscriptaddress` all names in one paragraph, each followed by the superscript
+    numbers of its affiliations (numbered in order of first use) and its note marks, then
+    each affiliation once after its number; *(Dated: date)* in `\small` when a `\date`
+    is given; the abstract in `\small`, `\parindent` 1em, 400pt wide, its
+    `description` items run in after a bold label and a colon; `\thanks` (of the title
+    when no author is given yet), `\altaffiliation[pre]{..}`, `\email[pre]{..}` and
+    `\homepage[pre]{..}` are footnotes of the last author marked `*`, `†`, `‡`.. whose
+    texts go to the foot of the first column;
     revtex loads graphicx and, without `\bibliographystyle`, uses `apsrev4-2`, `aipnum4-2`
     with the `aip` option, and `aip,jmp` is one column; `\onecolumngrid`/`\twocolumngrid` are accepted, the material
     stays in the column); elsarticle's `graphicalabstract` and `highlights` are pages of
@@ -962,7 +1014,10 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   as figures/tables.
 - `\thanks` in the `\title` or `\author` of the standard classes is a footnote marked
   `\fnsymbol` (`*`, `†`, `‡`, ..) where it stands; the notes in the author line go to
-  the foot of the page (`\@maketitle`'s `\footnotemark`/`\footnotetext`). `\markboth`
+  the foot of the page (`\@maketitle`'s `\footnotemark`/`\footnotetext`). A footnote
+  text given in vertical mode (a class's `\@thanks` after the two-column title box) is an
+  insertion in the vertical list: it starts no paragraph, so the column below the title
+  starts at its top (its first skip is discarded there). `\markboth`
   and `\markright` marks are their arguments as plain text (`\MakeLowercase{\textit{et
   al.}}` gives `et al.`); `myheadings` keeps them (its `\sectionmark` is empty).
 - `\maketitle` (a title page for report/book; without `\date` it prints `\today`, the
@@ -1122,7 +1177,16 @@ Details (P3):
     such float's body;
   - `\AtBeginDocument{code}`/`\AtEndDocument{code}` (and `\AtEndPreamble`): the code is
     expanded at the start (end) of the `document` environment; inside the document it runs
-    at once.
+    at once. A package's `\AtBeginDocument` code typesets nothing: the text that
+    constructs outside the subset leave behind is dropped (LaTeX would report "Missing
+    `\begin{document}`" for such text in the preamble);
+  - `\@ifpackagewith{name}{options}{T}{F}` and `\@ifclasswith`: T if the package (class)
+    was loaded with every one of the options;
+  - the messages `\PackageWarning`, `\PackageInfo`, `\PackageError`, their `\Class..`
+    and `\Generic..` forms (and `NoLine` variants) go to the log: their text is never
+    typeset (a style's `\AtBeginDocument` check of the class options); nor are the
+    arguments of cleveref's `\crefname`, `\Crefname`, `\crefformat`.. settings, nor of
+    `\protected@write` (folio writes no `.aux` file).
   Constructs outside the subset inside a package region (catcode changes, delimited
   `\def`, `\loop`, undecidable `\if..`, ...) are skipped with warning `W0113` naming the
   construct and its line in the package file (the first three per package, then a count)

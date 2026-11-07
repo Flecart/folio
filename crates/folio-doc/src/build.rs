@@ -1010,6 +1010,11 @@ impl Builder<'_> {
                     let name = name.to_string();
                     let mut j = i + 1;
                     let mut value = String::new();
+                    // the text after an integer's digits (`\tolerance\@M Hello`: the
+                    // constant's digits and `Hello` are adjacent text)
+                    let mut rest = None;
+                    let int = !is_length_register(&name)
+                        && !matches!(name.as_str(), "count" | "dimen" | "skip" | "toks");
                     while j < ids.len() {
                         match self.ast.kind(ids[j]) {
                             NodeKind::Space if value.is_empty() || value.ends_with('=') => {}
@@ -1024,7 +1029,42 @@ impl Builder<'_> {
                                 if !ok {
                                     break;
                                 }
+                                if int {
+                                    // an integer is `[=][+-]digits`: the rest is text
+                                    let n = t
+                                        .char_indices()
+                                        .find(|&(k, c)| {
+                                            !(c.is_ascii_digit()
+                                                || (k == 0 && c == '=' && value.is_empty())
+                                                || (matches!(c, '+' | '-')
+                                                    && !value
+                                                        .contains(|d: char| d.is_ascii_digit())
+                                                    && !t[..k]
+                                                        .contains(|d: char| d.is_ascii_digit())))
+                                        })
+                                        .map_or(t.len(), |(k, _)| k);
+                                    if n < t.len() {
+                                        if n == 0 {
+                                            break;
+                                        }
+                                        value.push_str(&t[..n]);
+                                        rest = Some(t[n..].to_string());
+                                        j += 1;
+                                        break;
+                                    }
+                                }
                                 value.push_str(t);
+                            }
+                            // a kernel constant (`\tolerance\@M`, `\savingvdiscards=\@ne`)
+                            NodeKind::Command(c) if value.is_empty() || value == "=" => {
+                                if let Some(v) = register_constant(
+                                    self.ast.str(c.name),
+                                    is_length_register(&name),
+                                ) {
+                                    value.push_str(v);
+                                    j += 1;
+                                }
+                                break;
                             }
                             _ => break,
                         }
@@ -1052,6 +1092,9 @@ impl Builder<'_> {
                                 value,
                                 add: false,
                             });
+                        }
+                        if let Some(r) = rest {
+                            self.push_text(out, &r);
                         }
                         i = j;
                         continue;
@@ -1554,6 +1597,13 @@ impl Builder<'_> {
                     });
                 } else {
                     self.title.thanks.push(t);
+                    if self.in_title_arg
+                        && self.settings.class_style.title == crate::classes::TitleKind::Ieee
+                    {
+                        // `IEEEtran`'s author `\halign`: a `\thanks` after a block's
+                        // `\crcr` starts a row (SPEC §5.7); its place is kept
+                        out.push(Node::Group(Vec::new()));
+                    }
                 }
             }
             "maketitle" => {
@@ -2538,7 +2588,7 @@ impl Builder<'_> {
 
     /// A sectioning command at level `name`: numbered unless `star`, in the contents if
     /// `toc` (KOMA-Script's `\addchap` is unnumbered with an entry).
-    pub(super) fn heading_of(
+    pub(crate) fn heading_of(
         &mut self,
         name: &str,
         star: bool,
@@ -3977,7 +4027,7 @@ impl Builder<'_> {
 }
 
 /// LaTeX's `\fnsymbol`: `*`, `†`, `‡`, `§`, `¶`, `‖`, then doubled.
-fn fnsymbol(n: usize) -> String {
+pub(crate) fn fnsymbol(n: usize) -> String {
     const S: [&str; 9] = ["*", "†", "‡", "§", "¶", "‖", "**", "††", "‡‡"];
     S.get(n.wrapping_sub(1))
         .map_or_else(|| n.to_string(), |s| (*s).to_string())
@@ -4365,6 +4415,101 @@ fn is_register(name: &str) -> bool {
                 | "newlinechar"
                 | "escapechar"
         )
+        || is_inert_int_param(name)
+}
+
+/// The integer parameters of TeX, e-TeX and pdfTeX that folio reads nowhere (SPEC §4.4,
+/// D-120): `\savingvdiscards=1` (flushend), `\predisplaydirection`, `\lastlinefit`,
+/// `\tracingonline`.. are assignments, never text.
+pub(crate) fn is_inert_int_param(name: &str) -> bool {
+    matches!(
+        name,
+        "doublehyphendemerits"
+            | "finalhyphendemerits"
+            | "adjdemerits"
+            | "mag"
+            | "delimiterfactor"
+            | "showboxbreadth"
+            | "showboxdepth"
+            | "pausing"
+            | "tracingonline"
+            | "tracingmacros"
+            | "tracingstats"
+            | "tracingparagraphs"
+            | "tracingpages"
+            | "tracingoutput"
+            | "tracinglostchars"
+            | "tracingcommands"
+            | "tracingrestores"
+            | "outputpenalty"
+            | "maxdeadcycles"
+            | "hangafter"
+            | "floatingpenalty"
+            | "globaldefs"
+            | "fam"
+            | "defaulthyphenchar"
+            | "defaultskewchar"
+            | "holdinginserts"
+            | "errorcontextlines"
+            | "tracingassigns"
+            | "tracinggroups"
+            | "tracingifs"
+            | "tracingscantokens"
+            | "tracingnesting"
+            | "predisplaydirection"
+            | "lastlinefit"
+            | "savingvdiscards"
+            | "savinghyphcodes"
+            | "TeXXeTstate"
+            | "predisplaypenalty"
+            | "postdisplaypenalty"
+            | "pdfoutput"
+            | "pdfminorversion"
+            | "pdfcompresslevel"
+            | "pdfobjcompresslevel"
+            | "pdfdecimaldigits"
+            | "pdfimageresolution"
+            | "pdfpkresolution"
+            | "pdfadjustspacing"
+            | "pdfprotrudechars"
+            | "pdftracingfonts"
+            | "pdfuniqueresname"
+            | "pdfgentounicode"
+            | "pdfdraftmode"
+            | "pdfinclusioncopyfonts"
+            | "pdfpagebox"
+            | "pdfforcepagebox"
+            | "pdfinclusionerrorlevel"
+            | "pdfsuppresswarningpagegroup"
+            | "pdfimagehicolor"
+            | "pdfimageapplygamma"
+            | "pdfimagegamma"
+            | "pdfprependkern"
+            | "pdfappendkern"
+            | "pdfsuppressptexinfo"
+    )
+}
+
+/// The value of a kernel constant used as a register value (`\tolerance\@M`,
+/// `\savingvdiscards=\@ne`, `\parindent\z@`): its digits, or a dimension for lengths.
+fn register_constant(name: &str, length: bool) -> Option<&'static str> {
+    Some(match (name, length) {
+        ("z@", true) => "0pt",
+        ("p@", true) => "1pt",
+        ("maxdimen", true) => "16383.99999pt",
+        ("z@", false) => "0",
+        ("@ne", false) => "1",
+        ("m@ne", false) => "-1",
+        ("tw@", false) => "2",
+        ("thr@@", false) => "3",
+        ("sixt@@n", false) => "16",
+        ("@m", false) => "1000",
+        ("@M", false) => "10000",
+        ("@MM", false) => "20000",
+        ("@cclv", false) => "255",
+        ("@cclvi", false) => "256",
+        _ => return None,
+    })
 }
 
 fn is_silent_command(name: &str) -> bool {
@@ -4417,6 +4562,28 @@ fn is_silent_command(name: &str) -> bool {
             | "bibitem"
             | "newlength"
             | "DeclareMathOperator"
+            // messages go to the log, never to the page (a style's `\AtBeginDocument`
+            // check of the class options)
+            | "PackageWarning"
+            | "PackageWarningNoLine"
+            | "PackageInfo"
+            | "PackageError"
+            | "ClassWarning"
+            | "ClassWarningNoLine"
+            | "ClassInfo"
+            | "ClassError"
+            | "GenericWarning"
+            | "GenericInfo"
+            | "GenericError"
+            // a write to the `.aux` file (a class's label macros)
+            | "protected@write"
+            // cleveref's name settings (a style's `\AtEndPreamble`)
+            | "crefname"
+            | "Crefname"
+            | "crefformat"
+            | "Crefformat"
+            | "crefalias"
+            | "creflabelformat"
             | "newcommand"
             | "renewcommand"
             | "providecommand"

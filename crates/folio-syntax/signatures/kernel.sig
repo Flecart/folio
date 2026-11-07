@@ -26,6 +26,11 @@
 \DeclareMathVersion            m @targ=all @lenient
 \PackageWarning \PackageInfo \ClassWarning \ClassInfo \PackageError \ClassError  m m @targ=all @lenient
 \PackageWarningNoLine \ClassWarningNoLine  m m @targ=all @lenient
+\GenericWarning \GenericInfo  m m @targ=all @lenient
+\GenericError                   m m m m @targ=all @lenient
+# writes to the .aux file (folio has none): nothing is typeset
+\protected@write                m m m @targ=all @lenient
+\@auxout \@mainaux \@partaux
 \DeclareOption                 s m g @transparent
 \ExecuteOptions                m
 \ProcessOptions                s
@@ -36,6 +41,7 @@
 \InputIfFileExists             m m m @transparent
 \IfFileExists                  m m m @transparent
 \@ifpackageloaded \@ifclassloaded  m m m @transparent
+\@ifpackagewith \@ifclasswith  m m m m @transparent
 \@ifundefined                  m m m @transparent @larg=1
 \@ifnextchar                   m m m @name=1 @transparent
 \@ifstar                       m m @transparent
@@ -131,6 +137,20 @@
 \maxdimen \medskipamount \smallskipamount \bigskipamount \parfillskip \lineskip \lineskiplimit
 \tolerance \pretolerance \emergencystretch \hbadness \vbadness \hfuzz \vfuzz \clubpenalty
 \pdfoutput \pdfminorversion \pdfcompresslevel \pdfobjcompresslevel
+# the other integer parameters of TeX, e-TeX and pdfTeX (SPEC §4.4): registers, assigned
+# with `\name[=]n` and read nowhere (D-120)
+\binoppenalty \relpenalty \doublehyphendemerits \finalhyphendemerits \adjdemerits \mag
+\delimiterfactor \showboxbreadth \showboxdepth \pausing \uchyph
+\tracingonline \tracingmacros \tracingstats \tracingparagraphs \tracingpages \tracingoutput
+\tracinglostchars \tracingcommands \tracingrestores \outputpenalty \maxdeadcycles \hangafter
+\floatingpenalty \globaldefs \fam \defaulthyphenchar \defaultskewchar \language \lefthyphenmin
+\righthyphenmin \holdinginserts \errorcontextlines \tracingassigns \tracinggroups \tracingifs
+\tracingscantokens \tracingnesting \predisplaydirection \lastlinefit \savingvdiscards
+\savinghyphcodes \TeXXeTstate \pdfdecimaldigits \pdfimageresolution \pdfpkresolution
+\pdfadjustspacing \pdfprotrudechars \pdftracingfonts \pdfuniqueresname \pdfgentounicode
+\pdfdraftmode \pdfinclusioncopyfonts \pdfpagebox \pdfforcepagebox \pdfinclusionerrorlevel
+\pdfsuppresswarningpagegroup \pdfimagehicolor \pdfimageapplygamma \pdfimagegamma
+\pdfprependkern \pdfappendkern \pdfsuppressptexinfo
 \widowpenalty \displaywidowpenalty \brokenpenalty \exhyphenpenalty \hyphenpenalty
 \interlinepenalty \linepenalty \predisplaypenalty \postdisplaypenalty \looseness
 \fontdimen \skip \dimen \count \box \wd \ht \dp

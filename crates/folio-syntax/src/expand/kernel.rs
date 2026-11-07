@@ -109,6 +109,13 @@ impl Expander<'_> {
         let Some(names) = self.arg_text(c, 1, env, cx) else {
             return;
         };
+        let options: Vec<String> = self
+            .arg_text(c, 0, env, cx)
+            .unwrap_or_default()
+            .split(',')
+            .map(|o| o.trim().to_owned())
+            .filter(|o| !o.is_empty())
+            .collect();
         for p in names.split(',') {
             let p = p.trim();
             if p.is_empty() {
@@ -123,6 +130,10 @@ impl Expander<'_> {
                 self.declared.insert("thechapter".into());
             }
             self.loaded.push(p.to_owned());
+            self.load_options
+                .entry(p.to_owned())
+                .or_default()
+                .extend(options.iter().cloned());
             self.engine_switches(p);
         }
     }
@@ -225,6 +236,24 @@ impl Expander<'_> {
                 };
                 let yes = self.loaded.iter().any(|p| *p == name);
                 Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
+                true
+            }
+            "@ifpackagewith" | "@ifclasswith" => {
+                // loaded, and with every one of the options (§5.8)
+                let (Some(name), Some(want)) =
+                    (self.arg_text(c, 0, env, cx), self.arg_text(c, 1, env, cx))
+                else {
+                    return false;
+                };
+                let name = name.trim().to_owned();
+                let have = self.load_options.get(&name);
+                let yes = self.loaded.iter().any(|p| *p == name)
+                    && want
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|o| !o.is_empty())
+                        .all(|o| have.is_some_and(|h| h.iter().any(|x| x == o)));
+                Self::push_arg(c, if yes { 2 } else { 3 }, env, cx, stack);
                 true
             }
             "IfFileExists" => {

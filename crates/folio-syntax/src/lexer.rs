@@ -379,6 +379,10 @@ impl<'s> Lexer<'s> {
             }
             let name = &self.src[name_start..self.pos];
             match name {
+                // package code is read with `@` a letter throughout: its `\makeatother`s
+                // sit in macro bodies (quantumarticle's `\@maketitle`) and take effect
+                // only when expanded, never while the file is read (§2.3, D-121)
+                "makeatletter" | "makeatother" if self.state.pkg_depth > 0 => {}
                 "makeatletter" => self.state.at_letter = true,
                 "makeatother" => self.state.at_letter = false,
                 "ExplSyntaxOn" => self.state.expl = true,
@@ -661,6 +665,14 @@ mod tests {
         );
         let toks = tokenize("\\a@b", LexConfig { at_letter: true });
         assert_eq!(toks[0].kind, K::ControlWord("a@b"));
+    }
+
+    #[test]
+    fn s2_3_makeatother_in_package_code_is_not_read_while_lexing() {
+        // D-121: `\makeatother` in a package region (in a macro body) leaves `@` a letter
+        let k = kinds("\\FolioPackage{p}{}\\def\\x{\\makeatother}\\a@b\\FolioEndPackage{p}\\a@b");
+        assert!(k.contains(&K::ControlWord("a@b")));
+        assert_eq!(k.last(), Some(&K::Text("@b")));
     }
 
     #[test]

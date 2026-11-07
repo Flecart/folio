@@ -40,11 +40,11 @@ Space
 Text "module."
 Space
 Text "Journal."
-Heading 1 Some("A") "Proof"
+Heading 1 None "Appendix AProof"
 Space
 Text "An"
 Space
 Text "appendix."
 Space
 toc Contents 1 "I" "Introduction"
-toc Contents 1 "A" "Proof"
+toc Contents 1 "" "Appendix A: Proof"

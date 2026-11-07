@@ -796,6 +796,13 @@ pub struct TitleData {
     pub copyright_year: Option<String>,
     /// `\acmYear`.
     pub acm_year: Option<String>,
+    /// revtex's `\collaboration{..}`s, each with the number of authors given before it
+    /// (it closes their group, SPEC §5.7).
+    pub collaborations: Vec<(usize, Vec<Node>)>,
+    /// Material `\maketitle` sets under the author block (SPEC §5.7): acmart's
+    /// `teaserfigure`, `IEEEtran`'s `\IEEEtitleabstractindextext` (transmag, compsoc
+    /// journals).
+    pub under_authors: Option<Vec<Node>>,
 }
 
 /// The pre- and post-note of a citation (`\cite[pre][post]{..}`).
