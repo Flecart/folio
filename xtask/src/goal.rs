@@ -51,6 +51,31 @@ const MEASURE_VERSION: u32 = 1;
 /// Where the thresholds table starts and ends in docs/GOAL.md.
 const T_BEGIN: &str = "<!-- goal:thresholds -->";
 const T_END: &str = "<!-- /goal:thresholds -->";
+const B_BEGIN: &str = "<!-- goal:g3-blocked -->";
+const B_END: &str = "<!-- /goal:g3-blocked -->";
+
+/// docs/GOAL.md's G3 blocked list: `| set/id | what blocks it |` rows between
+/// `<!-- goal:g3-blocked -->` and `<!-- /goal:g3-blocked -->` (documents whose
+/// offence waits on a maintainer decision in HUMAN.md or is an explicit deviation).
+pub fn g3_blocked(md: &str) -> BTreeMap<String, String> {
+    let body = md
+        .split_once(B_BEGIN)
+        .and_then(|(_, r)| r.split_once(B_END))
+        .map_or("", |(b, _)| b);
+    body.lines()
+        .filter_map(|l| {
+            let cells: Vec<&str> = l
+                .trim()
+                .trim_matches('|')
+                .split('|')
+                .map(|c| c.trim().trim_matches('`'))
+                .collect();
+            let (doc, why) = (cells.first()?, cells.get(1)?);
+            (doc.contains('/') && !doc.starts_with('-'))
+                .then(|| ((*doc).to_string(), (*why).to_string()))
+        })
+        .collect()
+}
 
 struct Opts {
     refresh: bool,
@@ -270,7 +295,9 @@ pub fn main(args: &[String]) -> Result<()> {
     }
     let t0 = Instant::now();
     let goal_md = util::root().join("docs/GOAL.md");
-    let th = Thresholds::parse(&std::fs::read_to_string(&goal_md).unwrap_or_default());
+    let goal_text = std::fs::read_to_string(&goal_md).unwrap_or_default();
+    let th = Thresholds::parse(&goal_text);
+    let blocked3 = g3_blocked(&goal_text);
     if th.0.is_empty() {
         eprintln!(
             "goal: warning: no thresholds table in {} (defaults used)",
@@ -319,7 +346,7 @@ pub fn main(args: &[String]) -> Result<()> {
         gates.push(g2_difftest(&th, &folio, &bin_key, o.jobs, &mut cache));
     }
     if want("G3") {
-        gates.push(g3_corpus(&th, results.as_ref(), &results_path));
+        gates.push(g3_corpus(&th, &blocked3, results.as_ref(), &results_path));
     }
     if want("G4") {
         gates.push(g4_fallback(
@@ -959,7 +986,12 @@ pub fn outliers(r: &Value, cells: u64, color_px: u64, ratio: f64, jump: f64) -> 
     out
 }
 
-fn g3_corpus(th: &Thresholds, results: Option<&Value>, path: &Path) -> Gate {
+fn g3_corpus(
+    th: &Thresholds,
+    blocked: &BTreeMap<String, String>,
+    results: Option<&Value>,
+    path: &Path,
+) -> Gate {
     let min = th.f("g3_within1_min_pct", 90.0);
     let max_out = th.f("g3_max_outlier_docs", 0.0) as usize;
     let mut g = Gate {
@@ -983,13 +1015,25 @@ fn g3_corpus(th: &Thresholds, results: Option<&Value>, path: &Path) -> Gate {
     let docs = supported(res);
     let (mut within, mut out_docs) = (0, Vec::new());
     let mut off = Vec::new();
+    // offenders whose offence is documented as blocked (GOAL.md's list)
+    let (mut blocked_off, mut blocked_out) = (0usize, 0usize);
+    let mut blocked_lines = Vec::new();
     for d in &docs {
         let r = &d["result"];
+        let key = doc_key(d);
+        let why = blocked.get(&key);
         let (rp, fp) = (r["pages"]["ref"].as_i64(), r["pages"]["folio"].as_i64());
         match (rp, fp) {
             (Some(a), Some(b)) if (a - b).abs() <= 1 => within += 1,
+            (Some(a), Some(b)) if why.is_some() => {
+                blocked_off += 1;
+                blocked_lines.push(format!(
+                    "blocked: {key}: {b} vs {a} pages ({})",
+                    why.map_or("", String::as_str)
+                ));
+            }
             (Some(a), Some(b)) => {
-                off.push(((a - b).abs(), format!("{}: {b} vs {a} pages", doc_key(d))));
+                off.push(((a - b).abs(), format!("{key}: {b} vs {a} pages")));
             }
             _ => off.push((
                 i64::MAX,
@@ -1008,7 +1052,12 @@ fn g3_corpus(th: &Thresholds, results: Option<&Value>, path: &Path) -> Gate {
             th.f("g3_jump_pages", 1.0),
         );
         if !o.is_empty() {
-            out_docs.push(format!("{}: outlier {}", doc_key(d), o.join(", ")));
+            if let Some(w) = why {
+                blocked_out += 1;
+                blocked_lines.push(format!("blocked: {key}: outlier {} ({w})", o.join(", ")));
+            } else {
+                out_docs.push(format!("{key}: outlier {}", o.join(", ")));
+            }
         }
     }
     off.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -1019,21 +1068,34 @@ fn g3_corpus(th: &Thresholds, results: Option<&Value>, path: &Path) -> Gate {
         out_docs.len(),
         res["ts"].as_str().unwrap_or("?")
     );
+    if blocked_off + blocked_out > 0 {
+        g.value = format!(
+            "{within}/{n} within ±1 ({p:.1}%), {} outlier docs, blocked: {blocked_off} outside ±1, {blocked_out} outlier docs (results {})",
+            out_docs.len(),
+            res["ts"].as_str().unwrap_or("?")
+        );
+    }
     let need = ((min / 100.0) * n as f64).ceil() as usize;
-    g.status = if p >= min && out_docs.len() <= max_out {
+    // the blocked offenders counted as passing: BLOCKED (waiting on the maintainer)
+    // when that is what keeps the gate from passing
+    let p_unblocked = pct(within + blocked_off, n);
+    g.status = if p >= min && out_docs.len() + blocked_out <= max_out {
         Status::Pass
+    } else if p_unblocked >= min && out_docs.len() <= max_out {
+        Status::Blocked
     } else {
         Status::Fail
     };
-    if p < min {
+    if p_unblocked < min {
         g.failing.push(format!(
             "{} more doc(s) within ±1 needed",
-            need.saturating_sub(within)
+            need.saturating_sub(within + blocked_off)
         ));
     }
     g.failing.extend(off.into_iter().map(|x| x.1));
     g.failing.extend(out_docs);
-    g.details = json!({ "docs": n, "within1": within });
+    g.failing.extend(blocked_lines);
+    g.details = json!({ "docs": n, "within1": within, "blocked_within1": blocked_off, "blocked_outliers": blocked_out });
     g
 }
 
@@ -1538,6 +1600,11 @@ mod tests {
         ] {
             assert!(t.0.contains_key(k), "docs/GOAL.md lacks threshold `{k}`");
         }
+        let b = g3_blocked(
+            "<!-- goal:g3-blocked -->\n| document | blocked by |\n|---|---|\n| `books/x` | HUMAN.md D-038 |\n<!-- /goal:g3-blocked -->\n| `arxiv/y` | outside |\n",
+        );
+        assert_eq!(b.len(), 1);
+        assert_eq!(b.get("books/x").map(String::as_str), Some("HUMAN.md D-038"));
     }
 
     // SPEC §9.2: the private papers config (outside the repo).

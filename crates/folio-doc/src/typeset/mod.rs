@@ -248,6 +248,10 @@ pub(crate) struct Ctx {
     left: Scaled,
     /// footnotes collected in a minipage
     mp_footnotes: Vec<NodeList>,
+    /// LaTeX's `\if@minipage`: a minipage before its first paragraph, where
+    /// `\addvspace` and `\addpenalty` add nothing (`\@setminipage`; the first
+    /// paragraph's `\everypar` clears it)
+    mp_top: bool,
     /// `\@nobreak` after a heading
     nobreak: bool,
     /// `@endpe`: the paragraph after an environment is not indented unless a blank
@@ -274,6 +278,7 @@ impl Ctx {
             width,
             left,
             mp_footnotes: Vec::new(),
+            mp_top: false,
             nobreak: false,
             endpe: false,
             runin: None,
@@ -1437,6 +1442,9 @@ impl<'a> Engine<'a> {
     /// glue, also the `\belowdisplayskip` a display ends with.
     pub(crate) fn addvspace(&mut self, g: Glue) {
         let c = self.ctx();
+        if c.mp_top {
+            return;
+        }
         let k = last_non_anchor(&c.v.items);
         if let Some(VItem::N(LNode::Glue(last))) = k.and_then(|k| c.v.items.get_mut(k)) {
             if matches!(
@@ -1477,6 +1485,9 @@ impl<'a> Engine<'a> {
     pub(crate) fn addpenalty(&mut self, p: i32) {
         let maxdepth = self.register("maxdepth").map(|g| g.width);
         let c = self.ctx();
+        if c.mp_top {
+            return;
+        }
         let k = last_non_anchor(&c.v.items);
         let last = k.and_then(|k| match &c.v.items[k] {
             VItem::N(LNode::Glue(g)) if g.spec.width != Scaled::ZERO => Some(*g),
@@ -1631,6 +1642,7 @@ impl<'a> Engine<'a> {
     ) -> NodeList {
         let mut c = Ctx::new(CtxKind::VBox, width, Scaled::ZERO);
         c.list_depth = 0;
+        c.mp_top = minipage;
         self.ctx.push(c);
         self.push_state();
         if minipage {
@@ -1651,7 +1663,16 @@ impl<'a> Engine<'a> {
         self.par_end();
         self.pop_state();
         let c = self.ctx.pop();
-        let Some(c) = c else { return Vec::new() };
+        let Some(mut c) = c else { return Vec::new() };
+        if minipage {
+            // `\endminipage`: `\par\unskip` (a list's or verbatim's closing
+            // `\addvspace` goes)
+            if let Some(k) = last_non_anchor(&c.v.items) {
+                if k + 1 == c.v.items.len() && matches!(c.v.items[k], VItem::N(LNode::Glue(_))) {
+                    c.v.items.pop();
+                }
+            }
+        }
         let mut list: NodeList =
             c.v.items
                 .into_iter()

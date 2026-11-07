@@ -489,6 +489,48 @@ pub fn size_table(family: &ClassFamily, size: u8) -> Option<[(&'static str, &'st
     if *family == ClassFamily::Tufte {
         return Some(super::tufte::SIZES);
     }
+    if *family == ClassFamily::Ams {
+        // amsart.cls/amsbook.cls `\@typesizes` (from `\Tiny`; folio's table starts at
+        // `\tiny`): `\large` is the next size up, with AMS baselines (11pt: 10.95/13)
+        return Some(match size {
+            11 => [
+                ("7", "8"),
+                ("8", "10"),
+                ("9", "11"),
+                ("10", "12"),
+                ("10.95", "13"),
+                ("12", "14"),
+                ("14.4", "17"),
+                ("17.28", "20"),
+                ("20.74", "24"),
+                ("24.88", "30"),
+            ],
+            12 => [
+                ("8", "10"),
+                ("9", "11"),
+                ("10", "12"),
+                ("10.95", "13"),
+                ("12", "14"),
+                ("14.4", "17"),
+                ("17.28", "20"),
+                ("20.74", "24"),
+                ("24.88", "30"),
+                ("24.88", "30"),
+            ],
+            _ => [
+                ("6", "7"),
+                ("7", "8"),
+                ("8", "10"),
+                ("9", "11"),
+                ("10", "12"),
+                ("10.95", "13"),
+                ("12", "14"),
+                ("14.4", "17"),
+                ("17.28", "20"),
+                ("20.74", "24"),
+            ],
+        });
+    }
     if *family != ClassFamily::Memoir {
         return None;
     }

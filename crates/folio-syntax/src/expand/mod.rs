@@ -1907,6 +1907,7 @@ impl Expander<'_> {
 
     // ---- environments -----------------------------------------------------------------
 
+    #[allow(clippy::too_many_lines)]
     fn environment(
         &mut self,
         id: NodeId,
@@ -2013,12 +2014,83 @@ impl Expander<'_> {
         }
         self.pop_scope();
         self.leave();
+        let ename = self.src.str(e.name).to_owned();
+        let trailing = self.split_at_closer(&ename, &body, span);
         let node = Environment {
             args,
             body,
             ..e.clone()
         };
         out.push(self.emit_node(NodeKind::Environment(Box::new(node)), span, origin));
+        self.reopened(&ename, trailing, out);
+    }
+
+    /// The material after an alignment's closer met in a cell ([`Self::split_at_closer`]):
+    /// the environment it reopened takes the rest, and this environment's `\end`
+    /// closes it.
+    fn reopened(&mut self, ename: &str, trailing: Option<Vec<NodeId>>, out: &mut Vec<NodeId>) {
+        if let Some(mut trailing) = trailing {
+            let last = trailing.iter().rposition(|&n| {
+                matches!(self.out.kind(n), NodeKind::Environment(x) if x.dangling
+                    && self.out.str(x.name) == ename)
+            });
+            if let Some(k) = last {
+                let rest = trailing.split_off(k + 1);
+                self.append_into(trailing[k], rest);
+                self.close_container(trailing[k]);
+            }
+            out.extend(trailing);
+        }
+    }
+
+    /// A closer of the alignment environment `name` in one of its cells (§3.1): a macro
+    /// expanded in a cell ended the environment (`\And` of the `NeurIPS` and ICLR title
+    /// styles, `\end{tabular}\hfil\linebreak[0]\hfil\begin{tabular}[t]{c}..`, met in
+    /// the `\@author` of a title tabular). Cuts the rows at the closer and returns the
+    /// material after it, the later cells and rows flattened with their `&` and row
+    /// ends; `None` without such a closer.
+    fn split_at_closer(&mut self, name: &str, body: &[NodeId], span: Span) -> Option<Vec<NodeId>> {
+        let rows_id = body
+            .iter()
+            .copied()
+            .find(|&b| matches!(self.out.kind(b), NodeKind::Rows(_)))?;
+        let NodeKind::Rows(rows) = self.out.kind(rows_id).clone() else {
+            return None;
+        };
+        for (ri, &r) in rows.iter().enumerate() {
+            let NodeKind::Row(row) = self.out.kind(r).clone() else {
+                continue;
+            };
+            for (ci, &c) in row.cells.iter().enumerate() {
+                let NodeKind::Cell(items) = self.out.kind(c).clone() else {
+                    continue;
+                };
+                let Some(k) = items.iter().position(|&n| {
+                    matches!(self.out.kind(n), NodeKind::Closer(x) if self.out.str(*x) == name)
+                }) else {
+                    continue;
+                };
+                self.out.node_mut(c).kind = NodeKind::Cell(items[..k].to_vec());
+                let mut trailing = items[k + 1..].to_vec();
+                let later = &row.cells[ci + 1..];
+                if !later.is_empty() {
+                    trailing.push(self.emit_node(NodeKind::AlignMark, span, None));
+                }
+                trailing.extend(self.flatten_row(later, row.end, span));
+                for &r2 in &rows[ri + 1..] {
+                    if let NodeKind::Row(row2) = self.out.kind(r2).clone() {
+                        trailing.extend(self.flatten_row(&row2.cells, row2.end, span));
+                    }
+                }
+                self.out.node_mut(r).kind = NodeKind::Row(Box::new(Row {
+                    cells: row.cells[..=ci].to_vec(),
+                    end: None,
+                }));
+                self.out.node_mut(rows_id).kind = NodeKind::Rows(rows[..=ri].to_vec());
+                return Some(trailing);
+            }
+        }
+        None
     }
 
     /// Expands the `\AtBeginEnvironment` (`end`: `\AtEndEnvironment`) code of `name`.
@@ -2119,6 +2191,11 @@ impl Expander<'_> {
                 _ => loose.push(n),
             }
         }
+        // loose material with row ends or `&` (the rows of `\@author` after a
+        // `\And` that reopened the title tabular): its rows end there (§3.1)
+        if new_rows.is_empty() && loose.iter().any(|&n| self.is_cell_break(n)) {
+            new_rows = self.rows_of(std::mem::take(&mut loose));
+        }
         let mut target = target;
         if !loose.is_empty() {
             if let Some(&last) = target.last() {
@@ -2154,6 +2231,62 @@ impl Expander<'_> {
         }
         target.extend(src_rows);
         self.out.node_mut(rows_id).kind = NodeKind::Rows(target);
+    }
+
+    /// The cells of a row as loose material: their items with `&` between them, then the
+    /// row end.
+    fn flatten_row(&mut self, cells: &[NodeId], end: Option<NodeId>, span: Span) -> Vec<NodeId> {
+        let mut v = Vec::new();
+        for (i, &c) in cells.iter().enumerate() {
+            if i > 0 {
+                v.push(self.emit_node(NodeKind::AlignMark, span, None));
+            }
+            if let NodeKind::Cell(it) = self.out.kind(c) {
+                v.extend(it.iter().copied());
+            }
+        }
+        v.extend(end);
+        v
+    }
+
+    /// A row end (`\\`, `\tabularnewline`) or an `&`.
+    fn is_cell_break(&self, n: NodeId) -> bool {
+        match self.out.kind(n) {
+            NodeKind::Command(k) => matches!(self.out.str(k.name), "\\" | "tabularnewline"),
+            NodeKind::AlignMark => true,
+            _ => false,
+        }
+    }
+
+    /// Rows of loose alignment material, split at its row ends and `&`s; the last row
+    /// is unterminated.
+    fn rows_of(&mut self, nodes: Vec<NodeId>) -> Vec<NodeId> {
+        let span = nodes
+            .first()
+            .map_or(Span::empty(self.src.file, 0), |&n| self.out.span(n));
+        let mut rows = Vec::new();
+        let mut cells = Vec::new();
+        let mut seg = Vec::new();
+        for n in nodes {
+            if !self.is_cell_break(n) {
+                seg.push(n);
+                continue;
+            }
+            let cell = self.emit_node(NodeKind::Cell(std::mem::take(&mut seg)), span, None);
+            cells.push(cell);
+            if !matches!(self.out.kind(n), NodeKind::AlignMark) {
+                let row = Row {
+                    cells: std::mem::take(&mut cells),
+                    end: Some(n),
+                };
+                rows.push(self.emit_node(NodeKind::Row(Box::new(row)), span, None));
+            }
+        }
+        let cell = self.emit_node(NodeKind::Cell(seg), span, None);
+        cells.push(cell);
+        let row = Row { cells, end: None };
+        rows.push(self.emit_node(NodeKind::Row(Box::new(row)), span, None));
+        rows
     }
 
     fn extend_last_cell(&mut self, row: NodeId, nodes: Vec<NodeId>) {

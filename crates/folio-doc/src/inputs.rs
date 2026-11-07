@@ -11,8 +11,10 @@
 //! files count) and `\jobname`, so `\input{\olpath/sty/x}` after
 //! `\newcommand{\olpath}{.}` reads `./sty/x.tex`. A name that still holds a command
 //! after expansion (a macro with parameters, a conditional) is reported as not found.
-//! Commands that splice files from inside a macro body (a user `\import` wrapper) are
-//! not seen: the splice runs before the expander.
+//! A macro with arguments whose whole body is one splicing command (a user
+//! `\subimport` wrapper, `note_wrapper`) is spliced at its uses with the arguments
+//! substituted; other commands that splice files from inside a macro body are not
+//! seen: the splice runs before the expander (D-038).
 //!
 //! Files the document writes itself (D-111): after `\openout\s=f`, a command whose
 //! definition writes to `\s` (`\answer`) starts a region up to `\end<command>` that is
@@ -41,6 +43,8 @@ pub fn inline_inputs_job(text: &str, dirs: &SearchDirs, jobname: &str) -> (Strin
     let mut s = Splicer {
         dirs,
         defs: HashMap::new(),
+        wrappers: HashMap::new(),
+        graphics_dirs: std::collections::HashSet::new(),
         jobname: jobname.to_string(),
         missing: Vec::new(),
         streams: HashMap::new(),
@@ -65,6 +69,12 @@ struct Splicer<'a> {
     dirs: &'a SearchDirs,
     /// Parameterless macros defined so far (name without `\`, body).
     defs: HashMap<String, String>,
+    /// Macros with arguments whose whole body is one splicing command
+    /// (`\newcommand{\inputpdft}[2]{\subimport*{figures/}{#1.pdf_t}}`): name to
+    /// (argument count, body).
+    wrappers: HashMap<String, (usize, String)>,
+    /// The directories of imported files added to the `\graphicspath`.
+    graphics_dirs: std::collections::HashSet<String>,
     jobname: String,
     missing: Vec<String>,
     /// `\openout\stream=file` seen so far: stream name (without `\`) to file name.
@@ -204,9 +214,17 @@ impl Splicer<'_> {
         if newcmd {
             let t = after.trim_start();
             if let Some(o) = t.strip_prefix('[') {
-                // `[n]` arguments: only `[0]` is parameterless
+                // `[n]` arguments: only `[0]` is parameterless; a macro with arguments
+                // whose body is one splicing command is a wrapper
                 let Some(e) = o.find(']') else { return };
-                if o[..e].trim() != "0" {
+                let n: usize = o[..e].trim().parse().unwrap_or(0);
+                if n > 0 {
+                    let a = o[e + 1..].trim_start();
+                    if !a.starts_with('[') {
+                        if let Some((body, _)) = group(a) {
+                            self.note_wrapper(name, n, body);
+                        }
+                    }
                     return;
                 }
                 after = &o[e + 1..];
@@ -227,6 +245,92 @@ impl Splicer<'_> {
             body.to_string()
         };
         self.defs.insert(name.to_string(), body);
+    }
+
+    /// A macro `name` with `n` arguments: a wrapper when its body (comments and blanks
+    /// aside) is one splicing command (SPEC §5.8 "Document files").
+    fn note_wrapper(&mut self, name: &str, n: usize, body: &str) {
+        let b: String = body
+            .lines()
+            .map(|l| l.split('%').next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let b = b.trim();
+        let Some(x) = b.strip_prefix('\\') else {
+            self.wrappers.remove(name);
+            return;
+        };
+        let w = control_word(x);
+        let splice =
+            matches!(w, "input" | "include" | "subfile") || IMPORTS.iter().any(|(n, _, _)| *n == w);
+        // the command and its braced arguments make up the whole body
+        let mut r = x[w.len()..].strip_prefix('*').unwrap_or(&x[w.len()..]);
+        let mut groups = 0;
+        while let Some((_, used)) = group(r.trim_start()) {
+            r = &r.trim_start()[used..];
+            groups += 1;
+        }
+        if splice && groups > 0 && r.trim().is_empty() {
+            self.wrappers.insert(name.to_string(), (n, b.to_string()));
+        } else {
+            self.wrappers.remove(name);
+        }
+    }
+
+    /// `\usepackage[..]{a,b}` of the document's own `.sty` files: their splice wrappers
+    /// (`note_wrapper`) are known to the document (the files themselves are read as
+    /// packages, not spliced).
+    fn note_package_wrappers(&mut self, after: &str, rel: &Path) {
+        let mut t = after.trim_start();
+        if let Some(o) = t.strip_prefix('[') {
+            let Some(e) = o.find(']') else { return };
+            t = o[e + 1..].trim_start();
+        }
+        let Some((names, _)) = group(t) else { return };
+        for n in names.split(',') {
+            let n = n.trim();
+            if n.is_empty() {
+                continue;
+            }
+            let Some((text, _)) = self.read(&format!("{n}.sty"), rel) else {
+                continue;
+            };
+            let mut from = 0;
+            while let Some(k) = text[from..].find("\\newcommand") {
+                let at = from + k;
+                self.note_definition("newcommand", &text[at..]);
+                from = at + 1;
+            }
+        }
+    }
+
+    /// A use of a wrapper (`\inputpdft{name}{..}`): its arguments substituted into the
+    /// body, which is spliced. Returns the bytes used.
+    fn wrapper_use(
+        &mut self,
+        w: &str,
+        rest: &str,
+        rel: &Path,
+        depth: u32,
+        out: &mut String,
+    ) -> Option<usize> {
+        let (n, body) = self.wrappers.get(w)?.clone();
+        let mut r = &rest[1 + w.len()..];
+        let mut used = 1 + w.len();
+        let mut args = Vec::new();
+        for _ in 0..n {
+            let t = r.trim_start();
+            let (g, u) = group(t)?;
+            args.push(g.to_string());
+            used += (r.len() - t.len()) + u;
+            r = &t[u..];
+        }
+        let mut text = body;
+        for (k, a) in args.iter().enumerate().rev() {
+            text = text.replace(&format!("#{}", k + 1), a);
+        }
+        out.push_str(&self.rec(&text, rel, depth + 1));
+        Some(used)
     }
 
     /// `\openout\stream=file` (after `\openout`): records the stream's file.
@@ -369,7 +473,8 @@ impl Splicer<'_> {
             || !(has_inputs(text)
                 || text.contains("def")
                 || text.contains("command")
-                || self.writers.keys().any(|w| text.contains(w.as_str())))
+                || self.writers.keys().any(|w| text.contains(w.as_str()))
+                || self.wrappers.keys().any(|w| text.contains(w.as_str())))
         {
             return text.to_string();
         }
@@ -402,8 +507,20 @@ impl Splicer<'_> {
                 i += used;
                 continue;
             }
+            // (not the definition of the wrapper itself)
+            let defining = out.ends_with('{') || out.trim_end().ends_with("command");
+            if let Some(used) = (!defining && !w.is_empty())
+                .then(|| self.wrapper_use(w, rest, rel, depth, &mut out))
+                .flatten()
+            {
+                i += used;
+                continue;
+            }
             if w == "openout" {
                 self.note_openout(&rest[1 + w.len()..]);
+            }
+            if matches!(w, "usepackage" | "RequirePackage") {
+                self.note_package_wrappers(&rest[1 + w.len()..], rel);
             }
             // (not the name of the definition itself: `\def\answer`)
             let defined_here = out.trim_end().ends_with("def") || out.ends_with('{');
@@ -495,7 +612,8 @@ impl Splicer<'_> {
                     return None;
                 };
                 let name = self.expand_name(&raw);
-                if name.is_empty() {
+                // a parameter (`#1`): the splice is in a macro body (a wrapper)
+                if name.is_empty() || name.contains('#') {
                     return None;
                 }
                 // `\input{\jobname.exa}`: a file the document writes itself (D-082) stays
@@ -510,6 +628,9 @@ impl Splicer<'_> {
                 let &(_, sub, kind) = IMPORTS.iter().find(|(n, _, _)| *n == w)?;
                 let (dir, u1) = group(after)?;
                 let (file, u2) = group(&after[u1..])?;
+                if dir.contains('#') || file.contains('#') {
+                    return None;
+                }
                 let dir = self.expand_name(dir);
                 let file = self.expand_name(file);
                 let base = if sub {
@@ -524,6 +645,13 @@ impl Splicer<'_> {
                     .file_name()
                     .map(|f| f.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                // import's `\Ginput@path`: the imported file's images are found in its
+                // directory (here: one more `\graphicspath` entry, once per directory)
+                let gdir = fdir.to_string_lossy().into_owned();
+                if !gdir.is_empty() && self.graphics_dirs.insert(gdir.clone()) {
+                    let g = gdir.trim_end_matches('/');
+                    out.push_str(&format!("\\graphicspath{{{{{g}/}}}}%\n"));
+                }
                 self.splice(out, &fname, &fdir, kind, depth);
                 Some(head + u1 + u2)
             }
@@ -675,6 +803,21 @@ mod tests {
     /// SPEC §5.8: `\\import`/`\\subimport` (nested names relative to the imported file)
     /// and `\\subfile` (the body of the document only).
     #[test]
+    fn s5_8_splice_wrapper_macro() {
+        let d = tmp("wrap");
+        std::fs::create_dir_all(d.join("figures")).expect("tmp dir");
+        std::fs::write(d.join("figures/a.pdf_t"), "FIGTEXT").expect("write");
+        let dirs = SearchDirs::single(&d);
+        let (out, missing) = inline_inputs(
+            "\\newcommand{\\inputpdft}[2]{\\subimport*{figures/}{#1.pdf_t}}\n\\inputpdft{a}{cap} end",
+            &dirs,
+        );
+        assert!(out.contains("FIGTEXT"), "{out}");
+        assert!(!out.contains("{cap}"), "{out}");
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
     fn s5_8_import_and_subfile() {
         let dir = tmp("import");
         std::fs::create_dir_all(dir.join("ch/sec")).expect("tmp dir");
@@ -695,6 +838,12 @@ mod tests {
             &SearchDirs::single(&dir),
         );
         assert!(missing.is_empty(), "{missing:?}");
+        // an imported file's directory joins the graphics path (D-240)
+        assert!(t.contains("\\graphicspath{{ch/sec/}}"), "{t}");
+        let t: String = t
+            .lines()
+            .map(|l| l.split("\\graphicspath").next().unwrap_or(""))
+            .collect();
         assert!(t.contains("ONE TWO") && t.contains("THREE"), "{t}");
         assert!(
             t.contains("BODY TWO") && !t.contains("documentclass"),

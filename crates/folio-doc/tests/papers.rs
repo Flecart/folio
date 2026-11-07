@@ -513,3 +513,64 @@ fn s5_8_acmart_lists_and_the_paragraph_after_maketitle() {
     let lab = x_of(&l, "(1)");
     assert!(x_of(&l, "Enumtext") - lab > 4.0, "{lab}");
 }
+
+/// SPEC §5.4: `\penalty<n>` is a penalty (its number is not text); `\alph{c}` and
+/// friends print the counter in running text.
+#[test]
+fn s5_4_penalty_number_and_counter_styles() {
+    let c = compile_body("", r"A 51\penalty0 (3):\penalty0 479, B \penalty-\@M C");
+    let p = c.plain();
+    assert!(p.contains("51(3):479"), "{p}");
+    assert!(!p.contains('0'), "{p}");
+    let c = compile_body(
+        "",
+        r"\newcounter{SUBPROB}\stepcounter{SUBPROB}\stepcounter{SUBPROB}(\alph{SUBPROB}) \Roman{SUBPROB} \arabic{SUBPROB}",
+    );
+    let p = c.plain();
+    assert!(p.contains("(b) II 2"), "{p}");
+}
+
+/// SPEC §5.4 "Box registers": `\setbox\r=\vbox{\unvbox\r ..}` collects material that
+/// `\unvbox\r` sets later, built with the counters of the moment.
+#[test]
+fn s5_4_box_register_collects_answers() {
+    let c = compile_body(
+        "",
+        r"\newbox\ans\newcounter{ex}
+\def\sol#1{\setbox\ans=\vbox{\unvbox\ans\par\noindent\theex: #1\par}}
+\stepcounter{ex}Ex one.\sol{alpha}\stepcounter{ex}Ex two.\sol{beta}
+
+Solutions: \unvbox\ans",
+    );
+    let p = c.plain();
+    let i = p.find("Solutions").unwrap();
+    assert!(
+        p[i..].contains("1: alpha") && p[i..].contains("2: beta"),
+        "{p}"
+    );
+    assert!(!p[..i].contains("alpha"), "{p}");
+}
+
+/// SPEC §3.1: `\And`/`\AND` of the NeurIPS/ICLR title styles, expanded from
+/// `\@author` in a cell, end the tabular and open the next one.
+#[test]
+fn s3_1_author_separators_reopen_the_tabular() {
+    let c = compile(
+        r"\documentclass{article}
+\makeatletter
+\def\mt{\def\And{\end{tabular}\hfil\linebreak[0]\hfil\begin{tabular}[t]{c}\bf\rule{\z@}{24\p@}\ignorespaces}%
+\def\AND{\end{tabular}\hfil\linebreak[4]\hfil\begin{tabular}[t]{c}\bf\rule{\z@}{24\p@}\ignorespaces}%
+{\centering\begin{tabular}[t]{c}\bf\rule{\z@}{24\p@}\@author\end{tabular}\par}}
+\makeatother
+\author{AA \\ aa \\ \And BB \\ bb \\ \AND CC \\ cc}
+\begin{document}
+\mt
+\end{document}",
+    );
+    let t = c.tree();
+    assert_eq!(t.matches("Tabular Tabular").count(), 3, "{t}");
+    assert!(
+        t.contains("Penalty(0)") && t.contains("Penalty(-10000)"),
+        "{t}"
+    );
+}

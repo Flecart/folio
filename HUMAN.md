@@ -69,6 +69,14 @@ AGENTS.md; this file is the human's queue.)
       warning changes the diagnostics of corpus documents that rely on a class loading
       the package.
 
+- [ ] **Run biber when a document needs it?** biblatex documents that ship no `.bbl`
+      (the cleanthesis and classicthesis templates) get no bibliography in folio (D-211:
+      folio reads biber's `.bbl` but runs no external programs, ADR-0005). The CLI could
+      run `biber` when biber is on `PATH` and the document has no `.bbl`, as the §9.3
+      fallback driver already does after pdflatex (`folio-cli/src/latexmk.rs`) — but
+      biber needs a `.bcf` control file, which folio would have to write — or folio
+      could stay hermetic and only warn. Decide:
+      opt-in flag, default on in the CLI, or never. (G3 round 2.)
 - [ ] **File inclusion at expansion time? (D-038)** `\input`/`\include`/`\import`/`\subfile`
       are spliced before parsing; file names are expanded with the parameterless macros
       defined so far (`\input{\olpath/sty/x}` works). Splicing commands that only a macro

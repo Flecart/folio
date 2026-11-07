@@ -162,8 +162,14 @@ Details:
   `@align`) the body is a list of rows; `&` separates cells and the row terminators `\\`,
   `\tabularnewline` and `\cr` (with their own arguments, e.g. `\\[2pt]`) end a row. Only
   `&`/terminators at the top level of the body count; nested groups and environments have
-  their own content. A command argument whose signature flag is `@alignarg` (amsmath's
-  `\substack`) is read the same way: its braced content is one list of rows.
+  their own content. In a column specification `*{n}{cols}` and `*n{cols}` (an unbraced
+  count) repeat `cols` n times. A command argument whose signature flag is `@alignarg` (amsmath's
+  `\substack`) is read the same way: its braced content is one list of rows. Expansion
+  can bring terminators and `&` into a cell (`\@author` in a title tabular): they end
+  the row or cell there. A macro expanded in a cell may close the alignment and open
+  another (the NeurIPS/ICLR styles' `\And` = `\end{tabular}\hfil\linebreak[0]\hfil
+  \begin{tabular}[t]{c}..`): the alignment ends at that closer, the material after it
+  follows the environment, and the reopened alignment takes the later rows and cells.
 - Inline math ends at a paragraph break (an error, `E0109`). A blank line inside display
   math or a math environment is an error (`E0124`) and is ignored.
 - Recovery: braces and `\end` are trusted most. A construct that is not closed when an
@@ -643,7 +649,22 @@ chapters; `footnote` reset per chapter but printed arabic). Theorems from `\newt
 optional argument that is no key is a short label: its first `1`, `a`, `A`, `i` or `I`
 is the number, `[(i)]` is `label=(\roman*)`), equations (per row in `align`/`gather`, `\tag`, `\notag`,
 `subequations` as `10a`, `10b`), footnotes (`mpfootnote` as `a`, `b` in minipages) and
-subfigure captions (`1a`, printed `(a)` by `\subref`) are numbered this way.
+subfigure captions (`1a`, printed `(a)` by `\subref`) are numbered this way. In running
+text `\arabic{c}`, `\alph{c}`, `\Alph{c}`, `\roman{c}`, `\Roman{c}` and
+`\fnsymbol{c}` print the counter's value at that point (`page` excepted: §7).
+
+Box registers: `\setbox\r=\vbox{..}` (also `\hbox`, `\vtop`; `\r` a register name or
+number) stores the box's material under `\r`, built where the `\setbox` stands (so the
+counters it reads have their values then), and sets nothing there; `\box\r`,
+`\unvbox\r`, `\unhbox\r` set the stored material and empty the register, `\copy\r`,
+`\unvcopy\r`, `\unhcopy\r` and `\usebox{\r}` set it and keep it. A box whose material
+starts with `\unvbox\r` (or `\box`, `\copy`) of its own register appends to it: the
+idiom that collects the solutions of exercises and prints them at the end
+(`\setbox\ans=\vbox{\unvbox\ans\medskip\par #1\par}`, then `\unvbox\ans`). The
+boxes' dimensions (`\wd\r`) are not modelled (D-241). `\penalty<n>` (digits, or the kernel's
+`\@M`, `\@m`, `\z@`, `\@lowpenalty`..) is a penalty: in a paragraph a line-break
+penalty, and the number's text is not printed (a `.bbl`'s `51\penalty0 (3)`). `\linebreak[n]`
+is `\penalty-\@getpen{n}` (0, −51, −151, −301, −10000; no `[n]`: −10000).
 
 `\tableofcontents`, `\listoffigures` and `\listoftables` list the entries as LaTeX reads
 its `.toc` at that point: those not deeper than the `tocdepth` counter at the call, under
@@ -763,6 +784,15 @@ horizontal mode (no `\partopsep`), and a display right after a display drops it.
 hierarchy, the page geometry defaults and the title and abstract layout. Class options:
 `10pt/11pt/12pt`, `a4paper/letterpaper`, `twocolumn`, `twoside`, `draft`, `titlepage`.
 Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
+- The standard `\@maketitle` sets each author (the parts of `\author` between `\and`s)
+  as a `tabular[t]{c}`: one centred row per `\\`, each at least a strut tall (rows
+  `\baselineskip` apart, `\\[len]` deepening its row), `\tabcolsep` either side, side by
+  side with `\hskip 1em plus .17fil` (`\and`) between them; the `center` ends with
+  `\@topsepadd` (`\topsep` + `\partopsep`). A style's `\maketitle` expanded from its own
+  definition keeps its layout; in it `\and`, and `\And`/`\AND` of the NeurIPS and ICLR
+  styles whose definitions are not run, end the tabular there and open the next
+  (`\hfil\linebreak[0 or 4]\hfil`), which starts with the first tabular's opening
+  declarations and struts (`\bf\rule{\z@}{24\p@}`).
 - `\let\clearpage\relax` (or `\cleardoublepage`) up to the end of its group
   (`\begingroup`, braces): chapter heads, lists of contents and `\clearpage`s in it start
   no new page (classicthesis sets its lists and abstracts this way).
@@ -1009,7 +1039,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     `\footskip` 18pt, `\parindent` 18pt; centred bold sections, run-in bold subsections
     and italic subsubsections.
   - *amsart*, *amsproc* (`packages/amsart.rs`; they load amsmath and amsthm): amsbook's
-    block with `\footskip` 12pt, one-sided, `\parindent` 12pt, equation numbers on the
+    block with `\footskip` 12pt, one-sided, `\parindent` 12pt, the AMS size table
+    (`\@typesizes`: in 11pt `\normalsize` 10.95pt on 13pt, `\large` 12/14; in 10pt
+    `\large` 10.95/13; the same for amsbook), equation numbers on the
     left (`leqno` unless `reqno`); centred small-caps sections (`1. Introduction`, the next
     paragraph indented), run-in bold subsections and italic subsubsections ending with a
     period (`\@addpunct.`) and `.5em` before the text. The front matter is amsart.cls's:
@@ -1069,7 +1101,11 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `\@arrayparboxrestore`: `\parindent` 0, `\parskip` 0 and `\sloppy` (`\tolerance` 9999,
   `\emergencystretch` 3em), as in LaTeX. Inside a `minipage` (also subcaption's
   `subfigure`/`subtable`) `\textwidth` and `\columnwidth` are the box's width
-  (`\@iiiminipage`), so `\includegraphics[width=\textwidth]` fills the minipage.
+  (`\@iiiminipage`), so `\includegraphics[width=\textwidth]` fills the minipage. Before
+  its first paragraph a `minipage` is in LaTeX's `\if@minipage` state: `\addvspace` and
+  `\addpenalty` add nothing there (a list, `verbatim`, `center` at its top has no
+  `\topsep`), and `\end{minipage}` removes a last glue (`\par\unskip`: the closing
+  `\topsep` of a list that ends it).
 - The primitives `\vbox{..}` and `\vtop{..}` are vertical boxes of the current `\hsize`
   whose paragraphs keep the surrounding `\parindent`, `\parskip` and alignment (no
   `\@parboxrestore`). The baseline of `\vbox` is that of its last box (depth 0 if the
@@ -1432,7 +1468,8 @@ Details (P3):
   `\cleardoublepage` in one- and two-sided documents; `\cleartoevenpage`/`\movetoevenpage`
   are its mirror (a blank page when the next page would be odd); their optional argument
   (material for the blank page) is dropped. A `\pagecolor`/`\nopagecolor` given before
-  the clearing colours the blank page too (it runs before the blank page is shipped).
+  the clearing colours the blank page too (it runs before the blank page is shipped),
+  also when another clearing comes between (`\newpage\nopagecolor\cleartooddpage`).
   `\bookmark[..]{..}` and `\bookmarksetup` are accepted (the outline comes from the
   headings). `\marginnote` is in §5.4.
 - **listings** (`packages/listings/`). Keys are resolved in document
@@ -1732,7 +1769,12 @@ Details (P3):
   `<name>-eps-converted-to.pdf` beside it when there is one; otherwise it keeps the room
   of its `%%BoundingBox` and is not drawn (W0301, D-210).
   `page=N` and `pagebox=mediabox|cropbox|bleedbox|trimbox|artbox` select the page and
-  box of a PDF (default page 1, `cropbox`).
+  box of a PDF (default page 1, `cropbox`). A file spliced by the import package's
+  `\import`/`\subimport` adds its directory to the `\graphicspath` (D-240: for the
+  rest of the document). A macro with arguments whose whole body is one splicing
+  command (`\newcommand{\inputpdft}[2]{\subimport*{figures/}{#1.pdf_t}}`, in the
+  document or in a `.sty` of its own that it `\usepackage`s) is spliced at each use
+  with its arguments substituted; a name holding a parameter (`#1`) is never spliced.
 - **Files the document writes and reads back (D-111).** After `\openout\s=f` (usually
   `\immediate`), a command whose definition (`\def`, `\long\def`, `\newcommand`)
   writes to `\s` starts a region that the document copies to `f`, up to
@@ -2550,7 +2592,12 @@ the bibliography is left out (W0712). Style customisation (`\DeclareFieldFormat`
   `\itemsep` + `\parsep` of `\@listi`, or the document's `\setlength{\bibsep}{..}`,
   `\sloppy`); `\@listi` is the one in effect (a class module's, acmart's 0pt, or the
   preamble's), not the size table's; both have `\sfcode\`.` 1000 (no
-  sentence space after an initial).
+  sentence space after an initial). Right after its heading the list's first `\item` is
+  `\@nbitem` (`\addvspace{\@outerparskip − \parskip}` with the list's `\parskip` =
+  `\parsep`, natbib's 0pt), not `\@topsep`; each later item is `\addpenalty{-51}`
+  (`\@itempenalty`) and its skip, so pages prefer to break between entries; the kernel's
+  list ends with `\addvspace\@topsepadd` (`\topsep` + `\partopsep`), natbib's
+  `\bibcleanup` (`\vskip-\lastskip`) takes that back.
 - **Citation formats.** Without natbib, `\cite{a,b}[n]` is `[1, 2, n]`. natbib's
   options are processed in its declaration order (`numbers`, `super`, `authoryear`,
   `round`, `square`, `angle`, `curly`, `comma`, `semicolon`); unless one of them selects
@@ -2680,7 +2727,10 @@ timestamps unless requested. Normative details:
   screen and not in print through optional content; folio sets the screen version, as
   `colorlinks`. acmart sets `colorlinks` in `ACMPurple`/`ACMDarkBlue` with its `screen`
   option and `hidelinks` without it. With `hyperindex` (hyperref's default) each page
-  number of the index is an internal link (`\hyperpage`), coloured as one. Bookmarks
+  number of the index is an internal link (`\hyperpage`), coloured as one. In the lists
+  of contents the number and title of an entry link to its heading (`linktoc=section`,
+  the default); `linktocpage` or `linktoc=page` link the page number instead,
+  `linktoc=all` both, `linktoc=none` neither. Bookmarks
   are outline entries with page destinations.
 - `/ID` uses a block-wise MD5; it is the RFC 1321 digest.
 

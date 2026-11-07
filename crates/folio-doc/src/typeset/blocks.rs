@@ -2157,11 +2157,11 @@ impl Engine<'_> {
                     other => other.clone(),
                 })
                 .collect();
-            let b = self.hbox_of(&a);
+            let b = self.tabular_c(&a);
             let tab = self
                 .register("tabcolsep")
                 .map_or(Scaled::pt(6), |g| g.width);
-            let row = hbox_nat(vec![LNode::kern(tab), b.into_hlist(), LNode::kern(tab)]);
+            let row = hbox_nat(vec![LNode::kern(tab), b, LNode::kern(tab)]);
             self.push_node(row.into_hlist());
         }
         for (mark, body) in &notes {
@@ -2193,8 +2193,9 @@ impl Engine<'_> {
                 self.page_marker(PageMarker::SetPage(1));
             }
         } else {
-            // end of center + \vskip 1.5em
-            self.addvspace(lp.top_sep);
+            // end of center (`\@topsepadd`: it began in vertical mode, so with
+            // `\partopsep`) + \vskip 1.5em
+            self.addvspace(add(lp.top_sep, lp.par_top_sep));
             self.vskip(Glue::fixed(em_n.xn_over_d(15, 10)));
             self.page_marker(PageMarker::PageStyle {
                 style: "plain".into(),
@@ -2206,6 +2207,81 @@ impl Engine<'_> {
         if let Some(c) = self.ctx.last_mut() {
             c.no_indent_next = false;
         }
+    }
+
+    /// `\begin{tabular}[t]{c}..\end{tabular}` of an author (`\@maketitle`): its rows at
+    /// the `\\`s, centred in the widest, each at least a strut (`\arraystretch` 1:
+    /// 0.7 and 0.3 `\baselineskip`) tall with no interline glue, `\\[len]` deepening
+    /// its row; a `\vtop` (the baseline is the first row's). SPEC §5.7.
+    fn tabular_c(&mut self, nodes: &[Node]) -> LNode {
+        let mut rows: Vec<(Vec<Node>, Option<crate::tree::LengthExpr>)> = vec![(Vec::new(), None)];
+        for n in nodes {
+            match n {
+                Node::LineBreak { space, .. } => {
+                    if let Some(r) = rows.last_mut() {
+                        r.1.clone_from(space);
+                    }
+                    rows.push((Vec::new(), None));
+                }
+                other => {
+                    if let Some(r) = rows.last_mut() {
+                        r.0.push(other.clone());
+                    }
+                }
+            }
+        }
+        // a `\\` at the end adds no row
+        if rows.len() > 1
+            && rows
+                .last()
+                .is_some_and(|r| r.0.iter().all(|n| matches!(n, Node::Space)))
+        {
+            rows.pop();
+        }
+        if rows.len() == 1 {
+            return self.hbox_of(&rows[0].0).into_hlist();
+        }
+        let bs = self.baselineskip().width;
+        let (sh, sd) = (bs.xn_over_d(7, 10), bs.xn_over_d(3, 10));
+        let boxes: Vec<(folio_layout::BoxNode, Scaled)> = rows
+            .iter()
+            .map(|(r, extra)| {
+                let e = extra.as_ref().map_or(Scaled::ZERO, |l| self.dimen_of(&l.0));
+                (self.hbox_of(r), e)
+            })
+            .collect();
+        let w = boxes
+            .iter()
+            .map(|(b, _)| b.width)
+            .max()
+            .unwrap_or(Scaled::ZERO);
+        let mut list = Vec::new();
+        for (b, extra) in boxes {
+            let (h, d) = (b.height.max(sh), b.depth.max(sd) + extra.max(Scaled::ZERO));
+            let mut r = hbox_to(
+                vec![LNode::glue(fil_ss()), b.into_hlist(), LNode::glue(fil_ss())],
+                w,
+            );
+            r.height = h;
+            r.depth = d;
+            list.push(r.into_hlist());
+        }
+        let mut v = folio_layout::BoxNode {
+            list,
+            ..folio_layout::BoxNode::default()
+        };
+        let (mut first_h, mut total) = (None, Scaled::ZERO);
+        for n in &v.list {
+            if let LNode::HList(x) = n {
+                first_h.get_or_insert(x.height);
+                total += x.height + x.depth;
+            }
+        }
+        let first_h = first_h.unwrap_or(Scaled::ZERO);
+        v.width = w;
+        v.height = first_h;
+        v.depth = total - first_h;
+        v.into_vlist()
     }
 
     fn abstract_env(&mut self, body: &[Node]) {
@@ -2407,7 +2483,7 @@ impl Engine<'_> {
                     self.font_decl(FontDecl::Size(Size::Large1));
                 }
                 // hyperref's `linktoc=section`: the number and title link to the heading
-                let link = self.doc.settings.hyperref;
+                let (link, page_link) = self.toc_links();
                 if link {
                     self.link_open(&format!("#{}", e.anchor), super::links::LinkKind::Internal);
                 }
@@ -2424,7 +2500,7 @@ impl Engine<'_> {
                 self.push_node(LNode::Penalty(10_000));
                 self.push_node(LNode::glue(fil()));
                 self.push_node(LNode::Penalty(10_000));
-                let pb = self.hlist_of(&[Node::Text(page)]);
+                let pb = self.toc_page_number(&page, &e.anchor, page_link);
                 let mut l = vec![LNode::glue(
                     Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_ss(),
                 )];
@@ -2476,7 +2552,7 @@ impl Engine<'_> {
             self.push_node(LNode::empty_hbox(Scaled::ZERO));
             self.push_node(LNode::Penalty(10_000));
             self.push_node(LNode::glue(Glue::fixed(-(indent + numw) + indent)));
-            let link = self.doc.settings.hyperref;
+            let (link, page_link) = self.toc_links();
             if link {
                 self.link_open(&format!("#{}", e.anchor), super::links::LinkKind::Internal);
             }
@@ -2496,7 +2572,7 @@ impl Engine<'_> {
             // dot leaders: \leaders\hbox{$\m@th\mkern4.5mu\hbox{.}\mkern4.5mu$}\hfill
             self.leaders_marker();
             self.push_node(LNode::Penalty(10_000));
-            let pb = self.hlist_of(&[Node::Text(page)]);
+            let pb = self.toc_page_number(&page, &e.anchor, page_link);
             let mut l = vec![LNode::glue(fil())];
             l.extend(pb);
             self.push_node(hbox_to(l, pnum).into_hlist());
@@ -2509,6 +2585,41 @@ impl Engine<'_> {
             self.pop_state();
         }
         self.par_end();
+    }
+
+    /// Which parts of a contents line link to the heading (hyperref's `linktoc`, SPEC
+    /// §7.1): `(number and title, page number)`; `linktoc=section` (the default),
+    /// `page` or `linktocpage`, `all`, `none`.
+    fn toc_links(&self) -> (bool, bool) {
+        if !self.doc.settings.hyperref {
+            return (false, false);
+        }
+        let info = &self.doc.settings.pdf_info;
+        let get = |k: &str| {
+            info.iter()
+                .find(|(key, _)| key.trim().trim_start_matches(',').trim() == k)
+                .map(|(_, v)| v.trim().to_string())
+        };
+        if get("linktocpage").is_some_and(|v| matches!(v.as_str(), "" | "true")) {
+            return (false, true);
+        }
+        match get("linktoc").as_deref() {
+            Some("page") => (false, true),
+            Some("all") => (true, true),
+            Some("none") => (false, false),
+            _ => (true, false),
+        }
+    }
+
+    /// A contents line's page number, a link to the heading when `link`.
+    fn toc_page_number(&mut self, page: &str, anchor: &str, link: bool) -> NodeList {
+        if !link {
+            return self.hlist_of(&[Node::Text(page.to_string())]);
+        }
+        self.hlist_of(&[Node::Link {
+            target: format!("#{anchor}"),
+            body: vec![Node::Text(page.to_string())],
+        }])
     }
 
     /// A leaders placeholder: glue that the line post-processing fills with dots.
@@ -3666,4 +3777,9 @@ fn float_dests(list: &[LNode], out: &mut Vec<String>) {
             _ => {}
         }
     }
+}
+
+/// `\hss`-like glue: 0pt plus 1fil minus 1fil.
+fn fil_ss() -> Glue {
+    Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_ss()
 }

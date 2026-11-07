@@ -388,6 +388,41 @@ fn s6_3_revtex_last_page_balanced() {
     assert_x(&p, name, "P8q", 326.976);
 }
 
+/// SPEC §5.2: a minipage starts in `\if@minipage`: the `verbatim` at its top adds no
+/// `\topsep`, and `\end{minipage}`'s `\unskip` removes the closing one (lshort's
+/// examples).
+#[test]
+fn s5_2_minipage_top_and_end_skips() {
+    assert_gap("minipage_verbatim.tex", "AAq", "BBq", 23.910);
+}
+
+/// SPEC §7.1: right after its heading the bibliography's first item is `\@nbitem`
+/// (no `\topsep`); the kernel's list ends with `\@topsepadd`, natbib's `\bibcleanup`
+/// takes it back.
+#[test]
+fn s7_1_bibliography_list_skips() {
+    // \Large heading to 10pt text: pdftotext's yMax is 0.1933 of the size below each
+    // baseline, so the baseline gap is the yMax gap plus 0.847bp
+    assert_gap("bib_after_heading.tex", "References", "Firstq", 21.818);
+    assert_gap("bib_after_heading.tex", "Secondq", "BBBq", 21.918);
+    assert_gap(
+        "bib_after_heading_natbib.tex",
+        "References",
+        "Firstq",
+        21.818,
+    );
+    assert_gap("bib_after_heading_natbib.tex", "Secondq", "BBBq", 11.955);
+}
+
+/// SPEC §5.7: the standard `\@maketitle` sets an author as a `tabular[t]{c}` (a row
+/// per `\\`), and its `center` ends with `\topsep` + `\partopsep`.
+#[test]
+fn s5_7_title_author_rows() {
+    assert_gap("title_author_rows.tex", "Philip", "xyq", 27.895);
+    // \large date to 10pt text: the yMax gap (36.474bp) plus 0.385bp
+    assert_gap("title_author_rows.tex", "Dq", "Zq", 36.859);
+}
+
 /// SPEC §5.6: a `\\` that ends a top-level amsmath display or `eqnarray` sets one more,
 /// empty (numbered) row; `\\[len]` there is a `\noalign{\vskip len}` below the row; an
 /// inner `aligned` ends with `\crcr` (no extra row).

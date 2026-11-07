@@ -148,6 +148,7 @@ impl Engine<'_> {
         let resume = std::mem::take(&mut self.resume_after_display);
         let resume_club = resume && std::mem::take(&mut self.resume_club);
         let c = self.ctx.last_mut().expect("checked above");
+        c.mp_top = false;
         let main = matches!(c.kind, super::CtxKind::Main);
         if resume {
             c.no_indent_next = true;

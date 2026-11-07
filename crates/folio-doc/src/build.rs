@@ -22,6 +22,7 @@ use folio_syntax::{Ast, NodeId, NodeKind};
 use std::collections::BTreeMap;
 
 mod bib;
+mod boxreg;
 mod redefs;
 
 /// The special characters of `\index` arguments, as a makeindex style (`.ist`) sets
@@ -1017,6 +1018,34 @@ impl Builder<'_> {
                     continue;
                 }
             }
+            // `\penalty<number>` (a `.bbl`'s `51\penalty0 (3)`): the penalty, and the text
+            // after the number's digits stays text (SPEC §4.5)
+            if self.ast.command_name(id) == Some("penalty") {
+                if let Some((p, rest, j)) = penalty_value(self.ast, ids, i + 1) {
+                    out.push(Node::Penalty(p));
+                    if let Some(r) = rest {
+                        self.push_text(out, &r);
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+            // box registers: `\setbox\r=\vbox{..}` stores, `\unvbox\r` sets (SPEC §5.2)
+            match self.ast.command_name(id) {
+                Some("setbox") => {
+                    if let Some(j) = self.setbox(ids, i) {
+                        i = j;
+                        continue;
+                    }
+                }
+                Some("box" | "unvbox" | "unhbox" | "copy" | "unhcopy" | "unvcopy" | "usebox") => {
+                    if let Some(j) = self.use_box(ids, i, out) {
+                        i = j;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
             // TeX register syntax: `\count255=0`, `\parindent=0pt`, `\tolerance 1000`
             if let Some(name) = self.ast.command_name(id) {
                 if is_register(name) {
@@ -1585,6 +1614,17 @@ impl Builder<'_> {
                 return;
             }
         }
+        // `\arabic{c}`, `\alph{c}`, `\Roman{c}`, .. in running text: the counter's value
+        // now (SPEC §5.5)
+        if let Some(st) = NumStyle::from_command(&name) {
+            let ctr = self.arg_text(c.args.first()).unwrap_or_default();
+            let ctr = ctr.trim();
+            if self.counters.exists(ctr) && ctr != "page" {
+                let v = st.format(self.counters.get(ctr));
+                self.push_text(out, &v);
+                return;
+            }
+        }
         if let Some(sp) =
             hspace_of(&name).filter(|_| !matches!(name.as_str(), "quad" | "qquad" | "enskip"))
         {
@@ -1959,7 +1999,17 @@ impl Builder<'_> {
             // ---- spacing and breaking
             "\\" | "newline" | "tabularnewline" | "linebreak" => {
                 if name == "linebreak" {
-                    out.push(Node::Penalty(-10_000));
+                    // `\penalty-\@getpen{n}`: 0, \@lowpenalty 51, \@medpenalty 151,
+                    // \@highpenalty 301, else (and without `[n]`) \@M (SPEC §5.1)
+                    let n = self.arg_text(a(0)).and_then(|t| t.trim().parse::<i32>().ok());
+                    let p = match n {
+                        Some(0) => 0,
+                        Some(1) => -51,
+                        Some(2) => -151,
+                        Some(3) => -301,
+                        _ => -10_000,
+                    };
+                    out.push(Node::Penalty(p));
                     return;
                 }
                 let star = matches!(a(0).map(|x| &x.value), Some(ArgValue::Bool(true)));
@@ -3152,8 +3202,40 @@ impl Builder<'_> {
             }
             "comment" => {}
             "tabular" | "tabular*" | "tabularx" | "longtable" | "array" | "tabulary" => {
-                if let Some(t) = self.tabular(&name, e) {
+                if let Some((mut t, seps)) = self.tabular(&name, e) {
+                    // a title's author tabular split at `\and`/`\And`/`\AND`
+                    let mut parts = Vec::new();
+                    for &(at, k) in seps.iter().rev() {
+                        let rest = t.rows.split_off(at.min(t.rows.len()));
+                        parts.push((
+                            Tabular {
+                                rows: rest,
+                                caption: None,
+                                head_rows: 0,
+                                ..t.clone()
+                            },
+                            k,
+                        ));
+                    }
                     out.push(Node::Tabular(Box::new(t)));
+                    for (t, k) in parts.into_iter().rev() {
+                        match k {
+                            AuthorSep::And => out.push(Node::HSpace {
+                                len: LengthExpr("1em plus .17fil".into()),
+                                star: false,
+                            }),
+                            AuthorSep::Soft | AuthorSep::Hard => {
+                                out.push(Node::HFill(1));
+                                out.push(Node::Penalty(if k == AuthorSep::Hard {
+                                    -10_000
+                                } else {
+                                    0
+                                }));
+                                out.push(Node::HFill(1));
+                            }
+                        }
+                        out.push(Node::Tabular(Box::new(t)));
+                    }
                 }
             }
             "equation" | "equation*" | "align" | "align*" | "gather" | "gather*" | "multline"
@@ -3726,6 +3808,27 @@ impl Builder<'_> {
                         changed = true;
                         continue;
                     }
+                    // `*3{spec}`: an unbraced count (one digit token each)
+                    let mut j = i + 1;
+                    let mut digits = String::new();
+                    while let Some(SpecTok::Char(d)) = toks.get(j) {
+                        if !d.is_ascii_digit() {
+                            break;
+                        }
+                        digits.push(*d);
+                        j += 1;
+                    }
+                    if let (false, Some(SpecTok::Group(s))) = (digits.is_empty(), toks.get(j)) {
+                        let n: usize = digits.parse().unwrap_or(1);
+                        let mut inner = Vec::new();
+                        self.spec_tokens(s, &mut inner, depth);
+                        for _ in 0..n.min(64) {
+                            out.extend(inner.iter().cloned());
+                        }
+                        i = j + 1;
+                        changed = true;
+                        continue;
+                    }
                     out.push(toks[i].clone());
                 }
                 SpecTok::Char(c) if self.column_types.contains_key(c) => {
@@ -3776,7 +3879,11 @@ impl Builder<'_> {
     }
 
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn tabular(&mut self, name: &str, e: &Environment) -> Option<Tabular> {
+    pub(crate) fn tabular(
+        &mut self,
+        name: &str,
+        e: &Environment,
+    ) -> Option<(Tabular, Vec<(usize, AuthorSep)>)> {
         // argument layout: tabular [pos]{spec}; tabular* {w}[pos]{spec}; tabularx {w}[pos]{spec};
         // longtable [pos]{spec}; array [pos]{spec}
         let (kind, width, pos_i, spec_i) = match name {
@@ -3809,6 +3916,7 @@ impl Builder<'_> {
         let mut head_rows = 0;
         let mut lt_seg = 0usize;
         let mut last_foot: Vec<TabRow> = Vec::new();
+        let mut seps = Vec::new();
         let saved_float = self.in_float;
         if kind == TabularKind::Long {
             self.in_float = Some(FloatKind::Table);
@@ -3819,18 +3927,15 @@ impl Builder<'_> {
                 return None;
             };
             let rs = rs.clone();
-            for r in rs {
-                let NodeKind::Row(row) = self.ast.kind(r) else {
-                    continue;
-                };
-                let row = (**row).clone();
+            for vrow in self.author_rows(&rs) {
+                if let Some(k) = vrow.sep {
+                    seps.push((rows.len(), k));
+                }
+                let row = vrow;
                 let mut rules = Vec::new();
                 let mut cells = Vec::new();
                 let mut skip_row = false;
-                for (ci, &cell) in row.cells.iter().enumerate() {
-                    let NodeKind::Cell(content) = self.ast.kind(cell) else {
-                        continue;
-                    };
+                for (ci, content) in row.cells.iter().enumerate() {
                     let content = content.clone();
                     let mut ids: Vec<NodeId> = Vec::new();
                     let mut leading = true;
@@ -3995,17 +4100,103 @@ impl Builder<'_> {
         if kind == TabularKind::Long {
             self.in_float = saved_float;
         }
-        Some(Tabular {
-            kind,
-            width,
-            pos,
-            columns,
-            trailing_rules,
-            trailing_sep,
-            rows,
-            caption,
-            head_rows,
-        })
+        Some((
+            Tabular {
+                kind,
+                width,
+                pos,
+                columns,
+                trailing_rules,
+                trailing_sep,
+                rows,
+                caption,
+                head_rows,
+            },
+            seps,
+        ))
+    }
+
+    /// The rows of a tabular as cells of AST nodes, split at the author separators of
+    /// a title block (SPEC §5.7): the kernel's `\and` (`\end{tabular}\hskip 1em
+    /// \@plus.17fil\begin{tabular}[t]{c}`) and the `\And`/`\AND` of the `NeurIPS` and
+    /// ICLR styles (`\end{tabular}\hfil\linebreak[0 or 4]\hfil\begin{tabular}[t]{c}`
+    /// with the opening's `\bf\rule{\z@}{24\p@}`), whose unbalanced definitions the
+    /// class-author subset cannot run. A separator ends the tabular: the rows after it
+    /// form a new one (`sep` of its first row) that starts with the declarations and
+    /// struts the first one started with.
+    fn author_rows(&self, rs: &[NodeId]) -> Vec<VRow> {
+        let sep_of = |id: NodeId| match self.ast.command_name(id) {
+            Some("and") => Some(AuthorSep::And),
+            Some("And") => Some(AuthorSep::Soft),
+            Some("AND") => Some(AuthorSep::Hard),
+            _ => None,
+        };
+        let mut out: Vec<VRow> = Vec::new();
+        let mut prefix: Option<Vec<NodeId>> = None;
+        for &r in rs {
+            let NodeKind::Row(row) = self.ast.kind(r) else {
+                continue;
+            };
+            let mut cur = VRow {
+                cells: Vec::new(),
+                end: row.end,
+                sep: None,
+            };
+            for &cell in &row.cells {
+                let NodeKind::Cell(content) = self.ast.kind(cell) else {
+                    continue;
+                };
+                if prefix.is_none() {
+                    // the declarations and rules the tabular opens with
+                    prefix = Some(
+                        content
+                            .iter()
+                            .copied()
+                            .take_while(|&id| match self.ast.kind(id) {
+                                NodeKind::Space => true,
+                                NodeKind::Command(c) => {
+                                    sep_of(id).is_none()
+                                        && (c.args.iter().all(|a| a.nodes().is_none())
+                                            || self.s(c.name) == "rule")
+                                }
+                                _ => false,
+                            })
+                            .collect(),
+                    );
+                }
+                let mut seg: Vec<NodeId> = Vec::new();
+                for &id in content {
+                    if let Some(k) = sep_of(id) {
+                        // the material before ends the tabular's last row
+                        let before = seg.iter().any(|&n| {
+                            !matches!(
+                                self.ast.kind(n),
+                                NodeKind::Space | NodeKind::Comment(_) | NodeKind::ParBreak
+                            )
+                        }) || !cur.cells.is_empty();
+                        if before {
+                            cur.cells.push(std::mem::take(&mut seg));
+                            let done = std::mem::replace(
+                                &mut cur,
+                                VRow {
+                                    cells: Vec::new(),
+                                    end: row.end,
+                                    sep: None,
+                                },
+                            );
+                            out.push(VRow { end: None, ..done });
+                        }
+                        seg = prefix.clone().unwrap_or_default();
+                        cur.sep = Some(k);
+                        continue;
+                    }
+                    seg.push(id);
+                }
+                cur.cells.push(seg);
+            }
+            out.push(cur);
+        }
+        out
     }
 
     pub(crate) fn rule_of(&self, name: &str, c: &Command) -> Option<HRule> {
@@ -4445,6 +4636,78 @@ fn matching_endgroup(ast: &folio_syntax::Ast, ids: &[NodeId], i: usize) -> Optio
 /// The `<number>` after `\char` at `ids[i..]` (TeX §440: decimal, `'`octal, `"`hex, or
 /// `` ` `` and a character or one-character command), with the one optional space after
 /// it; returns the code and the index after it.
+/// The integer after `\penalty` at `ids[i..]`: digits with an optional sign (the text
+/// after them, with TeX's one optional space eaten, is returned), or the kernel's
+/// constants `\@M`, `\@m`, `\z@`, `\@lowpenalty`, `\@medpenalty`, `\@highpenalty`
+/// (after an optional `-`). Returns the value, the rest of the text and the index after.
+fn penalty_value(
+    ast: &folio_syntax::Ast,
+    ids: &[NodeId],
+    mut i: usize,
+) -> Option<(i32, Option<String>, usize)> {
+    while ids
+        .get(i)
+        .is_some_and(|&id| matches!(ast.kind(id), NodeKind::Space))
+    {
+        i += 1;
+    }
+    let first = *ids.get(i)?;
+    let constant = |name: &str| -> Option<i32> {
+        Some(match name {
+            "@M" => 10_000,
+            "@m" => 1000,
+            "z@" => 0,
+            "@lowpenalty" => 51,
+            "@medpenalty" => 151,
+            "@highpenalty" => 301,
+            _ => return None,
+        })
+    };
+    let skip_space = |j: usize| {
+        if ids
+            .get(j)
+            .is_some_and(|&id| matches!(ast.kind(id), NodeKind::Space))
+        {
+            j + 1
+        } else {
+            j
+        }
+    };
+    match ast.kind(first) {
+        NodeKind::Command(c) => {
+            let v = constant(ast.str(c.name))?;
+            Some((v, None, skip_space(i + 1)))
+        }
+        NodeKind::Text(t) => {
+            let t = ast.str(*t);
+            let (neg, body) = match t.strip_prefix('-') {
+                Some(b) => (true, b),
+                None => (false, t.strip_prefix('+').unwrap_or(t)),
+            };
+            if body.is_empty() && neg {
+                // `-\@M`
+                let v = constant(ast.command_name(*ids.get(i + 1)?)?)?;
+                return Some((-v, None, skip_space(i + 2)));
+            }
+            let digits: String = body.chars().take_while(char::is_ascii_digit).collect();
+            if digits.is_empty() {
+                return None;
+            }
+            let v: i32 = digits.parse().ok()?;
+            let v = if neg { -v } else { v };
+            let rest = &body[digits.len()..];
+            if rest.is_empty() {
+                Some((v, None, skip_space(i + 1)))
+            } else {
+                // one optional space after the number (TeX §443)
+                let rest = rest.strip_prefix(' ').unwrap_or(rest);
+                Some((v, (!rest.is_empty()).then(|| rest.to_string()), i + 1))
+            }
+        }
+        _ => None,
+    }
+}
+
 fn char_code(ast: &folio_syntax::Ast, ids: &[NodeId], mut i: usize) -> Option<(u32, usize)> {
     while ids
         .get(i)
@@ -5053,4 +5316,23 @@ mod tests {
         assert_eq!(today("ngerman", (1970, 1, 1)), "1. Januar 1970");
         assert_eq!(today("french", (1970, 1, 1)), "1er janvier 1970");
     }
+}
+
+/// A tabular row as cells of AST nodes ([`Builder::author_rows`]).
+struct VRow {
+    cells: Vec<Vec<NodeId>>,
+    end: Option<NodeId>,
+    /// An author separator before this row: it starts a new tabular.
+    sep: Option<AuthorSep>,
+}
+
+/// The author separators of a title block (SPEC §5.7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AuthorSep {
+    /// The kernel's `\and`: `\hskip 1em plus .17fil`.
+    And,
+    /// `\And`: `\hfil\linebreak[0]\hfil`.
+    Soft,
+    /// `\AND`: `\hfil\linebreak[4]\hfil`.
+    Hard,
 }

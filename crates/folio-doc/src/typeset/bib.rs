@@ -857,7 +857,35 @@ impl Engine<'_> {
             shrink: lp.top_sep.shrink + lp.par_top_sep.shrink + parskip.shrink,
             ..lp.top_sep
         };
-        self.addvspace(top);
+        // the list's `\@topsepadd` (`\@endparenv` adds it at the end)
+        let end_skip = Glue {
+            width: lp.top_sep.width + lp.par_top_sep.width,
+            stretch: lp.top_sep.stretch + lp.par_top_sep.stretch,
+            shrink: lp.top_sep.shrink + lp.par_top_sep.shrink,
+            ..lp.top_sep
+        };
+        if self.ctx.last().is_some_and(|c| c.nobreak) {
+            // right after the heading (`\if@nobreak`): the first `\item` is `\@nbitem`,
+            // `\addvspace{\@outerparskip - \parskip}` with the list's `\parskip\parsep`
+            // (natbib's \parsep 0pt), not `\@topsep` (SPEC §7.1)
+            let ps = if cfg.natbib || self.doc.settings.bib.biblatex {
+                Glue::ZERO
+            } else {
+                lp.par_sep
+            };
+            self.addvspace(Glue {
+                width: parskip.width - ps.width,
+                stretch: parskip.stretch - ps.stretch,
+                shrink: parskip.shrink - ps.shrink,
+                ..parskip
+            });
+            if ps.width != Scaled::ZERO {
+                // the first item's `\parskip` (= `\parsep`; the items here set none)
+                self.vskip(ps);
+            }
+        } else {
+            self.addvspace(top);
+        }
         self.push_state();
         if let Some(sz) = self.doc.settings.class_style.bib_size {
             // the class's bibliography size (IEEEtran \footnotesize, llncs \small)
@@ -924,6 +952,8 @@ impl Engine<'_> {
         }
         for (i, it) in items.iter().enumerate() {
             if i > 0 {
+                // `\@item`: `\addpenalty\@itempenalty` (-`\@lowpenalty`) `\addvspace\itemsep`
+                self.addpenalty(-51);
                 self.addvspace(item_sep);
             }
             let hang = if author_year {
@@ -983,7 +1013,10 @@ impl Engine<'_> {
         }
         self.pop_state();
         self.par_end();
-        self.addvspace(top);
+        if !cfg.natbib {
+            // `\endlist`; natbib's `\bibcleanup` (`\vskip-\lastskip`) takes it back
+            self.addvspace(end_skip);
+        }
         if let Some(c) = self.ctx.last_mut() {
             c.endpe = true;
         }

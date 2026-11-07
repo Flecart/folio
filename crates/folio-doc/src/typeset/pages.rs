@@ -1519,6 +1519,13 @@ fn compose(
             _ => None,
         })
         .collect();
+    // ..of the next text page: blank pages of several clears in a row (`\newpage`
+    // then `\cleartooddpage`) come between
+    let is_text: Vec<bool> = pages
+        .iter()
+        .map(|op| matches!(op, OutPage::Text { .. }))
+        .collect();
+    let next_text = |i: usize| (i + 1..leading.len()).find(|&j| is_text[j]);
     for (i, op) in pages.into_iter().enumerate() {
         // body and markers
         let (page, geom, is_blank) = match op {
@@ -1573,7 +1580,7 @@ fn compose(
                     // (it has the current page style, as LaTeX's \hbox{}\newpage; memoir's
                     // `cleared` and KOMA-Script's `cleardoublepage=empty` styles are empty)
                     if (counter + 1) % 2 == 0 {
-                        if let Some(c) = leading.get(i + 1).copied().flatten() {
+                        if let Some(c) = next_text(i).and_then(|j| leading[j]) {
                             page_color = c;
                         }
                         let empty = e.doc.class.family != crate::tree::ClassFamily::Standard;
@@ -1585,7 +1592,7 @@ fn compose(
                     // nextpage's `\cleartoevenpage`: a blank page if the next page
                     // would be odd
                     if (counter + 1) % 2 != 0 {
-                        if let Some(c) = leading.get(i + 1).copied().flatten() {
+                        if let Some(c) = next_text(i).and_then(|j| leading[j]) {
                             page_color = c;
                         }
                         (empty_page(&geom), geom, false)

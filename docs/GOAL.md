@@ -67,6 +67,21 @@ and at most `g3_max_outlier_docs` have a *visual outlier*:
 The failing column lists the documents outside ±1 (largest difference first), then the
 outlier documents with their outlier pages.
 
+- **Blocked offenders.** A document whose offence (outside ±1, or its outliers) waits on
+  a maintainer decision in HUMAN.md, or is an accepted deviation (spec/DEVIATIONS.md),
+  is listed in the table below with what blocks it. Its offence is reported as
+  `blocked: ..`, not failing: the gate is PASS when it passes counting the blocked
+  offences as failures too, BLOCKED when it passes only with them counted as passing,
+  and FAIL otherwise. List a document only when that one cause explains its offence;
+  remove it when the decision is taken.
+
+<!-- goal:g3-blocked -->
+| document | blocked by |
+|---|---|
+| `books/open-logic-complete` | HUMAN.md "File inclusion at expansion time? (D-038)": the body is `\subfile`d by an xparse macro |
+| `beamer/thesis-defense-1610` | HUMAN.md "TikZ: pgfplots": the coloured plots are pgfplots `axis` environments |
+<!-- /goal:g3-blocked -->
+
 **G4: unsupported documents.** Every corpus document with `W0114` (a class folio has no
 module for, or whose class code ran only in part) compiled with `folio --fallback=auto`
 in a scratch copy: folio says it hands the document to pdflatex (SPEC §9.3), exits 0, and
