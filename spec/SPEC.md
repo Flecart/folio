@@ -2566,7 +2566,13 @@ target list.
 
 A document is **Level A** if all five checks pass, **Level B** if it compiles and passes
 text and structure, and **Level C** if it compiles. We track the percentage at each level
-on the corpus and on a sample of real arXiv sources.
+on the corpus and on a sample of real arXiv sources. A reference whose pdflatex log has
+errors (`!` lines, or `file:line:` lines under `-file-line-error`) shows TeX's error
+recovery, not the document: it is left out of every metric and listed instead. For each
+compared document the harness also reports its *first divergence*: the first reference
+page whose first or last words land on another page, the first line there that moved or
+is more than a line off, the source line it came from, and whether the drift jumps at a
+page (a cause there) or creeps (spacing).
 
 **§9.3 Unsupported (with explicit diagnostics).** These are recognised and reported with a
 specific message. A construct inside a macro body (outside package code) is reported when

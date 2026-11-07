@@ -14,6 +14,7 @@
 )]
 
 mod bench;
+mod bisect;
 mod ci;
 mod codemap;
 mod conform;
@@ -58,7 +59,11 @@ Commands:
         report           target/corpus/report.md (per set + across sets, ranked gaps,
                          long-book scaling, worst documents)
         all              all four in order
+        compare REF.pdf FOLIO.pdf  metrics + first divergence of any two PDFs (private
+                         papers) [--src DIR] [--ref-log FILE] [--allow-ref-errors] [--sbs DIR]
   arxiv <cmd> [IDS..]    alias of `corpus arxiv <cmd>`
+  bisect-package NAME    smallest line range of NAME.sty that makes folio drop or skip it
+        [--doc FILE] [--sty FILE] [--bin FOLIO] [--class CLASS] [--keep]   (W0113)
   deny                   cargo-deny licences/bans/sources (deny.toml); skipped if absent
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
@@ -96,6 +101,7 @@ fn main() -> ExitCode {
         "codemap" => codemap::main(&args),
         "conform" => conform::main(&args),
         "corpus" => corpus::main(&args),
+        "bisect-package" => bisect::main(&args),
         "arxiv" => corpus::arxiv_alias(&args),
         "deny" => deny::main(&args),
         "fuzz" => fuzz::main(&args),

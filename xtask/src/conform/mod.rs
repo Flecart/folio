@@ -5,6 +5,7 @@
 //! dirs; their PDFs are reduced with `pdftotext` and `mutool draw`, and the five checks
 //! in [`metrics`] grade the document A/B/C/F. Design notes: tests/conformance/README.md.
 
+pub(crate) mod diverge;
 pub(crate) mod metrics;
 pub(crate) mod perf;
 pub(crate) mod vdiff;

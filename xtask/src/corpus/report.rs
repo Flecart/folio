@@ -1,14 +1,17 @@
 //! `cargo xtask corpus <set> report`: `target/corpus/report.md`, `results.json` and the
 //! side-by-sides of flagged pages (`target/corpus/sbs/<set>/`), from the cached results
-//! of every set: an overview across sets, the long-document scaling, then per set its
-//! composition, aggregates, crashes, ranked gaps, worst documents and per-document table.
+//! of every set: an overview across sets, the references with TeX errors (left out of
+//! every metric, `reflog.rs`), the long-document scaling, then per set its composition,
+//! aggregates, crashes, ranked gaps, worst documents, first divergence ranked by page
+//! (`conform/diverge.rs`) and per-document table. Results written before a field existed
+//! get it here (`enrich`: reference errors from the log, the divergence from the PDFs).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use serde_json::{json, Value};
 
-use super::{Paper, Set};
+use super::{reflog, Paper, Set};
 use crate::conform::{perf, vdiff};
 use crate::util::{self, Result};
 
@@ -145,7 +148,7 @@ fn badness(r: &Value) -> f64 {
         Some("ok" | "errors") => {}
         _ => return -1.0,
     }
-    if r["ref_status"] != "ok" {
+    if r["ref_status"] != "ok" || ref_invalid(r) {
         return -1.0;
     }
     let sim = r["similarity"].as_f64().unwrap_or(0.0);
@@ -206,6 +209,12 @@ fn compiled(r: &Value) -> bool {
     matches!(r["status"].as_str(), Some("ok" | "errors"))
 }
 
+/// The reference was built with TeX errors: it shows TeX's error recovery, so the
+/// document is left out of every comparison metric (SPEC §9.2, `reflog.rs`).
+fn ref_invalid(r: &Value) -> bool {
+    reflog::of_result(r).is_some()
+}
+
 /// The gaps of one document, added to `gaps`.
 fn doc_gaps(gaps: &mut Gaps, key: &str, r: &Value) {
     let mut add = |kind: &str, what: String, n: usize| {
@@ -237,6 +246,9 @@ fn doc_gaps(gaps: &mut Gaps, key: &str, r: &Value) {
                 fallback,
             );
         }
+    }
+    if ref_invalid(r) {
+        return;
     }
     if let Some(t) = r["vdiff"]["totals"].as_object() {
         for (k, v) in t {
@@ -299,7 +311,7 @@ struct Agg {
 fn aggregate(rows: &[&Row]) -> Agg {
     let compared: Vec<&&Row> = rows
         .iter()
-        .filter(|x| x.r["similarity"].is_number())
+        .filter(|x| x.r["similarity"].is_number() && !ref_invalid(&x.r))
         .collect();
     let mut status = BTreeMap::new();
     for x in rows {
@@ -317,7 +329,7 @@ fn aggregate(rows: &[&Row]) -> Agg {
             .count()
     };
     let (mut speed, mut speed_build, mut rss) = (Vec::new(), Vec::new(), Vec::new());
-    for x in rows.iter().filter(|x| compiled(&x.r)) {
+    for x in rows.iter().filter(|x| compiled(&x.r) && !ref_invalid(&x.r)) {
         let f = x.r["folio"]["secs"].as_f64();
         if let (Some(f), Some(p)) = (f, x.r["pdflatex"]["run_secs"].as_f64()) {
             speed.push(p / f);
@@ -499,6 +511,18 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
     let _ = writeln!(md, "\n### Aggregates\n");
     let _ = writeln!(md, "- folio status: {}", fmt_status(&a.status));
     let _ = writeln!(md, "- compared (both PDFs): {}", a.compared);
+    let invalid: Vec<String> = rows
+        .iter()
+        .filter(|x| ref_invalid(&x.r))
+        .map(|x| format!("`{}`", x.paper.key()))
+        .collect();
+    if !invalid.is_empty() {
+        let _ = writeln!(
+            md,
+            "- excluded from the metrics (reference has TeX errors, see \"References with TeX errors\"): {}",
+            invalid.join(", ")
+        );
+    }
     let _ = writeln!(
         md,
         "- median word similarity: {} (two-column documents in column order: {})",
@@ -649,22 +673,27 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
         );
     }
 
+    write_divergence(md, rows);
+
     // ---- per-document table
     let _ = writeln!(md, "\n### Documents\n");
     let _ = writeln!(
         md,
-        "| doc | source | class | licence | status | pages ref/folio | blank f/r | similarity | G S C H L (pages) | folio s / MB | pdflatex run s / MB | build s (runs) | top warnings |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+        "| doc | source | class | licence | status | pages ref/folio | blank f/r | similarity | first divergence | G S C H L (pages) | folio s / MB | pdflatex run s / MB | build s (runs) | top warnings |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
     );
     for x in rows {
         let r = &x.r;
-        let status = match r["status"].as_str() {
+        let mut status = match r["status"].as_str() {
             Some("skipped") => format!("skipped: {}", r["reason"].as_str().unwrap_or("?")),
             Some(s) => s.to_string(),
             None => "?".into(),
         };
+        if let Some((n, _)) = reflog::of_result(r) {
+            let _ = write!(status, " (reference: {n} TeX errors, excluded)");
+        }
         let _ = writeln!(
             md,
-            "| {} | {} {} | {} | {} | {status} | {}/{} | {}/{} | {} | {} | {} / {} | {} / {} | {} ({}) | {} |",
+            "| {} | {} {} | {} | {} | {status} | {}/{} | {}/{} | {} | {} | {} | {} / {} | {} / {} | {} ({}) | {} |",
             x.paper.key(),
             x.paper.source.kind(),
             x.paper.source.pin(),
@@ -675,6 +704,7 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
             r["blank_pages"]["folio"],
             r["blank_pages"]["ref"],
             sim(r),
+            divergence_cell(r),
             r["vdiff_cell"].as_str().unwrap_or("-"),
             secs(&r["folio"]["secs"]),
             mb(&r["folio"]["rss_kb"]),
@@ -692,6 +722,109 @@ fn write_set(md: &mut String, name: &str, rows: &[&Row], cache: &std::path::Path
         "speed_run_geomean": a.speed, "speed_build_geomean": a.speed_build, "rss_ratio_geomean": a.rss,
         "ranked_gaps": ranked.iter().map(|((k, w), (ps, n))| json!({"kind": k, "cause": w, "docs": ps.len(), "occurrences": n, "ids": ps})).collect::<Vec<_>>(),
     })
+}
+
+/// The first-divergence cell of a result: `p<ref page> <kind>`, `none`, or `-`.
+fn divergence_cell(r: &Value) -> String {
+    let d = &r["first_divergence"];
+    if ref_invalid(r) || !d.is_object() {
+        return "-".into();
+    }
+    if d["kind"] == "none" {
+        return "none".into();
+    }
+    let mut s = format!("p{} {}", d["ref_page"], d["kind"].as_str().unwrap_or("?"));
+    if let Some(p) = pattern_short(&d["pattern"]) {
+        let _ = write!(s, ", {p}");
+    }
+    s
+}
+
+/// Short form of a `diverge::Pattern` JSON value.
+fn pattern_short(p: &Value) -> Option<String> {
+    match p["kind"].as_str()? {
+        "jump" => Some(format!(
+            "jump p{} {:+.1}",
+            p["page"],
+            p["by"].as_f64().unwrap_or(0.0)
+        )),
+        "creep" => Some(format!("creep {:+.1}", p["by"].as_f64().unwrap_or(0.0))),
+        _ => None,
+    }
+}
+
+/// The documents ranked by their first divergence (earliest reference page first):
+/// where folio first departs from the reference, the line texts and their source.
+pub fn divergence_ranking<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
+    let mut v: Vec<&Value> = rows
+        .filter(|r| !ref_invalid(r) && r["first_divergence"]["ref_page"].is_u64())
+        .collect();
+    v.sort_by_key(|r| {
+        (
+            r["first_divergence"]["ref_page"]
+                .as_u64()
+                .unwrap_or(u64::MAX),
+            r["id"].as_str().unwrap_or("").to_string(),
+        )
+    });
+    v
+}
+
+fn write_divergence(md: &mut String, rows: &[&Row]) {
+    let _ = writeln!(md, "\n### First divergence (by page)\n");
+    let _ = writeln!(
+        md,
+        "Where folio first departs from the reference (`xtask/src/conform/diverge.rs`): the first page whose \
+         first/last words land on another folio page (persistently), and on it the first line that is not on the \
+         folio page (`moved`) or more than a line off (`baseline`, folio − reference). Source: the file:line \
+         with the longest run of the reference line's words. Drift: `jump` = a cause on that page, `creep` = \
+         spacing.\n"
+    );
+    let ranked = divergence_ranking(rows.iter().map(|x| &x.r));
+    let none: Vec<String> = rows
+        .iter()
+        .filter(|x| !ref_invalid(&x.r) && x.r["first_divergence"]["kind"] == "none")
+        .map(|x| format!("`{}`", x.paper.key()))
+        .collect();
+    if ranked.is_empty() {
+        let _ = writeln!(md, "No document diverges.");
+    } else {
+        let _ = writeln!(
+            md,
+            "| doc | ref p → folio p | kind | page drift | drift pattern | reference line | folio line | source |\n|---|---|---|---|---|---|---|---|"
+        );
+    }
+    let cell = |v: &Value| {
+        v.as_str().map_or("-".into(), |t| {
+            let t: String = t.chars().take(70).collect();
+            format!("`{}`", t.replace('|', "\\|").replace('`', "'"))
+        })
+    };
+    for r in &ranked {
+        let d = &r["first_divergence"];
+        let _ = writeln!(
+            md,
+            "| {} | {} → {} | {}{} | {} | {} | {} | {} | {} |",
+            r["id"].as_str().unwrap_or("?"),
+            d["ref_page"],
+            d["folio_page"],
+            d["kind"].as_str().unwrap_or("?"),
+            d["dy"]
+                .as_f64()
+                .map_or(String::new(), |y| format!(" {y:+.0}pt")),
+            d["drift_page"].as_u64().map_or("-".into(), |p| format!(
+                "{:+} from p{p}",
+                d["drift"].as_i64().unwrap_or(0)
+            )),
+            d["pattern_text"].as_str().unwrap_or("-"),
+            cell(&d["ref_line"]),
+            cell(&d["folio_line"]),
+            d["source"].as_str().unwrap_or("-"),
+        );
+    }
+    if !none.is_empty() {
+        let _ = writeln!(md, "\nNo divergence: {}.", none.join(", "));
+    }
 }
 
 fn ranked_by_occ(g: Gaps) -> Vec<(GapKey, usize)> {
@@ -826,6 +959,66 @@ fn write_scaling(md: &mut String, rows: &[Row]) -> Value {
     v
 }
 
+/// Results written before these fields existed get them now: the reference's TeX
+/// errors (from its meta or log) and the first divergence (from the two PDFs).
+fn enrich(r: &mut Value, cache: &std::path::Path, key: &str) {
+    let rdir = cache.join("ref").join(key);
+    if r.get("ref_errors").is_none() {
+        if let Some(m) = super::read_json(&rdir.join("meta.json")) {
+            r["ref_errors"] = reflog::result_value(reflog::ref_errors(&rdir, &m).as_ref());
+        }
+    }
+    let current =
+        r["first_divergence"]["version"].as_u64() == Some(crate::conform::diverge::VERSION);
+    if !current && r["similarity"].is_number() && !ref_invalid(r) {
+        let rpdf = rdir.join("ex/ref.pdf");
+        let cpdf = cache.join("run").join(key).join("ex/folio.pdf");
+        if rpdf.is_file() && cpdf.is_file() {
+            r["first_divergence"] =
+                super::divergence_of_pdfs(&rpdf, &cpdf, Some(&cache.join("src").join(key)));
+        }
+    }
+}
+
+fn write_invalid_refs(md: &mut String, rows: &[Row]) {
+    let bad: Vec<&Row> = rows.iter().filter(|x| ref_invalid(&x.r)).collect();
+    let _ = writeln!(md, "\n## References with TeX errors\n");
+    if bad.is_empty() {
+        let _ = writeln!(md, "None: every reference log is free of `!` errors.");
+        return;
+    }
+    let _ = writeln!(
+        md,
+        "A reference whose pdflatex log has errors shows TeX's error recovery, not the document: these \
+         documents are left out of every comparison metric above and below. Fix the reference build (or the \
+         manifest) to bring them back.\n"
+    );
+    let _ = writeln!(
+        md,
+        "| set | doc | errors | first error | at |\n|---|---|---|---|---|"
+    );
+    for x in bad {
+        let Some((n, first)) = reflog::of_result(&x.r) else {
+            continue;
+        };
+        let (msg, at) = first.map_or(("?".into(), "-".into()), |e| {
+            let at = match (&e.file, e.line) {
+                (Some(f), Some(l)) => format!("{f}:{l}"),
+                (None, Some(l)) => format!("l.{l}"),
+                _ => "-".into(),
+            };
+            (e.msg, at)
+        });
+        let _ = writeln!(
+            md,
+            "| {} | {} | {n} | `{}` | {at} |",
+            x.set,
+            x.paper.key(),
+            msg.replace('|', "\\|").replace('`', "'")
+        );
+    }
+}
+
 pub fn write(sets: &[Set]) -> Result<()> {
     let out_dir = util::root().join("target/corpus");
     let sbs_root = out_dir.join("sbs");
@@ -842,6 +1035,8 @@ pub fn write(sets: &[Set]) -> Result<()> {
                     Some(json!({ "id": key, "status": if m["status"] == "skipped" { "skipped" } else { "not run" }, "reason": m["reason"], "ref_status": m["status"], "pages": {"ref": m["pages"]} }))
                 })
                 .unwrap_or_else(|| json!({ "id": key, "status": "not fetched" }));
+            let mut r = r;
+            enrich(&mut r, &s.cache, &key);
             let src = super::read_json(&s.cache.join("src").join(&key).join(".folio-source.json"))
                 .unwrap_or(Value::Null);
             // side-by-sides written by `run`
@@ -922,6 +1117,8 @@ pub fn write(sets: &[Set]) -> Result<()> {
             opt(a.rss, 2)
         );
     }
+
+    write_invalid_refs(&mut md, &rows);
 
     // gaps across sets
     let mut by_set: BTreeMap<GapKey, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();

@@ -19,19 +19,26 @@
 //! * `build-ref` runs pdflatex with the tools the document needs (bibtex or biber,
 //!   makeindex for every `.idx`, makeglossaries, memoir glossaries, nomencl), rerunning
 //!   while the log asks, with a timeout; documents that need xelatex/lualatex are
-//!   skipped and recorded.
+//!   skipped and recorded. The TeX errors of the main `.log` go into `meta.json`
+//!   (`tex_errors`, `tex_error_list`; `reflog.rs`): such a reference is invalid.
 //! * `run` compiles with the release folio (`--fallback=never`), then measures one more
 //!   pdflatex run in the finished reference dir (the steady-state per-run cost), and
 //!   compares the PDFs: pages, word similarity, blank pages, the visual flags of
 //!   `conform` ([`crate::conform::vdiff`], rendered in chunks so 600-page books fit on
-//!   disk), time and peak RSS, folio's diagnostic codes, crashes and timeouts. Runs are
-//!   serial so timings don't compete.
-//! * `report` writes `target/corpus/report.md` (per set: composition, aggregates,
-//!   ranked gaps, worst documents; long-book scaling) and `target/corpus/results.json`,
+//!   disk), time and peak RSS, folio's diagnostic codes, crashes and timeouts, the
+//!   reference's TeX errors (`ref_errors`) and the first divergence
+//!   (`first_divergence`: page, line, both texts, source line, drift pattern;
+//!   [`conform::diverge`]). Runs are serial so timings don't compete.
+//! * `compare REF.pdf FOLIO.pdf` does the same for any two PDFs (private papers), and
+//!   refuses a reference whose log has TeX errors unless `--allow-ref-errors`.
+//! * `report` writes `target/corpus/report.md` (references with TeX errors, left out
+//!   of the metrics; per set: composition, aggregates, ranked gaps, worst documents,
+//!   first divergence by page; long-book scaling) and `target/corpus/results.json`,
 //!   and copies the side-by-sides of flagged pages to `target/corpus/sbs/<set>/`.
 
 mod fetch;
 mod manifest;
+mod reflog;
 mod report;
 mod source;
 
@@ -41,7 +48,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::conform::{self, metrics, perf, vdiff};
+use crate::conform::{self, diverge, metrics, perf, vdiff};
 use crate::util::{self, Exit, Result};
 
 pub use manifest::{Paper, Source};
@@ -76,11 +83,18 @@ cargo xtask corpus <SET|all> <fetch|build-ref|run|report|all> [IDS..] [options]
                                                   [--bin FILE (default: snapshot of target/release/folio)]
   report      target/corpus/report.md + results.json + sbs/ (always over every set)
   all         fetch, build-ref, run, report
-cargo xtask corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE]
+cargo xtask corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE] [--src DIR]
+              [--ref-log FILE] [--allow-ref-errors]
               the run metrics for any two PDFs (private papers): pages, similarity (and in
-              column order), visual flags per page; side-by-sides of the worst pages
+              column order), visual flags per page; side-by-sides of the worst pages; the
+              first divergence (page, line, both texts, source file:line under --src,
+              default REF's directory) and the drift pattern; refuses a reference whose
+              log (default REF.log) has TeX errors
 cargo xtask arxiv <cmd> ..  is  cargo xtask corpus arxiv <cmd> ..
 Cache: $FOLIO_CORPUS_CACHE/<SET> or ~/.cache/folio/corpus/<SET>";
+
+const COMPARE_USAGE: &str = "usage: corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE] \
+                             [--src DIR] [--ref-log FILE] [--allow-ref-errors]";
 
 struct Opts {
     ids: Vec<String>,
@@ -720,6 +734,9 @@ fn build_ref(p: &Paper, cache: &Path, o: &Opts) -> Result<Value> {
         "main": main,
         "info": info.to_json(),
     });
+    // TeX errors make the reference invalid (SPEC §9.2, reflog.rs)
+    let errs = reflog::tex_errors(&file_text(&main_dir.join(format!("{stem}.log"))));
+    (m["tex_errors"], m["tex_error_list"]) = reflog::meta_fields(&errs);
     if ok {
         let ex_dir = dir.join("ex");
         let _ = std::fs::remove_dir_all(&ex_dir);
@@ -1027,24 +1044,154 @@ fn visual_chunked(
     out
 }
 
+/// The `.tex` sources under `dir` (name relative to `dir`, contents), for
+/// [`diverge::locate_source`].
+fn tex_sources(dir: &Path) -> Vec<(String, String)> {
+    util::walk(dir, &|p| {
+        p.extension()
+            .is_some_and(|e| e == "tex" || e == "ltx" || e == "bbl")
+            && std::fs::metadata(p).is_ok_and(|m| m.len() < 8 << 20)
+    })
+    .into_iter()
+    .map(|f| {
+        let name = f
+            .strip_prefix(dir)
+            .unwrap_or(&f)
+            .to_string_lossy()
+            .into_owned();
+        (name, file_text(&f))
+    })
+    .collect()
+}
+
+/// The first divergence of folio's `-bbox-layout` text from the reference's, with the
+/// source line of the reference line found in `src` (SPEC §9.2, `conform/diverge.rs`);
+/// `{"kind": "none"}` when the pages agree.
+pub fn divergence_json(rbbox: &str, cbbox: &str, src: Option<&Path>) -> Value {
+    let (r, c) = (diverge::parse_pages(rbbox), diverge::parse_pages(cbbox));
+    let Some(d) = diverge::first_divergence(&r, &c) else {
+        return json!({"kind": "none", "version": diverge::VERSION,
+                      "pattern": diverge::classify(&diverge::drift_series(&r, &c)).to_json()});
+    };
+    let mut v = d.to_json();
+    v["version"] = json!(diverge::VERSION);
+    if let (Some(line), Some(dir)) = (&d.ref_line, src) {
+        if let Some(h) = diverge::locate_source(line, &tex_sources(dir)) {
+            v["source"] = json!(format!("{}:{}", h.file, h.line));
+            v["source_words"] = json!(h.words);
+        }
+    }
+    v
+}
+
+/// The `-bbox-layout` text of a PDF (empty when pdftotext fails).
+fn bbox_text(pdf: &Path) -> String {
+    util::capture(
+        Command::new("pdftotext")
+            .args(["-bbox-layout", "-enc", "UTF-8"])
+            .arg(pdf)
+            .arg("-"),
+    )
+    .unwrap_or_default()
+}
+
+/// [`divergence_json`] of two PDFs.
+pub fn divergence_of_pdfs(rpdf: &Path, cpdf: &Path, src: Option<&Path>) -> Value {
+    divergence_json(&bbox_text(rpdf), &bbox_text(cpdf), src)
+}
+
+/// Lines for humans of a [`divergence_json`] value.
+pub fn describe_divergence(v: &Value) -> Vec<String> {
+    let q = |s: &Value| {
+        s.as_str().map_or("-".into(), |t| {
+            let t: String = t.chars().take(110).collect();
+            format!("\"{t}\"")
+        })
+    };
+    if v["kind"] == "none" {
+        return vec!["first divergence: none (no page drift, no line more than a line off)".into()];
+    }
+    let mut out = vec![format!(
+        "first divergence: ref p{} vs folio p{}: {}{}{}",
+        v["ref_page"],
+        v["folio_page"],
+        v["kind"].as_str().unwrap_or("?"),
+        v["dy"]
+            .as_f64()
+            .map_or(String::new(), |d| format!(" {d:+.1}pt")),
+        v["drift_page"].as_u64().map_or(String::new(), |p| format!(
+            " (page drift {:+} from ref p{p})",
+            v["drift"].as_i64().unwrap_or(0)
+        ))
+    )];
+    out.push(format!("  ref:    {}", q(&v["ref_line"])));
+    out.push(format!("  folio:  {}", q(&v["folio_line"])));
+    if let Some(s) = v["source"].as_str() {
+        out.push(format!(
+            "  source: {s} ({} words of the reference line)",
+            v["source_words"]
+        ));
+    }
+    out.push(format!(
+        "  drift:  {}",
+        v["pattern_text"].as_str().unwrap_or("-")
+    ));
+    out
+}
+
 /// `corpus compare REF CAND [--sbs DIR] [--json FILE]`: the metrics `run` records, for
 /// two PDFs outside any set (the maintainer's private papers stay out of the cache and
 /// the repo). Prints one summary line and the flagged pages.
 fn compare(args: &[String]) -> Result<()> {
     let mut files = Vec::new();
-    let (mut sbs, mut out) = (None, None);
+    let (mut sbs, mut out, mut ref_log, mut src) = (None, None, None, None);
+    let mut allow_errors = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--sbs" => sbs = Some(PathBuf::from(it.next().ok_or("--sbs needs a directory")?)),
             "--json" => out = Some(PathBuf::from(it.next().ok_or("--json needs a file")?)),
+            "--ref-log" => {
+                ref_log = Some(PathBuf::from(it.next().ok_or("--ref-log needs a file")?));
+            }
+            "--src" => src = Some(PathBuf::from(it.next().ok_or("--src needs a directory")?)),
+            "--allow-ref-errors" => allow_errors = true,
             s if s.starts_with('-') => return Err(format!("compare: unknown option `{s}`")),
             s => files.push(PathBuf::from(s)),
         }
     }
     let [rpdf, cpdf] = files.as_slice() else {
-        return Err("usage: corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE]".into());
+        return Err(COMPARE_USAGE.into());
     };
+    // A reference built with TeX errors shows TeX's error recovery (SPEC §9.2).
+    let log = ref_log.unwrap_or_else(|| rpdf.with_extension("log"));
+    let errs = if log.is_file() {
+        let e = reflog::tex_errors(&file_text(&log));
+        if !e.is_empty() {
+            let first: Vec<String> = e.iter().take(3).map(reflog::TexError::display).collect();
+            let msg = format!(
+                "the reference has {} TeX error(s) in {}; its output shows TeX's error recovery, \
+                 not the document:\n  {}",
+                e.len(),
+                log.display(),
+                first.join("\n  ")
+            );
+            if !allow_errors {
+                return Err(format!(
+                    "{msg}\nfix the reference (or pass --allow-ref-errors to compare anyway)"
+                ));
+            }
+            eprintln!("warning: {msg}");
+        }
+        Some(e.len())
+    } else {
+        eprintln!(
+            "note: no reference log at {} (pass --ref-log FILE): its TeX errors are not checked",
+            log.display()
+        );
+        None
+    };
+    let src = src.or_else(|| rpdf.parent().map(Path::to_path_buf));
     let tmp = std::env::temp_dir().join(format!("folio-compare-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let rex = text_extract(rpdf, &tmp)?;
@@ -1084,10 +1231,16 @@ fn compare(args: &[String]) -> Result<()> {
             .collect();
         println!("  p{n}: {}", f.join("; "));
     }
+    let div = divergence_json(&rex.bbox, &cex.bbox, src.as_deref());
+    for l in describe_divergence(&div) {
+        println!("{l}");
+    }
     if let Some(o) = out {
         let mut j = v.to_json();
         j["similarity"] = json!(sim);
         j["similarity_cols"] = json!(cols);
+        j["first_divergence"] = div;
+        j["ref_tex_errors"] = json!(errs);
         write_json(&o, &j)?;
     }
     Ok(())
@@ -1190,6 +1343,7 @@ fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -
         (None, None)
     };
 
+    let ref_errors = reflog::ref_errors(&rdir, &refm);
     let fpages = if has_pdf { pdf_pages(&pdf) } else { None };
     let mut r = json!({
         "id": key,
@@ -1205,6 +1359,7 @@ fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -
         "class": info.class, "columns": info.columns, "packages": info.packages, "bib": info.bib,
         "diagnostics": diags.iter().map(|(c, m)| json!([c, m])).collect::<Vec<_>>(),
         "pages": { "ref": refm["pages"], "folio": fpages },
+        "ref_errors": reflog::result_value(ref_errors.as_ref()),
     });
     if panicked {
         r["panic"] = json!(diags.iter().find(|d| d.0 == "PANIC").map(|d| d.1.clone()));
@@ -1261,6 +1416,8 @@ fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -
             );
             r["vdiff"] = v.to_json();
             r["vdiff_cell"] = json!(v.cell());
+            r["first_divergence"] =
+                divergence_json(&rex.bbox, &cex.bbox, Some(&cache.join("src").join(&key)));
         }
     }
     // The build copy is large for books and no longer needed (the PDF is in ex/).
