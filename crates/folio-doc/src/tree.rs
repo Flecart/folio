@@ -1312,6 +1312,9 @@ pub struct Settings {
     pub fullpage: Option<(String, bool, bool)>,
     /// Main babel language.
     pub language: String,
+    /// The words of the document's `\hyphenation{..}` lists (SPEC §6.2): exceptions of
+    /// the main language.
+    pub hyphenation: Vec<String>,
     /// The current `\pagestyle` (while building: the last one seen).
     pub page_style: String,
     /// The `\pagestyle` in effect at `\begin{document}`.
@@ -1455,6 +1458,9 @@ pub struct BibRequest {
     /// `(key, value)` (`\bibpunct`: `open`, `close`, `citesep`, `mode`, `aysep`,
     /// `yysep`); they override `\bibliographystyle`'s punctuation (SPEC §7.1).
     pub cite_style: Vec<(String, String)>,
+    /// The argument of `\begin{thebibliography}{99}`: the widest label, whose
+    /// `\@biblabel` width is `\labelwidth` (numeric labels).
+    pub widest: Option<Vec<Node>>,
 }
 
 /// The label of one `\bibitem` (SPEC §7.1).

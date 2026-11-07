@@ -11,7 +11,9 @@
 //! back left), since pdftotext splits one line at wide gaps. The words are aligned on
 //! unique 5-word anchors (their longest increasing chain) with an LCS between anchors.
 //! A paragraph is *matched* when all its words align in order, contiguously; it *agrees*
-//! when the line-break positions inside it are equal.
+//! when the line-break positions inside it are equal. `FOLIO_PARBREAK_SHOW=1` prints
+//! every matched paragraph that disagrees (both outputs' lines, `|` between them, and
+//! their pages) to stderr, e.g. under `corpus compare`.
 //!
 //! Ported from the line-breaking round's `linestat.py`. Does not own: the other corpus
 //! metrics (`metrics.rs`), the first divergence (`diverge.rs`).
@@ -50,6 +52,7 @@ struct Tok {
 
 struct Word {
     key: String,
+    page: usize,
     block: usize,
     line: usize,
     /// Offsets in `key` where a line starts (0: the word starts a line).
@@ -192,6 +195,7 @@ fn parse(bbox: &str) -> Vec<Word> {
         if !k.is_empty() {
             words.push(Word {
                 key: k,
+                page: t.page,
                 block: b,
                 line: l,
                 breaks,
@@ -310,6 +314,7 @@ pub fn agreement(reference: &str, folio: &str) -> ParBreaks {
         blocks.entry(w.block).or_default().push(i);
     }
     let mut out = ParBreaks::default();
+    let show = std::env::var_os("FOLIO_PARBREAK_SHOW").is_some();
     for idxs in blocks.values() {
         let lines_a: std::collections::HashSet<usize> = idxs.iter().map(|&i| a[i].line).collect();
         let js: Vec<Option<usize>> = idxs.iter().map(|&i| amap[i]).collect();
@@ -346,9 +351,40 @@ pub fn agreement(reference: &str, folio: &str) -> ParBreaks {
         let bb = collect(&b, &mut (j0..j0 + idxs.len()));
         if ba == bb {
             out.agree += 1;
+        } else if show {
+            show_paragraph(&a, idxs, &b, j0);
         }
     }
     out
+}
+
+/// Prints one disagreeing paragraph to stderr (`FOLIO_PARBREAK_SHOW=1`): the reference's
+/// and folio's lines, `|` between lines, with each output's page.
+fn show_paragraph(a: &[Word], idxs: &[usize], b: &[Word], j0: usize) {
+    let lines = |words: &[Word], ix: &mut dyn Iterator<Item = usize>| {
+        let mut s = String::new();
+        for (t, i) in ix.enumerate() {
+            let w = &words[i];
+            let mut prev = 0;
+            for &o in &w.breaks {
+                if !(t == 0 && o == 0) {
+                    s.push_str(&w.key[prev..o]);
+                    s.push_str(if o == 0 { "| " } else { "-| " });
+                }
+                prev = o;
+            }
+            s.push_str(&w.key[prev..]);
+            s.push(' ');
+        }
+        s
+    };
+    eprintln!(
+        "parbreak: ref p{} / folio p{}\n  ref:   {}\n  folio: {}",
+        a[idxs[0]].page,
+        b[j0].page,
+        lines(a, &mut idxs.iter().copied()),
+        lines(b, &mut (j0..j0 + idxs.len()))
+    );
 }
 
 #[cfg(test)]

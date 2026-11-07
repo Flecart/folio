@@ -1,7 +1,8 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 285
 ---
 pages 1 iterations 2 converged true
-page 1 lines 12 text aaecec9086cf1eb2
+page 1 lines 12 text 100b08041ee2c46a
   first "1 Results"
   last  "1"

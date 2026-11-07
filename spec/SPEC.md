@@ -846,7 +846,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     affiliations, `\section` in `\bfseries\Large` not uppercased (so *Abstract*,
     *Keywords*), `\subsection` and the run-in `\subsubsection` `\bfseries`, `\paragraph`
     `\bfseries\itshape`, skips in its 12pt `\baselineskip`, and captions with a bold
-    label, upright text and a period). acmart's sigconf
+    label, upright text and a period). acmart's `\maketitle` ends with
+    `\@afterindentfalse\@afterheading`: the next paragraph is not indented and a
+    heading right after it adds no space above. acmart's sigconf
     data also has: `\frenchspacing`, no `\sloppy` although two-column (`\tolerance` 200),
     `\clubpenalty`, `\widowpenalty` and `\brokenpenalty` 10000, `\urlstyle{rm}`,
     `\headrulewidth` and `\footrulewidth` 0pt, float pages filled from the top
@@ -1305,7 +1307,10 @@ Details (P3):
   Other classes (beamer, the book families) keep the preamble's skips.
 - **Lists and theorems** (`typeset/blocks.rs`). In a two-column standard class
   `\leftmargini` is 2em (`\leftmarginv`, `\leftmarginvi` .5em); `\@listiii` (and the
-  levels below it) has `\partopsep` 1pt minus 1pt. `quotation` sets `\parsep` to 0pt
+  levels below it) has `\partopsep` 1pt minus 1pt. `\labelsep` is the class's or the
+  document's (else .5em): acmart's is 4pt in the document (its `\AtBeginDocument`), with
+  `\leftmargini` 24.5pt (`\parindent` + 2`\labelsep` + 6.5pt) and the deeper levels
+  8.5pt, and amsart's enumerate labels `(1)`, `(a)`, `(i)`, `(A)` (sigplan: `1.`). `quotation` sets `\parsep` to 0pt
   plus 1pt (`quote`, `verse` keep the level's). A trivlist (list, theorem, `center`) or a
   heading after a run-in heading that has no text yet (`\if@noskipsec \leavevmode`)
   puts the run-in heading on a line of its own; a heading after it still adds its
@@ -2066,7 +2071,11 @@ expansion when the `microtype` package is loaded (below). Normative details:
   pre-break, post-break and replacement texts (e.g. `dif-fi-cult`).
 - Patterns and exceptions are read from the `\patterns{}`/`\hyphenation{}` groups of
   the TeX files. For `english` (language 0) the file is Knuth's `hyphen.tex`, which is
-  what pdflatex's `language.dat` loads; other languages use `hyph-<lang>.tex`.
+  what pdflatex's `language.dat` loads; other languages use `hyph-<lang>.tex`. The
+  document's `\hyphenation{..}` words, and a class's list (amsart.cls's 162 words for
+  amsart, amsproc, amsbook, and acmart and aamas, which load amsart: `ap-pen-dix`,
+  `data-base`, ..), are exceptions of the main language (pdflatex's `\language` in the
+  preamble), wherever the command stands.
 - After breaking, lines are justified with `hpack` to their width and shifted by their
   indent; inserts and marks in a line migrate to the vertical list after it. Between
   lines go `\interlinepenalty` + `\clubpenalty` (after the first) + `\widowpenalty`
@@ -2117,6 +2126,12 @@ expansion when the `microtype` package is loaded (below). Normative details:
     rounded to the step (`do_subst_font`, `fix_expand_value`), also in discretionaries;
     font kerns keep their widths (pdfTeX substitutes the character before a kern first,
     so `kern_stretch` sees two fonts); the glue takes the rest.
+  - *Patches.* microtype's `item` and `footnote` patches (`\leftprotrusion` appended to
+    `\@item` and before a footnote's text): the first character of an item's text after
+    its label, and of a footnote's text after its mark, is preceded by an explicit kern
+    of minus its left protrusion (`char_pw`), when the text starts with a character
+    (spaces, colour and anchors skipped). `\bibitem` gets none: the token after its
+    `\item` is code, not text.
   - *Expanded fonts* are pdfTeX's auto-expanded fonts: the base font with every width,
     italic correction and kern scaled by `(1000 + e) / 1000` (rounded), the parameters
     kept; a virtual font's local fonts are expanded alike. The PDF writer draws them
@@ -2462,9 +2477,14 @@ biblatex uses the `.bbl` biber produces, if present (phase 2: native).
   `https://doi.org/id` when the `doi` package is loaded.
   `thebibliography` splits its body at `\bibitem`; an item's label is its number, or
   natbib's `Short(Year)Long` split at the first `(` and the following `)`. The list is
-  LaTeX's (`\section*{\refname}`, labels `[n]` in a box of the widest label's width
+  LaTeX's (`\section*{\refname}`, labels `[n]` right-aligned (`\@mklab`) in a box of
+  the width of `\@biblabel` of `thebibliography`'s argument (`{99}`: digits are
+  proportional in some fonts, so not the widest label's), a wider label in its own box,
   plus `\labelsep`, `\itemsep` + `\parsep` of `\@listi` between items in the standard
-  classes) or natbib's (`\bibhang` 1em hanging indentation, `\bibsep` =
+  classes) or natbib's (`\bibhang` 1em hanging indentation, or the `\leftmargin` of a
+  style's redefined `\thebibliography`, `\setlength{\leftmargin}{x}` or `\leftmargin x`,
+  evaluated before the list resets `\parindent`: acl.sty's `\parindent`, 0pt under
+  parskip.sty; `\bibsep` =
   `\itemsep` + `\parsep` of `\@listi`, or the document's `\setlength{\bibsep}{..}`,
   `\sloppy`); `\@listi` is the one in effect (a class module's, acmart's 0pt, or the
   preamble's), not the size table's; both have `\sfcode\`.` 1000 (no

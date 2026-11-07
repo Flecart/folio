@@ -90,6 +90,11 @@ impl Hyphenator {
         self.languages.get(&lang)
     }
 
+    /// The patterns of language `lang`, to add exceptions (`\hyphenation`).
+    pub fn language_mut(&mut self, lang: u8) -> Option<&mut Patterns> {
+        self.languages.get_mut(&lang)
+    }
+
     /// pdflatex's English (language 0): Knuth's original `hyphen.tex`,
     /// which is what `language.dat` loads for `english` (SPEC §6.2).
     pub fn english(resolver: &dyn FileResolver) -> Result<Hyphenator, LoadError> {

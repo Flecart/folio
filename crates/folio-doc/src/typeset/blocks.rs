@@ -1395,7 +1395,8 @@ impl Engine<'_> {
             Some(s) => self.dimen_of(s),
             // \IEEEiednormlabelsep: 0.6em (compsoc 1.2em)
             None if ied => em.xn_over_d(if ied_compsoc { 12 } else { 6 }, 10),
-            None => em.div_int(2),
+            // `\labelsep`: the class's or the document's value, else the kernel's .5em
+            None => self.register("labelsep").map_or(em.div_int(2), |g| g.width),
         };
         let mut leftmargin = self
             .list_left_margin(total_depth)

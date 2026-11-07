@@ -1,7 +1,8 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 285
 ---
 pages 1 iterations 2 converged true
-page 1 lines 13 text 039dc0c080c6fdb5
+page 1 lines 13 text 4a90fc19ee54e735
   first "An Elsevier Paper"
   last  "Preprint submitted to Elsevier January 2, 2026"

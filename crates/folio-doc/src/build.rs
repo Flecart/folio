@@ -2274,6 +2274,14 @@ impl Builder<'_> {
                     inline: true,
                 });
             }
+            "hyphenation" => {
+                // TeX's hyphenation exceptions (SPEC §6.2), for the typesetter
+                if let Some(t) = self.arg_text(a(0)) {
+                    self.settings
+                        .hyphenation
+                        .extend(t.split_whitespace().map(str::to_string));
+                }
+            }
             "item" => {
                 // \item outside a list: render its label
                 let body = self.conv_arg(a(0));
@@ -2304,7 +2312,6 @@ impl Builder<'_> {
             | "unskip"
             | "null"
             | "strut"
-            | "hyphenation"
             | "typeout"
             | "message"
             // keyval's key setting (`\setkeys{Gin}{width=..}`): no effect, keys not text

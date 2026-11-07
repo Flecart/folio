@@ -588,6 +588,20 @@ impl<'a> Engine<'a> {
         }
         let lang = doc.settings.language.clone();
         e.set_language(&lang);
+        // `\hyphenation` exceptions of the class (amsart's list: `@hyphenation`) and
+        // the document, for the main language (TeX's `\language` in the preamble)
+        let n = e.st().lang;
+        let class = if doc.class.family == crate::tree::ClassFamily::Ams {
+            Some(crate::classes::AMS_HYPHENATION)
+        } else {
+            doc.settings.names.get("@hyphenation").map(String::as_str)
+        };
+        if let Some(p) = e.hyph.language_mut(n) {
+            let words = class.into_iter().flat_map(str::split_whitespace);
+            for w in words.chain(doc.settings.hyphenation.iter().map(String::as_str)) {
+                p.add_exception(w);
+            }
+        }
         e
     }
 
@@ -633,7 +647,14 @@ impl<'a> Engine<'a> {
         l.insert("fboxsep".into(), Glue::fixed(Scaled::pt(3)));
         l.insert("fboxrule".into(), Glue::fixed(class::pt("0.4")));
         l.insert("columnsep".into(), Glue::fixed(Scaled::pt(10)));
-        l.insert("labelsep".into(), Glue::fixed(Scaled::pt(5)));
+        // the classes' `\labelsep .5em`, set at class load in Computer Modern of the
+        // normal size (cmr10 at 10 and 10.95pt, cmr12 at 12pt; pdflatex probes)
+        let labelsep = match size {
+            11 => class::pt("5.475"),
+            12 => class::pt("5.87494"),
+            n => Scaled::pt(i32::from(n)).div_int(2),
+        };
+        l.insert("labelsep".into(), Glue::fixed(labelsep));
         l.insert("unitlength".into(), Glue::fixed(Scaled::pt(1)));
         l.insert("fill".into(), Glue::fill());
         l.insert("stretch".into(), Glue::fill());

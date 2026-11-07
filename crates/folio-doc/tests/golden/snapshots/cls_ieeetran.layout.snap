@@ -1,7 +1,8 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 285
 ---
 pages 1 iterations 2 converged true
-page 1 lines 21 text 6621d9f895debc10
+page 1 lines 21 text 4f12c4a4ca8fdc34
   first "An IEEEtran Paper"
   last  "1A note."

@@ -297,3 +297,219 @@ fn s5_8_titleclass_names_its_upper_level() {
     assert!(!c.codes().contains(&"E0107"), "{:?}", c.codes());
     assert!(c.plain().contains("Text."), "{}", c.plain());
 }
+
+// ---- G1 round: constructs found in the maintainer's papers, as synthetic documents ----
+
+/// The glyphs of every text line of the laid-out pages (an hlist holding glyphs), each
+/// with its x in pt from the left edge of the text block (shifts, and the widths before
+/// it with glue as set; spaces are `' '` at the glue's position).
+fn glyph_lines(c: &folio_doc::testing::Compiled) -> Option<Vec<Vec<(f64, char)>>> {
+    use folio_layout::Node as L;
+    fn has_glyph(list: &[L]) -> bool {
+        list.iter().any(|n| match n {
+            L::Glyph(_) | L::Ligature(_) => true,
+            L::HList(b) => has_glyph(&b.list),
+            _ => false,
+        })
+    }
+    #[allow(clippy::cast_precision_loss)]
+    fn pt(x: i64) -> f64 {
+        x as f64 / 65536.0
+    }
+    fn line(b: &folio_layout::BoxNode, x0: i64, out: &mut Vec<(f64, char)>) {
+        let mut x = x0;
+        for n in &b.list {
+            match n {
+                L::Glyph(g) => {
+                    out.push((pt(x), char::from_u32(u32::from(g.ch)).unwrap_or('?')));
+                    x += i64::from(g.width.0);
+                }
+                L::Ligature(l) => {
+                    for &c in &l.orig {
+                        out.push((pt(x), char::from_u32(u32::from(c)).unwrap_or('?')));
+                    }
+                    x += i64::from(l.glyph.width.0);
+                }
+                L::HList(h) => {
+                    line(h, x, out);
+                    x += i64::from(h.width.0);
+                }
+                L::VList(h) => x += i64::from(h.width.0),
+                L::Glue(g) => {
+                    out.push((pt(x), ' '));
+                    x += i64::from(b.glue_set.set_width(&g.spec).0);
+                }
+                L::Kern(k) => x += i64::from(k.width.0),
+                L::Rule(r) => x += i64::from(r.width.map_or(0, |w| w.0)),
+                _ => {}
+            }
+        }
+    }
+    fn walk(list: &[L], shift: i64, out: &mut Vec<Vec<(f64, char)>>) {
+        for n in list {
+            match n {
+                L::HList(b) if has_glyph(&b.list) => {
+                    let mut l = Vec::new();
+                    line(b, shift + i64::from(b.shift.0), &mut l);
+                    out.push(l);
+                }
+                L::HList(b) | L::VList(b) => walk(&b.list, shift + i64::from(b.shift.0), out),
+                L::Insert(i) => walk(&i.list, shift, out),
+                _ => {}
+            }
+        }
+    }
+    let Some(r) = c.resolved() else {
+        folio_testkit::skip("cmr10.tfm");
+        return None;
+    };
+    let mut out = Vec::new();
+    for p in &r.laid.pages {
+        walk(&p.content.list, 0, &mut out);
+    }
+    Some(out)
+}
+
+/// The x of the first glyph of the first occurrence of `word` in a line.
+fn x_of(lines: &[Vec<(f64, char)>], word: &str) -> f64 {
+    for l in lines {
+        let text: String = l.iter().map(|g| g.1).collect();
+        if let Some(i) = text.find(word) {
+            return l[text[..i].chars().count()].0;
+        }
+    }
+    let all: Vec<String> = lines
+        .iter()
+        .map(|l| l.iter().map(|g| g.1).collect())
+        .collect();
+    panic!("no `{word}` in {all:?}")
+}
+
+/// SPEC §6.2: `\hyphenation` words are exceptions of the main language, from the
+/// document and from amsart's list (`ap-pen-dix`; Knuth's patterns give `Ap-pendix`).
+#[test]
+fn s6_2_hyphenation_exceptions_of_the_document_and_amsart() {
+    let pieces = |class: &str, pre: &str| {
+        let c = compile(&format!(
+            "\\documentclass{{{class}}}{pre}\\begin{{document}}\\parbox{{1pt}}{{xx Appendix}}\\end{{document}}"
+        ));
+        c.lines()
+    };
+    let Some(plain) = pieces("article", "") else {
+        return;
+    };
+    assert!(!plain.iter().any(|l| l == "pen-"), "{plain:?}");
+    let doc = pieces("article", "\\hyphenation{ap-pen-dix}").unwrap();
+    assert!(doc.iter().any(|l| l == "pen-"), "{doc:?}");
+    let ams = pieces("amsart", "").unwrap();
+    assert!(ams.iter().any(|l| l == "pen-"), "{ams:?}");
+}
+
+/// SPEC §6.2 (microtype's `item` and `footnote` patches): the first character of an
+/// item's text, and of a footnote's, gets a kern of minus its left protrusion (`Y`:
+/// 50/1000 of its width in cmr, so the word moves left); a `\bibitem`'s text does not,
+/// and the labels and marks stay.
+#[test]
+fn s6_2_microtype_protrudes_after_item_labels_and_footnote_marks() {
+    let body =
+        "Text\\footnote{Your note.} more.\n\\begin{itemize}\\item Your item.\\end{itemize}\n\
+                \\begin{thebibliography}{9}\\bibitem{a} Your entry.\\end{thebibliography}";
+    let Some(mt) = glyph_lines(&compile_body("microtype", body)) else {
+        return;
+    };
+    let plain = glyph_lines(&compile_body("", body)).unwrap();
+    let d = |w: &str| x_of(&mt, w) - x_of(&plain, w);
+    assert!(d("Your item") < -0.1, "{}", d("Your item"));
+    assert!(d("Your note") < -0.1, "{}", d("Your note"));
+    assert!(d("Your entry").abs() < 0.01, "{}", d("Your entry"));
+    assert!(d("[1]").abs() < 0.01, "{}", d("[1]"));
+}
+
+/// SPEC §7.1: the kernel's bibliography labels are right-aligned in a box as wide as
+/// `\@biblabel` of `thebibliography`'s argument (not of the widest label), so `{99}`
+/// moves the text by the width of a digit (5pt in cmr10) and `[1]` with it.
+#[test]
+fn s7_1_bibliography_label_width_is_the_arguments() {
+    let starts = |arg: &str| {
+        let c = compile_body(
+            "",
+            &format!(
+                "\\begin{{thebibliography}}{{{arg}}}\\bibitem{{a}} Entry.\\end{{thebibliography}}"
+            ),
+        );
+        glyph_lines(&c).map(|l| (x_of(&l, "[1]"), x_of(&l, "Entry")))
+    };
+    let Some((l9, t9)) = starts("9") else {
+        return;
+    };
+    let (l99, t99) = starts("99").unwrap();
+    assert!((t99 - t9 - 5.0).abs() < 0.01, "{t9} {t99}");
+    assert!((l99 - l9 - 5.0).abs() < 0.01, "{l9} {l99}");
+}
+
+/// SPEC §7.1: a style's `\thebibliography` that sets `\leftmargin` to `\parindent`
+/// (acl.sty) hangs natbib's entries by the document's `\parindent`: none under
+/// `\parindent` 0pt (parskip.sty), 1em otherwise.
+#[test]
+fn s7_1_style_thebibliography_leftmargin_is_the_parindent() {
+    let hang = |pi: &str| {
+        let src = format!(
+            "\\documentclass{{article}}\\usepackage{{natbib}}\\makeatletter\
+             \\def\\thebibliography#1{{\\section*{{References}}\\list{{}}{{\\setlength{{\\labelwidth}}{{0pt}}\
+             \\setlength{{\\leftmargin}}{{\\parindent}}\\setlength{{\\itemindent}}{{-\\parindent}}}}}}\
+             \\let\\endthebibliography=\\endlist\\makeatother\\setlength{{\\parindent}}{{{pi}}}\
+             \\begin{{document}}\\begin{{thebibliography}}{{1}}\\bibitem[{{Alpha(2020)}}]{{a}} \
+             Alpha one two three four five six seven eight nine ten eleven twelve thirteen \
+             fourteen fifteen sixteen seventeen eighteen nineteen twenty.\
+             \\end{{thebibliography}}\\end{{document}}"
+        );
+        let c = compile(&src);
+        glyph_lines(&c).map(|l| {
+            // the entry's second line starts at the hang
+            let i = l
+                .iter()
+                .position(|g| {
+                    g.iter()
+                        .map(|c| c.1)
+                        .collect::<String>()
+                        .contains("Alpha one")
+                })
+                .unwrap();
+            l[i + 1][0].0 - x_of(&l, "Alpha one")
+        })
+    };
+    let Some(none) = hang("0pt") else {
+        return;
+    };
+    let one = hang("10pt").unwrap();
+    assert!(none.abs() < 0.01, "{none} {one}");
+    assert!((one - none - 10.0).abs() < 0.01, "{none} {one}");
+}
+
+/// SPEC §5.7, §5.8: acmart's `\maketitle` ends with `\@afterindentfalse\@afterheading`
+/// (the next paragraph is not indented), its document `\labelsep` is 4pt with
+/// `\leftmargini` 24.5pt, and its enumerate labels are amsart's `(1)`.
+#[test]
+fn s5_8_acmart_lists_and_the_paragraph_after_maketitle() {
+    let c = compile(
+        "\\documentclass[sigconf]{acmart}\\begin{document}\\title{T}\\maketitle\n\
+         Firstpar text.\n\nSecondpar text.\n\
+         \\begin{itemize}\\item Itemtext.\\end{itemize}\
+         \\begin{enumerate}\\item Enumtext.\\end{enumerate}\\end{document}",
+    );
+    let Some(l) = glyph_lines(&c) else {
+        return;
+    };
+    let first = x_of(&l, "Firstpar");
+    assert!(
+        (x_of(&l, "Secondpar") - first - 10.0).abs() < 0.01,
+        "indent"
+    );
+    assert!(
+        (x_of(&l, "Itemtext") - first - 24.5).abs() < 0.01,
+        "{}",
+        x_of(&l, "Itemtext") - first
+    );
+    let lab = x_of(&l, "(1)");
+    assert!(x_of(&l, "Enumtext") - lab > 4.0, "{lab}");
+}

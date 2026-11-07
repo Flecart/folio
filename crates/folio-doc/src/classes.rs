@@ -20,6 +20,37 @@ use crate::class::SectionStyle;
 use crate::counters::{FmtPart, NumStyle};
 use crate::tree::Size;
 
+/// amsart.cls's (and amsbook's) `\\hyphenation` list, which acmart and aamas inherit
+/// (SPEC §6.2).
+pub(crate) const AMS_HYPHENATION: &str =
+    "acad-e-my acad-e-mies af-ter-thought anom-aly anom-alies an-ti-deriv-a-tive \
+    an-tin-o-my an-tin-o-mies apoth-e-o-ses apoth-e-o-sis ap-pen-dix ar-che-typ-al \
+    as-sign-a-ble as-sist-ant-ship as-ymp-tot-ic asyn-chro-nous at-trib-uted \
+    at-trib-ut-able bank-rupt bank-rupt-cy bi-dif-fer-en-tial blue-print busier busiest \
+    cat-a-stroph-ic cat-a-stroph-i-cally con-gress cross-hatched data-base de-fin-i-tive \
+    de-riv-a-tive dis-trib-ute dri-ver dri-vers eco-nom-ics econ-o-mist elit-ist \
+    equi-vari-ant ex-quis-ite ex-tra-or-di-nary flow-chart for-mi-da-ble forth-right \
+    friv-o-lous ge-o-des-ic ge-o-det-ic geo-met-ric griev-ance griev-ous griev-ous-ly \
+    hexa-dec-i-mal ho-lo-no-my ho-mo-thetic ideals idio-syn-crasy in-fin-ite-ly \
+    in-fin-i-tes-i-mal ir-rev-o-ca-ble key-stroke lam-en-ta-ble light-weight \
+    mal-a-prop-ism man-u-script mar-gin-al meta-bol-ic me-tab-o-lism meta-lan-guage \
+    me-trop-o-lis met-ro-pol-i-tan mi-nut-est mol-e-cule mono-chrome mono-pole \
+    mo-nop-oly mono-spline mo-not-o-nous mul-ti-fac-eted mul-ti-plic-able non-euclid-ean \
+    non-iso-mor-phic non-smooth par-a-digm par-a-bol-ic pa-rab-o-loid pa-ram-e-trize \
+    para-mount pen-ta-gon phe-nom-e-non post-script pre-am-ble pro-ce-dur-al \
+    pro-hib-i-tive pro-hib-i-tive-ly pseu-do-dif-fer-en-tial pseu-do-fi-nite pseu-do-nym \
+    qua-drat-ic quad-ra-ture qua-si-smooth qua-si-sta-tion-ary qua-si-tri-an-gu-lar \
+    quin-tes-sence quin-tes-sen-tial re-arrange-ment rec-tan-gle ret-ri-bu-tion \
+    retro-fit retro-fit-ted right-eous right-eous-ness ro-bot ro-bot-ics sched-ul-ing \
+    se-mes-ter semi-def-i-nite semi-ho-mo-thet-ic set-up se-vere-ly side-step \
+    sov-er-eign spe-cious spher-oid spher-oid-al star-tling star-tling-ly sta-tis-tics \
+    sto-chas-tic straight-est strange-ness strat-a-gem strong-hold sum-ma-ble \
+    symp-to-matic syn-chro-nous topo-graph-i-cal tra-vers-a-ble tra-ver-sal tra-ver-sals \
+    treach-ery turn-around un-at-tached un-err-ing-ly white-space wide-spread \
+    wing-spread wretch-ed wretch-ed-ly Eng-lish Euler-ian Feb-ru-ary Gauss-ian \
+    Hamil-ton-ian Her-mit-ian Jan-u-ary Japan-ese Kor-te-weg Le-gendre Mar-kov-ian \
+    Noe-ther-ian No-vem-ber Rie-mann-ian Sep-tem-ber";
+
 /// The title block of a class (`\maketitle`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TitleKind {
@@ -566,6 +597,14 @@ fn acmart(o: &[String]) -> ClassModule {
         Some("sigplan") => {
             m.size = 10;
             m.sizes = ten;
+            for (k, v) in &mut m.names {
+                match *k {
+                    "labelenumi" => *v = "\\theenumi.",
+                    "labelenumiii" => *v = "\\theenumiii.",
+                    "labelenumiv" => *v = "\\theenumiv.",
+                    _ => {}
+                }
+            }
             // sigplan's heads (acmart.cls): \@secfont \bfseries\Large (not uppercased),
             // \@subsecfont and \@subsubsecfont \bfseries, \@parfont \bfseries\itshape;
             // the skips in its 12pt \baselineskip
@@ -677,7 +716,15 @@ fn acmart_sigconf() -> ClassModule {
             ("itemsep", "0pt"),
             ("parsep", "0pt"),
             ("partopsep", "0pt"),
-            ("labelsep", "5pt"),
+            // amsart's 5pt, then acmart's `\AtBeginDocument{\setlength\labelsep{4pt}`
+            // with `\leftmargini` = `\parindent` + 2`\labelsep` + 6.5pt and the deeper
+            // levels .5`\labelsep` + 6.5pt (pdflatex probe in the document)
+            ("labelsep", "4pt"),
+            ("leftmargini", "24.5pt"),
+            ("leftmarginii", "8.5pt"),
+            ("leftmarginiii", "8.5pt"),
+            ("leftmarginiv", "8.5pt"),
+            ("leftmarginv", "8.5pt"),
             ("arraycolsep", "5pt"),
             ("tabcolsep", "5pt"),
             ("jot", "2.75pt"),
@@ -692,6 +739,12 @@ fn acmart_sigconf() -> ClassModule {
             ("ttdefault", "zi4"),
             // `\urlstyle{rm}` (acmart.cls; sigplan's `sf` is not modelled)
             ("@urlstyle", "rm"),
+            // amsart's hyphenation exceptions (acmart loads amsart)
+            ("@hyphenation", AMS_HYPHENATION),
+            // amsart's enumerate labels `(1)`, `(a)`, `(i)`, `(A)` (sigplan: `1.`)
+            ("labelenumi", "(\\theenumi)"),
+            ("labelenumiii", "(\\theenumiii)"),
+            ("labelenumiv", "(\\theenumiv)"),
             // its page styles, selected at \begin{document}, set both rules to 0pt; a
             // later `\pagestyle{fancy}` keeps them
             ("headrulewidth", "0pt"),

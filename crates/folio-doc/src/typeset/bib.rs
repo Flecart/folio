@@ -255,6 +255,42 @@ fn control_words(src: &str) -> Vec<(String, String)> {
     out
 }
 
+/// The `\leftmargin` a style's redefined `\thebibliography` gives its list (SPEC §7.1):
+/// the length of `\setlength{\leftmargin}{x}` or `\leftmargin x` (a control word or
+/// a dimension), as source text.
+fn style_bib_leftmargin(names: &std::collections::BTreeMap<String, String>) -> Option<String> {
+    let src = names.get("thebibliography")?;
+    if let Some(i) = src.find("\\setlength{\\leftmargin}") {
+        let rest = src[i + "\\setlength{\\leftmargin}".len()..].trim_start();
+        let inner = rest.strip_prefix('{')?;
+        let mut depth = 0usize;
+        for (k, c) in inner.char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 0 => return Some(inner[..k].trim().to_string()),
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        return None;
+    }
+    let i = src.find("\\leftmargin")?;
+    let rest = src[i + "\\leftmargin".len()..].trim_start();
+    let rest = rest.strip_prefix('=').unwrap_or(rest).trim_start();
+    if let Some(cs) = rest.strip_prefix('\\') {
+        let n = cs
+            .find(|c: char| !(c.is_ascii_alphabetic() || c == '@'))
+            .unwrap_or(cs.len());
+        return (n > 0).then(|| format!("\\{}", &cs[..n]));
+    }
+    let n = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .unwrap_or(rest.len());
+    let unit = rest[n..].get(..2)?;
+    (n > 0 && unit.chars().all(|c| c.is_ascii_alphabetic()))
+        .then(|| format!("{}{unit}", &rest[..n]))
+}
+
 /// `\fontsize{a}{b}` or `\@setsize\x{b}\apt\@apt` (`rest`: the text after the name;
 /// arguments braced or single control words, as printed).
 fn setsize(name: &str, rest: &str) -> Option<FontDecl> {
@@ -828,6 +864,9 @@ impl Engine<'_> {
             // `\def\baselinestretch{1}` and its 2.09 `\@normalsize`, 10pt on 11pt)
             self.font_decl(d);
         }
+        // a style's own list margin (acl.sty: `\setlength{\leftmargin}{\parindent}`,
+        // read before the list's `\parindent\listparindent`; 0pt under parskip.sty)
+        let style_hang = style_bib_leftmargin(&self.doc.settings.names).map(|e| self.dimen_of(&e));
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
         let em = self.em();
@@ -866,12 +905,28 @@ impl Engine<'_> {
                 label_w = label_w.max(b.width);
                 labels.push(b);
             }
+            // `\settowidth\labelwidth{\@biblabel{#1}}` of `\begin{thebibliography}{#1}`:
+            // the argument's width, not the widest label's (proportional digits differ)
+            if let Some(w) = self.doc.settings.bib.widest.clone() {
+                let (open, close) = match &self.doc.settings.kernel.biblabel {
+                    Some((a, b)) if !cfg.natbib => (a.clone(), b.clone()),
+                    _ => ("[".to_string(), "]".to_string()),
+                };
+                let mut n = vec![Node::Text(open)];
+                n.extend(w);
+                n.push(Node::Text(close));
+                label_w = self.hbox_of(&n).width;
+            }
         }
         for (i, it) in items.iter().enumerate() {
             if i > 0 {
                 self.addvspace(item_sep);
             }
-            let hang = if author_year { em } else { label_w + label_sep };
+            let hang = if author_year {
+                style_hang.unwrap_or(em)
+            } else {
+                label_w + label_sep
+            };
             self.par_override = Some(super::blocks::ParOverride {
                 inter_line: 0,
                 raggedright: false,
@@ -884,15 +939,22 @@ impl Engine<'_> {
             if author_year {
                 // `\item`'s `\@labels` box (`\hskip\itemindent` = -`\bibhang`, ..):
                 // zero width, but it starts the line, so the first character does not
-                // protrude (microtype, SPEC §6.2)
+                // protrude; nor does microtype's `\leftprotrusion` after `\@item`, whose
+                // next token in `\bibitem` is code, not text (SPEC §6.2)
                 let lb = hbox_nat(vec![
                     LNode::glue(Glue::fixed(-hang)),
                     LNode::glue(Glue::fixed(hang)),
                 ]);
                 self.push_node(lb.into_hlist());
             } else {
+                // `\@item`: `\hbox to\labelwidth{\hfil label}` (`\@mklab`), or the
+                // label's own box when it is wider, after `\hskip-\labelwidth-\labelsep`
                 let b = labels[i].clone();
-                let lb = hbox_to(vec![b.into_hlist(), LNode::glue(fil())], label_w);
+                let lb = if b.width > label_w {
+                    b
+                } else {
+                    hbox_to(vec![LNode::glue(fil()), b.into_hlist()], label_w)
+                };
                 self.push_node(lb.into_hlist());
                 self.push_node(LNode::kern(label_sep));
             }

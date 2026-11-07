@@ -1,9 +1,10 @@
 ---
 source: crates/folio-doc/tests/golden.rs
+assertion_line: 285
 ---
 pages 2 iterations 2 converged true
-page 1 lines 13 text 98d8420c1747cd9d
+page 1 lines 13 text a94d9ac4ee747ac9
   first "An acmart Paper"
-  last  "[1] D. Knuth. 1984. The TeXbook."
+  last  "[1]D. Knuth. 1984. The TeXbook."
 page 2 lines 1 text 6377ae4cc0cf52e2
   first "Figure 1: A wide figure"

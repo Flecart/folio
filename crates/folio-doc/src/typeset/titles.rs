@@ -611,8 +611,21 @@ impl Engine<'_> {
             TitleKind::Els | TitleKind::Revtex | TitleKind::Ieee | TitleKind::Llncs => {}
             TitleKind::Article => {}
         }
+        let acm = kind == TitleKind::Acm;
+        if acm {
+            // acmart's `\@printendtopmatter`: `\par\bigskip` (sigconf's `\bigskipamount`
+            // 7.69997pt plus 7.69997pt, pdflatex probe)
+            self.par_end();
+            self.vskip(Glue::new(pt("7.69997"), pt("7.69997"), Scaled::ZERO));
+        }
         if let Some(c) = self.ctx.last_mut() {
-            c.no_indent_next = false;
+            // acmart's `\maketitle` ends with `\@afterindentfalse\@afterheading`: the
+            // next paragraph is not indented and a heading right after it adds no space
+            c.no_indent_next = acm;
+            if acm {
+                c.nobreak = true;
+                c.club_next = true;
+            }
         }
         true
     }

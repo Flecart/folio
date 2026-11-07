@@ -90,6 +90,12 @@ impl Builder<'_> {
         let mut author_year = true;
         let mut any = false;
         let body: Vec<NodeId> = e.body.clone();
+        if let Some(ArgValue::Nodes(ids)) = e.args.first().map(|a| &a.value) {
+            let ids = ids.clone();
+            let mut w = Vec::new();
+            self.list(&ids, &mut w);
+            self.settings.bib.widest = Some(w).filter(|w| !w.is_empty());
+        }
         let flush = |b: &mut Self, cur: Option<(String, Vec<NodeId>)>, items: &mut Vec<BibItem>| {
             if let Some((key, ids)) = cur {
                 let mut text = Vec::new();

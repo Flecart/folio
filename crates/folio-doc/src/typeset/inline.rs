@@ -42,6 +42,9 @@ pub struct Par {
     pub mins: (u8, u8),
     /// The paragraph starts after a heading (club penalty 10000).
     pub club: bool,
+    /// microtype's `item` patch (`\@item`'s `\leftprotrusion`, SPEC §6.2): the first
+    /// character after a list label gets a kern of its left protrusion.
+    pub left_protrude: bool,
 }
 
 impl Par {
@@ -162,6 +165,7 @@ impl Engine<'_> {
         if let Some(label) = c.label.take() {
             par.items.push(HItem::Node(label));
             par.items.push(HItem::Node(LNode::Penalty(0)));
+            par.left_protrude = true;
         } else if !no_indent {
             par.items.push(HItem::Node(LNode::empty_hbox(indent_w)));
         }
@@ -191,9 +195,46 @@ impl Engine<'_> {
 
     pub(crate) fn push_item(&mut self, it: HItem) {
         self.ensure_par();
+        let kern = match &it {
+            HItem::Char(f, c) if self.cur_par().is_some_and(|p| p.left_protrude) => {
+                Some(self.left_protrusion(*f, *c))
+            }
+            _ => None,
+        };
         if let Some(p) = self.cur_par() {
+            if p.left_protrude {
+                match &it {
+                    // zero-width material before the first character (colour, anchors)
+                    HItem::Sf(_)
+                    | HItem::Skips(..)
+                    | HItem::Space(_)
+                    | HItem::Node(LNode::Whatsit(_)) => {}
+                    _ => p.left_protrude = false,
+                }
+            }
+            if let Some(k) = kern.filter(|k| *k != Scaled::ZERO) {
+                p.items.push(HItem::Node(LNode::kern(k)));
+            }
             p.items.push(it);
         }
+    }
+
+    /// microtype's `\leftprotrusion` before character `c` of font `f`: minus its left
+    /// protrusion (pdfTeX's `char_pw`: `\lpcode` thousandths of the font's quad), as an
+    /// explicit kern; zero without protrusion codes (SPEC §6.2).
+    pub(crate) fn left_protrusion(&self, f: FontId, c: u16) -> Scaled {
+        let glyph = LNode::Glyph(Glyph {
+            font: f,
+            ch: c,
+            width: Scaled::ZERO,
+            height: Scaled::ZERO,
+            depth: Scaled::ZERO,
+        });
+        Scaled(-folio_layout::microtype::char_pw(
+            &self.fonts,
+            Some(&glyph),
+            0,
+        ))
     }
 
     pub(crate) fn push_node(&mut self, n: LNode) {
@@ -1086,6 +1127,10 @@ impl Engine<'_> {
         }
         if !mark.is_empty() {
             self.push_node(mb);
+        }
+        // microtype's `footnote` patch: `\ignorespaces\leftprotrusion` before the text
+        if let Some(p) = self.cur_par() {
+            p.left_protrude = true;
         }
         self.nodes(&inner[2..]);
         self.push_node(LNode::Rule(Rule {
