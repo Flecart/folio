@@ -478,6 +478,7 @@ impl Engine<'_> {
             Node::MarginNote { left, body } => self.margin_note(left.as_deref(), body),
             Node::Picture(p) => self.picture(p),
             Node::Tikz(p) => self.tikz_picture(p),
+            Node::XyMatrix(m) => self.xy_matrix(m),
             Node::HangIndent(l) => {
                 let hang = self.dimen_of(&l.0);
                 self.par_override = Some(ParOverride {
@@ -884,12 +885,21 @@ impl Engine<'_> {
                 }
                 s
             });
+        // titlesec's or KOMA-Script's format of this level (D-300)
+        let fmt = self.doc.settings.heading_formats.get(&level).cloned();
         self.par_end();
         // \@startsection: \addpenalty\@secpenalty \addvspace{beforeskip}
         self.push_state();
         self.font_decl(FontDecl::Normal);
         self.font_decl(FontDecl::Size(Size::Normal));
-        let ex = self.ex();
+        // titlesec turns the skips into lengths when it is loaded, in the preamble's font:
+        // Computer Modern's x-height (0.430555em) at the normal size, whatever text font
+        // the document selects later (D-300)
+        let ex = if self.doc.settings.packages.contains_key("titlesec") {
+            Scaled(self.size_sp()).xn_over_d(430_555, 1_000_000)
+        } else {
+            self.ex()
+        };
         // the run-in afterskip (`-1em`) is read in the surrounding font, not the title's
         let em_normal = self.em();
         self.pop_state();
@@ -934,12 +944,14 @@ impl Engine<'_> {
         let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
         // parskip.sty patches \@startsection and \@xsect: both skips less \parskip
         let parskip_adj = self.parskip_pkg();
+        let spacing = fmt.as_ref().and_then(|f| f.spacing.clone());
         if !nobreak {
             self.addpenalty(-300);
-            self.addvspace(add(
-                exg(style.before, style.natural_sp.map(|n| n.0)),
-                neg(parskip_adj),
-            ));
+            let before = match &spacing {
+                Some((_, b, _)) => self.glue_of(&b.0),
+                None => exg(style.before, style.natural_sp.map(|n| n.0)),
+            };
+            self.addvspace(add(before, neg(parskip_adj)));
         }
         // the anchor goes into the heading (as hyperref's), not before it: a whatsit
         // in the vertical list would make the glue after it a legal page break
@@ -1009,6 +1021,12 @@ impl Engine<'_> {
         }
         if style.sans {
             self.font_decl(FontDecl::Family(crate::tree::Family::Sans));
+        }
+        if let Some(f) = &fmt {
+            if f.reset {
+                self.font_decl(FontDecl::Normal);
+            }
+            self.nodes(&f.format);
         }
         let head_color = style
             .color
@@ -1098,26 +1116,96 @@ impl Engine<'_> {
         // \@hangfrom{\hskip indent \@svsec}{\interlinepenalty\@M title\@@par}
         let mut numbox_w = Scaled::ZERO;
         let mut numbox = None;
+        let shape = fmt.as_ref().map_or("", |f| f.shape.as_str()).to_string();
+        let number = if fmt.as_ref().is_some_and(|f| f.reset && !f.label) {
+            None
+        } else {
+            number
+        };
+        let margin = fmt.as_ref().and_then(|f| {
+            f.margin_number.clone().or_else(|| {
+                (f.shape == "leftmargin").then(|| {
+                    f.sep
+                        .clone()
+                        .unwrap_or_else(|| crate::tree::LengthExpr("1em".into()))
+                })
+            })
+        });
         if let Some(n) = number {
-            let q = self.em().xn_over_d(num_sep, 1000);
+            let q = match fmt.as_ref().and_then(|f| f.sep.as_ref()) {
+                Some(sep) if margin.is_none() => self.glue_of(&sep.0).width,
+                _ => self.em().xn_over_d(num_sep, 1000),
+            };
+            self.push_state();
+            if let Some(f) = &fmt {
+                self.nodes(&f.number_format);
+            }
             let mut b = self.hlist_of(&[Node::Text(n.to_string())]);
-            b.push(LNode::glue(Glue::fixed(q)));
-            // the box starts with `\hskip #3` (a glue even at 0pt), so the number does
-            // not protrude (microtype, SPEC §6.2)
-            b.insert(0, LNode::glue(Glue::ZERO));
-            let bx = hbox_nat(b);
-            numbox_w = bx.width;
-            numbox = Some(bx);
+            self.pop_state();
+            if let Some(m) = &margin {
+                // the number in a zero-width box ending `m` before the title
+                let sep = self.glue_of(&m.0).width;
+                let w = hbox_nat(b.clone()).width;
+                b.insert(0, LNode::kern(Scaled(-(w.0 + sep.0))));
+                b.push(LNode::kern(sep));
+                let mut bx = hbox_nat(b);
+                bx.width = Scaled::ZERO;
+                numbox = Some(bx);
+            } else {
+                b.push(LNode::glue(Glue::fixed(q)));
+                // the box starts with `\hskip #3` (a glue even at 0pt), so the number
+                // does not protrude (microtype, SPEC §6.2)
+                b.insert(0, LNode::glue(Glue::ZERO));
+                let bx = hbox_nat(b);
+                if shape != "block" && shape != "display" {
+                    numbox_w = bx.width;
+                }
+                numbox = Some(bx);
+            }
         }
         if let Some(c) = self.ctx.last_mut() {
             c.no_indent_next = true;
         }
         self.ensure_par();
         self.anchor(anchor);
+        if let Some((left, _, _)) = &spacing {
+            let l = self.glue_of(&left.0).width;
+            if l != Scaled::ZERO {
+                self.push_node(LNode::kern(l));
+            }
+        }
         if let Some(b) = numbox {
             self.push_node(b.into_hlist());
+            if shape == "display" {
+                // the number on a line of its own, `sep` above the title
+                self.par_override = Some(ParOverride {
+                    inter_line: 10_000,
+                    raggedright: style.raggedright,
+                    hang: None,
+                });
+                self.par_end();
+                self.vpush(LNode::Penalty(10_000));
+                if let Some(sep) = fmt.as_ref().and_then(|f| f.sep.clone()) {
+                    let g = self.glue_of(&sep.0);
+                    self.vskip(g);
+                }
+                if let Some(c) = self.ctx.last_mut() {
+                    c.no_indent_next = true;
+                }
+                self.ensure_par();
+            }
         }
-        self.nodes(title);
+        if let Some(f) = &fmt {
+            self.nodes(&f.before);
+        }
+        if fmt.as_ref().is_some_and(|f| f.upper) {
+            self.nodes(&crate::tree::uppercase_nodes(title));
+        } else {
+            self.nodes(title);
+        }
+        if let Some(f) = &fmt {
+            self.nodes(&f.after);
+        }
         self.par_override = Some(ParOverride {
             inter_line: 10_000,
             raggedright: style.raggedright,
@@ -1130,10 +1218,11 @@ impl Engine<'_> {
         }
         // \nobreak \vskip afterskip \@afterheading
         self.vpush(LNode::Penalty(10_000));
-        self.vskip(add(
-            exg(style.after, style.natural_sp.map(|n| n.1)),
-            neg(parskip_adj),
-        ));
+        let after = match &spacing {
+            Some((_, _, a)) => self.glue_of(&a.0),
+            None => exg(style.after, style.natural_sp.map(|n| n.1)),
+        };
+        self.vskip(add(after, neg(parskip_adj)));
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
             c.no_indent_next = !style.indent_after;

@@ -645,7 +645,21 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   `\baselineskip` of the size table is scaled by `f`. The stretch is one value for the
   whole document: a `\renewcommand\baselinestretch` inside a group (a title block's
   `{\renewcommand\baselinestretch{.9}\textsc{Abstract:}}`) ends with the group instead of
-  leaking into the rest of the document (D-100).
+  leaking into the rest of the document (D-100). setspace's `\setstretch{f}` in the
+  preamble or in package code is the same (`\onehalfspacing`/`\doublespacing` are not
+  read; footnotes and floats are not set back to single spacing).
+- G3 hott/cleanthesis round, also generic (each with a spec test in
+  `packages/titlesec.rs` or `packages/aliascnt.rs`): aliascnt's `\newaliascnt{a}{c}`
+  makes `a` a name of counter `c` (value, resets, `\the`), so `\newtheorem{lem}[lem]`
+  after it shares the theorem counter; `\csname X\endcsname`/`\csname endX\endcsname`
+  with a literal environment name `X` (known, or amsmath's, also before amsmath is
+  loaded) are `\begin{X}`/`\end{X}` (§4.4); a `titlepage` is a group; package code's
+  `\begingroup..\endgroup` ends the `\let`s and definitions made inside it (§5.8);
+  xkeyval's `\define@boolkey[prefix]{fam}{key}` is the switch `\ifprefix@fam@key`; a
+  `\tag{..}` holding formulas or commands prints their characters (`\mathsf{loop}` gives
+  `loop`), not their source; tocloft's `\listoflistings` is listings' list of listings;
+  with titlesec loaded the `ex` of the heading skips is Computer Modern's at the normal
+  size (titlesec turns them into lengths in the preamble's font).
 - A size or font declaration used as an environment (`\begin{small}`..`\end{small}`,
   `\begin{bfseries}`) applies the declaration to its body, which is a group, as LaTeX's
   `\begin` runs `\small` (G3 drift round).
@@ -1330,8 +1344,41 @@ Details (P3):
   before), in `format` the label (`\chaptertitlename\ \thechapter`, or the number) ended
   by a `\strut` as a paragraph, `\nobreak\vspace{sep}`, the title in `format` and
   `before`, ragged right, ended by a `\strut`, then 40pt (or the `\titlespacing` after);
-  a starred chapter has no label and no `sep`. The other levels and shapes are accepted
-  and keep the class's heading styles (D-290).
+  a starred chapter has no label and no `sep`. Other chapter shapes are accepted and keep
+  the class's head (D-290). For `\section`..`\subparagraph`,
+  `\titleformat{\section}[shape]{format}{label}{sep}{before}[after]` replaces the class's
+  heading font by `format` (colour included), prints the number when `label` is not
+  empty, `sep` after it, `before`/`after` around the title; shapes `hang` (default: the
+  title hangs after the number), `block` (no hang), `display` (the number on a line of
+  its own, `sep` above the title) and `leftmargin` (the number in the margin, `sep` from
+  the title); `\titlespacing*{\section}{left}{before}{after}` replaces the skips and
+  indents the title by `left`. `runin`, `frame` and the other shapes keep the class's
+  shape with the format (D-300).
+- **KOMA-Script heading formats**: `\setkomafont`/`\addtokomafont` of `section`,
+  `subsection`, `subsubsection`, `paragraph`, `subparagraph` add their declarations
+  (font, size, colour) after the class's heading font; a `\sectionformat` (and
+  `\subsectionformat`, ..) redefinition whose number is in a zero-width right-aligned
+  box (`\makebox[0pt][r]{\thesection\hspace*{10pt}}`, `\llap`) puts the number in
+  the margin, that far from the title, with the box's `\color` (D-300).
+- **xy-pic** (`xy`): `\xymatrix@setup{rows}` is native (the rest of xy-pic is not; D-301).
+  The setup `@C=`, `@R=`, `@=`, `@+`/`@-`, `@M=`, `@!`, `@!R`, `@!C` is read before the
+  body (signature flag `@atspec`); entries are formulas in `\textstyle` with the object
+  margin (3pt), their reference point on the formula's math axis; `*[l]{..}`/`**[r]{..}`
+  entries use xy-pic's `[l]`/`[r]` shapes. Column `j` is `W_{j-1}/2 + C + W_j/2` right
+  of column `j-1` (`W` the widest entry of a column, margins included, `C` 2pc) and rows
+  likewise with `R` (2pc) and the row's height plus depth. `\ar` takes a target
+  `[udlr..]`, labels `^`, `_`, `|` (in `\scriptstyle`, 3pt margin except `|`) at the
+  default position (half way between the entries' centres), `-` (the middle of the drawn
+  arrow), `<`/`>` (its ends, 3pt further per extra sign) or `(f)`; a label touches its
+  point by the side facing the arrow, offset by the direction's components over their
+  maximum; styles `@{tail stem head}` (stems `-`, `=`, `.`, `--`; tips `>`, `>>`, `<`,
+  `|`, hooks `^{(}`/`_{(}`), shifts `@<d>` and curves `@/^d/` (a quadratic curve whose
+  middle is `d`, .5pc by default, to the side). The 2-cells `\rtwocell<n>^f_g{\alpha}`
+  and friends draw two curves (unless a blank `\uppercurveobject{{ }}` precedes them in
+  the formula) and the 2-cell arrow with its label. The box spans the entries and labels
+  (not arrows or curves); its baseline is the first entry's reference point, in a formula
+  raised to the math axis. Arrows are `Whatsit::Stroke` paths (0.4pt, Computer Modern
+  style tips). `\vcenter{..}` in a formula centres its material on the axis (TeX §1167).
 - An unknown package, command or environment never stops page output: an unknown
   environment's body and an unknown command's last mandatory argument are typeset in the
   surrounding mode (D-007). Constructs recognised but not yet native (pgfplots axes,

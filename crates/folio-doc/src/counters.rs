@@ -128,6 +128,8 @@ struct Counter {
 #[derive(Clone, Debug, Default)]
 pub struct Counters {
     map: BTreeMap<String, Counter>,
+    /// aliascnt's `\newaliascnt{alias}{counter}`: names that stand for another counter.
+    aliases: BTreeMap<String, String>,
 }
 
 impl Counters {
@@ -245,8 +247,24 @@ impl Counters {
         c
     }
 
+    /// aliascnt's `\newaliascnt{alias}{counter}` (SPEC §5.4): `alias` is `counter`
+    /// (its value, reset and `\the`).
+    pub fn alias(&mut self, alias: &str, counter: &str) {
+        let target = self.key(counter).to_string();
+        if target != alias {
+            self.map.remove(alias);
+            self.aliases.insert(alias.to_string(), target);
+        }
+    }
+
+    /// The counter a name stands for (itself, or its alias's target).
+    fn key<'a>(&'a self, name: &'a str) -> &'a str {
+        self.aliases.get(name).map_or(name, String::as_str)
+    }
+
     /// `\newcounter{name}[parent]`: value 0, `\thename` = `\arabic{name}`.
     pub fn new_counter(&mut self, name: &str, parent: Option<&str>) {
+        self.aliases.remove(name);
         self.map.insert(
             name.to_string(),
             Counter {
@@ -259,7 +277,7 @@ impl Counters {
 
     /// `true` if the counter exists.
     pub fn exists(&self, name: &str) -> bool {
-        self.map.contains_key(name)
+        self.map.contains_key(self.key(name))
     }
 
     /// `\counterwithin{name}{parent}`: reset with `parent`, `\thename` = `\theparent.\arabic{name}`.
@@ -267,7 +285,8 @@ impl Counters {
         if !self.exists(name) {
             self.new_counter(name, None);
         }
-        if let Some(c) = self.map.get_mut(name) {
+        let name = self.key(name).to_string();
+        if let Some(c) = self.map.get_mut(&name) {
             c.parent = Some(parent.to_string());
             c.format = vec![
                 FmtPart::The(parent.to_string()),
@@ -279,38 +298,42 @@ impl Counters {
 
     /// `\@addtoreset{name}{parent}`: reset with `parent`, format unchanged.
     pub fn reset_with(&mut self, name: &str, parent: &str) {
-        if let Some(c) = self.map.get_mut(name) {
+        let name = self.key(name).to_string();
+        if let Some(c) = self.map.get_mut(&name) {
             c.parent = Some(parent.to_string());
         }
     }
 
     /// Sets the `\thename` template.
     pub fn set_format(&mut self, name: &str, format: Vec<FmtPart>) {
-        if let Some(c) = self.map.get_mut(name) {
+        let name = self.key(name).to_string();
+        if let Some(c) = self.map.get_mut(&name) {
             c.format = format;
         }
     }
 
     /// The `\thex` template of a counter.
     pub fn format_of(&self, name: &str) -> Option<&[FmtPart]> {
-        self.map.get(name).map(|c| c.format.as_slice())
+        self.map.get(self.key(name)).map(|c| c.format.as_slice())
     }
 
     /// The value (0 for an unknown counter).
     pub fn get(&self, name: &str) -> i64 {
-        self.map.get(name).map_or(0, |c| c.value)
+        self.map.get(self.key(name)).map_or(0, |c| c.value)
     }
 
     /// `\setcounter`.
     pub fn set(&mut self, name: &str, v: i64) {
-        if let Some(c) = self.map.get_mut(name) {
+        let name = self.key(name).to_string();
+        if let Some(c) = self.map.get_mut(&name) {
             c.value = v;
         }
     }
 
     /// `\addtocounter`.
     pub fn add(&mut self, name: &str, v: i64) {
-        if let Some(c) = self.map.get_mut(name) {
+        let name = self.key(name).to_string();
+        if let Some(c) = self.map.get_mut(&name) {
             c.value += v;
         }
     }
@@ -320,8 +343,9 @@ impl Counters {
         if !self.exists(name) {
             return;
         }
-        self.add(name, 1);
-        self.reset_children(name, 0);
+        let name = self.key(name).to_string();
+        self.add(&name, 1);
+        self.reset_children(&name, 0);
     }
 
     fn reset_children(&mut self, name: &str, depth: u32) {
@@ -346,7 +370,7 @@ impl Counters {
     }
 
     fn the_depth(&self, name: &str, depth: u32) -> String {
-        let Some(c) = self.map.get(name) else {
+        let Some(c) = self.map.get(self.key(name)) else {
             return String::new();
         };
         if depth > 16 {
@@ -371,7 +395,9 @@ impl Counters {
 
     /// The parent counter.
     pub fn parent(&self, name: &str) -> Option<&str> {
-        self.map.get(name).and_then(|c| c.parent.as_deref())
+        self.map
+            .get(self.key(name))
+            .and_then(|c| c.parent.as_deref())
     }
 }
 

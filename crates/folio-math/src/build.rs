@@ -1726,7 +1726,10 @@ impl<'a> Builder<'a> {
             // the end of the proof (D-041)
             "/" | "@" | "-" | "relax" | "protect" | "nolinebreak" | "m@th"
             | "allowdisplaybreaks" | "displaybreak" | "boldmath" | "unboldmath" | "normalfont"
-            | "vspace" | "qedhere" | "xspace" | "noalign" => {}
+            | "vspace" | "qedhere" | "xspace" | "noalign"
+            // xy-pic's declarations in a formula print nothing (SPEC §5.8)
+            | "uppercurveobject" | "lowercurveobject" | "twocellhead" | "twocelltail"
+            | "entrymodifiers" | "SelectTips" | "UseAllTwocells" | "UseTwocells" => {}
             "nobreak" => out.push(Item::Node(Node::Penalty(10000))),
             "allowbreak" => out.push(Item::Node(Node::Penalty(0))),
             "nonscript" => out.push(Item::NonScript),
@@ -1826,8 +1829,19 @@ impl<'a> Builder<'a> {
                     ));
                 }
             }
+            "vcenter" => {
+                // `\vcenter{..}` (TeX §1167): its material as text, centred on the axis
+                let nodes = self.marg(c, 0).to_vec();
+                out.push(Item::noad(
+                    NoadKind::Vcenter,
+                    Field::MList(vec![Item::Text {
+                        nodes,
+                        scaled: false,
+                    }]),
+                ));
+            }
             "mbox" | "hbox" | "makebox" | "fbox" | "framebox" | "raisebox" | "parbox" | "rule"
-            | "resizebox" | "scalebox" | "rotatebox" | "colorbox" | "fcolorbox" => {
+            | "resizebox" | "scalebox" | "rotatebox" | "colorbox" | "fcolorbox" | "xymatrix" => {
                 // \mbox and the other text-mode boxes: an hbox at the text size
                 out.push(Item::noad(
                     NoadKind::Ord,

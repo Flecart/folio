@@ -1,0 +1,11 @@
+\documentclass{article}
+\usepackage{aliascnt}
+\newtheorem{thm}{Theorem}[section]
+\newaliascnt{lem}{thm}
+\newtheorem{lem}[lem]{Lemma}
+\aliascntresetthe{lem}
+\begin{document}
+\section{One}
+\begin{thm}A theorem.\end{thm}
+\begin{lem}A lemma numbered after it.\end{lem}
+\end{document}

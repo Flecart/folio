@@ -1,0 +1,27 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages aliascnt
+Space
+Heading 1 Some("1") "One"
+Space
+Anchor("@a2")
+Theorem "Theorem 1.1":
+  Text "A"
+  Space
+  Text "theorem."
+Space
+Anchor("@a3")
+Theorem "Lemma 1.2":
+  Text "A"
+  Space
+  Text "lemma"
+  Space
+  Text "numbered"
+  Space
+  Text "after"
+  Space
+  Text "it."
+Space
+toc Contents 1 "1" "One"

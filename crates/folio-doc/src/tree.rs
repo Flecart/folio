@@ -866,6 +866,40 @@ pub struct TitlesecChapter {
     pub spacing: Option<(LengthExpr, LengthExpr)>,
 }
 
+/// A heading level's format (SPEC §5.8, D-300): titlesec's `\titleformat{\section}
+/// [shape]{format}{label}{sep}{before}[after]` and `\titlespacing`, or KOMA-Script's
+/// heading fonts and `\sectionformat`. Set by `packages/titlesec.rs`,
+/// `packages/bookclass/build.rs` and `build/redefs.rs`; used by
+/// `typeset/blocks.rs::heading`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeadingFormat {
+    /// titlesec's shape: `hang` (default), `block`, `display`, `runin`, `leftmargin`
+    /// (empty: the class's own).
+    pub shape: String,
+    /// The format replaces the class's heading font (titlesec); else it follows it
+    /// (KOMA-Script's element fonts).
+    pub reset: bool,
+    /// The format declarations (font, size, colour).
+    pub format: Vec<Node>,
+    /// The number is printed (titlesec's label is not empty).
+    pub label: bool,
+    /// The space between the number and the title (titlesec's `sep`).
+    pub sep: Option<LengthExpr>,
+    /// Material before the title (titlesec's `before` code).
+    pub before: Vec<Node>,
+    /// Material after it.
+    pub after: Vec<Node>,
+    /// `\titlespacing`: left indent, space before and after.
+    pub spacing: Option<(LengthExpr, LengthExpr, LengthExpr)>,
+    /// The number hangs into the left margin (`\makebox[0pt][r]{\thesection\hspace*{10pt}}`),
+    /// this far from the title.
+    pub margin_number: Option<LengthExpr>,
+    /// Declarations of the number only (a `\color` in `\sectionformat`).
+    pub number_format: Vec<Node>,
+    /// titlesec's `before` code ends with `\MakeUppercase`: it takes the title.
+    pub upper: bool,
+}
+
 /// One entry of acmart's `\addresses` list, in the order the document gives them: the
 /// journal formats' author lines and the authors' addresses note are both set from it
 /// (SPEC §5.7).
@@ -1267,6 +1301,8 @@ pub enum Node {
     Beamer(Box<crate::packages::beamer::BNode>),
     /// A TikZ picture (`tikzpicture`, `\tikz`, SPEC §5.11): an inline box.
     Tikz(Box<crate::packages::tikz::Picture>),
+    /// An xy-pic `\xymatrix` (SPEC §5.8): an inline box.
+    XyMatrix(Box<crate::packages::xy::Matrix>),
     /// `\hangindent`: the paragraph that ends next hangs by this much after its first
     /// line (SPEC §5.4).
     HangIndent(LengthExpr),
@@ -1426,6 +1462,10 @@ pub struct Settings {
     /// titlesec's `\titleformat{\chapter}[display]` and `\titlespacing*{\chapter}`
     /// (SPEC §5.8), read by `packages/titlesec.rs`.
     pub titlesec_chapter: Option<TitlesecChapter>,
+    /// The format of a heading level below the chapter (1 `\section` .. 4
+    /// `\paragraph`): titlesec's `\titleformat`/`\titlespacing`, KOMA-Script's
+    /// `\setkomafont`/`\addtokomafont` and `\sectionformat` (SPEC §5.8, D-300).
+    pub heading_formats: BTreeMap<i32, HeadingFormat>,
     /// The date `\today` prints, as (year, month, day): `BuildOptions::today`
     /// (SPEC §5.5; also the default `\date` of `\maketitle`).
     pub today: (i32, u32, u32),
@@ -1877,6 +1917,9 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
                 p.opts.len(),
                 p.body.len()
             );
+        }
+        Node::XyMatrix(m) => {
+            let _ = writeln!(out, "{pad}{}", m.dump());
         }
         Node::ListOf(c) => {
             let _ = writeln!(out, "{pad}ListOf({:?})", c.list);

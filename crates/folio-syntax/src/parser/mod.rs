@@ -223,6 +223,9 @@ pub(crate) struct Parser<'s> {
     brace_depth: u32,
     envs: Vec<OpenEnv>,
     pending_end: Option<PendingEnd>,
+    /// The name `\csname X\endcsname` gave an environment's begin or end (§4.4): read
+    /// by `read_env_name` instead of a `{name}`.
+    csname_env: Option<(String, u32)>,
     template: Vec<TemplateFrame>,
     /// The `\expandafter` idiom whose construct comes next (§4.4).
     idiom: Option<Idiom>,
@@ -354,6 +357,7 @@ impl<'s> Parser<'s> {
             brace_depth: 0,
             envs: Vec::new(),
             pending_end: None,
+            csname_env: None,
             template: Vec::new(),
             idiom: None,
             open_groups: 0,
@@ -1242,6 +1246,11 @@ impl<'s> Parser<'s> {
             }
             _ => {}
         }
+        if name == "csname" {
+            if let Some(r) = self.csname_environment(t, ctx, out) {
+                return r;
+            }
+        }
         if let Some(u) = entry.unsupported {
             self.report_unsupported(u, name, span);
         }
@@ -1730,6 +1739,64 @@ impl<'s> Parser<'s> {
         true
     }
 
+    /// `\csname X\endcsname` and `\csname endX\endcsname` with a literal environment
+    /// name `X`: LaTeX's `\begin{X}` and `\end{X}` without the group (§4.4), as class
+    /// and preamble wrappers write them (`\newenvironment{eq*}{\csname
+    /// equation*\endcsname}{\csname endequation*\endcsname}`). `None`: not this form.
+    fn csname_environment(
+        &mut self,
+        t: Token<'s>,
+        ctx: Ctx,
+        out: &mut Vec<NodeId>,
+    ) -> Option<Result<(), Stop>> {
+        let (pos, st) = self.raw_pos();
+        let text = self.src.get(pos..self.lexer.end())?;
+        let rest = text.strip_prefix("\\csname")?;
+        let end = rest.find("\\endcsname")?;
+        let name = rest[..end].trim();
+        if name.is_empty() || name.contains(['\\', '#', '{', '}', '%', '\n', ' ']) {
+            return None;
+        }
+        let after = pos + "\\csname".len() + end + "\\endcsname".len();
+        // an environment now, or one a later package defines (amsmath's, starred)
+        let is_env = |p: &Self, e: &str| {
+            p.table.environment(e).is_some()
+                || (p.table.command(e).is_none()
+                    && e.chars().all(|c| c.is_ascii_alphabetic() || c == '*')
+                    && (e.ends_with('*') || AMS_ENVIRONMENTS.contains(&e)))
+        };
+        let (is_end, env) = match name.strip_prefix("end") {
+            Some(e) if is_env(self, e) => (true, e),
+            _ if is_env(self, name) => (false, name),
+            _ => return None,
+        };
+        let env = env.to_owned();
+        if self.table.environment(&env).is_none() {
+            // amsmath's environment before amsmath: its signature (math, alignment)
+            let entry = crate::manifest::lookup("amsmath")
+                .and_then(|p| p.sig)
+                .and_then(|sig| crate::sigtable::parse_sig_file("amsmath", sig.text).ok())
+                .and_then(|v| {
+                    v.into_iter()
+                        .find(|(ns, n, _)| *ns == Ns::Env && **n == *env)
+                        .and_then(|(_, _, e)| e)
+                });
+            if let Some(e) = entry {
+                self.table.define(Ns::Env, &env, Some(Arc::new(e)), true);
+            }
+        }
+        let span = self.tok_span(&t);
+        self.reset_to(after, st);
+        self.csname_env = Some((env.clone(), u32::try_from(after).unwrap_or(u32::MAX)));
+        if is_end {
+            self.csname_env = None;
+            return Some(self.end_named(span, env, u32::try_from(after).unwrap_or(u32::MAX), out));
+        }
+        self.parse_environment(t, ctx, out);
+        self.csname_env = None;
+        Some(Ok(()))
+    }
+
     fn handle_end(&mut self, span: Span, out: &mut Vec<NodeId>) -> Result<(), Stop> {
         self.bump();
         let Some((name, end)) = self.read_env_name() else {
@@ -1743,6 +1810,17 @@ impl<'s> Parser<'s> {
             out.push(self.command_node("end", Vec::new(), true, false, span));
             return Ok(());
         };
+        self.end_named(span, name, end, out)
+    }
+
+    /// `\end{name}` read up to `end`.
+    fn end_named(
+        &mut self,
+        span: Span,
+        name: String,
+        end: u32,
+        out: &mut Vec<NodeId>,
+    ) -> Result<(), Stop> {
         let full = self.sp(span.start, end);
         if self.at_opener_level() && self.openers.last().is_some_and(|o| *o.2 == *name) {
             // `\be .. \end{eqnarray}`: the environment's own end closes the region
@@ -1809,6 +1887,9 @@ impl<'s> Parser<'s> {
 
     /// Reads `{name}` after `\begin`/`\end` (raw, so any characters are allowed).
     fn read_env_name(&mut self) -> Option<(String, u32)> {
+        if let Some(n) = self.csname_env.take() {
+            return Some(n);
+        }
         self.skip_spaces();
         if self.peek().kind != TokenKind::BeginGroup {
             return None;
@@ -1845,13 +1926,50 @@ impl<'s> Parser<'s> {
         args
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per argument kind
     fn parse_args_inner(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
         if entry.box_spec {
             if let Some(args) = self.box_args(entry, ctx, cmd_span) {
                 return args;
             }
         }
+        let at_spec = if entry.at_spec { self.at_spec() } else { None };
+        let mut args = self.parse_sig_args(entry, ctx, cmd_span);
+        if let Some(spec) = at_spec {
+            let sym = self.ast.intern(&spec);
+            args.push(Arg {
+                shape: ArgShape::Bracket,
+                value: ArgValue::Verbatim(sym),
+                math: false,
+                span: None,
+            });
+        }
+        args
+    }
+
+    /// xy-pic's setup before a body (`@atspec`, SPEC §3.2): `\xymatrix@C=1pc@!R{..}`
+    /// gives `@C=1pc@!R`, and the parser continues at the `{`. `None` (nothing consumed)
+    /// when no `@` follows.
+    fn at_spec(&mut self) -> Option<String> {
+        let (pos, st) = self.raw_pos();
+        let s = self.src.get(pos..self.lexer.end())?;
+        let t = s.trim_start_matches([' ', '\t', '\r', '\n']);
+        if !t.starts_with('@') {
+            return None;
+        }
+        let lead = s.len() - t.len();
+        let stop = t.find('{')?;
+        let spec = &t[..stop];
+        if spec.len() > 80 || spec.contains(['}', '$', '#', '%']) {
+            return None;
+        }
+        let spec = spec.trim().to_string();
+        self.reset_to(pos + lead + stop, st);
+        Some(spec)
+    }
+
+    /// The arguments of `entry`'s signature, in order.
+    #[allow(clippy::too_many_lines)] // one arm per argument kind
+    fn parse_sig_args(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
         let mut args = Vec::with_capacity(entry.sig.args.len());
         let specs = &entry.sig.args;
         let mut i = 0;
@@ -3518,6 +3636,13 @@ pub(crate) fn find_delimiter(text: &str, delim: &str) -> Option<usize> {
     }
     None
 }
+
+/// amsmath's display environments, which `\csname X\endcsname` may name before the
+/// package is loaded (§4.4).
+const AMS_ENVIRONMENTS: &[&str] = &[
+    "equation", "multline", "gather", "align", "alignat", "flalign", "split", "aligned",
+    "gathered", "cases",
+];
 
 #[cfg(test)]
 mod tests {

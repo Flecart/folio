@@ -39,6 +39,7 @@
 //! | `@verbatim` / `@comment` | environment body is read raw (§2.5) |
 //! | `@optspace` | blanks before optional arguments are skipped (`\@ifnextchar[`) |
 //! | `@boxspec` | `to <dim>`/`spread <dim>` before the body, which may be `\bgroup..\egroup`; the spec is appended as a `[..]` argument (`\hbox`) |
+//! | `@atspec` | xy-pic setup `@C=1pc@!` before the body (`\xymatrix`); appended as a `[..]` argument |
 //! | `@opaque` | as `@comment`, but nested `\begin`/`\end` of the same name balance |
 //! | `@in=ENV` | the command exists only in the bodies of `@foreign` environment `ENV` (TikZ's `\path`, which shadows url's there) |
 //! | `@foreign` | environment body is code of its own language (TikZ): no §2.2 mode errors, unknown commands not reported |
@@ -471,6 +472,9 @@ pub struct Entry {
     /// TeX's box specification: `\hbox to 2cm{..}`, `\vbox spread 1pt{..}`, and a body
     /// in `\bgroup..\egroup` (`@boxspec`). The spec becomes a last `[..]` argument.
     pub box_spec: bool,
+    /// xy-pic's setup before the body: `\xymatrix@C=1pc@!R{..}` (`@atspec`). The `@..`
+    /// text up to the `{` becomes a last `[..]` argument.
+    pub at_spec: bool,
     /// Only meaningful in math (informational for later stages).
     pub math_only: bool,
     /// Bit `i` set: argument `i` is a key-value, label or code string, in which the mode
@@ -520,6 +524,7 @@ impl Entry {
             transparent: false,
             opt_space: false,
             box_spec: false,
+            at_spec: false,
             math_only: false,
             lenient_args: 0,
             unsupported: None,
@@ -683,6 +688,7 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
             "@transparent" => entry.transparent = true,
             "@optspace" => entry.opt_space = true,
             "@boxspec" => entry.box_spec = true,
+            "@atspec" => entry.at_spec = true,
             "@lenient" => entry.lenient_args = u64::MAX,
             "@larg" => entry.lenient_args = parse_index_list(val)?,
             "@mathenv" => entry.body.math = true,

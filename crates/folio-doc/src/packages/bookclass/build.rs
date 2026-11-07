@@ -206,6 +206,27 @@ impl Builder<'_> {
             self.settings.memoir_layout.push((name.to_string(), args));
             return true;
         }
+        if matches!(name, "setkomafont" | "addtokomafont") && matches!(family, ClassFamily::Koma(_))
+        {
+            // the heading elements' fonts (SPEC §5.8, D-300); the others stay style
+            let el = self.arg_text(c.args.first()).unwrap_or_default();
+            let lv = match el.trim() {
+                "section" => 1,
+                "subsection" => 2,
+                "subsubsection" => 3,
+                "paragraph" => 4,
+                "subparagraph" => 5,
+                _ => return true,
+            };
+            let nodes = self.conv_arg(c.args.get(1));
+            let f = self.settings.heading_formats.entry(lv).or_default();
+            if name == "setkomafont" {
+                f.format = nodes;
+            } else {
+                f.format.extend(nodes);
+            }
+            return true;
+        }
         if is_style_command(&family, name) {
             return true;
         }

@@ -810,6 +810,10 @@ const TEXT_COMMANDS: &[&str] = &[
     "intertext",
     "shortintertext",
     "tag",
+    "raisebox",
+    "rule",
+    "vcenter",
+    "xymatrix",
 ];
 
 impl Engine<'_> {
@@ -870,13 +874,19 @@ impl Engine<'_> {
         let mut map = std::collections::HashMap::new();
         for r in reqs {
             let nodes = crate::build::fragment(ast, &r);
-            for s in sizes {
+            // an `\xymatrix` is an \hbox: folio-math asks for it at the text size only
+            let xy = matches!(r.as_slice(), [n] if ast.command_name(*n) == Some("xymatrix"));
+            for s in sizes.into_iter().take(if xy { 1 } else { 3 }) {
                 if map.contains_key(&(r.clone(), s.0)) {
                     continue;
                 }
                 self.push_state();
                 self.st_mut().size_sp = Some(s.0);
-                let b = self.hbox_of(&nodes);
+                let mut b = self.hbox_of(&nodes);
+                if xy {
+                    // xy-pic in math mode: the matrix's reference point on the axis
+                    b = self.xy_on_axis(b);
+                }
                 self.pop_state();
                 map.insert((r.clone(), s.0), b);
             }
@@ -974,6 +984,41 @@ impl Engine<'_> {
             self.push_node(n);
         }
         self.push_item(crate::typeset::HItem::Sf(1000));
+    }
+
+    /// A formula typeset in `style` as an hbox (xy-pic entries and labels, SPEC §5.8),
+    /// with the math axis of the text size (`\fontdimen22\textfont2`). `None` without
+    /// math fonts.
+    pub(crate) fn math_box(
+        &mut self,
+        body: &[NodeId],
+        style: folio_math::Style,
+    ) -> Option<(BoxNode, Scaled)> {
+        let size = self.math_fonts_ready()?;
+        let sizes = self.math.fonts[&size]
+            .as_ref()
+            .map(|m| m.sizes)
+            .unwrap_or_default();
+        let texts = self.math_texts(body, sizes);
+        let params = self.math_params();
+        let (f, axis) = {
+            let mf = self.math.fonts[&size].as_ref().expect("checked");
+            let axis = mf
+                .font(folio_math::Fam::SY, folio_math::Size::Text)
+                .map_or(Scaled::ZERO, |id| self.fonts.get(id).param(22));
+            let mut cb =
+                |req: &folio_math::TextRequest<'_>, _: &folio_layout::FontStore| -> BoxNode {
+                    texts
+                        .get(&(req.nodes.to_vec(), req.size.0))
+                        .cloned()
+                        .unwrap_or_default()
+                };
+            let mut ml =
+                folio_math::MathLayout::new(self.ast, mf, &self.fonts, &params).with_text(&mut cb);
+            (ml.formula(body, style, false), axis)
+        };
+        self.math_warnings(f.warnings.clone());
+        Some((f.into_hbox(), axis))
     }
 
     /// Display math (`equation`, `\[..\]`, `align`, ...) via folio-math; returns

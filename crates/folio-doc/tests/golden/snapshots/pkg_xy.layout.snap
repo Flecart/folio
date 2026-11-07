@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 6 text 80f73a3e3b8233d3
+  first "A commutative square:"
+  last  "1"

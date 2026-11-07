@@ -58,6 +58,9 @@ pub(crate) enum Family {
     MakeCaption,
     /// `\fnum@figure`, `\fnum@table`: the label's font.
     FloatLabel,
+    /// KOMA-Script's `\sectionformat`..: a number in the margin (`\makebox[0pt][r]`)
+    /// and its colour (D-300).
+    SectionFormat,
     /// `\@maketitle`: followed when `\maketitle` is redefined too (it is then expanded
     /// and calls it); the native `\maketitle` does not.
     MakeTitleInner,
@@ -89,6 +92,9 @@ pub(crate) fn family(name: &str) -> Option<Family> {
         "maketitle" => Family::Expanded,
         "@makecaption" => Family::MakeCaption,
         "fnum@figure" | "fnum@table" => Family::FloatLabel,
+        "sectionformat" | "subsectionformat" | "subsubsectionformat" | "paragraphformat" => {
+            Family::SectionFormat
+        }
         "@caption" | "@xfloat" | "@startsection" | "@sect" | "@ssect" | "@xsect"
         | "@dottedtocline" | "@begintheorem" | "@opargbegintheorem" | "@endtheorem"
         | "@makechapterhead" | "@makeschapterhead" | "@oddhead" | "@evenhead" | "@oddfoot"
@@ -195,12 +201,55 @@ impl Builder<'_> {
             }
             Family::MakeTitleInner => None,
             Family::Native => Some(false),
+            Family::SectionFormat => Some(self.read_sectionformat(name, body, &src)),
         };
         self.redefs.push(Redef {
             name: name.to_string(),
             span,
             followed,
         });
+    }
+
+    /// KOMA-Script's `\sectionformat` (D-300): the class's `\thesection\autodot\enskip`
+    /// is native; a number in a zero-width right-aligned box (`\makebox[0pt][r]{..
+    /// \thesection\hspace*{10pt}}`, `\llap`) hangs into the margin, with the box's
+    /// `\color`. Returns whether it was read.
+    fn read_sectionformat(&mut self, name: &str, body: &[NodeId], src: &str) -> bool {
+        let lv = match name {
+            "sectionformat" => 1,
+            "subsectionformat" => 2,
+            "subsubsectionformat" => 3,
+            _ => 4,
+        };
+        let s: String = src.chars().filter(|c| !c.is_whitespace()).collect();
+        if !(s.contains("\\makebox[0pt][r]") || s.contains("\\llap")) {
+            return false;
+        }
+        let sep = s
+            .split("\\hspace*{")
+            .nth(1)
+            .or_else(|| s.split("\\hspace{").nth(1))
+            .and_then(|r| r.split('}').next())
+            .unwrap_or("0pt")
+            .to_string();
+        // the number's colour: the `\color` command in the body
+        let mut colour = Vec::new();
+        let ast = self.ast;
+        for &n in body {
+            ast.walk(n, |id| {
+                if ast.command_name(id) == Some("color") {
+                    colour.push(id);
+                }
+            });
+        }
+        let mut number_format = Vec::new();
+        if let Some(&c) = colour.first() {
+            self.list(&[c], &mut number_format);
+        }
+        let f = self.settings.heading_formats.entry(lv).or_default();
+        f.margin_number = Some(LengthExpr(sep));
+        f.number_format = number_format;
+        true
     }
 
     /// A definition of a local copy of a native class or package that folio does not

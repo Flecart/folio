@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 4 text cf225ec9ec92d5b9
+  first "1 One"
+  last  "1"

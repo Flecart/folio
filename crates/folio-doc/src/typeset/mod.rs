@@ -28,6 +28,8 @@ mod table;
 #[path = "../packages/tikz/typeset.rs"]
 mod tikz;
 mod titles;
+#[path = "../packages/xy/typeset.rs"]
+mod xy;
 
 use crate::class::{self, Geometry};
 use crate::dims::{self, LengthEnv};

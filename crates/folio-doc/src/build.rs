@@ -404,6 +404,43 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
 
 // ---------------------------------------------------------------- helpers
 
+/// The printed characters of a `\tag{..}` that holds formulas or commands (SPEC §5.6):
+/// text, the characters of formulas (scripts after their base), and the arguments of commands
+/// (`\mathsf{loop}` gives `loop`); a command without arguments prints nothing.
+fn tag_text(ast: &Ast, ids: &[NodeId], out: &mut String, depth: u32) {
+    if depth > 32 {
+        return;
+    }
+    for &id in ids {
+        match ast.kind(id) {
+            NodeKind::Text(s) => out.push_str(ast.str(*s)),
+            NodeKind::Space | NodeKind::Tilde => out.push(' '),
+            NodeKind::MathChar { ch, .. } => out.push(*ch),
+            NodeKind::Group(ch) => tag_text(ast, ch, out, depth + 1),
+            NodeKind::Math(m) => tag_text(ast, &m.body, out, depth + 1),
+            NodeKind::Scripts(sc) => {
+                if let Some(b) = sc.base {
+                    tag_text(ast, &[b], out, depth + 1);
+                }
+                for v in [&sc.sub, &sc.sup].into_iter().flatten() {
+                    tag_text(ast, v, out, depth + 1);
+                }
+                for _ in 0..sc.primes {
+                    out.push('\'');
+                }
+            }
+            NodeKind::Command(c) => {
+                for a in &c.args {
+                    if let Some(n) = a.nodes() {
+                        tag_text(ast, n, out, depth + 1);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn month_name(lang: &str, m: u32) -> &'static str {
     const EN: [&str; 12] = [
         "January",
@@ -1928,7 +1965,9 @@ impl Builder<'_> {
             "tableofcontents" => out.push(self.list_call(ListOf::Contents)),
             "listoffigures" => out.push(self.list_call(ListOf::Figures)),
             "listoftables" => out.push(self.list_call(ListOf::Tables)),
-            "lstlistoflistings" => out.push(self.list_call(ListOf::Listings)),
+            // tocloft's `\newlistof{listings}{lol}{..}` defines `\listoflistings` over the
+            // same `.lol` entries (cleanthesis's `\lstlistoflistings`)
+            "lstlistoflistings" | "listoflistings" => out.push(self.list_call(ListOf::Listings)),
             // a class's `\tableofcontents` over `\@starttoc{toc}`: the list without its
             // heading (SPEC §5.8 "Redefinitions")
             "@starttoc" => {
@@ -2199,8 +2238,9 @@ impl Builder<'_> {
             "newpage" | "pagebreak" => out.push(Node::NewPage),
             "clearpage" => out.push(Node::ClearPage { double: false }),
             "cleardoublepage" => out.push(Node::ClearPage { double: true }),
-            // `\linespread{f}` in the preamble: `\baselinestretch` (SPEC §6.1)
-            "linespread" => {
+            // `\linespread{f}` and setspace's `\setstretch{f}` in the preamble (or in
+            // package code): `\baselinestretch` (SPEC §6.1)
+            "linespread" | "setstretch" => {
                 if let Some(v) = self.arg_text(a(0)) {
                     if !self.pkg.boxes.in_body {
                         self.settings
@@ -3336,7 +3376,8 @@ impl Builder<'_> {
                     style: "empty".into(),
                     this_page: true,
                 });
-                out.extend(body);
+                // the environment is a group: `\centering` in it ends with it
+                out.push(Node::Group(body));
                 out.push(Node::ClearPage { double: false });
             }
             "proof" => {
@@ -4569,7 +4610,14 @@ impl Builder<'_> {
                             "notag" | "nonumber" => notag = true,
                             "tag" => {
                                 if let Some(ArgValue::Nodes(k)) = c.args.get(1).map(|a| &a.value) {
-                                    tag = Some(self.src(k).trim().to_string());
+                                    // the tag's text: plain text, or the characters of its
+                                    // formulas and commands' arguments (not their source)
+                                    let t = self.ast.plain_text(k).unwrap_or_else(|| {
+                                        let mut t = String::new();
+                                        tag_text(self.ast, k, &mut t, 0);
+                                        t
+                                    });
+                                    tag = Some(t.trim().to_string());
                                 }
                             }
                             _ => {}

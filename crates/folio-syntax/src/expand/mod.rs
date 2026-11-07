@@ -153,6 +153,7 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
         out,
         opts: options,
         frames: vec![Frame::default()],
+        begingroups: Vec::new(),
         budget_used: 0,
         budget_reported: false,
         recursion_reported: false,
@@ -371,6 +372,9 @@ struct Expander<'a> {
     out: Ast,
     opts: ExpandOptions,
     frames: Vec<Frame>,
+    /// The frame depths at the `\begingroup`s of package code still open (§5.8): their
+    /// `\endgroup` ends the definitions made since.
+    begingroups: Vec<usize>,
     budget_used: usize,
     budget_reported: bool,
     recursion_reported: bool,
@@ -879,7 +883,24 @@ impl Expander<'_> {
             NodeKind::Param { number, depth } => {
                 self.param(*number, *depth, span, env, out, cx, stack);
             }
-            NodeKind::Command(c) => self.command(id, c, env, math, out, cx, stack),
+            NodeKind::Command(c) => {
+                // package code's `\begingroup..\endgroup` scopes its `\let`s and
+                // definitions (`\let\newcounter\@gobble` inside one stays inside)
+                if !self.pkgs.is_empty() {
+                    match src.str(c.name) {
+                        "begingroup" => {
+                            self.push_scope();
+                            self.begingroups.push(self.frames.len());
+                        }
+                        "endgroup" if self.begingroups.last() == Some(&self.frames.len()) => {
+                            self.begingroups.pop();
+                            self.pop_scope();
+                        }
+                        _ => {}
+                    }
+                }
+                self.command(id, c, env, math, out, cx, stack);
+            }
             NodeKind::MathSymbol { name, .. } => {
                 if let Some(Meaning::Macro(m)) = self.lookup(*name).cloned() {
                     let pkg = self.is_package_code(&m.body);

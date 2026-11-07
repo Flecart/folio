@@ -1,0 +1,50 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages amsmath,amstext,xy
+Space
+Text "A"
+Space
+Text "commutative"
+Space
+Text "square:"
+Space
+DisplayMath \[ [None]
+Space
+Text "and"
+Space
+Text "a"
+Space
+Text "sequence"
+Space
+Text "with"
+Space
+Text "styles,"
+Space
+Text "curves"
+Space
+Text "and"
+Space
+Text "labels"
+Space
+Text "on"
+Space
+Text "the"
+Space
+Text "arrow:"
+Space
+DisplayMath \[ [None]
+Space
+Text "In"
+Space
+Text "text,"
+Space
+XyMatrix spec="" rows=1 (0,0)->(0, 1) ->
+Space
+Text "is"
+Space
+Text "a"
+Space
+Text "box."
+Space

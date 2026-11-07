@@ -74,6 +74,10 @@ const ARITY: &[(&str, usize)] = &[
     ("textsf", 1), ("texttt", 1), ("textsl", 1), ("textsc", 1), ("textup", 1),
     ("textmd", 1), ("emph", 1), ("intertext", 1),
     ("mbox", 1), ("hbox", 1), ("makebox", 1), ("fbox", 1), ("framebox", 1),
+    ("xymatrix", 1), ("vcenter", 1),
+    // xy-pic declarations in a formula (no output)
+    ("uppercurveobject", 1), ("lowercurveobject", 1), ("twocellhead", 1), ("twocelltail", 1),
+    ("entrymodifiers", 1), ("SelectTips", 2), ("UseAllTwocells", 0), ("UseTwocells", 0),
     ("raisebox", 2), ("parbox", 2), ("rule", 2), ("resizebox", 3), ("scalebox", 2),
     ("rotatebox", 2), ("colorbox", 2), ("fcolorbox", 3),
     ("tag", 1), ("notag", 0), ("nonumber", 0), ("label", 1), ("qedhere", 0),
@@ -154,6 +158,7 @@ fn math_signatures() -> SignatureTable {
         "revtex4-2",
         "xspace",
         "nicefrac",
+        "xy",
     ] {
         assert!(t.load_package(p), "{p}.sig loads");
     }

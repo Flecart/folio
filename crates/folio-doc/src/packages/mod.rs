@@ -44,6 +44,7 @@ pub use splice::{
 };
 
 mod algorithmic;
+mod aliascnt;
 pub(crate) mod amsart;
 pub(crate) mod beamer;
 mod blindtext;
@@ -61,6 +62,7 @@ mod graphicx;
 mod hyperref;
 mod tasks;
 mod varioref;
+pub(crate) mod xy;
 pub(crate) use hyperref::acmart_links;
 mod biblatex;
 mod icml;
@@ -241,6 +243,8 @@ pub(crate) const MODULES: &[&Module] = &[
     &varioref::MODULE,
     &tasks::MODULE,
     &titlesec::MODULE,
+    &xy::MODULE,
+    &aliascnt::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

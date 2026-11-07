@@ -284,11 +284,15 @@ impl Expander<'_> {
                 }
             }
             "define@boolkey" => {
-                let (fam, mp, key) = (arg(self, 1), arg(self, 2), arg(self, 3));
-                let mp = if mp.is_empty() {
+                // `\define@boolkey[prefix]{fam}[mp]{key}`: `\if<mp><key>`, the macro
+                // prefix `<prefix>@<fam>@` by default (`KV`)
+                let (pre, fam, mp, key) = (arg(self, 0), arg(self, 1), arg(self, 2), arg(self, 3));
+                let mp = if !mp.is_empty() {
+                    mp
+                } else if pre.is_empty() {
                     format!("KV@{fam}@")
                 } else {
-                    mp
+                    format!("{pre}@{fam}@")
                 };
                 let switch = format!("{mp}{key}");
                 let sym = self.sym(&format!("if{switch}"));

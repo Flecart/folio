@@ -1241,6 +1241,12 @@ impl<'a, 'b> Engine<'a, 'b> {
 
     /// `make_vcenter` (§736).
     fn make_vcenter(&mut self, q: &mut Noad) {
+        if let Field::MList(_) = &q.nucleus {
+            // `\vcenter{..}` of text material (a `TextRequest`): its box in a vbox
+            let x = self.clean_box(&q.nucleus, self.cur_style);
+            let v = vpack_nat(vec![x.into_node()]);
+            q.nucleus = Field::Box(Node::VList(Box::new(v)));
+        }
         if let Field::Box(Node::VList(v)) = &mut q.nucleus {
             let delta = v.height + v.depth;
             v.height = self.axis_height(self.cur_size) + Scaled(half(delta.0));
