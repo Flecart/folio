@@ -2893,14 +2893,40 @@ document natively, exactly as with `--fallback=never`. Hits inside executed pack
 hands every document to the engine and is a fatal error when it is not installed. The
 engine runs in the main file's directory with `-interaction=nonstopmode` and its output in
 a temporary directory (holding the main directory's sub-directories, three levels deep, for
-`\include`'s `.aux` files): after the first run BibTeX runs once when the `.aux` names
-databases (with the document directories on `BIBINPUTS`/`BSTINPUTS`), and the engine runs
-again while its log asks for a rerun (at most 4 runs). The PDF is copied where folio would
-have written it; the auxiliary files are discarded, except that with `--synctex` (or
+`\include`'s `.aux` files), driven like `latexmk` (below). The PDF is copied where folio
+would have written it; the auxiliary files are discarded, except that with `--synctex` (or
 pdflatex's spelling `-synctex=N`, N ≠ 0, which editors pass; `-synctex=0` turns it off) the
 engine also runs with `-synctex=1` and its `.synctex.gz` is copied next to the PDF, named
 after it. The native compiler writes no SyncTeX data yet: with `--synctex`, a native compile
 writes the PDF and reports warning `W0807`.
+
+**The fallback driver.** The engine's own files decide which tools a document needs, as
+`latexmk` does; the same driver builds the corpus references (§9.2), so the fallback and
+the references cannot disagree. After the first run:
+- *bibliography*: `biber` when the run wrote a `.bcf`, else `bibtex` when the `.aux` has
+  `\bibdata`, once. Neither runs when one of the databases (the `\bibdata` names, the
+  `.bcf`'s file data sources) is found nowhere (the document directory, the output
+  directory, `BIBINPUTS`, `kpsewhich`) and the document ships its `<jobname>.bbl`: the
+  shipped bibliography is kept (an arXiv source has no `.bib`; the tool would replace it
+  with an empty one).
+- *indexes*, after the first and the second run: the index programs the document itself
+  ran through `\write18` (the log's `runsystem(makeindex ..)`/`runsystem(splitindex ..)`
+  lines: imakeidx's indexes with their options and styles), replayed in the output
+  directory where the `.idx` files are; `makeindex` for every other `.idx`, with the
+  same-stem `.ist` when there is one; `makeglossaries` for the glossaries package (the
+  `.aux` has `\@newglossary` or the log loads `glossaries`) when a `.glo`/`.acn` was
+  written, else `makeindex` with the `.gst` for memoir's `.glo`; `makeindex -s
+  nomencl.ist` for nomencl's `.nlo`. The tools run in the output directory with the
+  document directories on `BIBINPUTS`, `BSTINPUTS` and `INDEXSTYLE`.
+- *reruns*: the engine runs again while its log asks (`Rerun to get` — LaTeX's labels,
+  rerunfilecheck, hyperref's outlines —, `Please rerun`, `Rerun LaTeX`, biblatex's `Please
+  (re)run Biber`), and after a tool ran or with undefined references up to the third run;
+  at most 5 runs.
+
+folio prints one note naming what ran (`note: the fallback ran pdflatex ×3, bibtex,
+makeindex doc.idx`). A tool the document needs that is not on `PATH` is skipped with
+warning `W0808`; a tool that fails does not stop the driver (the engine's next run reports
+what is missing, as with `latexmk -f`).
 
 ---
 

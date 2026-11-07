@@ -25,6 +25,7 @@ The `folio` command (ROADMAP "CLI contract", SPEC §9.3, §10).
 
 | file | owns |
 |---|---|
+| `latexmk.rs` | The latexmk-like driver of the §9.3 fallback (SPEC §9.3 "The fallback driver"): runs the engine, decides from its `.log`/`.aux`/`.bcf` and the files it wrote which tools the document needs (bibtex or biber, makeindex per `.idx` with its style and the options … |
 | `main.rs` | The `folio` command (ROADMAP "CLI contract", SPEC §9.3, §10). |
 | `packs.rs` | On-demand data packs in the CLI (ADR-0013, SPEC §8.1). The libraries only *read* the pack index and cache, and record the packs a run needed that are not cached (`folio_data::Search::pack_misses`). This module decides what to do about them, and is the only … |
 

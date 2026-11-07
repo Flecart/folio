@@ -137,3 +137,195 @@ fn s9_3_synctex_flag() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// `PATH` when it has every one of `tools`, else a skip notice (a failure under
+/// `FOLIO_REQUIRE_TEXLIVE=1`).
+fn path_with(tools: &[&str]) -> Option<String> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let missing: Vec<&str> = tools
+        .iter()
+        .copied()
+        .filter(|n| !std::env::split_paths(&path).any(|d| d.join(n).is_file()))
+        .collect();
+    if missing.is_empty() {
+        Some(path)
+    } else {
+        folio_testkit::skip(&missing.join(", "));
+        None
+    }
+}
+
+/// Pages of an uncompressed PDF (the documents set `\pdfobjcompresslevel=0`).
+fn pages(pdf: &Path) -> usize {
+    let b = std::fs::read(pdf).unwrap();
+    let s = String::from_utf8_lossy(&b);
+    s.match_indices("/Type /Page")
+        .filter(|(i, m)| !s[i + m.len()..].starts_with('s'))
+        .count()
+}
+
+const UNCOMPRESSED: &str = "\\pdfcompresslevel=0 \\pdfobjcompresslevel=0\n";
+
+// SPEC §9.3 "The fallback driver": an index is made with makeindex (the document's
+// same-stem `.ist` honoured), then the engine reruns; the note names the tools.
+#[test]
+fn s9_3_driver_runs_makeindex() {
+    let Some(path) = path_with(&["pdflatex", "makeindex"]) else {
+        return;
+    };
+    let d = workdir(
+        "index",
+        &format!(
+            "{UNCOMPRESSED}\\documentclass{{article}}\\usepackage{{makeidx}}\\makeindex\n\
+             \\begin{{document}}\nAlpha\\index{{alpha}} beta\\index{{beta}}.\n\\printindex\n\
+             \\end{{document}}\n"
+        ),
+    );
+    // a style whose heading letters would fail makeindex if it were not found
+    std::fs::write(d.join("doc.ist"), "headings_flag 1\n").unwrap();
+    let (code, err) = folio(&d, &path, &["--fallback=pdflatex"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("makeindex doc.idx") && !err.contains("(failed)"),
+        "{err}"
+    );
+    // the index starts a page of its own (article's two-column `theindex`)
+    assert_eq!(pages(&d.join("doc.pdf")), 2, "{err}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// SPEC §9.3 "The fallback driver": imakeidx's `\write18` makeindex run (with its
+// options) is replayed where the `.idx` is.
+#[test]
+fn s9_3_driver_replays_imakeidx() {
+    let Some(path) = path_with(&["pdflatex", "makeindex"]) else {
+        return;
+    };
+    let d = workdir(
+        "imakeidx",
+        &format!(
+            "{UNCOMPRESSED}\\documentclass{{article}}\\usepackage{{imakeidx}}\n\
+             \\makeindex[name=extra,title=Extra,options=-s doc.ist]\n\
+             \\begin{{document}}\nAlpha\\index[extra]{{alpha}}.\n\\printindex[extra]\n\
+             \\end{{document}}\n"
+        ),
+    );
+    std::fs::write(d.join("doc.ist"), "headings_flag 1\n").unwrap();
+    let (code, err) = folio(&d, &path, &["--fallback=pdflatex"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("makeindex -s doc.ist extra.idx"), "{err}");
+    assert_eq!(pages(&d.join("doc.pdf")), 2, "{err}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// SPEC §9.3 "The fallback driver": the glossaries package's `.glo` goes to
+// makeglossaries.
+#[test]
+fn s9_3_driver_runs_makeglossaries() {
+    let Some(path) = path_with(&["pdflatex", "makeindex", "makeglossaries"]) else {
+        return;
+    };
+    let d = workdir(
+        "glossary",
+        &format!(
+            "{UNCOMPRESSED}\\documentclass{{article}}\\usepackage{{glossaries}}\\makeglossaries\n\
+             \\newglossaryentry{{x}}{{name=ex,description={{an entry}}}}\n\
+             \\begin{{document}}\nSee \\gls{{x}}.\\newpage\\printglossaries\n\\end{{document}}\n"
+        ),
+    );
+    let (code, err) = folio(&d, &path, &["--fallback=pdflatex"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("makeglossaries") && !err.contains("(failed)"),
+        "{err}"
+    );
+    // without the tool `\printglossaries` prints nothing and there is one page
+    assert_eq!(pages(&d.join("doc.pdf")), 2, "{err}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// SPEC §9.3 "The fallback driver": biblatex's `.bcf` goes to biber; the shipped `.bbl`
+// of a source without its databases is kept (no bibtex).
+#[test]
+fn s9_3_driver_bibliography_tools() {
+    let Some(path) = path_with(&["pdflatex", "biber", "bibtex"]) else {
+        return;
+    };
+    let d = workdir(
+        "biber",
+        &format!(
+            "{UNCOMPRESSED}\\documentclass{{article}}\\usepackage[backend=biber]{{biblatex}}\n\
+             \\addbibresource{{refs.bib}}\n\\begin{{document}}\nSee \\cite{{k}}.\\newpage\n\
+             \\printbibliography\n\\end{{document}}\n"
+        ),
+    );
+    std::fs::write(
+        d.join("refs.bib"),
+        "@book{k, author={A. Author}, title={T}, year={2000}, publisher={P}}\n",
+    )
+    .unwrap();
+    let (code, err) = folio(&d, &path, &["--fallback=pdflatex"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains(", biber") && !err.contains("(failed)"),
+        "{err}"
+    );
+    assert_eq!(pages(&d.join("doc.pdf")), 2, "{err}");
+    let _ = std::fs::remove_dir_all(&d);
+    let d = workdir(
+        "shippedbbl",
+        &format!(
+            "{UNCOMPRESSED}\\documentclass{{article}}\n\\begin{{document}}\nSee \\cite{{k}}.\
+             \\newpage\n\\bibliographystyle{{plain}}\\bibliography{{absent}}\n\\end{{document}}\n"
+        ),
+    );
+    std::fs::write(
+        d.join("doc.bbl"),
+        "\\begin{thebibliography}{1}\n\\bibitem{k} A. Author. \\newblock T.\n\\end{thebibliography}\n",
+    )
+    .unwrap();
+    let (code, err) = folio(&d, &path, &["--fallback=pdflatex"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("bibtex"), "the shipped .bbl is kept: {err}");
+    assert_eq!(pages(&d.join("doc.pdf")), 2, "{err}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// SPEC §9.3 "The fallback driver": a tool the document needs that is not installed is
+// skipped with W0808; the PDF is still written.
+#[test]
+fn s9_3_driver_missing_tool_warns() {
+    let Some(path) = path_with(&["pdflatex"]) else {
+        return;
+    };
+    let real = std::env::split_paths(&path)
+        .map(|p| p.join("pdflatex"))
+        .find(|p| p.is_file())
+        .unwrap();
+    let d = workdir(
+        "notool",
+        "\\documentclass{article}\\usepackage{makeidx}\\makeindex\n\\begin{document}\n\
+         Alpha\\index{alpha}.\n\\printindex\n\\end{document}\n",
+    );
+    let bin = d.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(
+        bin.join("pdflatex"),
+        format!("#!/bin/sh\nexec '{}' \"$@\"\n", real.display()),
+    )
+    .unwrap();
+    let mut perm = std::fs::metadata(bin.join("pdflatex"))
+        .unwrap()
+        .permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
+    std::fs::set_permissions(bin.join("pdflatex"), perm).unwrap();
+    let (code, err) = folio(
+        &d,
+        &bin.to_string_lossy(),
+        &["--fallback=pdflatex", "--color=never"],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("W0808") && err.contains("makeindex"), "{err}");
+    assert!(d.join("doc.pdf").is_file());
+    let _ = std::fs::remove_dir_all(&d);
+}

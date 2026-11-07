@@ -38,6 +38,7 @@
 //!
 //! Exit status: 0 (ok), 1 (errors), 2 (fatal).
 
+mod latexmk;
 mod packs;
 
 use folio_diag::{codes, ColorChoice, DiagSink, Diagnostic, Renderer, Severity, SourceMap};
@@ -303,8 +304,9 @@ fn find_program(name: &str) -> Option<PathBuf> {
 }
 
 /// Compiles `input` with the external engine (SPEC §9.3): in a temporary output
-/// directory, one run, BibTeX when the `.aux` names databases, then reruns while the log
-/// asks for one (at most four runs); the PDF is copied to `output`.
+/// directory, driven by [`latexmk::drive`] (the engine, then the bibliography and index
+/// tools the document needs, then reruns while the log asks); the PDF is copied to
+/// `output`. Returns what the driver ran.
 ///
 /// The engine runs in the main file's directory; when that is not the working directory
 /// (the project root), the root is put first on `TEXINPUTS` (and `BIBINPUTS`/`BSTINPUTS`
@@ -312,7 +314,12 @@ fn find_program(name: &str) -> Option<PathBuf> {
 ///
 /// With `synctex`, the engine runs with `-synctex=1` and its `.synctex.gz` is copied next
 /// to `output`, named after it (where viewers look for it).
-fn run_fallback(exe: &Path, input: &Path, output: &Path, synctex: bool) -> Result<(), String> {
+fn run_fallback(
+    exe: &Path,
+    input: &Path,
+    output: &Path,
+    synctex: bool,
+) -> Result<latexmk::Report, String> {
     let dir = input
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -335,22 +342,61 @@ fn run_fallback(exe: &Path, input: &Path, output: &Path, synctex: bool) -> Resul
     // `\include{dir/file}` writes `dir/file.aux` into the output directory
     mirror_dirs(dir, &out, 3);
     let r = fallback_runs(exe, dir, file, &stem, &out, texinputs.as_deref(), synctex)
-        .and_then(|()| {
+        .and_then(|rep| {
             std::fs::copy(out.join(format!("{stem}.pdf")), output)
-                .map(|_| ())
+                .map(|_| rep)
                 .map_err(|e| format!("cannot write {}: {e}", output.display()))
         })
-        .and_then(|()| {
+        .and_then(|rep| {
             if !synctex {
-                return Ok(());
+                return Ok(rep);
             }
             let dest = output.with_extension("synctex.gz");
             std::fs::copy(out.join(format!("{stem}.synctex.gz")), &dest)
-                .map(|_| ())
+                .map(|_| rep)
                 .map_err(|e| format!("cannot write {}: {e}", dest.display()))
         });
     let _ = std::fs::remove_dir_all(&out);
     r
+}
+
+/// Reports a fallback compile (SPEC §9.3): one note naming what the driver ran, a
+/// `W0808` warning for the tools it needed that are not installed; the exit status.
+fn fallback_done(
+    r: Result<latexmk::Report, String>,
+    engine: &Path,
+    quiet: bool,
+    renderer: Renderer,
+    sm: &SourceMap,
+) -> u8 {
+    match r {
+        Ok(rep) => {
+            let name = engine
+                .file_name()
+                .map_or_else(|| "pdflatex".into(), |n| n.to_string_lossy().into_owned());
+            if !quiet {
+                eprintln!("note: the fallback ran {}", rep.summary(&name));
+                if !rep.missing.is_empty() {
+                    let d = Diagnostic::new(
+                        codes::FALLBACK_TOOL_MISSING,
+                        format!(
+                            "the document needs {}, which {} not installed; its output \
+                             lacks what {} would have produced",
+                            rep.missing.join(", "),
+                            if rep.missing.len() == 1 { "is" } else { "are" },
+                            if rep.missing.len() == 1 { "it" } else { "they" },
+                        ),
+                    );
+                    eprint!("{}", renderer.render_all(&[d], sm));
+                }
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("fatal: {e}");
+            2
+        }
+    }
 }
 
 /// Creates in `out` the sub-directories of `dir` (not hidden ones), `depth` levels deep.
@@ -380,13 +426,32 @@ fn fallback_runs(
     out: &Path,
     texinputs: Option<&std::ffi::OsStr>,
     synctex: bool,
-) -> Result<(), String> {
+) -> Result<latexmk::Report, String> {
     let name = exe.file_name().map_or_else(
         || exe.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let mut bib_done = false;
-    for run in 0..4 {
+    // the tools run in the output directory and find the databases, styles and index
+    // styles next to the document (kpathsea's extra colon keeps the default)
+    let docdir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let mut extra = String::new();
+    if texinputs.is_some() {
+        if let Ok(root) = std::env::current_dir() {
+            extra = format!("{}:", root.display());
+        }
+    }
+    let _ = write!(extra, "{}:", docdir.display());
+    let job = latexmk::Job {
+        dir,
+        out,
+        stem,
+        tool_env: ["BIBINPUTS", "BSTINPUTS", "INDEXSTYLE"]
+            .iter()
+            .map(|k| ((*k).to_string(), Some(std::ffi::OsString::from(&extra))))
+            .collect(),
+        bib_hint: None,
+    };
+    let mut engine = || {
         let mut cmd = std::process::Command::new(exe);
         if let Some(t) = texinputs {
             cmd.env("TEXINPUTS", t);
@@ -394,50 +459,37 @@ fn fallback_runs(
         if synctex {
             cmd.arg("-synctex=1");
         }
-        let st = cmd
-            .current_dir(dir)
+        cmd.current_dir(dir)
             .arg("-interaction=nonstopmode")
             .arg(format!("-output-directory={}", out.display()))
-            .arg(file)
+            .arg(file);
+        cmd
+    };
+    let mut spawn_err = None;
+    let mut exec = |step: &latexmk::Step, cmd: &mut std::process::Command| {
+        let st = cmd
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .status()
-            .map_err(|e| format!("cannot run {name}: {e}"))?;
-        if !out.join(format!("{stem}.pdf")).exists() {
-            return Err(format!("{name} failed ({st}) and wrote no PDF"));
-        }
-        let log = std::fs::read_to_string(out.join(format!("{stem}.log"))).unwrap_or_default();
-        let aux = std::fs::read_to_string(out.join(format!("{stem}.aux"))).unwrap_or_default();
-        let mut rerun = log.contains("Rerun to get") || log.contains("Label(s) may have changed");
-        if !bib_done && aux.contains("\\bibdata") {
-            bib_done = true;
-            if let Some(bibtex) = find_program("bibtex") {
-                // BibTeX runs in the output directory and finds the databases and
-                // styles next to the document (kpathsea's extra colon keeps the default)
-                let docdir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-                let mut extra = String::new();
-                if texinputs.is_some() {
-                    if let Ok(root) = std::env::current_dir() {
-                        extra = format!("{}:", root.display());
-                    }
-                }
-                let _ = write!(extra, "{}:", docdir.display());
-                let _ = std::process::Command::new(bibtex)
-                    .current_dir(out)
-                    .env("BIBINPUTS", &extra)
-                    .env("BSTINPUTS", &extra)
-                    .arg(stem)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .status();
-                rerun = true;
+            .stderr(std::process::Stdio::null())
+            .status();
+        match st {
+            Ok(s) if s.success() => latexmk::Outcome::Ok,
+            // a tool that cannot be spawned fails; an engine that cannot stops the driver
+            Err(e) if matches!(step, latexmk::Step::Engine(_)) => {
+                spawn_err = Some(format!("cannot run {name}: {e}"));
+                latexmk::Outcome::Stop
             }
+            _ => latexmk::Outcome::Failed,
         }
-        if !rerun || run == 3 {
-            break;
-        }
+    };
+    let rep = latexmk::drive(&job, &mut engine, &mut exec);
+    if let Some(e) = spawn_err {
+        return Err(e);
     }
-    Ok(())
+    if !out.join(format!("{stem}.pdf")).exists() {
+        return Err(format!("{name} failed and wrote no PDF"));
+    }
+    Ok(rep)
 }
 
 /// `TEXINPUTS` for a fallback run in `dir`: `<root>:.:` plus any `TEXINPUTS` already
@@ -899,13 +951,7 @@ fn run(args: &Args) -> u8 {
         if args.timings {
             print_timings(&tm, start);
         }
-        return match r {
-            Ok(()) => 0,
-            Err(e) => {
-                eprintln!("fatal: {e}");
-                2
-            }
-        };
+        return fallback_done(r, &engine, args.quiet, renderer, &sm);
     }
     // compiled natively anyway (--fallback=never, or no engine): say so (SPEC §9.3)
     let class_note = class_gap.map(|gap| {
@@ -1027,13 +1073,7 @@ fn run(args: &Args) -> u8 {
                     );
                 }
                 let r = run_fallback(&engine, &args.input, &output, args.synctex);
-                return match r {
-                    Ok(()) => 0,
-                    Err(e) => {
-                        eprintln!("fatal: {e}");
-                        2
-                    }
-                };
+                return fallback_done(r, &engine, args.quiet, renderer, &sm);
             }
         }
         sink.emit(Diagnostic::new(

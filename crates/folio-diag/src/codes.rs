@@ -406,6 +406,15 @@ codes! {
          SyncTeX data yet, so the PDF is written without it. Pass `--fallback=pdflatex` \
          (with TeX Live installed) for SyncTeX, or drop `--synctex` to silence this \
          warning.");
+    /// §9.3: a tool the fallback driver needed is not installed.
+    FALLBACK_TOOL_MISSING = ("W0808", Warning, "fallback tool not installed",
+        "The fallback engine compiled the document (SPEC §9.3), and its driver found that \
+         the document needs a tool after the engine run (bibtex or biber for the \
+         bibliography, makeindex or splitindex for an index, makeglossaries for \
+         glossaries) that is not on `PATH`. The PDF is written without what the tool \
+         would have produced (an empty bibliography, a missing index). Install the tool \
+         (it comes with TeX Live: `apt install texlive-binaries biber \
+         texlive-latex-extra`).");
 
     // ---- E09xx: internal errors (folio bugs, never the document's fault) -----------
     /// SPEC §10: an internal inconsistency, e.g. a stage reported a code that is not

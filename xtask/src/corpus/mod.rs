@@ -18,7 +18,9 @@
 //!   re-downloads, verifies archive hashes and git commits, and stops at a per-set cap.
 //! * `build-ref` runs pdflatex with the tools the document needs (bibtex or biber,
 //!   makeindex for every `.idx`, makeglossaries, memoir glossaries, nomencl), rerunning
-//!   while the log asks, with a timeout; documents that need xelatex/lualatex are
+//!   while the log asks, with a timeout: the CLI's fallback driver
+//!   (`crates/folio-cli/src/latexmk.rs`, mounted here by `#[path]`, SPEC §9.3), so a
+//!   reference and `folio --fallback` build a document the same way; documents that need xelatex/lualatex are
 //!   skipped and recorded. The TeX errors of the main `.log` go into `meta.json`
 //!   (`tex_errors`, `tex_error_list`; `reflog.rs`): such a reference is invalid.
 //! * `run` compiles with the release folio (`--fallback=never`), then measures one more
@@ -39,6 +41,9 @@
 //!   and copies the side-by-sides of flagged pages to `target/corpus/sbs/<set>/`.
 
 mod fetch;
+// the latexmk-like driver, shared with the CLI's fallback so the two cannot drift
+#[path = "../../../crates/folio-cli/src/latexmk.rs"]
+mod latexmk;
 mod manifest;
 mod reflog;
 mod report;
@@ -64,9 +69,6 @@ const MAX_DOWNLOADS_OTHER: usize = 25;
 const REF_TIMEOUT: Duration = Duration::from_secs(600);
 const FOLIO_TIMEOUT_ARXIV: Duration = Duration::from_secs(180);
 const FOLIO_TIMEOUT_OTHER: Duration = Duration::from_secs(600);
-/// pdflatex runs at most this many times (after the first: bib/index tools, then reruns
-/// while the log says `Rerun`).
-const MAX_REF_RUNS: u32 = 5;
 /// Pages rendered at a time for the visual flags (bounded disk use on long books).
 const VISUAL_CHUNK: usize = 40;
 /// Side-by-sides kept per document (the pages with the most flags).
@@ -500,6 +502,20 @@ fn tex_env(cmd: &mut Command, dir: &Path, root: &Path, p: &Paper) {
     }
 }
 
+/// [`tex_env`] as the shared driver's tool environment (`None`: removed).
+fn tool_env(dir: &Path, root: &Path, p: &Paper) -> Vec<(String, Option<std::ffi::OsString>)> {
+    let mut c = Command::new("true");
+    tex_env(&mut c, dir, root, p);
+    c.get_envs()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.map(std::ffi::OsStr::to_os_string),
+            )
+        })
+        .collect()
+}
+
 fn pdflatex_cmd(main_dir: &Path, root: &Path, main: &str, p: &Paper) -> Command {
     let mut cmd = Command::new("pdflatex");
     cmd.args(["-interaction=nonstopmode", "-file-line-error"])
@@ -539,84 +555,6 @@ fn file_text(p: &Path) -> String {
     std::fs::read(p)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .unwrap_or_default()
-}
-
-/// The index-like tools to run in `dir` after a pdflatex run of `stem`, as
-/// (label, command) pairs: makeindex for every `.idx` (with the same-stem `.ist`),
-/// makeglossaries (glossaries), makeindex with the `.gst` (memoir's `\makeglossary`),
-/// and nomencl's `.nlo`.
-fn index_tools(dir: &Path, stem: &str, info: &source::Info) -> Vec<(String, Command)> {
-    let mut out = Vec::new();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|r| r.flatten().map(|e| e.path()).collect())
-        .unwrap_or_default();
-    files.sort();
-    let has = |p: &str| info.packages.iter().any(|x| x == p);
-    for f in &files {
-        let Some(name) = f.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            continue;
-        };
-        let Some(base) = name.strip_suffix(".idx") else {
-            continue;
-        };
-        let mut c = Command::new("makeindex");
-        c.arg("-q");
-        if dir.join(format!("{base}.ist")).is_file() {
-            c.args(["-s", &format!("{base}.ist")]);
-        }
-        c.arg(&name);
-        out.push((format!("makeindex {name}"), c));
-    }
-    let glossaries = has("glossaries") || has("glossaries-extra");
-    let glo = dir.join(format!("{stem}.glo"));
-    let acn = dir.join(format!("{stem}.acn"));
-    if glossaries && (glo.is_file() || acn.is_file()) {
-        let mut c = Command::new("makeglossaries");
-        c.arg(stem);
-        out.push(("makeglossaries".into(), c));
-    } else if glo.is_file() {
-        let gst = format!("{stem}.gst");
-        let mut c = Command::new("makeindex");
-        c.arg("-q");
-        if dir.join(&gst).is_file() {
-            c.args(["-s", &gst]);
-        }
-        c.args(["-o", &format!("{stem}.gls"), &format!("{stem}.glo")]);
-        out.push(("makeindex .glo".into(), c));
-    }
-    if dir.join(format!("{stem}.nlo")).is_file() {
-        let mut c = Command::new("makeindex");
-        c.args([
-            "-q",
-            "-s",
-            "nomencl.ist",
-            "-o",
-            &format!("{stem}.nls"),
-            &format!("{stem}.nlo"),
-        ]);
-        out.push(("makeindex .nlo".into(), c));
-    }
-    out
-}
-
-/// The bibliography tool after the first run: biber when a `.bcf` was written, bibtex
-/// when the `.aux` has `\bibdata`, else what the scan guessed (never when the source
-/// ships only a `.bbl`).
-fn bib_tool(dir: &Path, stem: &str, info: &source::Info) -> Option<&'static str> {
-    if info.bib == "none" {
-        return None;
-    }
-    if dir.join(format!("{stem}.bcf")).is_file() {
-        return Some("biber");
-    }
-    if file_text(&dir.join(format!("{stem}.aux"))).contains("\\bibdata") {
-        return Some("bibtex");
-    }
-    Some(if info.bib == "biber" {
-        "biber"
-    } else {
-        "bibtex"
-    })
 }
 
 /// The pdflatex reference build of one document; returns (and caches) its meta.json.
@@ -665,63 +603,45 @@ fn build_ref(p: &Paper, cache: &Path, o: &Opts) -> Result<Value> {
     let timeout = o.timeout.unwrap_or(REF_TIMEOUT);
     let meter = perf::Meter::probe(&dir);
     let t = Instant::now();
-    let mut runs = 0;
     let mut peak: Option<u64> = None;
-    let mut exit;
-    let mut tools: Vec<String> = Vec::new();
-    loop {
-        runs += 1;
-        let (e, _, rss) = meter.run(
-            &mut pdflatex_cmd(&main_dir, &wd, &main_file, p),
-            &dir.join(format!("run{runs}.out")),
-            timeout,
-        );
-        exit = e;
-        peak = peak.max(rss);
-        if matches!(exit, Exit::Timeout | Exit::SpawnError(_)) {
-            break;
-        }
-        let mut ran_tool = false;
-        if runs == 1 {
-            if let Some(b) = bib_tool(&main_dir, &stem, &info) {
-                let mut cmd = Command::new(b);
-                cmd.arg(&stem);
-                tex_env(&mut cmd, &main_dir, &wd, p);
-                let (e, _, rss) = meter.run(&mut cmd, &dir.join("bib.out"), timeout);
-                peak = peak.max(rss);
-                tools.push(format!("{b} (exit {})", e.describe()));
-                ran_tool = true;
+    let mut exit = Exit::Timeout;
+    // the same driver as the CLI's fallback (SPEC §9.3), in place
+    let job = latexmk::Job {
+        dir: &main_dir,
+        out: &main_dir,
+        stem: &stem,
+        tool_env: tool_env(&main_dir, &wd, p),
+        bib_hint: Some(info.bib.as_str()),
+    };
+    let rep = latexmk::drive(
+        &job,
+        &mut || pdflatex_cmd(&main_dir, &wd, &main_file, p),
+        &mut |step, cmd| {
+            let log = match step {
+                latexmk::Step::Engine(n) => format!("run{n}.out"),
+                latexmk::Step::Tool { label, .. } if label.starts_with("bib") => "bib.out".into(),
+                latexmk::Step::Tool { run, index, .. } => format!("index{run}-{index}.out"),
+            };
+            let (e, _, rss) = meter.run(cmd, &dir.join(log), timeout);
+            peak = peak.max(rss);
+            let o = match &e {
+                Exit::Timeout | Exit::SpawnError(_) => latexmk::Outcome::Stop,
+                Exit::Status(s) if s.success() => latexmk::Outcome::Ok,
+                Exit::Status(_) => latexmk::Outcome::Failed,
+            };
+            if matches!(step, latexmk::Step::Engine(_)) {
+                exit = e;
             }
-        }
-        if runs <= 2 {
-            for (i, (label, mut cmd)) in
-                index_tools(&main_dir, &stem, &info).into_iter().enumerate()
-            {
-                tex_env(&mut cmd, &main_dir, &wd, p);
-                let (e, _, rss) =
-                    meter.run(&mut cmd, &dir.join(format!("index{runs}-{i}.out")), timeout);
-                peak = peak.max(rss);
-                if runs == 1 {
-                    tools.push(format!("{label} (exit {})", e.describe()));
-                }
-                ran_tool = true;
-            }
-        }
-        let log = file_text(&main_dir.join(format!("{stem}.log")));
-        let rerun = [
-            "Rerun to get",
-            "Please rerun",
-            "Rerun LaTeX",
-            "Rerun to get outlines",
-            "run Biber on the file",
-        ]
+            o
+        },
+    );
+    let runs = rep.runs;
+    let mut tools: Vec<String> = rep
+        .tools
         .iter()
-        .any(|m| log.contains(m))
-            || ((ran_tool || log.contains("There were undefined references")) && runs < 3);
-        if !rerun || runs >= MAX_REF_RUNS {
-            break;
-        }
-    }
+        .map(|(t, ok)| format!("{t} (exit {})", if *ok { "0" } else { "failed" }))
+        .collect();
+    tools.extend(rep.missing.iter().map(|t| format!("{t} (missing)")));
     let secs = t.elapsed().as_secs_f64();
     let pdf = main_dir.join(format!("{stem}.pdf"));
     let ok = pdf.is_file();
@@ -730,6 +650,7 @@ fn build_ref(p: &Paper, cache: &Path, o: &Opts) -> Result<Value> {
         "exit": exit.describe(),
         "runs": runs,
         "tools": tools,
+        "driver": rep.summary("pdflatex"),
         "bib": tools.iter().find(|t| t.starts_with("bib")),
         "build_secs": secs,
         "build_rss_kb": peak,
