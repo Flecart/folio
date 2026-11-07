@@ -1123,10 +1123,10 @@ impl Loop<'_> {
         self.pb.set_vsize(self.placer.s.colroom);
         if double > 0 {
             self.out.push(OutPage::Floats {
-                floats: vec![if double == 2 {
-                    usize::MAX - 1
-                } else {
-                    usize::MAX
+                floats: vec![match double {
+                    2 => usize::MAX - 1,
+                    3 => usize::MAX - 2,
+                    _ => usize::MAX,
                 }],
                 geom: Box::new(self.geom.clone()),
             });
@@ -1393,6 +1393,27 @@ enum Found {
     Marker(folio_layout::MarkerId),
 }
 
+/// The last `\pagecolor` marker before a page's first material (boxes, rules,
+/// characters), if any.
+#[allow(clippy::option_option)] // none found / `\nopagecolor` / a colour
+fn leading_page_color(e: &Engine<'_>, list: &[LNode]) -> Option<Option<folio_layout::Color>> {
+    let mut found = None;
+    for n in list {
+        match n {
+            LNode::Whatsit(w) => {
+                if let Whatsit::Marker(id) = &**w {
+                    if let Some(PageMarker::PageColor(c)) = e.markers.get(id.0 as usize) {
+                        found = Some(*c);
+                    }
+                }
+            }
+            LNode::Glue(_) | LNode::Kern(_) | LNode::Penalty(_) | LNode::Mark(_) => {}
+            _ => break,
+        }
+    }
+    found
+}
+
 fn find_markers(list: &[LNode], out: &mut Vec<Found>) {
     for n in list {
         match n {
@@ -1437,11 +1458,24 @@ fn compose(
     let mut last_mark: Option<String> = None;
     // `\pagecolor` in effect (SPEC §5.9): from the page a marker lands on
     let mut page_color: Option<folio_layout::Color> = None;
+    // wallpaper.sty's persistent wallpapers (SPEC §5.8)
+    let mut wallpapers: Vec<super::Wallpaper> = Vec::new();
     let mut phys = 0usize;
     let twoside = e.doc.class.twoside;
     let fp = FloatParams::from_engine(e);
     let mut ruler_count = 0i32;
-    for op in pages {
+    // a `\pagecolor`/`\nopagecolor` given before a `\cleardoublepage`'s blank page is
+    // in force on it (it is shipped after the declaration ran), though its marker lands
+    // at the top of the next text page
+    #[allow(clippy::option_option)]
+    let leading: Vec<Option<Option<folio_layout::Color>>> = pages
+        .iter()
+        .map(|op| match op {
+            OutPage::Text { page, .. } => leading_page_color(e, &page.body.list),
+            _ => None,
+        })
+        .collect();
+    for (i, op) in pages.into_iter().enumerate() {
         // body and markers
         let (page, geom, is_blank) = match op {
             OutPage::Text {
@@ -1495,8 +1529,22 @@ fn compose(
                     // (it has the current page style, as LaTeX's \hbox{}\newpage; memoir's
                     // `cleared` and KOMA-Script's `cleardoublepage=empty` styles are empty)
                     if (counter + 1) % 2 == 0 {
+                        if let Some(c) = leading.get(i + 1).copied().flatten() {
+                            page_color = c;
+                        }
                         let empty = e.doc.class.family != crate::tree::ClassFamily::Standard;
                         (empty_page(&geom), geom, empty)
+                    } else {
+                        continue;
+                    }
+                } else if fl == [usize::MAX - 2] {
+                    // nextpage's `\cleartoevenpage`: a blank page if the next page
+                    // would be odd
+                    if (counter + 1) % 2 != 0 {
+                        if let Some(c) = leading.get(i + 1).copied().flatten() {
+                            page_color = c;
+                        }
+                        (empty_page(&geom), geom, false)
                     } else {
                         continue;
                     }
@@ -1515,6 +1563,7 @@ fn compose(
             find_markers(&ins.list, &mut markers);
         }
         let mut this_style: Option<String> = None;
+        let mut this_walls: Vec<super::Wallpaper> = Vec::new();
         for m in &markers {
             let Found::Marker(id) = m else { continue };
             match e.markers.get(id.0 as usize) {
@@ -1543,6 +1592,14 @@ fn compose(
                     page_style.clone_from(s);
                 }
                 Some(PageMarker::PageColor(c)) => page_color = *c,
+                Some(PageMarker::Wallpaper(w)) => {
+                    if w.persistent {
+                        wallpapers.push((**w).clone());
+                    } else {
+                        this_walls.push((**w).clone());
+                    }
+                }
+                Some(PageMarker::ClearWallpaper) => wallpapers.clear(),
                 Some(
                     PageMarker::NoTopFloats
                     | PageMarker::WrapFigure { .. }
@@ -1624,12 +1681,53 @@ fn compose(
         };
         let mut pb = compose_page(page, &layout, head, foot);
         e.place_tikz_overlays(&mut pb);
+        let walls: Vec<&super::Wallpaper> = wallpapers.iter().chain(&this_walls).collect();
+        page_wallpapers(&mut pb, &walls);
         Engine::page_background(&mut pb, page_color);
         ruler_count = e.page_ruler(&mut pb, &layout, ruler_count);
         boxes.push(pb);
         refs.insert("@lastpage".into(), num.clone());
     }
     (boxes, refs)
+}
+
+/// Puts wallpaper images behind the page's material (after its background colour,
+/// which [`Engine::page_background`] puts in front of them): each image's lower-left
+/// corner at its place on the paper (SPEC §5.8, wallpaper.sty).
+fn page_wallpapers(page: &mut folio_layout::PageBox, walls: &[&super::Wallpaper]) {
+    if walls.is_empty() {
+        return;
+    }
+    let mut head = Vec::new();
+    for w in walls {
+        let (x0, y0) = match w.corner.as_str() {
+            "UL" => (Scaled::ZERO, page.height - w.height),
+            "LR" => (page.width - w.width, Scaled::ZERO),
+            "UR" => (page.width - w.width, page.height - w.height),
+            "Center" => (
+                (page.width - w.width).div_int(2),
+                (page.height - w.height).div_int(2),
+            ),
+            _ => (Scaled::ZERO, Scaled::ZERO),
+        };
+        let img = BoxNode {
+            list: vec![
+                LNode::kern(x0 - page.x),
+                LNode::Image(Box::new(folio_layout::ImageNode {
+                    image: w.image,
+                    width: w.width,
+                    height: w.height,
+                    depth: Scaled::ZERO,
+                })),
+            ],
+            ..BoxNode::default()
+        };
+        // the box's baseline is the image's bottom edge, `y0` above the paper's
+        let down = page.height - page.y - y0;
+        head.extend([LNode::kern(down), img.into_hlist(), LNode::kern(-down)]);
+    }
+    head.append(&mut page.content.list);
+    page.content.list = head;
 }
 
 fn empty_page(g: &Geometry) -> Page {

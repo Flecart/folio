@@ -328,7 +328,13 @@ impl Builder<'_> {
                     out.push(Tok::Ch(char::from(b'0' + number)));
                 }
                 NodeKind::Command(c) => {
-                    if let Some(v) = self.tikz_var(self.s(c.name)) {
+                    let name = self.s(c.name);
+                    // `\the<counter>` of a LaTeX counter: its value (a counter set in
+                    // the picture, `\pgfmathsetcounter`, is read again at each use)
+                    let counter = name
+                        .strip_prefix("the")
+                        .filter(|n| !n.is_empty() && self.counters.exists(n));
+                    if let Some(v) = self.tikz_var(name) {
                         out.extend(v.chars().map(Tok::Ch));
                         // arguments the parser gave the name (`\r` is an accent)
                         for a in &c.args {
@@ -336,6 +342,8 @@ impl Builder<'_> {
                                 self.tikz_toks(n, out);
                             }
                         }
+                    } else if let Some(n) = counter {
+                        out.extend(self.counters.the(n).chars().map(Tok::Ch));
                     } else {
                         out.push(Tok::Cs(id));
                     }
@@ -423,6 +431,37 @@ impl Builder<'_> {
             }
             // \tikzstyle is read with the text after it (`tikz_inline`)
             _ => {}
+        }
+    }
+
+    /// `\setcounter`, `\addtocounter`, `\stepcounter` and pgfmath's
+    /// `\pgfmathsetcounter`/`\pgfmathaddtocounter` among a picture's statements: the
+    /// value is a pgfmath expression (with loop variables and `\the<counter>`), the
+    /// counter is the document's (SPEC §5.11).
+    fn tikz_counter(&mut self, cmd: &str, args: &[folio_syntax::ast::Arg]) {
+        let name = self.arg_text(args.first()).unwrap_or_default();
+        let name = name.trim().to_string();
+        if name.is_empty() || !self.counters.exists(&name) {
+            return;
+        }
+        if cmd == "stepcounter" {
+            self.counters.step(&name);
+            return;
+        }
+        let mut t = Vec::new();
+        if let Some(ArgValue::Nodes(n)) = args.get(1).map(|a| &a.value) {
+            self.tikz_toks(n, &mut t);
+        }
+        let expr = self.tikz_text(&t);
+        let Some(v) = math::eval(&expr, &NoEnv) else {
+            return;
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let v = v.v.trunc() as i64;
+        if cmd.contains("add") {
+            self.counters.add(&name, v);
+        } else {
+            self.counters.set(&name, v);
         }
     }
 
@@ -630,6 +669,14 @@ impl Builder<'_> {
                         "pgfmathsetmacro" | "pgfmathtruncatemacro" | "pgfmathsetlengthmacro" => {
                             let args = c.args.clone();
                             self.tikz_setmacro(&name, &args);
+                        }
+                        "setcounter"
+                        | "addtocounter"
+                        | "pgfmathsetcounter"
+                        | "pgfmathaddtocounter"
+                        | "stepcounter" => {
+                            let args = c.args.clone();
+                            self.tikz_counter(&name, &args);
                         }
                         "pause" => {
                             if let Some(on) = self.beamer_tikz_pause() {
@@ -1143,7 +1190,9 @@ impl Builder<'_> {
                         }
                         "coordinate" => {
                             let n = self.tikz_node(&mut r, true);
-                            if n.at.is_some() {
+                            // `coordinate[pos=t]` after a segment: on that segment
+                            let on_seg = n.opts.iter().any(|o| matches!(o, Opt::Pos(_)));
+                            if n.at.is_some() || on_seg {
                                 items.push(El::Node(Box::new(n), false));
                             } else if let Some(name) = n.name {
                                 items.push(El::Coordinate(name));

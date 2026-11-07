@@ -1,0 +1,15 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages biblatex
+Space
+Text "As"
+Space
+Cite { cmd: "textcite", keys: ["knuth"], notes: (None, None) }
+Space
+Text "shows"
+Space
+Cite { cmd: "parencite", keys: ["lamport"], notes: (None, Some([Text("p."), Tie, Text("3")])) }
+Text "."
+ParBreak

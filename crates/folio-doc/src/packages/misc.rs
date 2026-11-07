@@ -69,11 +69,12 @@ fn marginnote(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool
 }
 
 /// nextpage (SPEC §5.8): `\cleartooddpage` is `\cleardoublepage` in one- and two-sided
-/// documents alike; `\cleartoevenpage` is a `\clearpage` (no blank page to an even one).
-/// The optional material for the blank page (`\thispagestyle{empty}`) is dropped.
+/// documents alike, `\cleartoevenpage` its mirror (a blank page when the next one would
+/// be odd); the `\moveto..` forms are the same (floats are flushed). The optional material
+/// for the blank page (`\thispagestyle{empty}`) is dropped.
 fn next_page(_b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
-    out.push(Node::ClearPage {
-        double: call.name.contains("odd"),
+    out.push(Node::ClearTo {
+        odd: call.name.contains("odd"),
     });
     true
 }

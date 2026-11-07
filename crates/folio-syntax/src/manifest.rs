@@ -284,6 +284,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("url", sig!("url"), &[]),
     module("nameref"),
     native("bookmark", sig!("bookmark"), &["hyperref"]),
+    // ocgx2's `ocgcolorlinks`: coloured link text (folio-doc packages/hyperref)
+    native("ocgx2", None, &["hyperref"]),
     // ---- floats
     native("wrapfig", sig!("wrapfig"), &[]),
     native("subfigure", sig!("subfigure"), &[]),
@@ -436,6 +438,12 @@ pub const PACKAGES: &[PackageSpec] = &[
     // ---- packages added with `cargo xtask new-package` (ADR-0016); its rows go here
     native("dirtytalk", sig!("dirtytalk"), &[]),
     native("footnote", sig!("footnote"), &[]),
+    native("wallpaper", sig!("wallpaper"), &["graphicx"]),
+    // biblatex: signatures; the bibliography from the document's `.bbl` (D-211)
+    native("biblatex", sig!("biblatex"), &[]),
+    // hologo, mflogo: logos without executing the packages (folio-doc packages/logos)
+    native("hologo", sig!("logos"), &[]),
+    native("mflogo", sig!("logos"), &[]),
     // ---- never executed: unwanted (line numbers) or far outside the subset (§5.8)
     ignored("lineno"),
     // programming-layer libraries: loading one is silent (the code using them is
@@ -464,7 +472,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     ignored("luatex85"),
     ignored("scrlfile"),
     ignored("fix-cm"),
-    ignored("biblatex"),
     ignored("logreq"),
     ignored("blx-compat"),
     ignored("biblatex2"),

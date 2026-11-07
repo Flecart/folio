@@ -395,6 +395,9 @@ mod packages {
         pkg_geometry_fancyhdr => "pkg_geometry_fancyhdr",
         pkg_graphicx => "pkg_graphicx",
         pkg_hyperref => "pkg_hyperref",
+        pkg_biblatex => "pkg_biblatex",
+        pkg_logos => "pkg_logos",
+        pkg_ocgx2 => "pkg_ocgx2",
         pkg_icml => "pkg_icml",
         pkg_listings => "pkg_listings",
         pkg_listings_style => "pkg_listings_style",
@@ -432,6 +435,7 @@ mod packages {
         pkg_footnote => "pkg_footnote",
         pkg_dblfloatfix => "pkg_dblfloatfix",
         pkg_stfloats => "pkg_stfloats",
+        pkg_wallpaper => "pkg_wallpaper",
     }
 }
 

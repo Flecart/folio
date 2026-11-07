@@ -139,6 +139,27 @@ pub enum PageMarker {
     /// An `overlay` TikZ picture (index into `Engine::tikz_overlays`): drawn when its
     /// page is composed, relative to its place there (SPEC §5.11).
     TikzOverlay(usize),
+    /// wallpaper.sty: an image behind the page this lands on (and, `persistent`, the
+    /// following ones) (SPEC §5.8).
+    Wallpaper(Box<Wallpaper>),
+    /// `\ClearWallPaper`: no persistent wallpaper from the page this lands on.
+    ClearWallpaper,
+}
+
+/// A wallpaper image (wallpaper.sty, SPEC §5.8): drawn behind the page's material at a
+/// corner (`LL`, `UL`, `LR`, `UR`) or the centre (`Center`) of the paper.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wallpaper {
+    /// The image.
+    pub image: folio_layout::ImageId,
+    /// Its width on the page.
+    pub width: Scaled,
+    /// Its height on the page.
+    pub height: Scaled,
+    /// Where on the paper.
+    pub corner: String,
+    /// Every page until `\ClearWallPaper` (else only the page it lands on).
+    pub persistent: bool,
 }
 
 /// An item of a vertical list: a layout node, or (main list only) a float or a page
@@ -151,7 +172,8 @@ pub enum VItem {
     Float(usize),
     /// `\clearpage` (0), `\cleardoublepage` (1: a blank page in the current page
     /// style if the next page would be even), or 2: `\clearpage` plus an unconditional
-    /// blank page in the `empty` style (`\@endpart` in two-sided books).
+    /// blank page in the `empty` style (`\@endpart` in two-sided books), or 3: a blank
+    /// page if the next page would be odd (nextpage's `\cleartoevenpage`).
     Clear(u8),
     /// `\FloatBarrier`: [`VItem::Clear`] if floats wait on the bottom or deferred list.
     FloatBarrier,
@@ -303,7 +325,7 @@ pub struct Engine<'a> {
     pub(crate) hyph: Hyphenator,
     langs: BTreeMap<String, u8>,
     pub(crate) images: folio_pdf::ImageStore,
-    image_cache: BTreeMap<String, Option<(folio_layout::ImageId, Scaled, Scaled)>>,
+    image_cache: BTreeMap<String, Option<(Option<folio_layout::ImageId>, Scaled, Scaled)>>,
     /// Footnotes typeset so far (hyperref's `Hfootnote.<n>` destinations).
     pub(crate) footnotes: u32,
     pub(crate) diags: Vec<Diagnostic>,
@@ -1536,18 +1558,34 @@ impl<'a> Engine<'a> {
 
     /// Typesets `nodes` as a vertical box of width `width` (a `\parbox`/`minipage`).
     /// Returns the list (not packed) and the minipage footnotes.
+    /// A `\parbox` (or, `minipage`, a minipage: LaTeX's `\@iiiminipage` also sets
+    /// `\textwidth` and `\columnwidth` to the box's width, SPEC §5.2).
     pub(crate) fn vlist_of(&mut self, nodes: &[Node], width: Scaled, minipage: bool) -> NodeList {
-        let _ = minipage;
-        self.vlist_in(nodes, width, true)
+        self.vlist_with(nodes, width, true, minipage)
     }
 
     /// A vertical list of `width`; `restore`: with `\@parboxrestore` (`\parbox`,
     /// minipage), else with the surrounding paragraph settings (`\vbox`).
     pub(crate) fn vlist_in(&mut self, nodes: &[Node], width: Scaled, restore: bool) -> NodeList {
+        self.vlist_with(nodes, width, restore, false)
+    }
+
+    fn vlist_with(
+        &mut self,
+        nodes: &[Node],
+        width: Scaled,
+        restore: bool,
+        minipage: bool,
+    ) -> NodeList {
         let mut c = Ctx::new(CtxKind::VBox, width, Scaled::ZERO);
         c.list_depth = 0;
         self.ctx.push(c);
         self.push_state();
+        if minipage {
+            for k in ["textwidth", "columnwidth"] {
+                self.st_mut().lengths.insert(k.into(), Glue::fixed(width));
+            }
+        }
         if restore {
             // \@parboxrestore
             self.st_mut()
@@ -1647,15 +1685,17 @@ const GRAPHICS_EXTENSIONS: [&str; 13] = [
 ];
 
 /// Image lookup (SPEC §5.8, graphicx): a name without one of the graphics extensions is
-/// tried with each of them in order; each name is looked for in the document directories
-/// (`SearchDirs`), then in each `\graphicspath` entry relative to them, and then on the
-/// TeX input path (the data trees).
+/// tried with each of them in order, then with `.eps` (epstopdf); each name is looked for
+/// in the document directories (`SearchDirs`), then in each `\graphicspath` entry relative
+/// to them, and then on the TeX input path (the data trees). An EPS file is drawn from
+/// epstopdf's `<name>-eps-converted-to.pdf` beside it when there is one; otherwise it
+/// keeps the room of its `%%BoundingBox` and is not drawn (`None` image, D-210).
 impl Engine<'_> {
     pub(crate) fn image(
         &mut self,
         path: &str,
         opts: &[(String, String)],
-    ) -> Option<(folio_layout::ImageId, Scaled, Scaled)> {
+    ) -> Option<(Option<folio_layout::ImageId>, Scaled, Scaled)> {
         let get = |k: &str| {
             opts.iter()
                 .find(|(a, _)| a == k)
@@ -1686,7 +1726,7 @@ impl Engine<'_> {
             GRAPHICS_EXTENSIONS
                 .iter()
                 .map(|e| format!("{path}{e}"))
-                .chain(std::iter::once(path.to_string()))
+                .chain([path.to_string(), format!("{path}.eps")])
                 .collect()
         };
         let found = names.iter().find_map(|n| {
@@ -1702,10 +1742,47 @@ impl Engine<'_> {
                 })
         });
         let missing = found.is_none();
+        // epstopdf (SPEC §5.8, D-210): the converted PDF beside the EPS file, else the
+        // EPS file's bounding box as an empty box
+        let mut eps_room = None;
+        let found = found.and_then(|p| {
+            if !p
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("eps") || e.eq_ignore_ascii_case("ps"))
+            {
+                return Some(p);
+            }
+            let stem = p.file_stem()?.to_string_lossy().into_owned();
+            let ext = p.extension()?.to_string_lossy().into_owned();
+            let conv = p.with_file_name(format!("{stem}-{ext}-converted-to.pdf"));
+            if conv.is_file() {
+                return Some(conv);
+            }
+            eps_room = std::fs::read(&p).ok().and_then(|d| eps_bounding_box(&d));
+            if eps_room.is_none() {
+                self.diags.push(Diagnostic::new(
+                    codes::DOC_IMAGE,
+                    format!("`{path}`: no %%BoundingBox in the EPS file"),
+                ));
+            }
+            None
+        });
+        if let Some((w, h)) = eps_room {
+            self.warn_once(
+                &format!("eps:{path}"),
+                format!(
+                    "EPS image `{path}` is not drawn (no PostScript interpreter, D-210); \
+                     its bounding box is left empty"
+                ),
+            );
+            let r = Some((None, w, h));
+            self.image_cache.insert(key, r);
+            return r;
+        }
         let r = found.and_then(|p| match self.images.add_page(p, page, pbox) {
             Ok((i, info)) => {
                 let (w, h) = info.natural_size();
-                Some((i, w, h))
+                Some((Some(i), w, h))
             }
             Err(e) => {
                 self.diags
@@ -1722,6 +1799,26 @@ impl Engine<'_> {
         self.image_cache.insert(key, r);
         r
     }
+}
+
+/// The size of an EPS file's `%%BoundingBox: llx lly urx ury` (bp; graphicx's default,
+/// not `%%HiResBoundingBox`); a box `(atend)` is looked for again later in the file.
+fn eps_bounding_box(data: &[u8]) -> Option<(Scaled, Scaled)> {
+    let text = String::from_utf8_lossy(data);
+    text.lines().find_map(|l| {
+        let v: Vec<f64> = l
+            .trim_end()
+            .strip_prefix("%%BoundingBox:")?
+            .split_whitespace()
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .ok()?;
+        let [x0, y0, x1, y1] = v[..] else {
+            return None;
+        };
+        let bp = |x: f64| Scaled((x * 65_781.76).round() as i32);
+        Some((bp(x1 - x0), bp(y1 - y0)))
+    })
 }
 
 /// The index of the last item of a vertical list that is not an anchor (`Dest`): folio

@@ -17,6 +17,7 @@
 \foreach \pgfusepath \tikz
 \pgfmathsetmacro \pgfmathtruncatemacro \pgfmathsetlengthmacro  m m @name=1 @lenient
 \pgfmathparse                  m @lenient
+\pgfmathsetcounter \pgfmathaddtocounter  m m @lenient
 \pgfmathresult
 \nodepart                      m
 \pgfdeclarelayer               m

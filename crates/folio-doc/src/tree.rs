@@ -1082,6 +1082,13 @@ pub enum Node {
         /// `\cleardoublepage`
         double: bool,
     },
+    /// nextpage's `\cleartooddpage` (`odd`) and `\cleartoevenpage`: `\clearpage`, then
+    /// a blank page if the next page would be even (odd), in one- and two-sided
+    /// documents alike.
+    ClearTo {
+        /// To an odd page.
+        odd: bool,
+    },
     /// placeins' `\FloatBarrier`: `\clearpage` if floats are waiting (bottom or
     /// deferred ones), else nothing.
     FloatBarrier,
@@ -1450,6 +1457,9 @@ pub struct BibRequest {
     pub files: Vec<String>,
     /// Byte range of the `\bibliography` command in the source.
     pub span: Option<(u32, u32)>,
+    /// The request is biblatex's `\printbibliography`: the entries come from the
+    /// document's biblatex `.bbl` (SPEC §7.1, D-211).
+    pub biblatex: bool,
     /// The labels of `\bibitem`s, by key.
     pub labels: BTreeMap<String, BibLabel>,
     /// Every `\bibitem` had a natbib author–year label.
@@ -1530,6 +1540,7 @@ impl Node {
                 | Node::Index
                 | Node::NewPage
                 | Node::ClearPage { .. }
+                | Node::ClearTo { .. }
                 | Node::FloatBarrier
                 | Node::Geometry(_)
                 | Node::Columns { .. }

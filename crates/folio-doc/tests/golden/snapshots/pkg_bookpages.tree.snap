@@ -24,7 +24,7 @@ Group:
     Space
 Space
 Space
-ClearPage { double: true }
+ClearTo { odd: true }
 Heading 0 Some("1") "Margins and pictures"
 Space
 Text "A"

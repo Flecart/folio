@@ -1,6 +1,8 @@
 % folio's approximation of the metropolis theme (beamertheme-metropolis, Matthias
 % Vogelgesang): its colours, fonts and templates in the subset folio builds natively;
 % the section pages are plain frames, the title separator and progress bars are rules.
+% metropolis loads tikz (beamerinnerthememetropolis.sty)
+\RequirePackage{tikz}
 \definecolor{mDarkBrown}{HTML}{604c38}
 \definecolor{mDarkTeal}{HTML}{23373b}
 \definecolor{mLightBrown}{HTML}{EB811B}
@@ -38,6 +40,7 @@
 \setbeamerfont{caption name}{series=\bfseries}
 \setbeamerfont{description item}{series=\bfseries}
 \setbeamerfont{page number in head/foot}{size=\scriptsize}
+\setbeamerfont{standout}{size=\Large,series=\bfseries}
 \setbeamertemplate{navigation symbols}{}
 \setbeamertemplate{itemize items}{\textbullet}
 \setbeamertemplate{headline}{}

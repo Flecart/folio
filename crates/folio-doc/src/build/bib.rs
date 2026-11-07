@@ -77,6 +77,16 @@ impl Builder<'_> {
                 self.settings.bib.span = Some((sp.start, sp.end));
                 out.push(Node::Bibliography(Vec::new()));
             }
+            // biblatex (SPEC §7.1, D-211): the first `\printbibliography` is where the
+            // entries of the document's `.bbl` go; the others print nothing
+            "printbibliography" if self.settings.packages.contains_key("biblatex") => {
+                if self.settings.bib.span.is_none() {
+                    let sp = self.ast.span(id);
+                    self.settings.bib.span = Some((sp.start, sp.end));
+                    self.settings.bib.biblatex = true;
+                    out.push(Node::Bibliography(Vec::new()));
+                }
+            }
             _ => return false,
         }
         true

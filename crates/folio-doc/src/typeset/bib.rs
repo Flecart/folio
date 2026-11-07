@@ -840,7 +840,11 @@ impl Engine<'_> {
         });
         // the kernel's thebibliography is a \list too: \itemsep plus the \parskip of its
         // paragraphs (\parsep) between items, as natbib's \bibsep
-        let item_sep = if cfg.natbib || kernel {
+        // biblatex's list (D-211): `\itemsep\bibitemsep` (the list's `\itemsep`) and
+        // `\parsep\bibparsep` (0pt)
+        let item_sep = if self.doc.settings.bib.biblatex {
+            lp.item_sep
+        } else if cfg.natbib || kernel {
             bibsep
         } else {
             lp.item_sep

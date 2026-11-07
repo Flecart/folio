@@ -1,0 +1,38 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages graphicx,wallpaper
+Space
+Image { path: "example-image", opts: [("width", "0.3\\paperwidth"), ("height", "0.3\\paperheight"), ("keepaspectratio", ""), ("@wallpaper", "LR")] }
+Space
+Text "The"
+Space
+Text "wallpaper"
+Space
+Text "sits"
+Space
+Text "behind"
+Space
+Text "this"
+Space
+Text "page's"
+Space
+Text "text,"
+Space
+Text "at"
+Space
+Text "the"
+Space
+Text "lower"
+Space
+Text "right"
+Space
+Text "corner"
+Space
+Text "of"
+Space
+Text "the"
+Space
+Text "paper."
+Space

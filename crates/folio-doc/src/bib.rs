@@ -59,6 +59,9 @@ pub fn prepare_job(
     loc: &folio_bib::Locator,
     jobname: &str,
 ) -> Option<BblSplice> {
+    if doc.settings.bib.biblatex {
+        return Some(biblatex_splice(doc, dirs, jobname));
+    }
     let mut s = prepare_run(doc, dirs, loc)?;
     if s.complete || jobname.is_empty() {
         return Some(s.splice);
@@ -72,6 +75,41 @@ pub fn prepare_job(
         s.splice.text = sanitize(&String::from_utf8_lossy(&text));
     }
     Some(s.splice)
+}
+
+/// biblatex's `\printbibliography` (SPEC §7.1, D-211): the entries of the document's
+/// biblatex `<jobname>.bbl` (written by biber), as a `thebibliography`; without one the
+/// bibliography is left out.
+fn biblatex_splice(doc: &Document, dirs: &crate::SearchDirs, jobname: &str) -> BblSplice {
+    let span = doc.settings.bib.span.unwrap_or_default();
+    let mut diags = Vec::new();
+    let name = format!("{jobname}.bbl");
+    let bbl = (!jobname.is_empty())
+        .then(|| dirs.find(&[&name]))
+        .flatten()
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .filter(|t| crate::biblatex::is_biblatex_bbl(t));
+    let text = if let Some(t) = bbl {
+        let opts = doc
+            .settings
+            .packages
+            .get("biblatex")
+            .cloned()
+            .unwrap_or_default();
+        let o = crate::biblatex::Options::from_package(&opts);
+        crate::biblatex::to_thebibliography(&t, &o)
+    } else {
+        diags.push(Diagnostic::new(
+            codes::BIB_NO_STYLE,
+            format!(
+                "biblatex: no biblatex `{name}` (biber's output) next to the document; \
+                 the bibliography is left out"
+            ),
+        ));
+        String::new()
+    };
+    BblSplice { span, text, diags }
 }
 
 /// The style a class uses when the document gives no `\bibliographystyle` (SPEC §7.1):

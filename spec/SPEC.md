@@ -1058,7 +1058,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   are native.
 - Every `\parbox`, `minipage`, float body, `p{}` cell and footnote is set with
   `\@arrayparboxrestore`: `\parindent` 0, `\parskip` 0 and `\sloppy` (`\tolerance` 9999,
-  `\emergencystretch` 3em), as in LaTeX.
+  `\emergencystretch` 3em), as in LaTeX. Inside a `minipage` (also subcaption's
+  `subfigure`/`subtable`) `\textwidth` and `\columnwidth` are the box's width
+  (`\@iiiminipage`), so `\includegraphics[width=\textwidth]` fills the minipage.
 - The primitives `\vbox{..}` and `\vtop{..}` are vertical boxes of the current `\hsize`
   whose paragraphs keep the surrounding `\parindent`, `\parskip` and alignment (no
   `\@parboxrestore`). The baseline of `\vbox` is that of its last box (depth 0 if the
@@ -1127,6 +1129,15 @@ Details (P3):
   references (moved out of the kernel, output unchanged), dirtytalk.
 - **dirtytalk.** `\say{text}` is the text in `` ``..'' ``, in `` `..' `` when nested; the
   `left`/`right`/`leftsub`/`rightsub` options replace the quotes.
+- **wallpaper.** `\ThisLLCornerWallPaper{s}{file}` (and `UL`, `LR`, `UR`, `Center`; without
+  `This` on every page until `\ClearWallPaper`) puts the image, fitted to `s\paperwidth`
+  by `s\paperheight` keeping its aspect ratio, behind the material of the page the command
+  lands on, at that corner of the paper (above a `\pagecolor`); it takes no room. Tiled
+  wallpapers are not drawn (W0301).
+- **hologo, mflogo.** `\hologo{name}`/`\Hologo{name}` and `\MF`, `\MP` without executing the
+  packages (D-212): the TeX-family logos are `\TeX`/`\LaTeX` with their prefixes as text.
+- **biblatex.** The document commands' signatures (`\printbibliography`, `\addbibresource`,
+  `\textcite`, `\parencite`, ...); the bibliography is §7.1's (D-211).
 - **footnote.** `\makesavenoteenv`, `\savenotes`/`\spewnotes` are accepted and the
   `savenotes` environment is its body (footnotes in tables already reach the page).
 - **parskip** (v2). At the `\usepackage`: `\parindent` 0pt and `\parskip`
@@ -1394,8 +1405,10 @@ Details (P3):
   the document uses it); `\ac` (first use `long (short)`, then `short`), `\acf`, `\acs`,
   `\acl`, `\acp`, `\acfp`, `\acsp`, `\aclp`, `\Ac..`, `\acresetall`, `\acused`.
 - **nextpage, bookmark, marginnote.** `\cleartooddpage`/`\movetooddpage` are
-  `\cleardoublepage` in one- and two-sided documents; `\cleartoevenpage` is a
-  `\clearpage`; their optional argument (material for the blank page) is dropped.
+  `\cleardoublepage` in one- and two-sided documents; `\cleartoevenpage`/`\movetoevenpage`
+  are its mirror (a blank page when the next page would be odd); their optional argument
+  (material for the blank page) is dropped. A `\pagecolor`/`\nopagecolor` given before
+  the clearing colours the blank page too (it runs before the blank page is shipped).
   `\bookmark[..]{..}` and `\bookmarksetup` are accepted (the outline comes from the
   headings). `\marginnote` is in §5.4.
 - **listings** (`packages/listings/`). Keys are resolved in document
@@ -1688,9 +1701,12 @@ Details (P3):
   `BIBINPUTS`/`BSTINPUTS` for BibTeX), so it finds the same files. For `\includegraphics`
   a name that does not end in one of pdfTeX's graphics extensions (`.pdf .png .jpg .mps
   .jpeg .jbig2 .jb2` and their capitals, in that order) is tried with each of them, then
-  as written; each name is looked for in the document directories, the `\graphicspath`
-  entries and the data trees (format `tex`, as graphicx's `\IfFileExists` does), so
-  `\includegraphics{example-image}` finds `example-image.pdf` from the `mwe` package.
+  as written, then with `.eps` (epstopdf); each name is looked for in the document
+  directories, the `\graphicspath` entries and the data trees (format `tex`, as graphicx's
+  `\IfFileExists` does), so `\includegraphics{example-image}` finds `example-image.pdf`
+  from the `mwe` package. An EPS (or `.ps`) file is drawn from epstopdf's
+  `<name>-eps-converted-to.pdf` beside it when there is one; otherwise it keeps the room
+  of its `%%BoundingBox` and is not drawn (W0301, D-210).
   `page=N` and `pagebox=mediabox|cropbox|bleedbox|trimbox|artbox` select the page and
   box of a PDF (default page 1, `cropbox`).
 - **Files the document writes and reads back (D-111).** After `\openout\s=f` (usually
@@ -1896,7 +1912,9 @@ files are never executed.
   title, `shadow=true`). Three contributed themes are approximated the same way:
   `metropolis`, `focus` (its colours, frame title bar, section and subsection pages as
   plain unnumbered frames) and `trigon` (its light colours, `\titleframe`, a section page
-  at every `\section`; no triangle backgrounds or logos). `\subsectionpage` uses a theme's
+  at every `\section`; no triangle backgrounds or logos). metropolis loads tikz, and its
+`standout` frames are plain, unnumbered and centred, on the `palette primary` background
+in its foreground colour and the `standout` font (`\Large` bold). `\subsectionpage` uses a theme's
   `subsection page` template when it has one, else the section page's. Another theme is
   reported once (W0301) and the default is used.
 - *§5.10.6 Article mode.* With `beamerarticle` the document stays an article: frames are
@@ -1924,6 +1942,10 @@ box, placed like `\includegraphics`.
   (from n), evaluate=\x as \v using e] in {list} body` reads its body once per item, the
   variables substituted (lists `a,b,...,e` of numbers or letters; at most 10 000
   iterations per picture). `\pgfmathsetmacro`, `\pgfmathtruncatemacro` define variables.
+  `\setcounter`, `\addtocounter`, `\stepcounter`, `\pgfmathsetcounter` and
+  `\pgfmathaddtocounter` among the statements set the document's counter (the value a
+  pgfmath expression), and `\the<counter>` reads it in later statements (colours,
+  coordinates). A `coordinate[pos=t]` after a segment is placed on that segment.
   `\tikzset{..}`, `name/.style`, `.append style`, `.default`, `.style args`, `.code args`
   of the `<#1>#2` idiom (below) and `\tikzstyle{name}=[..]` define styles (in a picture
   or scope: local to it); `every picture`, `every node`, `every path`, `every label`,
@@ -2413,7 +2435,8 @@ run of the document's build reads it, D-084), and `\printindex` sets them as mak
 article), `\parskip 0pt plus .3pt`, `\parindent 0pt`, `\hangindent 40pt`, subitems 20pt
 in, then `\onecolumn` (a `\clearpage` in a two-column document). The columns keep the
 class's `\columnsep`: theindex's `\columnsep 35pt` comes after `\twocolumn` has set
-`\columnwidth`, and `\@outputdblcol` only puts `\hfil` between the columns. imakeidx's and memoir's named indexes (`\makeindex[..]`, `\index[name]{..}`,
+`\columnwidth`, and `\@outputdblcol` only puts `\hfil` between the columns. With
+hyperref the page numbers are links (§8). imakeidx's and memoir's named indexes (`\makeindex[..]`, `\index[name]{..}`,
 `\printindex[name]`) all go to this one index.
 
 ### §7.1 Bibliography (BibTeX)
@@ -2421,7 +2444,15 @@ class's `\columnsep`: theindex's `\columnsep 35pt` comes after `\twocolumn` has 
 The bibliography is computed in-process by `folio-bib`, an exact port of BibTeX 0.99d
 (TeX Live's `bibtex`, with its 8-bit character classes and capacities). Folio never runs
 `bibtex` and never reads a `.aux` or `.bbl` from disk to decide its output (D-005).
-biblatex uses the `.bbl` biber produces, if present (phase 2: native).
+biblatex (D-211): the first `\printbibliography` is replaced by the entries of the
+document's biblatex `<jobname>.bbl` (biber's output, as arXiv sources ship it), set as a
+`thebibliography` in the layout of biblatex's `standard` style (items `\itemsep` apart, `\bibparsep` 0pt): names given–family (or
+initials with `giveninits`), `A, B, and C`, cut to `minbibnames` + "et al." beyond
+`maxbibnames` (3); article titles in quotes, book and journal titles in italics; volume.number
+(year), `pp.` ranges; `doi`, `url`, `isbn`, `eprint` unless switched off; numeric labels
+in the `.bbl`'s order, `labelalpha` with the alphabetic styles. Without a biblatex `.bbl`
+the bibliography is left out (W0712). Style customisation (`\DeclareFieldFormat`,
+`\renewbibmacro`, ...) is ignored.
 
 - **Commands.** `\bibliographystyle{s}` names the style (`s.bst`, found with kpathsea's
   `BSTINPUTS`); BibTeX reads the *first* one (a later `\bibstyle` in the `.aux` is
@@ -2614,7 +2645,12 @@ timestamps unless requested. Normative details:
   border is hyperref's default (`/Border [0 0 1]`, `/C` red for internal links, green for
   citations, cyan for URIs) unless `colorlinks`, `hidelinks` or `pdfborder={0 0 0}`;
   `colorlinks` instead colours the link text with `linkcolor`/`citecolor`/`urlcolor` (red,
-  green, magenta). Bookmarks are outline entries with page destinations.
+  green, magenta). `ocgcolorlinks` (a hyperref option, or ocgx2's) colours the text on
+  screen and not in print through optional content; folio sets the screen version, as
+  `colorlinks`. acmart sets `colorlinks` in `ACMPurple`/`ACMDarkBlue` with its `screen`
+  option and `hidelinks` without it. With `hyperindex` (hyperref's default) each page
+  number of the index is an internal link (`\hyperpage`), coloured as one. Bookmarks
+  are outline entries with page destinations.
 - `/ID` uses a block-wise MD5; it is the RFC 1321 digest.
 
 ### §8.1 Data files

@@ -8,7 +8,7 @@ use crate::tree::Node;
 
 /// The module.
 pub(crate) const MODULE: Module = Module {
-    packages: &["hyperref", "url"],
+    packages: &["hyperref", "url", "ocgx2"],
     load: Some(load),
     commands: &[
         (&["url", "nolinkurl", "path"], url),
@@ -120,7 +120,18 @@ fn hypersetup(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> boo
 }
 
 /// `\usepackage[options]{hyperref}`: links on; the options are `\hypersetup` keys.
+/// `ocgcolorlinks` (a hyperref option, or ocgx2's) colours the link text on screen
+/// and hides it in print through optional content: folio sets the screen version,
+/// that is `colorlinks` (SPEC §7.1).
 fn load(b: &mut Builder<'_>, l: &Load<'_>) {
+    if l.name == "ocgx2" {
+        if l.options.iter().any(|o| o.trim() == "ocgcolorlinks") {
+            b.settings
+                .pdf_info
+                .insert("colorlinks".into(), "true".into());
+        }
+        return;
+    }
     if l.name != "hyperref" {
         return;
     }
@@ -130,5 +141,37 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
         b.settings
             .pdf_info
             .insert(k.to_string(), keyval::strip_braces(v).to_string());
+        if k.trim() == "ocgcolorlinks" && matches!(v.trim(), "" | "true") {
+            b.settings
+                .pdf_info
+                .insert("colorlinks".into(), "true".into());
+        }
+    }
+}
+
+/// acmart's `\AtEndPreamble` link setup: with the `screen` option `colorlinks` in
+/// `ACMPurple` (links, citations) and `ACMDarkBlue` (URLs, files), else `hidelinks`
+/// (SPEC §7.1).
+pub(crate) fn acmart_links(b: &mut Builder<'_>) {
+    b.settings
+        .colors
+        .define_model("ACMPurple", "cmyk", "0.55,1,0,0.15");
+    b.settings
+        .colors
+        .define_model("ACMDarkBlue", "cmyk", "1,0.58,0,0.21");
+    let screen = b.class.options.iter().any(|o| o.trim() == "screen");
+    let keys: &[(&str, &str)] = if screen {
+        &[
+            ("colorlinks", "true"),
+            ("linkcolor", "ACMPurple"),
+            ("citecolor", "ACMPurple"),
+            ("urlcolor", "ACMDarkBlue"),
+            ("filecolor", "ACMDarkBlue"),
+        ]
+    } else {
+        &[("hidelinks", "true")]
+    };
+    for (k, v) in keys {
+        b.settings.pdf_info.insert((*k).into(), (*v).into());
     }
 }

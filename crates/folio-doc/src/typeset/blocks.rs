@@ -361,6 +361,13 @@ impl Engine<'_> {
                     self.clear_page(*double && self.doc.class.twoside);
                 }
             }
+            Node::ClearTo { odd } => {
+                self.par_end();
+                if self.is_main() && !self.clear_off() {
+                    self.vitem(VItem::Clear(if *odd { 1 } else { 3 }));
+                    self.set_ctx_prev_depth(Some(Scaled::ZERO));
+                }
+            }
             Node::FloatBarrier => {
                 self.par_end();
                 if self.is_main() {
@@ -2977,7 +2984,7 @@ impl Engine<'_> {
         #[derive(Default)]
         struct Ent {
             disp: Vec<Node>,
-            pages: Vec<(String, Option<String>)>,
+            pages: Vec<(String, Option<String>, String)>,
             see: Vec<(String, String)>,
             subs: std::collections::BTreeMap<(String, String), Ent>,
         }
@@ -3002,8 +3009,8 @@ impl Engine<'_> {
                             ent.see.push((k.clone(), t.clone()));
                         }
                     } else {
-                        let p = (page.clone(), e.encap.clone());
-                        if !ent.pages.iter().any(|(q, _)| *q == p.0) {
+                        let p = (page.clone(), e.encap.clone(), e.anchor.clone());
+                        if !ent.pages.iter().any(|(q, ..)| *q == p.0) {
                             ent.pages.push(p);
                         }
                     }
@@ -3065,7 +3072,16 @@ impl Engine<'_> {
         );
         let hang = Scaled::pt(40);
         let mut last_initial: Option<char> = None;
-        fn emit(e: &mut Engine<'_>, ent: &Ent, indent: Scaled, hang: Scaled) {
+        // hyperref's `hyperindex` (default true): each page number is a `\hyperlink`
+        // to its page, coloured as an internal link (SPEC §7, §8)
+        let linked = self.doc.settings.hyperref
+            && self
+                .doc
+                .settings
+                .pdf_info
+                .get("hyperindex")
+                .is_none_or(|v| matches!(v.trim(), "" | "true"));
+        fn emit(e: &mut Engine<'_>, ent: &Ent, indent: Scaled, hang: Scaled, linked: bool) {
             if let Some(c) = e.ctx.last_mut() {
                 c.no_indent_next = true;
             }
@@ -3074,9 +3090,12 @@ impl Engine<'_> {
                 e.push_node(LNode::glue(Glue::fixed(indent)));
             }
             e.nodes(&ent.disp);
-            for (p, encap) in &ent.pages {
+            for (p, encap, anchor) in &ent.pages {
                 e.text(",");
                 e.space();
+                if linked {
+                    e.link_open(&format!("#{anchor}"), super::links::LinkKind::Internal);
+                }
                 match encap.as_deref() {
                     Some("textbf") => {
                         e.push_state();
@@ -3091,6 +3110,9 @@ impl Engine<'_> {
                         e.pop_state();
                     }
                     _ => e.text(p),
+                }
+                if linked {
+                    e.link_close(super::links::LinkKind::Internal);
                 }
             }
             for (kind, target) in &ent.see {
@@ -3110,7 +3132,7 @@ impl Engine<'_> {
             });
             e.par_end();
             for sub in ent.subs.values() {
-                emit(e, sub, indent + Scaled::pt(20), hang);
+                emit(e, sub, indent + Scaled::pt(20), hang, linked);
             }
         }
         for ((low, _), ent) in &root {
@@ -3121,7 +3143,7 @@ impl Engine<'_> {
                 self.vskip(Glue::new(Scaled::pt(10), Scaled::pt(5), Scaled::pt(3)));
             }
             last_initial = initial;
-            emit(self, ent, Scaled::ZERO, hang);
+            emit(self, ent, Scaled::ZERO, hang, linked);
         }
         if restore_one {
             // \if@restonecol\onecolumn\else\clearpage\fi

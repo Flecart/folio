@@ -54,10 +54,13 @@ mod footnote;
 mod glossaries;
 mod graphicx;
 mod hyperref;
+pub(crate) use hyperref::acmart_links;
+mod biblatex;
 mod icml;
 mod language;
 pub(crate) mod listings;
 mod lists;
+mod logos;
 mod mathpartir;
 mod misc;
 mod natbib;
@@ -69,6 +72,7 @@ mod tables;
 pub(crate) mod tikz;
 mod titleblock;
 pub(crate) mod tufte;
+mod wallpaper;
 
 /// The modules' typed state, one field per stateful module (ADR-0008 item 3). The
 /// builder owns one; handlers reach it as `b.pkg`.
@@ -222,6 +226,9 @@ pub(crate) const MODULES: &[&Module] = &[
     &soul::MODULE,
     &mathpartir::MODULE,
     &footnote::MODULE,
+    &wallpaper::MODULE,
+    &biblatex::MODULE,
+    &logos::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

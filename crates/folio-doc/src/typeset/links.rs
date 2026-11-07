@@ -106,14 +106,12 @@ impl Engine<'_> {
             LinkKind::Url => ("urlcolor", "magenta"),
         };
         let spec = s.pdf_info.get(key).map_or(default, String::as_str);
-        let base;
-        let table = if s.colors.loaded {
-            &s.colors
-        } else {
-            base = ColorTable::new();
-            &base
-        };
-        table.eval(spec).ok()
+        // the document's colours (a class defines its link colours without xcolor:
+        // acmart's `ACMPurple`), else the base names
+        s.colors
+            .eval(spec)
+            .ok()
+            .or_else(|| ColorTable::new().eval(spec).ok())
     }
 
     /// Starts a link to `target` (`#anchor` is a destination, anything else a URI),

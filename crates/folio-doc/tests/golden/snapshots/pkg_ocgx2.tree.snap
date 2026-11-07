@@ -1,0 +1,25 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages hyperref,ocgx2,url
+Space
+Heading 1 Some("1") "Target"
+Label("t")
+Space
+Text "See"
+Space
+Text "section"
+Tie
+Ref { kind: Ref, keys: ["t"], text: None }
+Space
+Text "and"
+Space
+Link https://example.org:
+  Text "a"
+  Space
+  Text "link"
+Text "."
+Space
+label t = 1 (section)
+toc Contents 1 "1" "Target"

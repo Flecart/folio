@@ -85,6 +85,7 @@ cargo xtask corpus <SET|all> <fetch|build-ref|run|report|all> [IDS..] [options]
                                                   [--timeout SECS] [-j N] [--force]
   run         folio vs the reference              [--timeout SECS] [--no-build] [--force]
                                                   [--bin FILE (default: snapshot of target/release/folio)]
+                                                  [--reuse-pdflatex (keep the last run's pdflatex timing)]
   report      target/corpus/report.md + results.json + sbs/ (always over every set)
   all         fetch, build-ref, run, report
 cargo xtask corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE] [--src DIR]
@@ -108,6 +109,9 @@ struct Opts {
     force: bool,
     /// `--bin FILE`: this folio instead of (a snapshot of) target/release/folio.
     bin: Option<PathBuf>,
+    /// `--reuse-pdflatex`: keep the pdflatex timing of the document's previous run
+    /// instead of timing pdflatex again (faster iteration on folio changes).
+    reuse_pdflatex: bool,
 }
 
 /// One loaded set.
@@ -156,6 +160,7 @@ pub fn main(args: &[String]) -> Result<()> {
         build: true,
         force: false,
         bin: None,
+        reuse_pdflatex: false,
     };
     let mut it = rest.iter();
     while let Some(a) = it.next() {
@@ -180,6 +185,7 @@ pub fn main(args: &[String]) -> Result<()> {
                 o.build = false;
             }
             "--force" => o.force = true,
+            "--reuse-pdflatex" => o.reuse_pdflatex = true,
             s if s.starts_with('-') => {
                 return Err(format!("corpus: unknown option `{s}`\n{USAGE}"))
             }
@@ -1377,7 +1383,17 @@ fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -
 
     // pdflatex, one steady-state run in the finished reference dir
     let ref_ok = refm["status"] == "ok";
-    let (ref_secs, ref_rss) = if ref_ok {
+    let previous = o
+        .reuse_pdflatex
+        .then(|| read_json(&res_path))
+        .flatten()
+        .and_then(|r| {
+            let t = r["pdflatex"]["run_secs"].as_f64()?;
+            Some((Some(t), r["pdflatex"]["run_rss_kb"].as_u64()))
+        });
+    let (ref_secs, ref_rss) = if let Some(prev) = previous.filter(|_| ref_ok) {
+        prev
+    } else if ref_ok {
         let rwd = rdir.join("work");
         let rmain = rwd.join(&main);
         let rmain_dir = rmain.parent().unwrap_or(&rwd).to_path_buf();

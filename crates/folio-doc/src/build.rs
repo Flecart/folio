@@ -2526,6 +2526,11 @@ impl Builder<'_> {
         if let Some(m) = module {
             self.apply_class_module(m, span);
         }
+        // acmart's `\AtEndPreamble` link colours, after the packages its module loads
+        // (xcolor's colour table, hyperref's `hidelinks`)
+        if self.class.name == "acmart" {
+            crate::packages::acmart_links(self);
+        }
         if self.class.family == ClassFamily::Tufte {
             crate::packages::tufte::class_setup(self, span);
         }

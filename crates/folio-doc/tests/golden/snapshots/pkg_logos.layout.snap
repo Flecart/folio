@@ -1,0 +1,8 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text c59de887d0649668
+  first "XeLATEX, pdfTEX, LATEX2 and METAFONT, METAPOST."
+  last  "1"
+diag Warning W0307 x1

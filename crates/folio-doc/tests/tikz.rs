@@ -281,3 +281,35 @@ fn s5_11_overlay_pictures_are_drawn_on_the_page() {
         );
     }
 }
+
+// SPEC §5.11 *Statements*: LaTeX counters set in a picture (`\setcounter`,
+// `\pgfmathsetcounter`) are read back by `\the<counter>` in later statements, and a
+// `coordinate[pos=t]` after a segment lies on that segment (texample's rotated squares).
+#[test]
+fn s5_11_counters_and_coordinates_on_segments() {
+    let Some((p, diags)) = pages(&doc("\\newcounter{density}\\setcounter{density}{20}\
+         \\begin{tikzpicture}\
+         \\path[coordinate] (0,0) coordinate(A) ++(90:2cm) coordinate(B) ++(0:2cm) coordinate(C)\
+         ++(-90:2cm) coordinate(D);\
+         \\foreach \\x in {1,...,3}{\\pgfmathsetcounter{density}{\\thedensity+20}\
+         \\path[coordinate] coordinate(X) at (A){};\
+         \\path[coordinate] (A) -- (B) coordinate[pos=.10](A) -- (C) coordinate[pos=.10](B)\
+         -- (D) coordinate[pos=.10](C) -- (X) coordinate[pos=.10](D);\
+         \\draw[fill=red!\\thedensity] (A)--(B)--(C)--(D)--cycle;}\
+         \\end{tikzpicture}"))
+    else {
+        return;
+    };
+    assert!(
+        !diags.iter().any(|d| d.contains("not supported")),
+        "{diags:?}"
+    );
+    let pics = all_pictures(&p);
+    assert_eq!(pics.len(), 1);
+    // the rotated squares stay inside the first one: 2cm plus the line width
+    assert!(
+        close(pt(pics[0].width), 2.0 * 28.452_74 + 0.4),
+        "{}",
+        pt(pics[0].width)
+    );
+}

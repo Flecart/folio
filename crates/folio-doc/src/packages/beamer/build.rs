@@ -1911,6 +1911,7 @@ impl Builder<'_> {
         let mut breaks = false;
         let mut numbered = !plain;
         let mut label = None;
+        let mut standout = false;
         for (k, v) in crate::keyval::pairs(&opts) {
             match k.trim() {
                 "t" => valign = 't',
@@ -1922,8 +1923,15 @@ impl Builder<'_> {
                 "allowframebreaks" => breaks = true,
                 "noframenumbering" => numbered = false,
                 "label" => label = Some(v.trim().to_string()),
-                // metropolis' `standout` frames are plain, centred
-                "standout" => plain = true,
+                // metropolis' `standout` frames: plain, unnumbered, vertically
+                // centred, on the `palette primary` background in its foreground
+                // colour and the `standout` font, centred (SPEC §5.10)
+                "standout" => {
+                    plain = true;
+                    standout = true;
+                    numbered = false;
+                    valign = 'c';
+                }
                 _ => {}
             }
         }
@@ -1986,6 +1994,15 @@ impl Builder<'_> {
             if title_frame {
                 self.title_page(&mut nodes);
             }
+            if standout {
+                let mut g = vec![Node::Par(ParDecl::Centering)];
+                if let (Some(fg), _) = self.bcolor("palette primary") {
+                    g.push(Node::Color(ColorDecl::Text(fg)));
+                }
+                g.extend(self.bfont("standout").into_iter().map(Node::Font));
+                g.append(&mut nodes);
+                nodes = vec![Node::Group(g)];
+            }
             if self.bm().frame_cx.as_ref().is_some_and(|c| c.onslide) {
                 nodes.push(Node::Beamer(Box::new(BNode::Cover(None))));
             }
@@ -2012,7 +2029,14 @@ impl Builder<'_> {
             if let Some(ids) = self.bm().background.clone() {
                 self.list(&ids, &mut background);
             }
-            let canvas = self.bcolor("background canvas").1;
+            let canvas = if standout {
+                // `bg=palette primary.bg` (metropolis' palettes have one)
+                self.bcolor("palette primary")
+                    .1
+                    .or(self.bcolor("background canvas").1)
+            } else {
+                self.bcolor("background canvas").1
+            };
             if let Some(q) = quiet {
                 *self.sink = q;
             }

@@ -49,6 +49,7 @@
 )]
 
 pub mod bib;
+mod biblatex;
 pub mod build;
 pub mod class;
 pub mod classes;

@@ -19,5 +19,4 @@ Text "."
 Space
 Cite { cmd: "fullcite", keys: ["ctan"], notes: (None, None) }
 Text "."
-Space
-Bibliography([])
+ParBreak

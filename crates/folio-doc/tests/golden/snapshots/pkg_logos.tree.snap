@@ -1,0 +1,26 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages hologo,mflogo
+Space
+Group:
+  Text "Xe"
+  Logo(LaTeX)
+Text ","
+Space
+Group:
+  Text "pdf"
+  Logo(TeX)
+Text ","
+Space
+Group:
+  Logo(LaTeX)
+  Text "2ε"
+Space
+Text "and"
+Space
+Text "METAFONT,"
+Space
+Text "METAPOST."
+Space

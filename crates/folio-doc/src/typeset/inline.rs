@@ -1284,10 +1284,16 @@ impl Engine<'_> {
 
     /// `\includegraphics` (SPEC §8): size from `width`, `height`, `scale`.
     pub(crate) fn image_node(&mut self, path: &str, opts: &[(String, String)]) {
+        let get = |k: &str| opts.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
+        // wallpaper.sty (`packages/wallpaper.rs`): `clear`, or `<corner>[*]`
+        let wallpaper = get("@wallpaper");
+        if wallpaper.as_deref() == Some("clear") {
+            self.page_marker(super::PageMarker::ClearWallpaper);
+            return;
+        }
         let Some((idx, nw, nh)) = self.image(path, opts) else {
             return;
         };
-        let get = |k: &str| opts.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
         // graphicx `trim={l b r t}` / `viewport={llx lly urx ury}` (bare numbers are bp):
         // the box is the trimmed area, the image keeps its size around it (SPEC §5.8)
         let trim = self.image_trim(get("trim"), get("viewport"), nw, nh);
@@ -1337,6 +1343,29 @@ impl Engine<'_> {
                     .into(),
             );
         }
+        if let Some(spec) = wallpaper {
+            if let Some(image) = idx {
+                let persistent = spec.ends_with('*');
+                let corner = spec.trim_end_matches('*').to_string();
+                self.page_marker(super::PageMarker::Wallpaper(Box::new(super::Wallpaper {
+                    image,
+                    width: w,
+                    height: h,
+                    corner,
+                    persistent,
+                })));
+            }
+            return;
+        }
+        let Some(idx) = idx else {
+            // an image that is not drawn (EPS, D-210): its room only
+            let mut b = hbox_nat(Vec::new());
+            b.width = w;
+            b.height = h;
+            self.push_node(b.into_hlist());
+            self.push_item(HItem::Sf(1000));
+            return;
+        };
         if let Some([l, b, ..]) = trim {
             if get("clip").is_some_and(|v| v.trim() != "false") {
                 self.warn_once(

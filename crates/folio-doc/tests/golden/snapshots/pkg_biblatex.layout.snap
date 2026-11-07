@@ -1,0 +1,9 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 72e887b818cbe699
+  first "As [?] shows [?, p. 3]."
+  last  "1"
+diag Warning W0305 x2
+diag Warning W0712 x1
