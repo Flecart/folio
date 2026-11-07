@@ -303,6 +303,7 @@ Test-only helpers shared by folio's test suites (maintainability item R5). Many 
 | `dist/select.rs` | `dist/selection.txt`: the rules that pick TeX Live files for each bundle tier (ADR-0010). |
 | `dist/version.rs` | Release versions: the one place where folio's semver version (`Cargo.toml`, `0.1.0-alpha.1`) is mapped to the Debian version (`0.1.0~alpha1`), the git tag (`v0.1.0-alpha.1`) and the APT suite (RELEASING.md). |
 | `fuzz.rs` | `cargo xtask fuzz <target>`: wrapper around `cargo +nightly fuzz run`. cargo-fuzz needs a nightly toolchain (for `-Zsanitizer`) and the `cargo-fuzz` binary. Neither is required for anything else, so we check for them and print install instructions instead of … |
+| `goal.rs` | `cargo xtask goal [--refresh] [--corpus] [--json]`: the project goal as gates G1–G6 (`docs/GOAL.md`, the definition of done), each computed from the existing tools and printed as PASS / FAIL / BLOCKED / not measured with the distance to passing. |
 | `hooks.rs` | `cargo xtask install-hooks`: point git at the versioned hooks in `.githooks/`. |
 | `main.rs` | `cargo xtask`: folio's repository automation. Every quality gate from `ENGINEERING.md` is a subcommand here, so CI, the pre-commit hook and humans all run exactly the same thing. Run `cargo xtask help` for usage. |
 | `package.rs` | `cargo xtask new-package <name>` and `cargo xtask package-check <name>`: the package-author workflow (ADR-0016, `docs/PACKAGES.md`). |

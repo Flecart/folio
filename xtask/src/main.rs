@@ -24,6 +24,7 @@ mod deny;
 mod difftest;
 mod dist;
 mod fuzz;
+mod goal;
 mod hooks;
 mod package;
 mod spec_coverage;
@@ -75,6 +76,10 @@ Commands:
                          classes ranked; --reduce shrinks each mismatch to reduced.tex
         [--n N] [--seed S] [-j J] [--reduce] [--keep DIR] [--bin F] [--no-build]
         [--tol PT] [--doc FILE].. [-v] [--list]
+  goal [--refresh] [--json]  the project goal (docs/GOAL.md): gates G1 papers, G2 difftest,
+                         G3 supported corpus, G4 fallback, G5 package management,
+                         G6 engineering; PASS/FAIL/BLOCKED with what is failing; cached
+        [--corpus] [--only G1,..] [--results FILE] [--bin F|--no-build] [-j N]
   deny                   cargo-deny licences/bans/sources (deny.toml); skipped if absent
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
@@ -118,6 +123,7 @@ fn main() -> ExitCode {
         "arxiv" => corpus::arxiv_alias(&args),
         "deny" => deny::main(&args),
         "fuzz" => fuzz::main(&args),
+        "goal" => goal::main(&args),
         "bench" => bench::main(&args),
         "dist" => dist::main(&args),
         "install-hooks" => hooks::install(),

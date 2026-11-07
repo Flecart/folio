@@ -638,6 +638,89 @@ pub fn main(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The outcome of one area at a fixed seed range, for `cargo xtask goal` (G2).
+pub struct AreaSummary {
+    /// Documents whose reference compiled.
+    pub valid: usize,
+    /// Of those, mismatching or folio failed.
+    pub mismatching: usize,
+    /// Mismatch classes, most documents first: (class, documents, first seeds).
+    pub classes: Vec<(String, usize, Vec<String>)>,
+    pub secs: f64,
+}
+
+/// Generate `n` documents of `area` (seeds `seed..seed+n`), check each with `folio`
+/// on `jobs` threads and summarise, without printing (the pdflatex cache is shared
+/// with `cargo xtask difftest`; work directories are removed).
+pub fn area_summary(
+    area: &str,
+    n: u64,
+    seed: u64,
+    jobs: usize,
+    folio: &Path,
+) -> Result<AreaSummary> {
+    let g = gen::generator(area).ok_or_else(|| format!("unknown difftest area `{area}`"))?;
+    let cache = cache_dir();
+    std::fs::create_dir_all(&cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+    let eng = Engines {
+        folio: folio.to_path_buf(),
+        cache,
+        pdflatex_id: util::capture(Command::new("pdflatex").arg("--version"))
+            .and_then(|s| s.lines().next().map(str::to_string))
+            .unwrap_or_default(),
+        tol: 1.5,
+        ref_time: Mutex::new((Duration::ZERO, 0, 0)),
+        folio_time: Mutex::new(Duration::ZERO),
+    };
+    let work = target_dir().join("goal/difftest");
+    let docs: Vec<(String, String)> = (seed..seed + n)
+        .map(|s| {
+            let d = g(s);
+            (format!("{}-{}", d.area, d.seed), d.tex)
+        })
+        .collect();
+    let t0 = Instant::now();
+    let classes: Mutex<std::collections::BTreeMap<String, Vec<String>>> = Mutex::default();
+    let (valid, bad) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    run_pool(jobs, docs.len(), |i| {
+        let (name, tex) = &docs[i];
+        let wd = work.join(name);
+        let c = eng.check(tex, &wd);
+        let _ = std::fs::remove_dir_all(&wd);
+        if matches!(c, Check::RefError(_)) {
+            return;
+        }
+        valid.fetch_add(1, Ordering::Relaxed);
+        if let Some(class) = c.class() {
+            bad.fetch_add(1, Ordering::Relaxed);
+            if let Ok(mut m) = classes.lock() {
+                m.entry(class).or_default().push(name.clone());
+            }
+        }
+    });
+    let mut ranked: Vec<(String, usize, Vec<String>)> = classes
+        .into_inner()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(c, mut d)| {
+            d.sort_by_key(|n| {
+                n.rsplit('-')
+                    .next()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0)
+            });
+            (c, d.len(), d.into_iter().take(3).collect())
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    Ok(AreaSummary {
+        valid: valid.into_inner(),
+        mismatching: bad.into_inner(),
+        classes: ranked,
+        secs: t0.elapsed().as_secs_f64(),
+    })
+}
+
 /// Run `f(0..n)` on `jobs` threads.
 fn run_pool(jobs: usize, n: usize, f: impl Fn(usize) + Sync) {
     let next = AtomicUsize::new(0);

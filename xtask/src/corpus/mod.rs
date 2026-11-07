@@ -31,6 +31,8 @@
 //!   [`conform::diverge`]). Runs are serial so timings don't compete.
 //! * `compare REF.pdf FOLIO.pdf` does the same for any two PDFs (private papers), and
 //!   refuses a reference whose log has TeX errors unless `--allow-ref-errors`.
+//!   Its metrics are [`compare_metrics`], which `cargo xtask goal` (G1) also uses, as
+//!   it uses [`fallback_run`] (G4) and [`ref_invalid`] (G3).
 //! * `report` writes `target/corpus/report.md` (references with TeX errors, left out
 //!   of the metrics; per set: composition, aggregates, ranked gaps, worst documents,
 //!   first divergence by page; long-book scaling) and `target/corpus/results.json`,
@@ -1203,7 +1205,71 @@ fn compare(args: &[String]) -> Result<()> {
         None
     };
     let src = src.or_else(|| rpdf.parent().map(Path::to_path_buf));
-    let tmp = std::env::temp_dir().join(format!("folio-compare-{}", std::process::id()));
+    let mut j = compare_metrics(rpdf, cpdf, src.as_deref(), sbs.as_deref())?;
+    let num = |v: &Value| v.as_u64().unwrap_or(0);
+    println!(
+        "pages {}/{}  words {}/{}  similarity {:.3}{}  blank {}/{}  flags {}",
+        num(&j["pages"]["ref"]),
+        num(&j["pages"]["folio"]),
+        num(&j["words"]["ref"]),
+        num(&j["words"]["folio"]),
+        j["similarity"].as_f64().unwrap_or(0.0),
+        j["similarity_cols"]
+            .as_f64()
+            .map_or(String::new(), |c| format!("  columns {c:.3}")),
+        num(&j["blank_pages"]["ref"]),
+        num(&j["blank_pages"]["folio"]),
+        j["vdiff_cell"].as_str().unwrap_or("")
+    );
+    for page in j["vdiff"]["pages"].as_array().into_iter().flatten() {
+        let f: Vec<String> = page["flags"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|f| {
+                format!(
+                    "{} {}",
+                    f["kind"].as_str().unwrap_or(""),
+                    f["detail"].as_str().unwrap_or("")
+                )
+            })
+            .collect();
+        println!("  p{}: {}", page["page"], f.join("; "));
+    }
+    let pb = &j["parbreak"];
+    let (agree, matched) = (num(&pb["agree"]), num(&pb["matched"]));
+    println!(
+        "paragraph line breaks: {agree} of {matched} matched paragraphs agree ({:.1}%; {} paragraphs)",
+        pb["percent"].as_f64().unwrap_or(0.0),
+        num(&pb["paragraphs"])
+    );
+    for l in describe_divergence(&j["first_divergence"]) {
+        println!("{l}");
+    }
+    if let Some(o) = out {
+        j["ref_tex_errors"] = json!(errs);
+        write_json(&o, &j)?;
+    }
+    Ok(())
+}
+
+/// The metrics of `corpus compare` for two PDFs, as JSON: the visual flags
+/// ([`vdiff`]'s `to_json`, plus `vdiff_cell`), `pages`, `words`, `blank_pages`,
+/// `similarity` (and `similarity_cols`), `parbreak` and `first_divergence` (source
+/// lines under `src`). Side-by-sides of the worst pages go to `sbs` when given.
+/// Shared by `corpus compare` and `cargo xtask goal` (the maintainer's papers).
+pub fn compare_metrics(
+    rpdf: &Path,
+    cpdf: &Path,
+    src: Option<&Path>,
+    sbs: Option<&Path>,
+) -> Result<Value> {
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let tmp = std::env::temp_dir().join(format!(
+        "folio-compare-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let rex = text_extract(rpdf, &tmp)?;
     let cex = text_extract(cpdf, &tmp)?;
@@ -1218,53 +1284,97 @@ fn compare(args: &[String]) -> Result<()> {
         _ => None,
     };
     let (rn, cn) = (pdf_pages(rpdf).unwrap_or(0), pdf_pages(cpdf).unwrap_or(0));
-    let sbs_dir = sbs.unwrap_or_else(|| tmp.join("sbs"));
+    let sbs_dir = sbs.map_or_else(|| tmp.join("sbs"), Path::to_path_buf);
     let v = visual_chunked(
         (rpdf, &rex, rn),
         (cpdf, &cex, cn),
         &tmp.join("render"),
         &sbs_dir,
     );
-    let _ = std::fs::remove_dir_all(&tmp);
-    println!(
-        "pages {rn}/{cn}  words {}/{}  similarity {sim:.3}{}  blank {}/{}  flags {}",
-        ow.len(),
-        cw.len(),
-        cols.map_or(String::new(), |c| format!("  columns {c:.3}")),
-        blank_pages(&rex.raw),
-        blank_pages(&cex.raw),
-        v.cell()
-    );
-    for (n, fl) in &v.pages {
-        let f: Vec<String> = fl
-            .iter()
-            .map(|f| format!("{} {}", f.kind.name(), f.detail))
-            .collect();
-        println!("  p{n}: {}", f.join("; "));
-    }
+    let mut j = v.to_json();
+    j["vdiff_cell"] = json!(v.cell());
+    j["pages"] = json!({ "ref": rn, "folio": cn });
+    j["words"] = json!({ "ref": ow.len(), "folio": cw.len() });
+    j["blank_pages"] = json!({ "ref": blank_pages(&rex.raw), "folio": blank_pages(&cex.raw) });
+    j["similarity"] = json!(sim);
+    j["similarity_cols"] = json!(cols);
     let pb = parbreak::agreement(&rex.bbox, &cex.bbox);
-    println!(
-        "paragraph line breaks: {} of {} matched paragraphs agree ({:.1}%; {} paragraphs)",
-        pb.agree,
-        pb.matched,
-        pb.percent(),
-        pb.paragraphs
-    );
-    let div = divergence_json(&rex.bbox, &cex.bbox, src.as_deref());
-    for l in describe_divergence(&div) {
-        println!("{l}");
+    j["parbreak"] = json!({ "paragraphs": pb.paragraphs, "matched": pb.matched, "agree": pb.agree, "percent": pb.percent() });
+    j["first_divergence"] = divergence_json(&rex.bbox, &cex.bbox, src);
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(j)
+}
+
+/// The number of TeX errors (`!` lines) in a pdflatex log (`reflog.rs`).
+pub fn ref_log_errors(log: &str) -> usize {
+    reflog::tex_errors(log).len()
+}
+
+/// Whether the reference of `set`/`key` was built with TeX errors (left out of every
+/// metric): from the result's `ref_errors`, else from the reference's meta or log in
+/// the set's cache (results written before `ref_errors` existed).
+pub fn ref_invalid(set: &str, key: &str, r: &Value) -> bool {
+    if r.get("ref_errors").is_some() {
+        return reflog::of_result(r).is_some();
     }
-    if let Some(o) = out {
-        let mut j = v.to_json();
-        j["similarity"] = json!(sim);
-        j["similarity_cols"] = json!(cols);
-        j["first_divergence"] = div;
-        j["parbreak"] =
-            json!({ "paragraphs": pb.paragraphs, "matched": pb.matched, "agree": pb.agree });
-        j["ref_tex_errors"] = json!(errs);
-        write_json(&o, &j)?;
-    }
-    Ok(())
+    let rdir = cache_dir(set).join("ref").join(key);
+    read_json(&rdir.join("meta.json"))
+        .and_then(|m| reflog::ref_errors(&rdir, &m))
+        .is_some_and(|(n, _)| n > 0)
+}
+
+/// One compile of corpus document `set`/`key` with `folio --fallback=auto` in a fresh
+/// copy of its source under `wd` (SPEC §9.3: an unsupported document goes to
+/// pdflatex). Used by `cargo xtask goal` (G4).
+pub fn fallback_run(set: &str, key: &str, bin: &Path, wd: &Path) -> Result<FallbackRun> {
+    let s = load_set(set, &[key.to_string()])?;
+    let p = s
+        .papers
+        .iter()
+        .find(|p| p.key() == key)
+        .ok_or_else(|| format!("{set}/{key}: not in the manifest"))?;
+    let refm = read_json(&s.cache.join("ref").join(key).join("meta.json"))
+        .ok_or_else(|| format!("{set}/{key}: no reference build"))?;
+    let main = refm["main"].as_str().ok_or("reference has no main")?;
+    work_copy(&s.cache.join("src").join(key), wd)?;
+    let main_path = wd.join(main);
+    let main_dir = main_path.parent().unwrap_or(wd).to_path_buf();
+    let main_file = main_path
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let pdf = main_dir.join(format!("{}.pdf", main_file.trim_end_matches(".tex")));
+    let _ = std::fs::remove_file(&pdf);
+    let mut cmd = Command::new(bin);
+    cmd.args(["--color=never", "--fallback=auto"])
+        .arg(&main_file);
+    tex_env(&mut cmd, &main_dir, wd, p);
+    cmd.env("FOLIO_PACKS", "never").env("FOLIO_OFFLINE", "1");
+    let t = Instant::now();
+    let log = wd.join("folio-fallback.out");
+    let exit = util::run_with_timeout(&mut cmd, &log, REF_TIMEOUT);
+    let secs = t.elapsed().as_secs_f64();
+    Ok(FallbackRun {
+        exit: exit.describe(),
+        // the CLI's `note: compiling `x` with <engine> (SPEC §9.3) because ..`
+        routed: file_text(&log)
+            .lines()
+            .any(|l| l.starts_with("note: compiling") && l.contains("SPEC §9.3")),
+        pages: if pdf.is_file() { pdf_pages(&pdf) } else { None },
+        ref_pages: refm["pages"].as_u64().and_then(|n| usize::try_from(n).ok()),
+        secs,
+    })
+}
+
+/// The outcome of [`fallback_run`].
+pub struct FallbackRun {
+    /// The exit status (`0`, `1`, `timeout`, ..).
+    pub exit: String,
+    /// folio said it handed the document to the fallback engine.
+    pub routed: bool,
+    pub pages: Option<usize>,
+    pub ref_pages: Option<usize>,
+    pub secs: f64,
 }
 
 fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -> Result<Value> {
