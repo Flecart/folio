@@ -63,6 +63,7 @@ The document stage of folio (SPEC §5 and §7) and the driver of layout (§6): 1
 |---|---|
 | `bib.rs` | The bibliography stage (SPEC §7.1): runs `folio-bib` on the document's citations, style and databases, and returns the `.bbl` source that replaces `\bibliography`. |
 | `build/bib.rs` | Builder cases for bibliographies (SPEC §7.1): the cite keys, `\bibliographystyle` and `\bibliography` that the bibliography stage needs, and the `thebibliography` environment of a `.bbl` (with natbib's `Short(Year)Long` labels). |
+| `build/redefs.rs` | Redefinitions of the kernel commands folio implements natively (SPEC §5.8 "Redefinitions", ADR-0017). |
 | `build.rs` **(large)** | Expanded AST → document tree (SPEC §5). The builder walks the expanded AST once, in source order. It interprets the preamble (class, packages, title data, theorem and list declarations), numbers everything that is numbered (§5.4), binds labels (§5.5, D-004), … |
 | `class.rs` | Native class modules (SPEC §5.7): size tables, page geometry, and the `\@startsection` parameters of `article`, `report`, `book` and `amsart` (as article-like). Values are those of `size10.clo`/`size11.clo`/`size12.clo` and the class files, so documents break … |
 | `classes.rs` | Native modules of the conference and journal classes (SPEC §5.7): `IEEEtran`, acmart, llncs, elsarticle and revtex4-2. |

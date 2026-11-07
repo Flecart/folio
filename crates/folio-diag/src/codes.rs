@@ -292,6 +292,14 @@ codes! {
     /// §5.7: `\caption` outside a float.
     DOC_CAPTION_OUTSIDE = ("W0312", Warning, "caption outside float",
         "A `\\caption` outside a float (or `\\captionof`) is LaTeX's error: as after LaTeX's recovery, its text is set as ordinary text, without a label or a number; with the caption package loaded its recovery drops the caption (SPEC §5.7).");
+    /// §5.8 "Redefinitions", ADR-0017: a redefinition of a natively implemented command
+    /// that folio neither expands nor reads.
+    DOC_REDEF_NOT_FOLLOWED = ("W0313", Warning, "redefinition not followed",
+        "A class, package or the preamble redefines a kernel command that folio implements \
+         natively (`\\@makecaption`, `\\ps@headings`, `\\@begintheorem`, ...). folio follows a \
+         redefinition by expanding it where the document calls the command, or by reading \
+         the parameters it sets; this one is neither, so folio's own definition stays and \
+         the output may differ from LaTeX's there (SPEC §5.8 \"Redefinitions\").");
     /// §6.1: an overfull box.
     DOC_OVERFULL = ("W0309", Warning, "overfull box",
         "A line or box is wider than its target width (SPEC §6.1).");

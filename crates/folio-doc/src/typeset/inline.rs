@@ -940,9 +940,16 @@ impl Engine<'_> {
         self.st_mut().shape = crate::tree::Shape::Upright;
         self.parbox_restore();
         let em = self.em();
+        // a class's `\@makefntext` (SPEC §5.8 "Redefinitions"): its `\parindent` and
+        // mark box; the kernel's is `\parindent 1em\noindent\hb@xt@1.8em{\hss\@makefnmark}`
+        let fn_text = self.doc.settings.kernel.fn_text.clone();
+        let parindent = match fn_text.as_ref().and_then(|t| t.parindent.as_deref()) {
+            Some(p) => self.dimen_of(p),
+            None => em,
+        };
         self.st_mut()
             .lengths
-            .insert("parindent".into(), Glue::fixed(em));
+            .insert("parindent".into(), Glue::fixed(parindent));
         let bskip = self.baselineskip().width;
         let strut_dp = bskip.xn_over_d(3, 10);
         // \@makefntext: \noindent\hb@xt@1.8em{\hss\@makefnmark}#1
@@ -955,7 +962,11 @@ impl Engine<'_> {
             },
         ];
         inner.extend(body.iter().cloned());
-        let mark_box = self.fn_mark_box(mark);
+        let mark_box = if fn_text.as_ref().is_some_and(|t| t.uses_makefnmark) {
+            self.fn_mark_styled(mark)
+        } else {
+            self.fn_mark_box(mark)
+        };
         let mut c = super::Ctx::new(super::CtxKind::VBox, width, Scaled::ZERO);
         c.no_indent_next = true;
         self.ctx.push(c);
@@ -965,7 +976,23 @@ impl Engine<'_> {
             self.doc.settings.class_style.module,
             Some("acmart" | "aamas")
         );
-        let mb = if acm && !minipage {
+        let mb = if let Some(t) = &fn_text {
+            match &t.mark_box {
+                Some((w, right)) => {
+                    let w = self.dimen_of(w);
+                    let fil = LNode::glue(
+                        Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_both(),
+                    );
+                    let l = if *right {
+                        vec![fil, mark_box.into_hlist()]
+                    } else {
+                        vec![mark_box.into_hlist(), fil]
+                    };
+                    hbox_to(l, w).into_hlist()
+                }
+                None => mark_box.into_hlist(),
+            }
+        } else if acm && !minipage {
             mark_box.into_hlist()
         } else {
             hbox_to(
@@ -1103,8 +1130,33 @@ impl Engine<'_> {
         }
     }
 
+    /// The mark as a class's `\@makefnmark` sets it (SPEC §5.8 "Redefinitions"):
+    /// superscript or on the line, with text around it, of no width under `\rlap`.
+    fn fn_mark_styled(&mut self, mark: &str) -> BoxNode {
+        let Some(m) = self.doc.settings.kernel.fn_mark.clone() else {
+            return self.fn_mark_box(mark);
+        };
+        let text = format!("{}{mark}{}", m.before, m.after);
+        let b = if m.superscript {
+            self.fn_mark_box(&text)
+        } else {
+            self.hbox_of(&[Node::Text(text)])
+        };
+        if m.zero_width {
+            hbox_to(
+                vec![
+                    b.into_hlist(),
+                    LNode::glue(Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_both()),
+                ],
+                Scaled::ZERO,
+            )
+        } else {
+            b
+        }
+    }
+
     fn fn_mark(&mut self, mark: &str) {
-        let b = self.fn_mark_box(mark);
+        let b = self.fn_mark_styled(mark);
         self.push_node(b.into_hlist());
         self.push_item(HItem::Sf(1000));
     }

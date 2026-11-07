@@ -338,6 +338,19 @@ impl Engine<'_> {
         let loaded = self.doc.settings.packages.contains_key("caption")
             || self.doc.settings.packages.contains_key("subcaption");
         if !loaded {
+            // a class's `\@makecaption` and `\fnum@figure` (SPEC §5.8 "Redefinitions")
+            let k = &self.doc.settings.kernel;
+            if let Some((size, sep)) = &k.caption {
+                o.font.extend(size.map(FontDecl::Size));
+                o.label_sep = Some(match sep.as_str() {
+                    "." => ".",
+                    "" => "",
+                    _ => ":",
+                });
+            }
+            if let Some(f) = &k.fnum_font {
+                o.label_font.clone_from(f);
+            }
             return o;
         }
         let kname = match kind {

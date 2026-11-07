@@ -58,6 +58,7 @@
 \FolioRegion \FolioEndRegion   m @targ=all
 \CurrentOption \@currname \@currext
 \@startsection                  m m m m m m
+\@starttoc                       m
 \@setfontsize                   m m m
 \@setsize                       m m m m
 \@float \@dblfloat              m o

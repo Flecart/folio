@@ -852,9 +852,15 @@ impl Engine<'_> {
                     .get(&it.key)
                     .map(|l| l.num.clone())
                     .unwrap_or_default();
-                let mut n = vec![Node::Text("[".into())];
+                // a class's `\@biblabel` (`#1.`, SPEC §5.8 "Redefinitions"); natbib
+                // sets its own
+                let (open, close) = match &self.doc.settings.kernel.biblabel {
+                    Some((a, b)) if !cfg.natbib => (a.clone(), b.clone()),
+                    _ => ("[".to_string(), "]".to_string()),
+                };
+                let mut n = vec![Node::Text(open)];
                 n.extend(num);
-                n.push(Node::Text("]".into()));
+                n.push(Node::Text(close));
                 let b = self.hbox_of(&n);
                 label_w = label_w.max(b.width);
                 labels.push(b);

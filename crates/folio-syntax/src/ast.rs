@@ -666,6 +666,10 @@ pub struct ParseStats {
     /// sorted: what packages decided that only the page output needs (§5.8, the
     /// submission line-number rulers).
     pub booleans: Vec<(String, bool)>,
+    /// The executed package and class regions (§5.8): name and the byte range of its
+    /// spliced source, innermost last when nested. The document stage names the file a
+    /// redefinition of a kernel command came from (§5.8 "Redefinitions", ADR-0017).
+    pub package_regions: Vec<(String, u32, u32)>,
 }
 
 /// The node arena: fixed-size chunks, not one vector. A long document has millions of

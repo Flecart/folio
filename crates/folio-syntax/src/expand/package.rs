@@ -117,7 +117,7 @@ impl Expander<'_> {
                 true
             }
             "FolioEndPackage" => {
-                self.pkgs.pop();
+                let frame = self.pkgs.pop();
                 if let Some(start) = self.pkg_out.pop() {
                     // a package loaded from a hook inside the document (inconsolata's
                     // `\AtBeginDocument{..\usepackage{upquote}}`): the text that
@@ -142,6 +142,10 @@ impl Expander<'_> {
                 if let Some(a) = self.pkg_open.pop() {
                     let b = c_start(self, c).max(a);
                     self.pkg_regions.push((a, b));
+                    if let Some(f) = frame {
+                        let name = self.out.str(f.name).to_owned();
+                        self.out.stats.package_regions.push((name, a, b));
+                    }
                     self.pkg_bytes += (b - a) as usize;
                 }
                 true

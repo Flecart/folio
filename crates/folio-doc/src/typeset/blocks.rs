@@ -781,13 +781,21 @@ impl Engine<'_> {
         } else {
             title
         };
-        let num_text = number.map(|n| format!("{n}{}", style.num_suffix));
-        let number = num_text.as_deref();
-        let num_sep = if style.num_sep > 0 {
-            style.num_sep
-        } else {
-            1000
+        // a class's `\@seccntformat` (SPEC §5.8 "Redefinitions") replaces the number's
+        // suffix and space at every level
+        let (suffix, num_sep) = match &self.doc.settings.kernel.seccnt {
+            Some((suf, sep)) => (suf.clone(), *sep),
+            None => (
+                style.num_suffix.clone(),
+                if style.num_sep > 0 {
+                    style.num_sep
+                } else {
+                    1000
+                },
+            ),
         };
+        let num_text = number.map(|n| format!("{n}{suffix}"));
+        let number = num_text.as_deref();
         let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
         // parskip.sty patches \@startsection and \@xsect: both skips less \parskip
         let parskip_adj = self.parskip_pkg();
@@ -1787,7 +1795,9 @@ impl Engine<'_> {
         let title_nodes = vec![Node::Text(title.into())];
         let anchor = format!("@listof{which:?}");
         let mark = title.to_uppercase();
-        if is_book {
+        if !call.heading {
+            // `\@starttoc`: the caller set the heading
+        } else if is_book {
             self.chapter_head(0, None, &title_nodes, &mark, &anchor, false, true);
         } else {
             self.heading(1, None, &title_nodes, &mark, &anchor, false);
@@ -1805,8 +1815,29 @@ impl Engine<'_> {
             self.pop_state();
             e
         };
-        let pnum = em.xn_over_d(155, 100);
-        let tocrmarg = em.xn_over_d(255, 100);
+        // `\@pnumwidth`, `\@tocrmarg` and `\l@x` as `\@dottedtocline{l}{indent}{numwidth}`
+        // as a class redefines them (SPEC §5.8 "Redefinitions"), at \normalsize
+        let kernel_len = |e: &mut Self, name: &str| -> Option<Scaled> {
+            let v = e.doc.settings.names.get(name)?.clone();
+            e.push_state();
+            e.font_decl(FontDecl::Size(Size::Normal));
+            let d = e.try_glue_of(&v).map(|g| g.width);
+            e.pop_state();
+            d
+        };
+        let pnum = kernel_len(self, "@pnumwidth").unwrap_or_else(|| em.xn_over_d(155, 100));
+        let tocrmarg = kernel_len(self, "@tocrmarg").unwrap_or_else(|| em.xn_over_d(255, 100));
+        let mut dotted: std::collections::BTreeMap<String, (Scaled, Scaled)> =
+            std::collections::BTreeMap::new();
+        for (k, (i, w)) in doc.settings.kernel.toc_lines.clone() {
+            self.push_state();
+            self.font_decl(FontDecl::Size(Size::Normal));
+            let v = (self.try_glue_of(&i), self.try_glue_of(&w));
+            self.pop_state();
+            if let (Some(i), Some(w)) = v {
+                dotted.insert(k, (i.width, w.width));
+            }
+        }
         let mut last_chapter: Option<usize> = None;
         for (idx, e) in doc.toc.iter().enumerate() {
             if e.list != which {
@@ -1830,7 +1861,21 @@ impl Engine<'_> {
             let page = self.page_of(&e.anchor).unwrap_or_default();
             self.par_end();
             let top_level = if is_book { 0 } else { 1 };
-            if which == ListOf::Contents && e.level <= top_level {
+            let entry = match which {
+                ListOf::Figures => "figure",
+                ListOf::Tables => "table",
+                ListOf::Contents => match e.level {
+                    -1 => "part",
+                    0 => "chapter",
+                    1 => "section",
+                    2 => "subsection",
+                    3 => "subsubsection",
+                    4 => "paragraph",
+                    _ => "subparagraph",
+                },
+            };
+            let line = dotted.get(entry).copied();
+            if which == ListOf::Contents && e.level <= top_level && line.is_none() {
                 // \l@chapter / \l@section
                 if e.level == -1 {
                     // \l@part: \addpenalty{-\@highpenalty}
@@ -1907,6 +1952,7 @@ impl Engine<'_> {
             }
             // \@dottedtocline{level}{indent}{numwidth}
             let (indent, numw) = match (is_book, which, e.level) {
+                _ if line.is_some() => line.unwrap_or_default(),
                 (_, ListOf::Figures | ListOf::Tables, _) => {
                     (em.xn_over_d(15, 10), em.xn_over_d(23, 10))
                 }

@@ -22,6 +22,7 @@ use folio_syntax::{Ast, NodeId, NodeKind};
 use std::collections::BTreeMap;
 
 mod bib;
+mod redefs;
 
 /// The special characters of `\index` arguments, as a makeindex style (`.ist`) sets
 /// them (SPEC §7, D-084): `sort@display!sub|encap`, `"` quoting the next one.
@@ -172,6 +173,12 @@ pub(crate) struct Builder<'a> {
     pub(crate) index: Vec<crate::tree::IndexEntry>,
     /// The package modules' typed state (ADR-0008, `packages::State`).
     pub(crate) pkg: packages::State,
+    /// Redefinitions of natively implemented kernel commands (SPEC §5.8
+    /// "Redefinitions", `build/redefs.rs`).
+    pub(crate) redefs: Vec<redefs::Redef>,
+    /// The kernel parameters before the first redefinition in an open group (group
+    /// depth, value): a `\maketitle`'s local `\def\@makefnmark` ends with its group.
+    pub(crate) kernel_undo: Vec<(usize, crate::tree::KernelRedefs)>,
 }
 
 impl<'a> Builder<'a> {
@@ -225,6 +232,8 @@ impl<'a> Builder<'a> {
             warned: std::collections::BTreeSet::new(),
             index: Vec::new(),
             pkg: packages::State::default(),
+            redefs: Vec::new(),
+            kernel_undo: Vec::new(),
         }
     }
 }
@@ -266,6 +275,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
         }
     }
     b.beamer_finish(&mut body);
+    b.report_redefinitions();
     // the submission line-number rulers of conference styles (SPEC §6.3 item 6): drawn
     // when the style's own switch says the copy is not final
     for (name, v) in &ast.stats.booleans {
@@ -1119,6 +1129,7 @@ impl Builder<'_> {
                 self.counters.get("tocdepth")
             },
             title: self.settings.names.get(list.name_macro()).cloned(),
+            heading: true,
         })
     }
 
@@ -1151,6 +1162,11 @@ impl Builder<'_> {
             NodeKind::ParBreak => out.push(Node::ParBreak),
             NodeKind::Tilde => out.push(Node::Tie),
             NodeKind::Let(l) => {
+                let target = match l.target {
+                    folio_syntax::ast::LetTarget::Command(t) => Some(ast.str(t)),
+                    folio_syntax::ast::LetTarget::Char(_) => None,
+                };
+                self.note_let(ast.str(l.name), target, ast.span(id));
                 if let folio_syntax::ast::LetTarget::Command(t) = l.target {
                     let (n, t) = (ast.str(l.name), ast.str(t));
                     if !n.starts_with("end") && is_known_env(t) {
@@ -1231,6 +1247,11 @@ impl Builder<'_> {
             }
             NodeKind::Definition(d) => {
                 let d = (**d).clone();
+                if d.effective {
+                    let name = self.s(d.name).to_string();
+                    let env = d.form.is_environment();
+                    self.note_definition(&name, &d.body, ast.span(id), env);
+                }
                 self.definition(&d);
                 // \renewcommand{\arraystretch}{f} is scoped like a length (SPEC §5.1)
                 if self.s(d.name) == "arraystretch" {
@@ -1334,6 +1355,15 @@ impl Builder<'_> {
             }
         }
         while self
+            .kernel_undo
+            .last()
+            .is_some_and(|(d, _)| *d > self.format_undo.len())
+        {
+            if let Some((_, k)) = self.kernel_undo.pop() {
+                self.settings.kernel = k;
+            }
+        }
+        while self
             .stretch_undo
             .last()
             .is_some_and(|(d, _)| *d > self.format_undo.len())
@@ -1350,7 +1380,16 @@ impl Builder<'_> {
     /// Parses a `\thex` body into a template.
     pub(crate) fn format_template(&self, body: &[NodeId]) -> Vec<FmtPart> {
         let mut out = Vec::new();
+        let mut pending: Option<NumStyle> = None;
         for &id in body {
+            if let (Some(st), NodeKind::Command(c)) = (pending, self.ast.kind(id)) {
+                if let Some(ctr) = self.s(c.name).strip_prefix("c@") {
+                    out.push(FmtPart::Num(st, ctr.to_string()));
+                    pending = None;
+                    continue;
+                }
+            }
+            pending = None;
             match self.ast.kind(id) {
                 NodeKind::Text(t) => out.push(FmtPart::Lit(self.s(*t).to_string())),
                 NodeKind::Space => out.push(FmtPart::Lit(" ".into())),
@@ -1361,8 +1400,16 @@ impl Builder<'_> {
                         out.push(FmtPart::Num(st, ctr));
                     } else if let Some(ctr) = n.strip_prefix("the") {
                         out.push(FmtPart::The(ctr.to_string()));
-                    } else if n == "@arabic" {
-                        // \@arabic\c@x
+                    } else if let Some(st) = n.strip_prefix('@').and_then(NumStyle::from_command) {
+                        // `\@fnsymbol\c@footnote`, `\@arabic\c@x`: the kernel's forms
+                        // of `\fnsymbol{footnote}` (SPEC §5.8 "Redefinitions")
+                        match self.arg_text(c.args.first()) {
+                            Some(a) => {
+                                let ctr = a.trim().trim_start_matches("\\c@").to_string();
+                                out.push(FmtPart::Num(st, ctr));
+                            }
+                            None => pending = Some(st),
+                        }
                     }
                 }
                 NodeKind::Group(g) => out.extend(self.format_template(g)),
@@ -1756,6 +1803,23 @@ impl Builder<'_> {
             "tableofcontents" => out.push(self.list_call(ListOf::Contents)),
             "listoffigures" => out.push(self.list_call(ListOf::Figures)),
             "listoftables" => out.push(self.list_call(ListOf::Tables)),
+            // a class's `\tableofcontents` over `\@starttoc{toc}`: the list without its
+            // heading (SPEC §5.8 "Redefinitions")
+            "@starttoc" => {
+                let list = match self.arg_text(a(0)).as_deref().map(str::trim) {
+                    Some("lof") => Some(ListOf::Figures),
+                    Some("lot") => Some(ListOf::Tables),
+                    Some("toc") => Some(ListOf::Contents),
+                    _ => None,
+                };
+                if let Some(l) = list {
+                    let mut call = self.list_call(l);
+                    if let Node::ListOf(c) = &mut call {
+                        c.heading = false;
+                    }
+                    out.push(call);
+                }
+            }
             "addcontentsline" => {
                 let list = match self.arg_text(a(0)).as_deref() {
                     Some("lof") => ListOf::Figures,
@@ -3364,9 +3428,11 @@ impl Builder<'_> {
             ListKind::Enumerate => {
                 let a = self.refstep(counter, String::new());
                 let n = self.counters.get(counter);
-                let text = match tpl {
-                    Some(t) => expand_label_template(t, n),
-                    None => match depth {
+                let class_label = self.class_item_label("enum", depth, counter);
+                let text = match (tpl, class_label) {
+                    (Some(t), _) => expand_label_template(t, n),
+                    (None, Some(t)) => t,
+                    (None, None) => match depth {
                         1 => format!("{n}."),
                         2 => format!("({})", NumStyle::Alph.format(n)),
                         3 => format!("{}.", NumStyle::Roman.format(n)),
@@ -3377,7 +3443,7 @@ impl Builder<'_> {
                     // \ref to an item prints the label without the trailing punctuation
                     cur.value = text.trim_end_matches('.').to_string();
                     if depth == 1 && tpl.is_none() {
-                        cur.value = n.to_string();
+                        cur.value = self.counters.the(counter);
                     }
                 }
                 let mut v = vec![Node::Anchor(a)];
@@ -3387,6 +3453,9 @@ impl Builder<'_> {
             ListKind::Itemize => {
                 if let Some(t) = tpl {
                     return self.label_nodes(t);
+                }
+                if let Some(t) = self.class_item_label("item", depth, counter) {
+                    return self.label_nodes(&t);
                 }
                 match depth {
                     1 => vec![Node::Text("•".into())],
@@ -3405,6 +3474,42 @@ impl Builder<'_> {
                 }
             }
         }
+    }
+
+    /// The label a class or the preamble gave `\labelitemi`.. or `\labelenumi`..
+    /// (SPEC §5.8 "Redefinitions"): its text, with `\theenumi`.. replaced by the
+    /// counter's value; `None` when it is not redefined or is the kernel's.
+    fn class_item_label(&self, kind: &str, depth: u8, counter: &str) -> Option<String> {
+        let level = ["i", "ii", "iii", "iv"].get(usize::from(depth.max(1)) - 1)?;
+        let src = self.settings.names.get(&format!("label{kind}{level}"))?;
+        let src = src.trim();
+        let kernel = match (kind, depth) {
+            ("item", 1) => &["\\textbullet", "$\\bullet$", "\\textbullet "][..],
+            ("item", 2) => &[
+                "\\normalfont \\bfseries \\textendash",
+                "\\normalfont\\bfseries\\textendash",
+                "\\bfseries\\textendash",
+                "\\textendash",
+            ][..],
+            ("item", 3) => &["\\textasteriskcentered", "$\\ast$"][..],
+            ("item", _) => &["\\textperiodcentered", "$\\cdot$"][..],
+            (_, 1) => &["\\theenumi.", "\\theenumi ."][..],
+            (_, 2) => &["(\\theenumii)"][..],
+            (_, 3) => &["\\theenumiii."][..],
+            _ => &["\\theenumiv."][..],
+        };
+        if src.is_empty() || kernel.contains(&src) {
+            return None;
+        }
+        if kind == "item" {
+            return Some(src.to_string());
+        }
+        // `\theenumi` and `\p@enumi`-free label text: the counter's formatted value
+        let the = format!("\\the{counter}");
+        if !src.contains(&the) || src.replace(&the, "").contains('\\') {
+            return None;
+        }
+        Some(src.replace(&the, &self.counters.the(counter)))
     }
 
     /// Converts a label template text (possibly with `$\star$`) to nodes by reparsing it.

@@ -1219,6 +1219,49 @@ Details (P3):
   with no effect anywhere (its keys are not text).
   Diagnostics inside a region name the package file and its line, through the segment
   table of the splice (§10).
+- **Redefinitions of native commands (ADR-0017).** folio implements many kernel and
+  class commands natively; a class, a package or the preamble that redefines one of the
+  names below is handled by one rule (`folio-doc/src/build/redefs.rs`), never by a
+  per-style patch. The redefinition is
+  (a) *expanded* when the document calls the command: the expander runs the new
+  definition and its result is lowered to tree nodes (`\maketitle`, the `abstract`,
+  `quote`, `itemize`.. environments, `\renewenvironment{thebibliography}`,
+  `\tableofcontents`, size commands with any body, sectioning commands with a body that
+  does not call LaTeX's sectioning internals); `\@starttoc{toc}` (`lof`, `lot`) is
+  native: the list without its own heading, which the redefined `\tableofcontents` sets;
+  (b) *read*: the parameters it sets go into the native implementation, one reader per
+  command family: `\@startsection` headings, `\@setfontsize` sizes and `\@listi`..
+  skips (above); `\def\thebibliography`'s size and skips (§7.1); `\the<counter>`
+  templates, including the kernel's `\@fnsymbol\c@footnote` (`\@arabic`, `\@roman`..)
+  forms; `\footnoterule`'s `\hrule width w` (an empty body or `\let..\relax`: no rule);
+  `\@makefnmark` (superscript or on the line, text around `\@thefnmark`, no width under
+  `\hbox to\z@{..\hss}`/`\rlap`); `\@makefntext` (its `\parindent`, the mark box
+  `\hb@xt@w{\hss..}`/`\hbox to w`/`\makebox[w][l|r]`, flush right after `\hss`, or the
+  mark at its natural width, and whether the note's mark is `\@makefnmark`'s);
+  `\@seccntformat` (`\csname the#1\endcsname` followed by literal text and `\quad`,
+  `\qquad`, `\enspace`, a space, or `\hskip`/`\hspace`/`\kern` in em: the number's
+  suffix and space at every level); `\l@<name>` defined as
+  `\@dottedtocline{level}{indent}{numwidth}` (that entry is a dotted line with those
+  values, also at the top level) and `\@pnumwidth`/`\@tocrmarg` (at `\normalsize`);
+  `\@biblabel` as text around `#1` (`#1.`; not under natbib); `\labelitemi`..`iv` (the
+  label text) and `\labelenumi`..`iv` of the form text + `\theenumi`.. (the counter's
+  value; the kernel's labels keep folio's own); or
+  (c) *not followed*: no reader applies (a body that tests or defines, a shape the
+  reader does not know, or a family without a reader: `\@makecaption`, `\fnum@figure`,
+  `\ps@..` page styles and `\@oddhead`.., `\@startsection`, `\@sect`, `\@ssect`,
+  `\@dottedtocline` itself, `\@begintheorem`.., `\@makechapterhead`, `\@xfloat`,
+  `\@caption`, `\descriptionlabel`, `\@footnotetext`, `\@dotsep` other
+  than 4.5, `\@maketitle` when `\maketitle` is not redefined too, and a sectioning
+  command whose body calls `\@sect`, `\@ssect`, `\secdef` or `\@startsection` after
+  other material). folio's definition stays, and one warning `W0313` "redefinition of
+  `\x` by <file> is not followed" is given per command and file (the package or class
+  whose spliced source holds the definition, or the document), at the last
+  redefinition of that command only (a later one may restore it). Every definition and
+  `\let` of such a name counts, also one identical to the kernel's, except `\maketitle`'s
+  cleanup `\let\@maketitle\relax`. A redefinition inside a group (a class's
+  `\maketitle` sets `\@makefnmark` for its `\thanks` in a `\begingroup`) ends with the
+  group (§4.3); since the parameters read are the document's, such a local one does not
+  change the output.
 - **List skips.** In the standard classes (article, report, book and the ext- ones) and
   the classes with a native module, a first-level list takes `\topsep`, `\itemsep` and `\parsep` from the
   class's `\@listI` (a class module's list skips, or a `\def\@listI`), not from the

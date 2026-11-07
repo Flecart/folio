@@ -736,6 +736,10 @@ pub struct ListCall {
     pub depth: i64,
     /// The value of the title macro at the call (`None`: not redefined).
     pub title: Option<String>,
+    /// The list sets its own heading; `false` for `\@starttoc{ext}`, whose caller (a
+    /// class's redefined `\tableofcontents`) sets the heading itself (SPEC §5.8
+    /// "Redefinitions").
+    pub heading: bool,
 }
 
 /// A TOC/LOF/LOT line.
@@ -1345,6 +1349,61 @@ pub struct Settings {
     pub ruler: Option<crate::classes::Ruler>,
     /// A beamer presentation (SPEC §5.10): what the slide layout needs.
     pub beamer: Option<Box<crate::packages::beamer::BeamerDoc>>,
+    /// The parameters read from redefinitions of kernel commands that native code
+    /// implements (SPEC §5.8 "Redefinitions", ADR-0017).
+    pub kernel: KernelRedefs,
+}
+
+/// What a class, a package or the preamble redefined of the kernel commands folio
+/// implements natively, read into parameters of the native implementation (SPEC §5.8
+/// "Redefinitions", ADR-0017; the readers are `build/redefs.rs`). `None`/empty: the
+/// kernel's definition.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KernelRedefs {
+    /// `\@makefnmark`: the footnote mark in the text.
+    pub fn_mark: Option<FnMark>,
+    /// `\@makefntext`: the mark and indentation of the footnote text.
+    pub fn_text: Option<FnText>,
+    /// `\@seccntformat`: the text after a heading number and the space after it, in
+    /// thousandths of an em.
+    pub seccnt: Option<(String, i32)>,
+    /// `\l@<name>` defined as `\@dottedtocline{level}{indent}{numwidth}`, by entry name
+    /// (`section`, `figure`): the indent and number width as length expressions.
+    pub toc_lines: BTreeMap<String, (String, String)>,
+    /// `\@biblabel`: the text before and after the label (`[`, `]`).
+    pub biblabel: Option<(String, String)>,
+    /// `\@makecaption` of the kernel's shape: the caption's size command and the text
+    /// between the label and the caption text (`:`, `.`, or none).
+    pub caption: Option<(Option<Size>, String)>,
+    /// `\fnum@figure`/`\fnum@table` as `\textbf{\figurename~\thefigure}`: the label's
+    /// font.
+    pub fnum_font: Option<Vec<FontDecl>>,
+}
+
+/// A footnote mark as `\@makefnmark` sets it (SPEC §5.8 "Redefinitions").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FnMark {
+    /// The mark takes no width (`\hbox to\z@{..\hss}`, `\rlap`).
+    pub zero_width: bool,
+    /// Raised at script size (`\textsuperscript`, `$^{..}$`); else in the current font.
+    pub superscript: bool,
+    /// Text around `\@thefnmark` (`(`, `)`).
+    pub before: String,
+    /// See `before`.
+    pub after: String,
+}
+
+/// The start of a footnote's text as `\@makefntext` sets it (SPEC §5.8 "Redefinitions").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FnText {
+    /// `\parindent` of the note's later paragraphs (`1em`).
+    pub parindent: Option<String>,
+    /// The box the mark is set in: width and whether it is flush right (`\hss` before
+    /// the mark); `None`: the mark at its natural width.
+    pub mark_box: Option<(String, bool)>,
+    /// The note is set from `\@makefnmark` (the in-text mark's style), not from its own
+    /// superscript.
+    pub uses_makefnmark: bool,
 }
 
 impl Document {
