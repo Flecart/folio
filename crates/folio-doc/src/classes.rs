@@ -305,6 +305,7 @@ fn ieeetran(o: &[String]) -> ClassModule {
             ("sfdefault", "phv"),
             ("ttdefault", "pcr"),
             ("topfraction", "0.9"),
+            ("bottomfraction", "0.4"),
             ("dbltopfraction", "0.8"),
             ("textfraction", "0.1"),
             ("floatpagefraction", "0.8"),
@@ -651,6 +652,7 @@ fn acmart_sigconf() -> ClassModule {
             ("headrulewidth", "0pt"),
             ("footrulewidth", "0pt"),
             ("topfraction", ".97"),
+            ("bottomfraction", ".97"),
             ("dbltopfraction", ".97"),
             ("textfraction", ".03"),
             ("floatpagefraction", ".9"),
@@ -776,8 +778,27 @@ fn ieeeconf(o: &[String]) -> ClassModule {
         ("headheight", "0pt"),
         ("headsep", "0pt"),
         ("footskip", "28.90755pt"),
+        // ieeeconf.cls "Definitions for floats", with its \baselineskip of 12pt
+        ("floatsep", "12pt plus 2.4pt minus 2.4pt"),
+        ("textfloatsep", "20.4pt plus 2.4pt minus 4.8pt"),
+        ("intextsep", "12pt plus 2.4pt minus 2.4pt"),
+        ("dblfloatsep", "12pt plus 2.4pt minus 2.4pt"),
+        ("dbltextfloatsep", "20.4pt plus 2.4pt minus 4.8pt"),
+        ("@fpsep", "9pt plus 2fil"),
+        ("@dblfpsep", "9pt plus 2fil"),
     ] {
         m.lengths.push((k, v.into()));
+    }
+    for (k, v) in [
+        ("topfraction", "1.0"),
+        ("bottomfraction", ".4"),
+        ("floatpagefraction", "0.8"),
+        ("textfraction", ".2"),
+        ("dbltopfraction", "1.0"),
+        ("dblfloatpagefraction", "0.8"),
+    ] {
+        m.names.retain(|(n, _)| *n != k);
+        m.names.push((k, v));
     }
     m
 }
@@ -1267,6 +1288,7 @@ fn revtex(o: &[String]) -> ClassModule {
         ]),
         names: vec![
             ("topfraction", ".9"),
+            ("bottomfraction", ".9"),
             ("dbltopfraction", ".9"),
             ("textfraction", ".1"),
             ("floatpagefraction", ".9"),

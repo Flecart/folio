@@ -1,7 +1,7 @@
 # algorithm2e (SPEC §5.8): its keywords and blocks are folio's TeX layer (folio-doc
 # packages/algorithmic/algorithm2e.tex); these are the float, the layout primitives
 # and the setting commands (accepted; the switches are read natively)
-{algorithm} {algorithm*}       o @targ=all
+{algorithm} {algorithm*}       o @targ=all @optspace
 \FolioAlgLine \FolioAlgOpen \FolioAlgClose \FolioAlgStop \FolioAlgBlank
 \FolioAlgItem \FolioAlgEnd     m
 \DontPrintSemicolon \PrintSemicolon \LinesNumbered \LinesNumberedHidden \LinesNotNumbered

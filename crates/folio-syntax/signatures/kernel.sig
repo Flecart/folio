@@ -241,7 +241,7 @@
 {trivlist}                     -
 {center} {flushleft} {flushright} {quote} {quotation} {verse} {titlepage} {abstract}
 {minipage}                     o o o m @targ=all
-{figure} {figure*} {table} {table*}  o @targ=all
+{figure} {figure*} {table} {table*}  o @targ=all @optspace
 {tabular}                      o m @align @targ=all
 {tabular*}                     m o m @align @targ=all
 {array}                        o m @mathenv @align @targ=all

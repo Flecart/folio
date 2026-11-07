@@ -330,6 +330,7 @@ impl Engine<'_> {
             Node::NewPage => {
                 self.par_end();
                 if self.is_main() {
+                    self.newpage_depth_skip();
                     self.vskip(Glue::fil());
                     self.vpush(LNode::Penalty(-10_000));
                 }
@@ -813,7 +814,10 @@ impl Engine<'_> {
         let is_book = self.doc.class.has_chapters();
         let both_level = if is_book { 0 } else { 1 };
         // (`myheadings` keeps the marks the document set: its \sectionmark is empty)
-        if matches!(ps.as_str(), "headings" | "fancy") && level <= both_level + 1 {
+        // (IEEEtran's headings never redefine the kernel's `\sectionmark`, `\@gobble`:
+        // its running heads are the document's `\markboth`)
+        let gobbled = self.doc.class.name == "IEEEtran";
+        if matches!(ps.as_str(), "headings" | "fancy") && level <= both_level + 1 && !gobbled {
             let koma = self.doc.class.family.koma().is_some();
             let num = number
                 .map(|n| {
@@ -2099,9 +2103,8 @@ impl Engine<'_> {
             // [H] (float.sty's \float@endH): \vskip\intextsep \box \vskip\intextsep in
             // the text; the box gets interline glue like any box (SPEC §6.3 item 2)
             self.par_end();
-            let sep = self
-                .register("intextsep")
-                .unwrap_or_else(|| Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)));
+            // the class's \intextsep (size12.clo: 14pt plus 4pt minus 4pt)
+            let sep = super::pages::FloatParams::from_engine(self).in_text_sep;
             self.vskip(sep);
             let bs = self.baselineskip();
             self.append_node(b.into_vlist(), bs);
@@ -2148,10 +2151,27 @@ impl Engine<'_> {
         };
         self.floats.push(fb);
         let id = self.floats.len() - 1;
-        if let Some(p) = self.cur_par() {
-            // a float in a paragraph is attached after the current line
-            let _ = p;
+        if self.cur_par().is_some() {
+            // a float in a paragraph is placed after the line where it ends (its
+            // anchor migrates out of that line, floats.md §F.11.2), else after the
+            // paragraph
             self.pending_floats.push(id);
+            let after_space = self
+                .cur_par()
+                .is_some_and(|p| matches!(p.items.last(), Some(HItem::Space(_))));
+            self.push_node(LNode::Insert(Box::new(folio_layout::Insert {
+                class: super::pages::FLOAT_ANCHOR,
+                list: Vec::new(),
+                height: Scaled::ZERO,
+                depth: Scaled::ZERO,
+                split_top_skip: Glue::ZERO,
+                float_cost: i32::try_from(id).unwrap_or(i32::MAX),
+            })));
+            if after_space {
+                // \@Esphack: \nobreak\hskip\z@skip (the next word can be hyphenated)
+                self.push_node(LNode::Penalty(10_000));
+                self.push_node(LNode::glue(Glue::ZERO));
+            }
         } else {
             self.vitem(VItem::Float(id));
         }

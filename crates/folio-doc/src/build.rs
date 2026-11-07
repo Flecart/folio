@@ -270,7 +270,10 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
                 b.list(&e.body, &mut out);
                 // amsart's \enddoc@text: the address block
                 crate::packages::amsart::end_document(&mut b, &mut out);
-                body = out;
+                // a preamble `\markboth`/`\markright` is a `\mark` on the main vertical
+                // list before the document (IEEE journals set their running heads so)
+                let marks = scratch.iter().filter(|n| matches!(n, Node::Mark { .. }));
+                body = marks.cloned().chain(out).collect();
             }
         }
     }

@@ -158,6 +158,9 @@ pub struct PageBuilder {
     marks: BTreeMap<u16, Option<String>>,
     pages: Vec<Page>,
     reserved: Scaled,
+    /// The reservations applied to the current page's goal (restored by
+    /// [`Self::restart`]).
+    applied: Scaled,
     /// LaTeX's `\@addtobot`: `\global\maxdepth\z@` for the page being built.
     zero_depth: bool,
     /// Stop building after each fired page, so the caller can act as an output
@@ -189,6 +192,7 @@ impl PageBuilder {
             marks: BTreeMap::new(),
             pages: Vec::new(),
             reserved: Scaled::ZERO,
+            applied: Scaled::ZERO,
             zero_depth: false,
             pause: false,
             paused: false,
@@ -236,7 +240,7 @@ impl PageBuilder {
     pub fn inserts_height(&self) -> Scaled {
         self.ins
             .iter()
-            .filter(|(_, r)| r.height > Scaled::ZERO)
+            .filter(|(_, r)| r.height != Scaled::ZERO)
             .map(|(n, r)| {
                 let skip = self
                     .params
@@ -256,7 +260,58 @@ impl PageBuilder {
             self.reserved += h;
         } else {
             self.goal -= h;
+            self.applied += h;
         }
+    }
+
+    /// LaTeX's float penalty when the page is not overfull (`\penalty-10004` fires
+    /// `\output`, which holds the page in `\@holdpg` and puts it back, SPEC §6.3 item
+    /// 2): the current page's material returns to the head of the contribution list
+    /// and is rebuilt from an empty page, so every breakpoint on it is weighed again
+    /// against the goal that holds after the float is placed (an earlier champion does
+    /// not survive the float). The reservations on the page are kept. Nothing is
+    /// built until the next [`Self::contribute`].
+    pub fn restart(&mut self) {
+        if self.contents == Contents::Empty {
+            return;
+        }
+        let page = std::mem::take(&mut self.page);
+        // `\@reinserts`: the page's insertions of a class (its footnotes) come back as
+        // one insertion after the held material (`\insert\footins{\unvbox\footins}`),
+        // so they are weighed (and split) where the float was read
+        let mut merged: BTreeMap<u8, Insert> = BTreeMap::new();
+        let mut kept: NodeList = Vec::with_capacity(page.len());
+        for n in page {
+            match n {
+                Node::Insert(i) if self.params.inserts.contains_key(&i.class) => {
+                    match merged.get_mut(&i.class) {
+                        Some(m) => {
+                            m.height += i.height;
+                            m.list.extend(i.list);
+                        }
+                        None => {
+                            merged.insert(i.class, *i);
+                        }
+                    }
+                }
+                other => kept.push(other),
+            }
+        }
+        kept.extend(merged.into_values().map(|i| Node::Insert(Box::new(i))));
+        for n in kept.into_iter().rev() {
+            self.contrib.push_front(n);
+        }
+        self.reserved += self.applied;
+        self.applied = Scaled::ZERO;
+        self.contents = Contents::Empty;
+        self.depth = Scaled::ZERO;
+        self.total = Scaled::ZERO;
+        self.stretch = [Scaled::ZERO; 4];
+        self.shrink = Scaled::ZERO;
+        self.least_cost = AWFUL_BAD;
+        self.best_break = None;
+        self.ins.clear();
+        self.insert_penalties = 0;
     }
 
     /// The breakpoint of LaTeX's float penalty (`\penalty-10004`, SPEC §6.3 item 2)
@@ -270,7 +325,14 @@ impl PageBuilder {
             && self.best_break.is_some()
         {
             self.fire_up();
-            self.build();
+            if self.pause {
+                // the caller acts as \output first (the next column's \vsize, its
+                // floats), then resumes: the material after the break must not be
+                // frozen into a page with the old goal
+                self.paused = true;
+            } else {
+                self.build();
+            }
         }
     }
 
@@ -287,6 +349,16 @@ impl PageBuilder {
         self.zero_depth = true;
         if self.contents != Contents::Empty {
             self.max_depth = Scaled::ZERO;
+        }
+    }
+
+    /// Puts material at the head of the contribution list without building, as an
+    /// output routine's material is (TeX §1026); it is built at the next
+    /// [`Self::contribute`] or [`Self::resume`].
+    pub fn contribute_front(&mut self, nodes: impl IntoIterator<Item = Node>) {
+        let nodes: Vec<Node> = nodes.into_iter().collect();
+        for n in nodes.into_iter().rev() {
+            self.contrib.push_front(n);
         }
     }
 
@@ -324,6 +396,7 @@ impl PageBuilder {
     fn freeze(&mut self, c: Contents) {
         self.contents = c;
         self.goal = self.params.vsize - self.reserved;
+        self.applied = self.reserved;
         self.reserved = Scaled::ZERO;
         self.max_depth = if self.zero_depth {
             Scaled::ZERO
@@ -555,6 +628,9 @@ impl PageBuilder {
         r.last_ins = Some(here);
         let delta = goal - total - depth + shrink;
         let h = scale(ins.height);
+        if std::env::var_os("FOLIO_DBG_INS").is_some() {
+            eprintln!("DBGI ins h={h} goal={goal} total={total} depth={depth} shrink={shrink} delta={delta}");
+        }
         if (h <= Scaled::ZERO || h <= delta) && ins.height + r.height <= class.max_size {
             self.goal -= h;
             r.height += ins.height;
@@ -718,6 +794,7 @@ impl PageBuilder {
         // §1017/§1023: start a new page; held-over insertions and the rest
         // of the page go back to the front of the contributions.
         self.contents = Contents::Empty;
+        self.applied = Scaled::ZERO;
         self.depth = Scaled::ZERO;
         self.max_depth = Scaled::ZERO;
         self.zero_depth = false;

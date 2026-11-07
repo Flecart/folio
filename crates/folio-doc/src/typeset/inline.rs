@@ -306,7 +306,8 @@ impl Engine<'_> {
         }
         // floats met in a paragraph of the main list wait for its end, not for the end of
         // a paragraph inside the next float's body or a footnote
-        let pending_floats = if self.is_main() {
+        let main = self.is_main();
+        let mut pending_floats = if main {
             std::mem::take(&mut self.pending_floats)
         } else {
             Vec::new()
@@ -357,6 +358,14 @@ impl Engine<'_> {
                 match m {
                     LNode::Insert(i) if i.class == super::pages::MARGIN => {
                         self.vpush(super::margin_box(*i, depth));
+                    }
+                    LNode::Insert(i) if i.class == super::pages::FLOAT_ANCHOR => {
+                        // the float ended in this line: it is placed here (§F.11.2)
+                        let f = usize::try_from(i.float_cost).unwrap_or(usize::MAX);
+                        if let Some(k) = pending_floats.iter().position(|&g| g == f) {
+                            pending_floats.remove(k);
+                            self.vitem(VItem::Float(f));
+                        }
                     }
                     m => self.vpush(m),
                 }
@@ -594,7 +603,10 @@ impl Engine<'_> {
 
     pub(crate) fn space(&mut self) {
         let Some(p) = self.cur_par() else { return };
-        if matches!(p.items.last(), Some(HItem::Space(_)) | None) {
+        // a float's anchor is invisible to spacing (`\@bsphack`..`\@Esphack`: the space
+        // after the environment is ignored when one came before it)
+        let last = p.items[..float_anchor_start(&p.items)].last();
+        if matches!(last, Some(HItem::Space(_)) | None) {
             return;
         }
         let f = self.font();
@@ -1664,5 +1676,22 @@ impl FilBoth for Glue {
             shrink: Scaled::pt(1),
             shrink_order: Order::Fil,
         }
+    }
+}
+
+/// Where a float anchor at the end of `items` begins (`items.len()` if there is none):
+/// the anchor, followed by `\@Esphack`'s `\nobreak\hskip\z@skip` when a space came
+/// before the float (floats.md §F.11.2).
+pub(crate) fn float_anchor_start(items: &[HItem]) -> usize {
+    let mut n = items.len();
+    if n >= 3
+        && matches!(&items[n - 1], HItem::Node(LNode::Glue(g)) if g.spec.is_zero())
+        && matches!(&items[n - 2], HItem::Node(LNode::Penalty(10_000)))
+    {
+        n -= 2;
+    }
+    match items[..n].last() {
+        Some(HItem::Node(LNode::Insert(i))) if i.class == super::pages::FLOAT_ANCHOR => n - 1,
+        _ => items.len(),
     }
 }

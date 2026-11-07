@@ -27,6 +27,11 @@ names the observable condition instead. Two-column output and double-column floa
 | `colht` | `\@colht` | `\textheight` |
 
 Fractions are applied to `colht` with TeX's dimension arithmetic (`0.7\@colht`).
+At 12pt (`size12.clo`, `bk12.clo`, `scrsize12pt.clo`, `mem12.clo`) the standard
+classes use `floatsep` 12pt plus 2pt minus 4pt (memoir: minus 2pt), `intextsep` 14pt
+plus 4pt minus 4pt, `dblfloatsep` 14pt plus 2pt minus 4pt and `fpsep` = `dblfpsep` =
+10pt plus 2fil; class modules give their own values (IEEEtran `\bottomfraction` 0.4,
+ieeeconf's float block, acmart/amsart 0.97, revtex 0.9).
 
 ## F.2 Floats
 
@@ -141,8 +146,23 @@ list := list ++ [F]
 
 After a top or bottom placement the page builder continues with `\vsize = colroom`
 (the text goal of the current page shrinks; see the `reserve` hook of the page builder).
-If `colroom < 1.5\baselineskip` and `colroom < \textheight`, the page holds only floats:
-warning "Text page contains only floats" and the column is emptied (§F.7).
+If `colroom < 1.5\baselineskip` and `colroom < \textheight` at the end of an output
+(after `add_to_current`, or after §F.5 at a column start), the column holds only floats:
+"Text page contains only floats", and `\@emptycol` (`\vbox{}\penalty-10000`) is put
+*ahead of* the waiting material, so the column is output with its floats and no text.
+
+**The float point rebuilds the page.** The float's `\penalty-10004` fires `\output`
+whenever the page is not overfull there (an overfull page fires at its best earlier
+break first, and the float is read on the next page). `\@specialoutput` holds the page
+(`\@holdpg`), computes `pageht` from it, places the float, and puts the page back, so
+the page is built again from empty: every breakpoint on it is weighed again against
+the goal the placement leaves (a champion found before the float does not survive
+it). The page's insertions come back as one insertion per class *after* the held
+material (`\@reinserts`: the footnotes first, then `\@kludgeins`, i.e.
+`\enlargethispage`), so a footnote may now be split where the float was read. Then,
+unless the float went here, `\addpenalty\interlinepenalty` (`\nobreak` after a
+heading) adds a breakpoint at the float, even between two lines of a paragraph whose
+club or widow penalty would cost more.
 
 ## F.5 Starting a column (`\@startcolumn`)
 
@@ -183,7 +203,10 @@ The float page box is `\vbox to colht {fptop, F1, fpsep, F2, ..., Fn, fpbot}` (e
 between floats; `fptop - fpsep` before the first one as LaTeX writes it).
 
 `make_float_page(L)` (`\@makefcolumn`) is the same with `fpmin = -∞` and the `p` test
-disabled: any deferred float may go on the page.
+disabled: any deferred float may go on the page. The test `ht(F) > colht` stays (a
+float taller than a column shortened by double-column floats waits for a page of full
+height; `ht` is at most `\textheight`, `\@largefloatcheck`). The floats left over keep
+the list's order (`\@failedlist\@flfail`), not their numbers.
 
 ## F.7 Clearing (`\clearpage`, `\@doclearpage`, end of document)
 
@@ -196,7 +219,23 @@ else:
    if deferlist nonempty: clear again
 ```
 
-So at a `\clearpage` every deferred float is output, on float pages, in order.
+So at a `\clearpage` every deferred float is output, on float pages, in list order: the
+top floats §F.5 placed on the new column come *before* the floats deferred earlier (the
+list is not sorted by number).
+
+`\newpage` (and so `\clearpage`) first skips back over the last line's depth:
+`\vskip -min(\prevdepth, \maxdepth)` when `\prevdepth > 0`, then `\vfil\penalty-10000`
+(LaTeX 2020-10), so a page that fits only without that depth still breaks at the
+`\newpage`.
+
+"Clear again" is queued, not immediate: in two-column mode a `\@doclearpage` in the
+second column outputs the empty column (`\vbox{}\clearpage`, whose `\newpage` runs the
+ordinary output: §F.9's page start and §F.5), and, if floats still wait at its end,
+queues one more `\clearpage`, which runs after the nested one. Each `\@doclearpage`
+sets `colroom := colht` first; the first-column branch then resets `colht` to
+`\textheight` but not `colroom`, so when the last `\@doclearpage` is one that took the
+page's double-column floats back, the next column's `\vsize` is the stale, shortened
+`colroom`.
 
 placeins' `\FloatBarrier` is not a `\clearpage` (placeins 2.2):
 
@@ -292,9 +331,12 @@ Parameters: `dbltopnumber` (2), `\dbltopfraction` (0.7), `\dblfloatpagefraction`
 
 1. The float box is the float body set as a `\vbox` of `\textwidth` with
    `\@parboxrestore` (`\parindent` 0, `\sloppy`); its natural height plus depth is `ht(F)`.
-2. A float environment that ends inside a paragraph is placed (§F.4) after the paragraph
-   is broken into lines, with `pageht` taken there (LaTeX places it at the current line;
-   D-019). In vertical mode it is placed exactly where it ends.
+2. A float environment that ends inside a paragraph is placed (§F.4) after the line in
+   which it ends, as LaTeX's `\vadjust{\penalty-10004..}` is: an anchor (an insertion of
+   class `FLOAT_ANCHOR`) migrates out of that line, and `pageht` is taken there. Spacing
+   follows `\@bsphack`..`\@Esphack`: after a space, the space after the environment is
+   ignored and `\nobreak\hskip\z@skip` follows the anchor (so the next word can still be
+   hyphenated). In vertical mode it is placed exactly where it ends.
 3. The page builder is fed one vertical item at a time. When it fires a page, the
    current `toplist`/`botlist` belong to that page and §F.5 runs for the next one; a
    top/bottom placement reserves `ht(F) + sep` of the page goal
@@ -326,3 +368,11 @@ Parameters: `dbltopnumber` (2), `\dbltopfraction` (0.7), `\dblfloatpagefraction`
 11. (alpha.2) With the `flafter` package, `add_to_current` (§F.4) tries `try_bottom`
     instead of `try_top_or_bottom`: a float never goes to the top of the page where it
     appears (`add_to_next` at a later page may still place it at the top).
+12. The float environments take their placement after spaces (`\begin{figure*} [!t]`:
+    `\@ifnextchar` skips them; signature flag `@optspace`).
+13. `\enlargethispage` is `\insert\@kludgeins{\vskip-d}` (insertion class `KLUDGE`,
+    `\count` 1000): the page goal grows where it is read, and the float point (§F.4)
+    puts it back after the footnotes.
+14. Inside `\@doclearpage`, the column started by an empty second column's output is not
+    checked for "Text page contains only floats" (its floats go back to the deferred
+    list at once; D-151).
