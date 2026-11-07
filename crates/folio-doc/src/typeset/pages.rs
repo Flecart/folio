@@ -454,7 +454,7 @@ impl Placer<'_> {
             pageht.max(textmin) + h
         };
         let colnum = self.relax(f, self.s.colnum);
-        if std::env::var_os("FOLIO_DBG_FLOATS").is_some() {
+        if folio_layout::debug_var("FOLIO_DBG_FLOATS") {
             eprintln!(
                 "DBGF float={f} ht={h} pageht={pageht} next={next_col} colroom={} toproom={} botroom={} colnum={colnum} deferred={:?}",
                 self.s.colroom, self.s.toproom, self.s.botroom, blocked_by
@@ -801,7 +801,7 @@ impl Loop<'_> {
             let Some(page) = self.fired.pop_front() else {
                 break;
             };
-            if std::env::var_os("FOLIO_DBG_PAGES").is_some() {
+            if folio_layout::debug_var("FOLIO_DBG_PAGES") {
                 eprintln!(
                     "DBGP col goal={} cost={} pen={} ht={} top={:?} bot={:?} colht={}",
                     page.goal,
@@ -1260,7 +1260,7 @@ impl Loop<'_> {
             rest.truncate(rest.len() - 2);
             balanced = false;
         }
-        if std::env::var_os("FOLIO_DBG_MC").is_some() {
+        if folio_layout::debug_var("FOLIO_DBG_MC") {
             for n in &rest {
                 if let LNode::HList(b) = n {
                     eprintln!("DBGMC w={} gs={:?}", b.width, b.glue_set);
@@ -1509,7 +1509,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             }
             match it {
                 VItem::N(n) => {
-                    if std::env::var_os("FOLIO_DBG_VLIST").is_some() {
+                    if folio_layout::debug_var("FOLIO_DBG_VLIST") {
                         let d = match &n {
                             LNode::HList(b) => {
                                 format!("HList h={} d={} n={}", b.height, b.depth, b.list.len())

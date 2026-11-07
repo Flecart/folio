@@ -2061,7 +2061,8 @@ impl<'s> Parser<'s> {
         let after = kw.map_or(0, str::len);
         let rest = &t[after..];
         let brace = rest.find('{');
-        let bgroup = rest.find("\\bgroup");
+        // only a `\bgroup` before the first brace counts: never scan the whole rest
+        let bgroup = rest[..brace.unwrap_or(rest.len())].find("\\bgroup");
         let stop = match (brace, bgroup) {
             (Some(a), Some(b)) => a.min(b),
             (Some(a), None) => a,

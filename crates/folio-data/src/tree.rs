@@ -221,6 +221,13 @@ impl Tree {
         self.ready.get_or_init(|| self.build())
     }
 
+    /// Initialises the tree and opens all its `ls-R` databases ([`crate::Search::preload`]).
+    pub fn preload(&self) {
+        for slot in &self.ready().dbs {
+            slot.db.get_or_init(|| Db::open(&slot.root));
+        }
+    }
+
     /// Has the tree been initialised (its configuration read, its databases found) by a
     /// lookup?
     pub fn loaded(&self) -> bool {

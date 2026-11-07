@@ -542,7 +542,7 @@ impl PageBuilder {
                 if self.insert_penalties >= 10_000 {
                     c = AWFUL_BAD;
                 }
-                if std::env::var_os("FOLIO_DBG_PAGETRACE").is_some() {
+                if crate::debug_var("FOLIO_DBG_PAGETRACE") {
                     // like `\tracingpages=1`
                     eprintln!(
                         "% t={} plus {} minus {} g={} b={b} p={pi} c={c}",
@@ -648,7 +648,7 @@ impl PageBuilder {
         r.last_ins = Some(here);
         let delta = goal - total - depth + shrink;
         let h = scale(ins.height);
-        if std::env::var_os("FOLIO_DBG_INS").is_some() {
+        if crate::debug_var("FOLIO_DBG_INS") {
             eprintln!("DBGI ins h={h} goal={goal} total={total} depth={depth} shrink={shrink} delta={delta}");
         }
         if (h <= Scaled::ZERO || h <= delta) && ins.height + r.height <= class.max_size {
@@ -671,7 +671,7 @@ impl PageBuilder {
             w = class.max_size - r.height;
         }
         let (q, best_hd) = vert_break(&ins.list, w, ins.depth);
-        if std::env::var_os("FOLIO_DBG_INS").is_some() {
+        if crate::debug_var("FOLIO_DBG_INS") {
             eprintln!(
                 "DBGI split to w={w} best={best_hd} at={q:?} of {}",
                 ins.list.len()

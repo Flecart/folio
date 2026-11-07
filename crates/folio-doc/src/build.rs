@@ -182,6 +182,10 @@ pub(crate) struct Builder<'a> {
     /// The kernel parameters before the first redefinition in an open group (group
     /// depth, value): a `\maketitle`'s local `\def\@makefnmark` ends with its group.
     pub(crate) kernel_undo: Vec<(usize, crate::tree::KernelRedefs)>,
+    /// [`Self::label_nodes`]'s expanded snippets by text: parsing and expanding a
+    /// snippet starts from a fresh state, so its result depends on the text only (an
+    /// index entry's text recurs throughout a manual).
+    snippets: std::collections::HashMap<String, std::rc::Rc<Ast>>,
 }
 
 impl<'a> Builder<'a> {
@@ -238,6 +242,7 @@ impl<'a> Builder<'a> {
             pkg: packages::State::default(),
             redefs: Vec::new(),
             kernel_undo: Vec::new(),
+            snippets: std::collections::HashMap::new(),
         }
     }
 }
@@ -3883,19 +3888,26 @@ impl Builder<'_> {
         if !text.contains(['\\', '$', '{']) {
             return vec![Node::Text(text.to_string())];
         }
-        let (sm, ast, _) = folio_syntax::parse_str(text);
-        let _ = sm;
+        let ast = if let Some(a) = self.snippets.get(text) {
+            std::rc::Rc::clone(a)
+        } else {
+            let (_, ast, _) = folio_syntax::parse_str(text);
+            let ex = folio_syntax::expand_snippet(&ast, &mut DiagSink::new());
+            let a = std::rc::Rc::new(ex.ast);
+            self.snippets
+                .insert(text.to_string(), std::rc::Rc::clone(&a));
+            a
+        };
         let mut sink = DiagSink::new();
-        let ex = folio_syntax::expand_snippet(&ast, &mut sink);
-        let mut sub = Builder::new(&ex.ast, &mut sink, self.opts.clone());
+        let mut sub = Builder::new(&ast, &mut sink, self.opts.clone());
         sub.counters = self.counters.clone();
         sub.class = self.class.clone();
         sub.language.clone_from(&self.language);
         let mut out = Vec::new();
-        let children = ex.ast.root_children().to_vec();
+        let children = ast.root_children().to_vec();
         sub.list(&children, &mut out);
         // math inside a label refers to the sub-AST; render it as text where possible
-        resolve_foreign_math(&ex.ast, &mut out);
+        resolve_foreign_math(&ast, &mut out);
         out
     }
 

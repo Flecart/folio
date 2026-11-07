@@ -726,7 +726,9 @@ A label records the formatted value, the counter name (for the `\autoref`/`\cref
 `Section`, `Eq.`, `Fig.`, `Table`, plurals, cleveref's `capitalise` and ranges) and the
 current title (for `\nameref`). Refs keep the key and are resolved at layout, so forward
 references work in one pass. An undefined key prints `??` with warning `W0304`.
-`\pageref` is resolved by §7. With hyperref a reference links to its label's target; with
+`\pageref` is resolved by §7. With hyperref a reference links to its label's target (the
+label itself when the layout does not place the target; the choice is made with §7's final
+page values, after layout, and is not a page value the fixpoint reads); with
 several keys (`\cref{a,b}`, `\ref{a,b}`) each key has its own link, as cleveref's: the
 name with the first number of each group, then every further number (separators are not
 linked).
@@ -2712,7 +2714,11 @@ numbers only. Iteration 1 lays out with no page values (`??` for `\pageref`, an 
 page column); each iteration records the page of every anchor (labels, headings,
 captions, index entries, `LastPage`) and the next one uses them. The values are stable
 when the anchor → page map equals the previous one; typical documents converge in 2
-iterations, documents whose TOC changes the page count in 3. pdflatex's output after a
+iterations, documents whose TOC changes the page count in 3. An iteration records which
+previous page values it read; when its own values agree with them on every key it read,
+the next iteration would read the same values and repeat it exactly, so it is counted but
+not run (a document that prints no page value, or whose last change is to a page nothing
+prints, is laid out once less; the output is the same). pdflatex's output after a
 fixed number of runs may be unconverged (e.g. a TOC filled with the previous run's page
 numbers); folio prints the converged values (D-005). A native index replaces makeindex:
 `\index{sort@display!sub|encap}` entries are sorted case-insensitively, grouped by initial

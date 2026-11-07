@@ -100,7 +100,30 @@ enum Piece {
 struct Scan<'p> {
     p: &'p [Piece],
     i: usize,
+    /// One past the furthest piece looked at: a scan of a cut-off [`Expander::pieces`]
+    /// list is only valid if it never looked past the end.
+    seen: std::cell::Cell<usize>,
 }
+
+impl<'p> Scan<'p> {
+    fn new(p: &'p [Piece]) -> Scan<'p> {
+        Scan {
+            p,
+            i: 0,
+            seen: std::cell::Cell::new(0),
+        }
+    }
+
+    fn get(&self) -> Option<&'p Piece> {
+        self.seen.set(self.seen.get().max(self.i + 1));
+        self.p.get(self.i)
+    }
+}
+
+/// The characters [`Expander::take_glue`] splits off the items that follow at first: a
+/// glue specification is far shorter, and a long text item would otherwise be split
+/// whole at every register assignment.
+const GLUE_PIECES: usize = 128;
 
 const UNITS: &[&str] = &[
     "pt", "pc", "in", "bp", "cm", "mm", "dd", "cc", "sp", "em", "ex", "px",
@@ -108,7 +131,7 @@ const UNITS: &[&str] = &[
 
 impl Scan<'_> {
     fn ch(&self) -> Option<char> {
-        match self.p.get(self.i) {
+        match self.get() {
             Some(Piece::Char(c, ..)) => Some(*c),
             _ => None,
         }
@@ -132,7 +155,7 @@ impl Scan<'_> {
         true
     }
     fn reg(&mut self) -> bool {
-        if matches!(self.p.get(self.i), Some(Piece::Reg(..))) {
+        if matches!(self.get(), Some(Piece::Reg(..))) {
             self.i += 1;
             true
         } else {
@@ -200,13 +223,24 @@ impl Scan<'_> {
 impl Expander<'_> {
     /// `true` if `name` is a length register (LaTeX's or declared by `\newlength`, ...).
     pub(super) fn is_length_register(&self, name: &str) -> bool {
-        LENGTH_REGISTERS.contains(&name) || self.declared.contains(name)
+        // asked for every command without arguments: a set, not a scan of the list
+        type Set = std::collections::HashSet<
+            &'static str,
+            std::hash::BuildHasherDefault<crate::sigtable::FxHasher>,
+        >;
+        static KNOWN: std::sync::OnceLock<Set> = std::sync::OnceLock::new();
+        let known = KNOWN.get_or_init(|| LENGTH_REGISTERS.iter().copied().collect());
+        known.contains(name) || self.declared.contains(name)
     }
 
-    /// The text pieces of the items at the top of `stack` (up to a limit).
-    fn pieces(&self, stack: &[Item]) -> Vec<Piece> {
+    /// The text pieces of the items at the top of `stack` (up to a limit), and whether
+    /// they were cut off at `max` pieces.
+    fn pieces(&self, stack: &[Item], max: usize) -> (Vec<Piece>, bool) {
         let mut out = Vec::new();
         for (k, item) in stack.iter().rev().take(24).enumerate() {
+            if out.len() >= max {
+                return (out, true);
+            }
             let text: Option<String> = match item {
                 Item::Node(id, ..) => match self.src.kind(*id) {
                     NodeKind::Text(t) => Some(self.src.str(*t).to_owned()),
@@ -229,10 +263,13 @@ impl Expander<'_> {
             };
             let Some(t) = text else { break };
             for (off, c) in t.char_indices() {
+                if out.len() >= max {
+                    return (out, true);
+                }
                 out.push(Piece::Char(c, k, off + c.len_utf8()));
             }
         }
-        out
+        (out, false)
     }
 
     /// Reads a glue (or, with `dimen_only`, a dimension) from the top of `stack` and
@@ -244,8 +281,34 @@ impl Expander<'_> {
         dimen_only: bool,
         skip_by: bool,
     ) -> Option<Vec<NodeId>> {
-        let pieces = self.pieces(stack);
-        let mut sc = Scan { p: &pieces, i: 0 };
+        let (pieces, cut) = self.pieces(stack, GLUE_PIECES);
+        let Some((start, end)) = Self::scan_glue(&pieces, dimen_only, skip_by, cut) else {
+            // the scan reached the end of the cut-off pieces: scan them all
+            let (all, _) = self.pieces(stack, usize::MAX);
+            let (start, end) = Self::scan_glue(&all, dimen_only, skip_by, false)?;
+            return self.glue_nodes(stack, &all, start, end?);
+        };
+        let (start, end) = (start, end?);
+        self.glue_nodes(stack, &pieces, start, end)
+    }
+
+    /// The glue (or dimension) at the start of `pieces`: its first and end piece
+    /// (`None`: not one). The outer `None`: `cut` and the scan looked past the end.
+    fn scan_glue(
+        pieces: &[Piece],
+        dimen_only: bool,
+        skip_by: bool,
+        cut: bool,
+    ) -> Option<(usize, Option<usize>)> {
+        let mut sc = Scan::new(pieces);
+        let r = Self::scan_glue_in(&mut sc, dimen_only, skip_by);
+        if cut && sc.seen.get() > pieces.len() {
+            return None;
+        }
+        Some(r)
+    }
+
+    fn scan_glue_in(sc: &mut Scan<'_>, dimen_only: bool, skip_by: bool) -> (usize, Option<usize>) {
         sc.spaces();
         if sc.ch() == Some('=') {
             sc.i += 1;
@@ -259,10 +322,22 @@ impl Expander<'_> {
         }
         let start = sc.i;
         let end = if dimen_only {
-            sc.dimen(false).then_some(sc.i)?
+            sc.dimen(false).then_some(sc.i)
         } else {
-            sc.glue()?
+            sc.glue()
         };
+        (start, end)
+    }
+
+    /// The value nodes of `pieces[start..end]`; pops the items they came from (and
+    /// splits a partly consumed text item).
+    fn glue_nodes(
+        &mut self,
+        stack: &mut Vec<Item>,
+        pieces: &[Piece],
+        start: usize,
+        end: usize,
+    ) -> Option<Vec<NodeId>> {
         // build the value nodes from pieces[start..end]
         let span = Span::empty(self.src.file, 0);
         let mut nodes = Vec::new();
@@ -440,8 +515,8 @@ impl Expander<'_> {
         let mut height = None;
         let mut width = None;
         loop {
-            let pieces = self.pieces(stack);
-            let mut sc = Scan { p: &pieces, i: 0 };
+            let (pieces, _) = self.pieces(stack, usize::MAX);
+            let mut sc = Scan::new(&pieces);
             sc.spaces();
             let which = ["height", "depth", "width"]
                 .into_iter()

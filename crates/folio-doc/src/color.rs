@@ -320,6 +320,17 @@ impl std::fmt::Display for ColorError {
 impl ColorTable {
     /// xcolor's base colours (`red`, `cyan`, `black`, ... in their own models).
     pub fn new() -> ColorTable {
+        ColorTable::base().clone()
+    }
+
+    /// The table of [`ColorTable::new`], built once per process (a link's colour is
+    /// looked up in it at every link).
+    pub fn base() -> &'static ColorTable {
+        static BASE: std::sync::OnceLock<ColorTable> = std::sync::OnceLock::new();
+        BASE.get_or_init(ColorTable::build_base)
+    }
+
+    fn build_base() -> ColorTable {
         let mut t = ColorTable::default();
         let rgb = [
             ("red", "1,0,0"),

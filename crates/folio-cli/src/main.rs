@@ -800,6 +800,12 @@ fn run(args: &Args) -> u8 {
     // one search for the whole run: every stage shares its `ls-R` databases (SPEC §8.1)
     let search = folio_data::Search::new("pdflatex", &data.config).with_trace(Some(trace.clone()));
     let kpse = std::sync::Arc::new(folio_layout::KpseResolver::from_search(search.clone()));
+    {
+        // the `ls-R` databases are read while the document is parsed (SPEC §8.1); after
+        // `from_search`, whose `kpse_init_prog` the trees' configuration reads
+        let s = search.clone();
+        let _ = std::thread::Builder::new().spawn(move || s.preload());
+    }
     let oracle = {
         let k = kpse.clone();
         let dir = base_dir.clone();
@@ -982,6 +988,7 @@ fn run(args: &Args) -> u8 {
         },
         &mut sink,
     );
+    tm.lap("build");
     // SPEC §7.1: the bibliography stage runs in process, and the document is built
     // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there)
     let locator = folio_bib::Locator::from_search(search.for_program("bibtex"));
@@ -1047,11 +1054,11 @@ fn run(args: &Args) -> u8 {
                 &mut s3,
             );
             sink = s3;
+            tm.lap("bib+build");
             (sm3, doc3, ex3)
         }
         None => (sm, doc, ex),
     };
-    tm.lap("build");
     let kpse = folio_layout::KpseResolver::from_search(search);
     let kpse = if args.hermetic {
         kpse
@@ -1165,13 +1172,17 @@ fn run(args: &Args) -> u8 {
     eprint!("{}", renderer.render_all(&shown, &sm));
     if args.timings {
         eprintln!(
-            "layout: {} iteration(s){}, {} page(s)",
+            "layout: {} iteration(s) ({} run){}, {} page(s)",
             r.iterations,
+            r.layouts,
             if r.converged { "" } else { " (not converged)" },
             r.laid.pages.len()
         );
         print_timings(&tm, start);
     }
+    // the process ends after this: the OS takes back the document, its AST and the
+    // layout at once, which freeing them node by node would spend a few percent on
+    std::mem::forget((r, doc, ex));
     let status = sink.exit_status();
     if !args.quiet {
         let (e, w) = (

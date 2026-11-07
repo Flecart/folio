@@ -6,6 +6,16 @@
 //! the previous iteration (none at first) until they are stable, at most
 //! [`MAX_ITERATIONS`] times. If they still change, it warns, naming the values that
 //! oscillate, and keeps the last iteration (D-005: no `.aux` is ever read).
+//!
+//! An iteration records the keys of the previous page numbers it read
+//! ([`Laid::ref_reads`]). When its own page numbers agree with the previous ones on
+//! every key it read, the next iteration would read the same values, so it would lay
+//! the document out identically and converge: it is counted but not run.
+//!
+//! A `\ref` link goes to its label's anchor when the layout placed it. That choice
+//! changes no geometry, so an iteration does not read it from the previous page
+//! values: it is made at the end ([`Resolved::link_dests`]) with the page values the
+//! fixpoint ends with, which, the fixpoint reached, are those the last iteration read.
 
 use crate::tree::Document;
 use crate::typeset::{Engine, Laid, LayoutOptions, PageRefs};
@@ -21,10 +31,50 @@ pub const MAX_ITERATIONS: usize = 5;
 pub struct Resolved {
     /// The last layout.
     pub laid: Laid,
-    /// Number of layout iterations run.
+    /// Number of layout iterations to the fixpoint, counting a final confirming
+    /// iteration that was known to repeat the previous one and so not run.
     pub iterations: usize,
+    /// Number of layout iterations actually run.
+    pub layouts: usize,
     /// `true` if the page-dependent values converged.
     pub converged: bool,
+    /// The targets of the layout's `\ref` links ([`Laid::link_dests`]): placeholder →
+    /// anchor, for the PDF writer.
+    pub link_dests: std::collections::HashMap<String, String>,
+}
+
+impl Resolved {
+    /// The fixpoint's result: `laid`, its links resolved with the page values `refs`
+    /// (`None`: its own).
+    fn new(
+        laid: Laid,
+        iterations: usize,
+        layouts: usize,
+        converged: bool,
+        refs: Option<&PageRefs>,
+    ) -> Self {
+        let refs = refs.unwrap_or(&laid.refs);
+        let link_dests = laid
+            .link_dests
+            .iter()
+            .enumerate()
+            .map(|(i, (anchor, label))| {
+                let to = if refs.contains_key(anchor) {
+                    anchor
+                } else {
+                    label
+                };
+                (format!("{}{i}", crate::typeset::LINK_DEST), to.clone())
+            })
+            .collect();
+        Resolved {
+            laid,
+            iterations,
+            layouts,
+            converged,
+            link_dests,
+        }
+    }
 }
 
 /// Lays out `doc` until page references are stable (§7).
@@ -47,11 +97,17 @@ pub fn fixpoint_with(max: usize, mut layout: impl FnMut(&PageRefs) -> Laid) -> R
         iterations += 1;
         let mut laid = layout(&refs);
         if relevant(&laid.refs) == relevant(&refs) {
-            return Resolved {
-                laid,
-                iterations,
-                converged: true,
-            };
+            return Resolved::new(laid, iterations, iterations, true, None);
+        }
+        // the layout depends on `refs` only through the keys it read: when the new
+        // values agree on those, the next iteration repeats this one and converges
+        let repeats = laid
+            .ref_reads
+            .iter()
+            .all(|k| laid.refs.get(k) == refs.get(k));
+        if repeats && iterations < max {
+            // the skipped iteration would have read this one's page values
+            return Resolved::new(laid, iterations + 1, iterations, true, None);
         }
         if iterations >= max {
             let changed: Vec<String> = laid
@@ -72,13 +128,13 @@ pub fn fixpoint_with(max: usize, mut layout: impl FnMut(&PageRefs) -> Laid) -> R
                     }
                 ),
             ));
-            return Resolved {
-                laid,
-                iterations,
-                converged: false,
-            };
+            // the last iteration's links, as it read them
+            return Resolved::new(laid, iterations, iterations, false, Some(&refs));
         }
-        refs = laid.refs;
+        refs = std::mem::take(&mut laid.refs);
+        // the discarded layout is freed on another thread while the next one runs (if
+        // no thread can be started, the closure and so the layout are dropped here)
+        let _ = std::thread::Builder::new().spawn(move || drop(laid));
     }
 }
 
@@ -148,10 +204,13 @@ pub fn outlines(doc: &Document, refs: &PageRefs) -> Vec<folio_pdf::Outline> {
 mod tests {
     use super::*;
 
+    /// A layout result whose iteration read the previous value of `L:x`.
     fn laid(refs: PageRefs) -> Laid {
         Laid {
             pages: Vec::new(),
             refs,
+            ref_reads: ["L:x".to_string()].into(),
+            link_dests: Vec::new(),
             fonts: folio_layout::FontStore::new(),
             images: folio_pdf::ImageStore::new(),
             outlines: Vec::new(),
@@ -171,6 +230,28 @@ mod tests {
         assert!(r.converged);
         assert_eq!(r.iterations, 3);
         assert_eq!(r.laid.refs["L:x"], "2");
+    }
+
+    #[test]
+    fn s7_fixpoint_skips_an_iteration_that_would_repeat() {
+        // a layout that reads `L:x` only: a new `L:y` does not need another run
+        let r = fixpoint_with(5, |prev| {
+            let mut m = PageRefs::new();
+            m.insert("L:x".into(), "1".into());
+            m.insert("L:y".into(), prev.len().to_string());
+            laid(m)
+        });
+        assert!(r.converged);
+        assert_eq!((r.iterations, r.layouts), (3, 2));
+        // the first iteration read a missing `L:x`; nothing it read changed after that
+        let r = fixpoint_with(5, |_| {
+            let mut m = PageRefs::new();
+            m.insert("L:x".into(), "1".into());
+            let mut l = laid(m);
+            l.ref_reads.clear();
+            l
+        });
+        assert_eq!((r.iterations, r.layouts), (2, 1));
     }
 
     #[test]

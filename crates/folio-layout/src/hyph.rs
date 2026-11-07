@@ -24,6 +24,20 @@ pub struct Patterns {
     outputs: Vec<Vec<u8>>,
     exceptions: HashMap<Vec<u32>, Vec<usize>>,
     count: usize,
+    /// [`Patterns::hyphenate`]'s pattern values by word, before the `left_min` and
+    /// `right_min` limits: a document's words recur. Cleared when patterns or
+    /// exceptions are added.
+    memo: Memo,
+}
+
+/// [`Patterns::hyphenate`]'s cache; a clone starts empty.
+#[derive(Debug, Default)]
+struct Memo(std::sync::Mutex<HashMap<Vec<u32>, Vec<u8>>>);
+
+impl Clone for Memo {
+    fn clone(&self) -> Self {
+        Memo::default()
+    }
 }
 
 /// The boundary symbol (`.` in pattern files), TeX's `hc[0] = 0`.
@@ -59,6 +73,7 @@ impl Default for Patterns {
             outputs: Vec::new(),
             exceptions: HashMap::new(),
             count: 0,
+            memo: Memo::default(),
         }
     }
 }
@@ -122,6 +137,7 @@ impl Patterns {
 
     /// Adds one pattern such as `.ach4` or `4b1c`.
     pub fn add_pattern(&mut self, pat: &str) -> Result<(), PatternError> {
+        self.memo = Memo::default();
         let mut letters: Vec<u32> = Vec::new();
         let mut values: Vec<u8> = vec![0];
         for ch in pat.chars() {
@@ -181,6 +197,7 @@ impl Patterns {
 
     /// Adds an exception such as `ta-ble` (TeX's `\hyphenation`).
     pub fn add_exception(&mut self, word: &str) {
+        self.memo = Memo::default();
         let mut letters = Vec::new();
         let mut hyphens = Vec::new();
         for ch in word.chars() {
@@ -198,6 +215,29 @@ impl Patterns {
     /// `result` has `n + 1` entries; the `left_min`/`right_min` limits
     /// are applied (TeX §902).
     pub fn hyphenate(&self, word: &[u32], left_min: usize, right_min: usize) -> Vec<u8> {
+        let n = word.len();
+        let mut memo = self.memo.0.lock().ok();
+        let mut hyf = if let Some(h) = memo.as_mut().and_then(|m| m.get(word)) {
+            h.clone()
+        } else {
+            let h = self.values(word);
+            if let Some(m) = memo.as_mut() {
+                m.insert(word.to_vec(), h.clone());
+            }
+            h
+        };
+        drop(memo);
+        for h in hyf.iter_mut().take(left_min.min(n + 1)) {
+            *h = 0;
+        }
+        for j in 0..right_min.min(n + 1) {
+            hyf[n - j] = 0;
+        }
+        hyf
+    }
+
+    /// The pattern (or exception) values of `word` (TeX §923).
+    fn values(&self, word: &[u32]) -> Vec<u8> {
         let n = word.len();
         let mut hyf = vec![0u8; n + 1];
         if let Some(hs) = self.exceptions.get(word) {
@@ -233,12 +273,6 @@ impl Patterns {
                     let _ = i;
                 }
             }
-        }
-        for h in hyf.iter_mut().take(left_min.min(n + 1)) {
-            *h = 0;
-        }
-        for j in 0..right_min.min(n + 1) {
-            hyf[n - j] = 0;
         }
         hyf
     }

@@ -5,6 +5,10 @@ use super::Engine;
 use crate::color::ColorTable;
 use folio_layout::{Color, ColorOp, LinkTarget, Node as LNode, Whatsit};
 
+/// The start of a link target chosen after layout ([`Engine::ref_target`]): not a
+/// character an anchor name has.
+pub(crate) const LINK_DEST: &str = "\u{1}";
+
 /// What a link points to (selects hyperref's colour).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LinkKind {
@@ -85,11 +89,17 @@ pub(crate) fn dest_names(doc: &crate::tree::Document) -> std::collections::HashM
 
 impl Engine<'_> {
     /// The link target of `\ref{key}`: the anchor of the counter the label refers to,
-    /// when the previous layout iteration placed it, else the label itself.
+    /// when the layout placed it, else the label itself. Which one changes no
+    /// geometry, so it is chosen after layout, with the page values the fixpoint ends
+    /// with ([`Laid::link_dests`](super::Laid::link_dests)): the target returned is a
+    /// placeholder ([`LINK_DEST`] and a number) for the two. Without hyperref there is
+    /// no link, and the label is returned.
     pub(crate) fn ref_target(&self, key: &str) -> String {
         match self.doc.labels.get(key) {
-            Some(l) if !l.target.is_empty() && self.refs.contains_key(&l.target) => {
-                l.target.clone()
+            Some(l) if !l.target.is_empty() && self.doc.settings.hyperref => {
+                let mut d = self.link_dests.borrow_mut();
+                d.push((l.target.clone(), format!("L:{key}")));
+                format!("{LINK_DEST}{}", d.len() - 1)
             }
             _ => format!("L:{key}"),
         }
@@ -112,7 +122,7 @@ impl Engine<'_> {
         s.colors
             .eval(spec)
             .ok()
-            .or_else(|| ColorTable::new().eval(spec).ok())
+            .or_else(|| ColorTable::base().eval(spec).ok())
     }
 
     /// Starts a link to `target` (`#anchor` is a destination, anything else a URI),

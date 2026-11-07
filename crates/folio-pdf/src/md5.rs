@@ -2,12 +2,6 @@
 //! straight from the input slices, so hashing a file with megabytes of
 //! image data costs a few milliseconds.
 
-const S: [u32; 64] = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
-    14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15,
-    21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-];
-
 /// `floor(|sin(i + 1)| × 2^32)`.
 const K: [u32; 64] = [
     0xd76a_a478,
@@ -102,24 +96,82 @@ impl Md5 {
             *w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
         }
         let [mut a, mut bb, mut c, mut d] = *state;
-        for i in 0..64 {
-            let (f, g) = match i / 16 {
-                0 => ((bb & c) | (!bb & d), i),
-                1 => ((d & bb) | (!d & c), (5 * i + 1) % 16),
-                2 => (bb ^ c ^ d, (3 * i + 5) % 16),
-                _ => (c ^ (bb | !d), (7 * i) % 16),
+        // the 64 steps written out (RFC 1321 §3.4), so that every step's function,
+        // message word, constant and rotation are known at compile time
+        macro_rules! step {
+            ($a:ident, $b:ident, $c:ident, $d:ident, $f:expr, $g:literal, $i:literal, $s:literal) => {
+                $a = $b.wrapping_add(
+                    $a.wrapping_add($f)
+                        .wrapping_add(K[$i])
+                        .wrapping_add(m[$g])
+                        .rotate_left($s),
+                );
             };
-            let t = d;
-            d = c;
-            c = bb;
-            bb = bb.wrapping_add(
-                a.wrapping_add(f)
-                    .wrapping_add(K[i])
-                    .wrapping_add(m[g])
-                    .rotate_left(S[i]),
-            );
-            a = t;
         }
+        step!(a, bb, c, d, (bb & c) | (!bb & d), 0, 0, 7);
+        step!(d, a, bb, c, (a & bb) | (!a & c), 1, 1, 12);
+        step!(c, d, a, bb, (d & a) | (!d & bb), 2, 2, 17);
+        step!(bb, c, d, a, (c & d) | (!c & a), 3, 3, 22);
+        step!(a, bb, c, d, (bb & c) | (!bb & d), 4, 4, 7);
+        step!(d, a, bb, c, (a & bb) | (!a & c), 5, 5, 12);
+        step!(c, d, a, bb, (d & a) | (!d & bb), 6, 6, 17);
+        step!(bb, c, d, a, (c & d) | (!c & a), 7, 7, 22);
+        step!(a, bb, c, d, (bb & c) | (!bb & d), 8, 8, 7);
+        step!(d, a, bb, c, (a & bb) | (!a & c), 9, 9, 12);
+        step!(c, d, a, bb, (d & a) | (!d & bb), 10, 10, 17);
+        step!(bb, c, d, a, (c & d) | (!c & a), 11, 11, 22);
+        step!(a, bb, c, d, (bb & c) | (!bb & d), 12, 12, 7);
+        step!(d, a, bb, c, (a & bb) | (!a & c), 13, 13, 12);
+        step!(c, d, a, bb, (d & a) | (!d & bb), 14, 14, 17);
+        step!(bb, c, d, a, (c & d) | (!c & a), 15, 15, 22);
+        step!(a, bb, c, d, (d & bb) | (!d & c), 1, 16, 5);
+        step!(d, a, bb, c, (c & a) | (!c & bb), 6, 17, 9);
+        step!(c, d, a, bb, (bb & d) | (!bb & a), 11, 18, 14);
+        step!(bb, c, d, a, (a & c) | (!a & d), 0, 19, 20);
+        step!(a, bb, c, d, (d & bb) | (!d & c), 5, 20, 5);
+        step!(d, a, bb, c, (c & a) | (!c & bb), 10, 21, 9);
+        step!(c, d, a, bb, (bb & d) | (!bb & a), 15, 22, 14);
+        step!(bb, c, d, a, (a & c) | (!a & d), 4, 23, 20);
+        step!(a, bb, c, d, (d & bb) | (!d & c), 9, 24, 5);
+        step!(d, a, bb, c, (c & a) | (!c & bb), 14, 25, 9);
+        step!(c, d, a, bb, (bb & d) | (!bb & a), 3, 26, 14);
+        step!(bb, c, d, a, (a & c) | (!a & d), 8, 27, 20);
+        step!(a, bb, c, d, (d & bb) | (!d & c), 13, 28, 5);
+        step!(d, a, bb, c, (c & a) | (!c & bb), 2, 29, 9);
+        step!(c, d, a, bb, (bb & d) | (!bb & a), 7, 30, 14);
+        step!(bb, c, d, a, (a & c) | (!a & d), 12, 31, 20);
+        step!(a, bb, c, d, bb ^ c ^ d, 5, 32, 4);
+        step!(d, a, bb, c, a ^ bb ^ c, 8, 33, 11);
+        step!(c, d, a, bb, d ^ a ^ bb, 11, 34, 16);
+        step!(bb, c, d, a, c ^ d ^ a, 14, 35, 23);
+        step!(a, bb, c, d, bb ^ c ^ d, 1, 36, 4);
+        step!(d, a, bb, c, a ^ bb ^ c, 4, 37, 11);
+        step!(c, d, a, bb, d ^ a ^ bb, 7, 38, 16);
+        step!(bb, c, d, a, c ^ d ^ a, 10, 39, 23);
+        step!(a, bb, c, d, bb ^ c ^ d, 13, 40, 4);
+        step!(d, a, bb, c, a ^ bb ^ c, 0, 41, 11);
+        step!(c, d, a, bb, d ^ a ^ bb, 3, 42, 16);
+        step!(bb, c, d, a, c ^ d ^ a, 6, 43, 23);
+        step!(a, bb, c, d, bb ^ c ^ d, 9, 44, 4);
+        step!(d, a, bb, c, a ^ bb ^ c, 12, 45, 11);
+        step!(c, d, a, bb, d ^ a ^ bb, 15, 46, 16);
+        step!(bb, c, d, a, c ^ d ^ a, 2, 47, 23);
+        step!(a, bb, c, d, c ^ (bb | !d), 0, 48, 6);
+        step!(d, a, bb, c, bb ^ (a | !c), 7, 49, 10);
+        step!(c, d, a, bb, a ^ (d | !bb), 14, 50, 15);
+        step!(bb, c, d, a, d ^ (c | !a), 5, 51, 21);
+        step!(a, bb, c, d, c ^ (bb | !d), 12, 52, 6);
+        step!(d, a, bb, c, bb ^ (a | !c), 3, 53, 10);
+        step!(c, d, a, bb, a ^ (d | !bb), 10, 54, 15);
+        step!(bb, c, d, a, d ^ (c | !a), 1, 55, 21);
+        step!(a, bb, c, d, c ^ (bb | !d), 8, 56, 6);
+        step!(d, a, bb, c, bb ^ (a | !c), 15, 57, 10);
+        step!(c, d, a, bb, a ^ (d | !bb), 6, 58, 15);
+        step!(bb, c, d, a, d ^ (c | !a), 13, 59, 21);
+        step!(a, bb, c, d, c ^ (bb | !d), 4, 60, 6);
+        step!(d, a, bb, c, bb ^ (a | !c), 11, 61, 10);
+        step!(c, d, a, bb, a ^ (d | !bb), 2, 62, 15);
+        step!(bb, c, d, a, d ^ (c | !a), 9, 63, 21);
         state[0] = state[0].wrapping_add(a);
         state[1] = state[1].wrapping_add(bb);
         state[2] = state[2].wrapping_add(c);

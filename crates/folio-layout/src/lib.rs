@@ -73,3 +73,19 @@ pub use scaled::{badness, Scaled, Unit};
 pub use text::{HListBuilder, SfCodes, TextParams};
 pub use tfm::{FontSize, TfmError};
 pub use vf::{VfOp, VirtualFont};
+
+/// Whether the debugging variable `name` (a `FOLIO_DBG_*` name) is set. The
+/// environment is read once per process: these flags are tested in inner loops (every
+/// line of the page builder, every paragraph), where reading it each time showed up
+/// in profiles.
+pub fn debug_var(name: &str) -> bool {
+    static SET: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        std::env::vars_os()
+            .filter_map(|(k, _)| k.into_string().ok())
+            .filter(|k| k.starts_with("FOLIO_DBG_"))
+            .collect()
+    })
+    .iter()
+    .any(|k| k == name)
+}

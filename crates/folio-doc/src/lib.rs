@@ -115,5 +115,6 @@ pub fn write_pdf_with(
     opts.outlines.clone_from(&r.laid.outlines);
     opts.link_borders = typeset::link_borders(&doc.settings);
     opts.dest_names = typeset::dest_names(doc);
+    opts.link_dests.clone_from(&r.link_dests);
     folio_pdf::write_pdf(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
 }

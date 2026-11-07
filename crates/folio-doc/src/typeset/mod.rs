@@ -45,7 +45,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub use inline::HItem;
-pub(crate) use links::{dest_names, link_borders};
+pub(crate) use links::{dest_names, link_borders, LINK_DEST};
 
 /// Page-dependent values from the previous iteration (§7): anchor/label → page string.
 pub type PageRefs = BTreeMap<String, String>;
@@ -304,6 +304,13 @@ pub struct Laid {
     pub pages: Vec<folio_layout::PageBox>,
     /// Page of every anchor and label seen.
     pub refs: PageRefs,
+    /// The keys of the previous iteration's [`PageRefs`] this iteration read: its
+    /// layout depends on the previous page numbers only through these (§7).
+    pub ref_reads: std::collections::BTreeSet<String>,
+    /// The links to `\ref` targets ([`Engine::ref_target`]): the link to
+    /// `\u{1}<n>` goes to entry `n`'s first anchor if the final page values place it
+    /// (have its key), else to its second ([`crate::Resolved::link_dests`]).
+    pub link_dests: Vec<(String, String)>,
     /// Fonts used.
     pub fonts: FontStore,
     /// Images used.
@@ -320,7 +327,11 @@ pub struct Engine<'a> {
     pub(crate) ast: &'a Ast,
     pub(crate) resolver: &'a dyn FileResolver,
     pub(crate) opts: LayoutOptions,
-    pub(crate) refs: &'a PageRefs,
+    /// Read only through [`Engine::page_of`], which records the key in `ref_reads`.
+    refs: &'a PageRefs,
+    ref_reads: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// [`Laid::link_dests`] so far.
+    link_dests: std::cell::RefCell<Vec<(String, String)>>,
     pub(crate) fonts: FontStore,
     nfss: Nfss,
     font_cache: BTreeMap<(String, String, String, String, i32), Option<FontId>>,
@@ -472,6 +483,8 @@ impl<'a> Engine<'a> {
             resolver,
             opts,
             refs,
+            ref_reads: Default::default(),
+            link_dests: Default::default(),
             fonts: FontStore::new(),
             nfss: Nfss::with_size_macros(
                 doc.settings
@@ -1061,7 +1074,7 @@ impl<'a> Engine<'a> {
         let font = self.fonts.get_mut(id);
         self.mt_cfg
             .apply(self.resolver, o, font, enc, fam, series, shape, ex);
-        if std::env::var_os("FOLIO_DBG_MT").is_some() {
+        if folio_layout::debug_var("FOLIO_DBG_MT") {
             let f = self.fonts.get(id);
             let codes = f.mt.as_deref().map_or(String::new(), |m| {
                 (0..256u16)
@@ -1604,6 +1617,8 @@ impl<'a> Engine<'a> {
         Laid {
             pages,
             refs,
+            ref_reads: self.ref_reads.into_inner(),
+            link_dests: self.link_dests.into_inner(),
             fonts: self.fonts,
             images: self.images,
             outlines,
@@ -1809,8 +1824,13 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// The page of an anchor from the previous iteration.
+    /// The page of an anchor from the previous iteration; the key is recorded in
+    /// [`Laid::ref_reads`] (the only way the layout reads the previous page values).
     pub(crate) fn page_of(&self, anchor: &str) -> Option<String> {
+        let mut reads = self.ref_reads.borrow_mut();
+        if !reads.contains(anchor) {
+            reads.insert(anchor.to_string());
+        }
         self.refs.get(anchor).cloned()
     }
 }

@@ -242,6 +242,16 @@ impl Search {
         self
     }
 
+    /// Reads every tree's configuration and `ls-R` databases now, as the first lookups
+    /// would. A run calls it on a worker thread at its start, so that reading the
+    /// databases (tens of milliseconds for TeX Live's) overlaps the parse; a lookup
+    /// meanwhile waits for the database it needs.
+    pub fn preload(&self) {
+        for t in &self.trees {
+            t.search.preload();
+        }
+    }
+
     /// `kpse_init_prog` on every tree (pdfTeX: `"PDFTEX", 600, <mode>, NULL`).
     pub fn init_prog(&self, prefix: &str, dpi: u32) {
         for t in &self.trees {

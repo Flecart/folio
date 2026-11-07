@@ -644,6 +644,7 @@ impl Expander<'_> {
     }
 
     /// Deep copy of an input subtree into the output arena.
+    #[allow(clippy::too_many_lines)] // one arm per node kind
     fn copy_node(&mut self, id: NodeId, origin: Option<Span>) -> NodeId {
         let node = self.src.node(id);
         let span = node.span;
@@ -653,22 +654,31 @@ impl Expander<'_> {
             NodeKind::Group(c) => NodeKind::Group(self.copy_list(c, origin)),
             NodeKind::Rows(c) => NodeKind::Rows(self.copy_list(c, origin)),
             NodeKind::Cell(c) => NodeKind::Cell(self.copy_list(c, origin)),
+            // the fields spelled out: `..c.clone()` would copy the lists replaced here
             NodeKind::Command(c) => NodeKind::Command(Box::new(Command {
+                name: c.name,
                 args: self.copy_args(&c.args, origin),
-                ..(**c).clone()
+                known: c.known,
+                transparent: c.transparent,
             })),
             NodeKind::Environment(e) => {
                 let args = self.copy_args(&e.args, origin);
                 let body = self.copy_list(&e.body, origin);
                 NodeKind::Environment(Box::new(Environment {
+                    name: e.name,
                     args,
                     body,
-                    ..(**e).clone()
+                    math: e.math,
+                    known: e.known,
+                    begin_span: e.begin_span,
+                    end_span: e.end_span,
+                    dangling: e.dangling,
                 }))
             }
             NodeKind::Math(m) => NodeKind::Math(Box::new(Math {
+                delim: m.delim,
                 body: self.copy_list(&m.body, origin),
-                ..(**m).clone()
+                dangling: m.dangling,
             })),
             NodeKind::Row(r) => {
                 let cells = self.copy_list(&r.cells, origin);

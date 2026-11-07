@@ -959,7 +959,7 @@ fn break_impl(
             final_pass,
             active: Vec::new(),
             passive: Vec::new(),
-            trace: std::env::var_os("FOLIO_DBG_PARS").is_some(),
+            trace: crate::debug_var("FOLIO_DBG_PARS"),
         };
         if br.trace {
             eprintln!(

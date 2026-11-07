@@ -209,8 +209,13 @@ fn int(b: &[u8], t: (usize, usize)) -> Option<usize> {
 fn find_token(b: &[u8], key: &[u8], from: usize) -> Option<usize> {
     let mut i = from;
     while i + key.len() <= b.len() {
-        let rel = b[i..].windows(key.len()).position(|w| w == key)?;
+        // the first byte by a plain scan, then the rest (a font program is large)
+        let rel = b[i..].iter().position(|&c| c == key[0])?;
         let s = i + rel;
+        if !b[s..].starts_with(key) {
+            i = s + 1;
+            continue;
+        }
         let e = s + key.len();
         let before_ok = s == 0 || is_ws(b[s - 1]) || is_delim(b[s - 1]) || key[0] == b'/';
         let after_ok = e >= b.len() || is_ws(b[e]) || is_delim(b[e]);

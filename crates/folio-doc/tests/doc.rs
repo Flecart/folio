@@ -247,6 +247,41 @@ fn s8_hyperref_named_destinations() {
     assert!(t.contains("(Hfootnote.1) ["), "footnote destination");
 }
 
+// SPEC §7: a `\ref` link's target is chosen after layout, so a document that prints
+// no page value is laid out once (the confirming iteration is counted, not run), and
+// the link still goes to the heading's destination; a `\pageref` needs the second.
+#[test]
+fn s7_ref_links_need_no_second_layout() {
+    let k = kpse();
+    let laid = |src: &str| {
+        let (doc, ast, _) = build(src);
+        let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());
+        let opts = folio_pdf::PdfOptions {
+            compress_level: 0,
+            ..folio_pdf::PdfOptions::default()
+        };
+        let pdf = folio_doc::write_pdf_with(&doc, &r, &k, opts).unwrap();
+        (
+            r.iterations,
+            r.layouts,
+            String::from_utf8_lossy(&pdf).into_owned(),
+        )
+    };
+    let (it, runs, t) = laid(
+        r"\documentclass{article}\usepackage{hyperref}\begin{document}
+\section{Intro}\label{sec:a}Some text. See Section~\ref{sec:a}.
+\end{document}",
+    );
+    assert_eq!((it, runs), (2, 1));
+    assert!(t.contains("/A << /S /GoTo /D (section.1) >>"), "ref link");
+    let (it, runs, _) = laid(
+        r"\documentclass{article}\usepackage{hyperref}\begin{document}
+\section{Intro}\label{sec:a}Some text. See page~\pageref{sec:a}.
+\end{document}",
+    );
+    assert_eq!((it, runs), (2, 2));
+}
+
 // SPEC §5.8: placeins' `\FloatBarrier` places the floats that wait (a `p` float here)
 // before the text after it; without waiting floats it does nothing.
 #[test]

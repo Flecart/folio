@@ -116,6 +116,9 @@ pub(crate) struct UsedFonts<'a> {
     /// object. As in pdfTeX, the same TFM at several sizes is one PDF font, selected
     /// with different `Tf` sizes.
     base: BTreeMap<String, FontId>,
+    /// font id -> the font that carries its PDF font object ([`UsedFonts::mark`]'s
+    /// answer, memoised: it is asked for every glyph)
+    owner: std::collections::HashMap<FontId, FontId>,
     /// TFM name -> map entry (or none)
     entries: BTreeMap<String, Option<Rc<MapEntry>>>,
     /// (TFM name, dpi) -> the PK font
@@ -151,6 +154,7 @@ impl<'a> UsedFonts<'a> {
         UsedFonts {
             fonts: BTreeMap::new(),
             base: BTreeMap::new(),
+            owner: std::collections::HashMap::new(),
             entries: BTreeMap::new(),
             pks: BTreeMap::new(),
             files,
@@ -211,6 +215,30 @@ impl<'a> UsedFonts<'a> {
         f: FontId,
         c: u16,
     ) -> FontId {
+        let base = if let Some(&b) = self.owner.get(&f) {
+            b
+        } else {
+            let b = self.owner_of(objs, store, f);
+            self.owner.insert(f, b);
+            b
+        };
+        if let Some(u) = self
+            .fonts
+            .get_mut(&base)
+            .and_then(|e| e.used.get_mut(usize::from(c)))
+        {
+            *u = true;
+        }
+        base
+    }
+
+    /// The font that owns `f`'s PDF font object, which is created with the first.
+    fn owner_of(
+        &mut self,
+        objs: &mut Objects,
+        store: &folio_layout::FontStore,
+        f: FontId,
+    ) -> FontId {
         // an expanded font (SPEC §6.2) is its base font drawn with a scaled text matrix
         let f = store.get(f).expand_of.unwrap_or(f);
         let font = store.get(f);
@@ -232,14 +260,11 @@ impl<'a> UsedFonts<'a> {
             format!("{name} {}", font.size.0)
         };
         let base = *self.base.entry(key).or_insert(f);
-        let e = self.fonts.entry(base).or_insert_with(|| PdfFont {
+        self.fonts.entry(base).or_insert_with(|| PdfFont {
             objnum: objs.alloc(),
             used: vec![false; 256],
             kind,
         });
-        if let Some(u) = e.used.get_mut(usize::from(c)) {
-            *u = true;
-        }
         base
     }
 
@@ -399,16 +424,27 @@ pub(crate) fn write_fonts(
             }
         }
     }
-    for (name, slot) in &mut programs {
-        let path = used
-            .files
-            .find_font_file(name, FileKind::Type1)
-            .ok_or_else(|| PdfError::Font(format!("font file `{name}` not found")))?;
+    // found here, read and parsed on worker threads (parsing is most of a font's cost)
+    // (the first error in name order is the one reported, as when done one by one)
+    let mut paths = Vec::with_capacity(programs.len());
+    let mut missing = None;
+    for name in programs.keys() {
+        let Some(path) = used.files.find_font_file(name, FileKind::Type1) else {
+            missing = Some(PdfError::Font(format!("font file `{name}` not found")));
+            break;
+        };
+        paths.push(path);
+    }
+    let parsed = crate::objects::par_map(&paths, |path| {
         let data =
-            std::fs::read(&path).map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))?;
-        let t = Type1Font::parse(&data)
-            .map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))?;
-        *slot = Some(Rc::new(t));
+            std::fs::read(path).map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))?;
+        Type1Font::parse(&data).map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))
+    });
+    for (slot, t) in programs.values_mut().zip(parsed) {
+        *slot = Some(Rc::new(t?));
+    }
+    if let Some(e) = missing {
+        return Err(e);
     }
     // the /Differences of each encoding: every code any font using it uses
     let mut diffs: BTreeMap<String, BTreeSet<u8>> = BTreeMap::new();

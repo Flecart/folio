@@ -404,7 +404,7 @@ impl Nfss {
         let mut series = series.to_string();
         let mut shape = shape.to_string();
         for _ in 0..8 {
-            let defs = self.family(resolver, enc, &fam)?.clone();
+            let defs = self.family(resolver, enc, &fam)?;
             let entries = defs
                 .shapes
                 .get(&(series.clone(), shape.clone()))

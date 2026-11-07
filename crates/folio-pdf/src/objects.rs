@@ -259,17 +259,29 @@ impl Objects {
     }
 
     /// Assembles the file: header, objects (small ones in object streams),
-    /// cross-reference stream and trailer.
-    pub fn assemble(mut self, root: i32, info: i32, id: [u8; 16]) -> Vec<u8> {
+    /// cross-reference stream and trailer. The trailer's `/ID` is the MD5 of all
+    /// objects ([`digest`]), computed on a second thread while the objects are written.
+    pub fn assemble(mut self, root: i32, info: i32) -> Vec<u8> {
         self.flush();
+        let objs = std::mem::take(&mut self.objs);
+        std::thread::scope(|s| {
+            let id = s.spawn(|| digest(&objs));
+            let (out, xref) = self.write_objects(&objs);
+            let id = id.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            self.write_xref(out, xref, root, info, id)
+        })
+    }
+
+    /// The objects, small ones in object streams: the file so far and its
+    /// cross-reference entries.
+    fn write_objects(&mut self, objs: &BTreeMap<i32, Obj>) -> (Vec<u8>, Xref) {
         let mut out: Vec<u8> = b"%PDF-1.5\n%\xD0\xD4\xC5\xD8\n".to_vec();
         // (type, field2, field3) per object number
-        let mut xref: BTreeMap<i32, (u8, u64, u32)> = BTreeMap::new();
-        let mut packed: Vec<(i32, Vec<u8>)> = Vec::new();
-        let objs = std::mem::take(&mut self.objs);
-        for (n, o) in objs {
+        let mut xref: Xref = BTreeMap::new();
+        let mut packed: Vec<(i32, &[u8])> = Vec::new();
+        for (&n, o) in objs {
             if o.compressible && self.object_streams && self.compress_level > 0 {
-                packed.push((n, o.body));
+                packed.push((n, &o.body));
             } else {
                 xref.insert(n, (1, out.len() as u64, 0));
                 out.extend_from_slice(format!("{n} 0 obj\n").as_bytes());
@@ -310,6 +322,18 @@ impl Objects {
             out.extend_from_slice(&z);
             out.extend_from_slice(b"\nendstream\nendobj\n");
         }
+        (out, xref)
+    }
+
+    /// The cross-reference stream and the trailer after `out`.
+    fn write_xref(
+        &mut self,
+        mut out: Vec<u8>,
+        mut xref: Xref,
+        root: i32,
+        info: i32,
+        id: [u8; 16],
+    ) -> Vec<u8> {
         // cross-reference stream
         let xref_num = self.alloc();
         let xref_off = out.len() as u64;
@@ -349,15 +373,17 @@ impl Objects {
         out.extend_from_slice(format!("startxref\n{xref_off}\n%%EOF\n").as_bytes());
         out
     }
+}
 
-    /// The content of all objects, for computing a deterministic `/ID`.
-    pub fn digest(&mut self) -> [u8; 16] {
-        self.flush();
-        let mut m = crate::md5::Md5::new();
-        for (n, o) in &self.objs {
-            m.update(&n.to_be_bytes());
-            m.update(&o.body);
-        }
-        m.finish()
+/// Cross-reference entries: (type, field 2, field 3) per object number.
+type Xref = BTreeMap<i32, (u8, u64, u32)>;
+
+/// The MD5 of all objects in number order, for a deterministic `/ID`.
+fn digest(objs: &BTreeMap<i32, Obj>) -> [u8; 16] {
+    let mut m = crate::md5::Md5::new();
+    for (n, o) in objs {
+        m.update(&n.to_be_bytes());
+        m.update(&o.body);
     }
+    m.finish()
 }

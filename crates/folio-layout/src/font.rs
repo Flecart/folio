@@ -345,6 +345,9 @@ pub struct FontStore {
     vf_warnings: Vec<String>,
     /// Expanded fonts made so far: (base, expansion) → font.
     expanded: std::collections::BTreeMap<(FontId, i32), FontId>,
+    /// The first font of each name and size (an expanded font shares its base's):
+    /// [`FontStore::add`]'s reuse without a scan of all fonts.
+    by_name: std::collections::HashMap<(String, Scaled), FontId>,
 }
 
 impl FontStore {
@@ -355,16 +358,13 @@ impl FontStore {
 
     /// Adds an already loaded font, reusing an identical one.
     pub fn add(&mut self, font: Font) -> Result<FontId, LoadError> {
-        if let Some(i) = self
-            .fonts
-            .iter()
-            .position(|f| f.name == font.name && f.size == font.size)
-        {
-            return Ok(FontId(i as u16));
+        if let Some(&id) = self.by_name.get(&(font.name.clone(), font.size)) {
+            return Ok(id);
         }
-        let id = u16::try_from(self.fonts.len()).map_err(|_| LoadError::TooManyFonts)?;
+        let id = FontId(u16::try_from(self.fonts.len()).map_err(|_| LoadError::TooManyFonts)?);
+        self.by_name.insert((font.name.clone(), font.size), id);
         self.fonts.push(font);
-        Ok(FontId(id))
+        Ok(id)
     }
 
     /// Loads TFM `name` at `size` through `resolver` (or reuses it). If `name.vf`
@@ -396,12 +396,8 @@ impl FontStore {
             .map_err(|e| LoadError::Io(file.clone(), e))?;
         let mut font =
             Font::from_tfm(name, &data, size).map_err(|e| LoadError::Tfm(name.to_string(), e))?;
-        if let Some(i) = self
-            .fonts
-            .iter()
-            .position(|f| f.name == font.name && f.size == font.size)
-        {
-            return Ok(FontId(i as u16));
+        if let Some(&id) = self.by_name.get(&(font.name.clone(), font.size)) {
+            return Ok(id);
         }
         if depth < 10 {
             let vf_file = format!("{name}.vf");

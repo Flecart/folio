@@ -101,6 +101,9 @@ pub struct PdfOptions {
     /// The names under which anchors are written as named destinations (hyperref's
     /// `section.2`, ...); an anchor not in the map keeps its own name.
     pub dest_names: std::collections::HashMap<String, String>,
+    /// Link targets chosen after layout: a link whose target is a key of the map goes
+    /// to its value (the anchor's own name, before [`PdfOptions::dest_names`]).
+    pub link_dests: std::collections::HashMap<String, String>,
 }
 
 impl Default for PdfOptions {
@@ -115,6 +118,7 @@ impl Default for PdfOptions {
             outlines: Vec::new(),
             link_borders: false,
             dest_names: std::collections::HashMap::new(),
+            link_dests: std::collections::HashMap::new(),
         }
     }
 }
@@ -568,7 +572,7 @@ pub fn write_pdf(
         if !page_annots[k].is_empty() {
             d.push_str(" /Annots [");
             for l in &page_annots[k] {
-                if let Some(a) = link_annot(l, opts.link_borders, &dests, &opts.dest_names) {
+                if let Some(a) = link_annot(l, opts, &dests) {
                     d.push_str(&a);
                 }
             }
@@ -643,8 +647,7 @@ pub fn write_pdf(
     }
     inf.push_str(" >>");
     objs.add(info, inf);
-    let id = objs.digest();
-    Ok(objs.assemble(catalog, info, id))
+    Ok(objs.assemble(catalog, info))
 }
 
 /// One link annotation (SPEC §8): `#name` targets go to the named destination (a
@@ -653,10 +656,10 @@ pub fn write_pdf(
 /// (1pt).
 fn link_annot(
     l: &content::LinkRect,
-    borders: bool,
+    opts: &PdfOptions,
     dests: &std::collections::HashMap<String, (usize, i64, i64)>,
-    names: &std::collections::HashMap<String, String>,
 ) -> Option<String> {
+    let (borders, names) = (opts.link_borders, &opts.dest_names);
     let margin = 65_536;
     let r = [
         l.rect[0] - margin,
@@ -666,6 +669,7 @@ fn link_annot(
     ];
     let r: Vec<String> = r.iter().map(|&v| bp_round(Scaled(v as i32))).collect();
     let (action, color) = if let LinkTarget::Dest(name) = &l.target {
+        let name = opts.link_dests.get(name).unwrap_or(name);
         dests.get(name)?;
         let shown = names.get(name).unwrap_or(name);
         let a = format!("/A << /S /GoTo /D {} >>", pdf_string(shown));

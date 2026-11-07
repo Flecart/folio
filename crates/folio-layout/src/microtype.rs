@@ -308,10 +308,12 @@ pub fn protchar_right(list: &[Node], start: usize, end: usize) -> Option<&Node> 
 /// `do_subst_font` for one glyph: the font of `f` expanded by `ratio` thousandths of
 /// its limit (rounded to the step, `fix_expand_value`).
 pub fn subst_font(fonts: &mut FontStore, f: FontId, ratio: i32) -> FontId {
-    let Some(m) = ex(fonts, f).cloned() else {
+    // the three numbers, not the settings (whose protrusion tables are 512 codes):
+    // this is asked for every character of an expanded line
+    let Some((stretch, shrink, step)) = ex(fonts, f).map(|m| (m.stretch, m.shrink, m.step)) else {
         return f;
     };
-    let lim = if ratio > 0 { m.stretch } else { m.shrink };
+    let lim = if ratio > 0 { stretch } else { shrink };
     if lim == 0 || ratio == 0 {
         return f;
     }
@@ -321,8 +323,8 @@ pub fn subst_font(fonts: &mut FontStore, f: FontId, ratio: i32) -> FontId {
     e = e.abs();
     if e > lim {
         e = lim;
-    } else if e % m.step > 0 {
-        e = m.step * round_xn_over_d(e, 1, m.step);
+    } else if e % step > 0 {
+        e = step * round_xn_over_d(e, 1, step);
     }
     if neg {
         e = -e;
