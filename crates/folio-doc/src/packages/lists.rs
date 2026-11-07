@@ -12,6 +12,10 @@ pub(crate) const MODULE: Module = Module {
     packages: &["enumitem", "enumerate"],
     commands: &[
         (&["setlist"], setlist),
+        (
+            &["setitemize", "setenumerate", "setdescription"],
+            setlist_of,
+        ),
         (&["newlist", "renewlist"], newlist),
     ],
     defined_environment: Some(defined_list),
@@ -41,6 +45,20 @@ fn setlist(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool {
             .keys
             .push((n.trim().to_string(), level, keys.clone()));
     }
+    true
+}
+
+/// enumitem's older interface: `\setitemize[level]{keys}` is
+/// `\setlist[itemize,level]{keys}` (also `\setenumerate`, `\setdescription`).
+fn setlist_of(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool {
+    let args = &call.cmd.args;
+    let name = call.name.trim_start_matches("set").to_string();
+    let level = args
+        .iter()
+        .find(|x| matches!(x.shape, folio_syntax::ast::ArgShape::Bracket))
+        .and_then(|o| b.arg_text(Some(o))?.trim().parse().ok());
+    let keys = b.arg_src(args.last()).unwrap_or_default();
+    b.list_defaults.keys.push((name, level, keys));
     true
 }
 

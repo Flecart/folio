@@ -5,7 +5,9 @@
 //! `\journal`, `IEEEtran`'s `\IEEEPARstart` and `\IEEEmembership`, `\IEEEauthorrefmark`,
 //! `\IEEEtitleabstractindextext` and its `\appendices` heads; revtex's front-matter notes
 //! (`\thanks`, `\altaffiliation`, `\email`, `\homepage` as footnotes) and
-//! `\collaboration`; acmart's `teaserfigure`. amsart's front matter is `amsart.rs`.
+//! `\collaboration`; acmart's `teaserfigure`, and the metadata its journal formats print
+//! (`TitleData::acm`: the `\addresses` list, `\ccsdesc`, `\setcopyright`, the journal and
+//! conference data, `\authorsaddresses`, `\settopmatter`; set by `typeset/acmtitle.rs`). amsart's front matter is `amsart.rs`.
 
 use super::{Call, EnvCall, Module};
 use crate::build::Builder;
@@ -244,6 +246,22 @@ fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
         }
         return true;
     }
+    if name == "affiliation" && is_acm(b) {
+        // acmart: the parts are kept for the journal formats' author lines and the
+        // authors' addresses note (`address_line` records them)
+        super::api::state::<AcmParts>(b).0 = Some(Vec::new());
+        let nodes = b.conv_arg(arg);
+        let parts = super::api::state::<AcmParts>(b)
+            .0
+            .take()
+            .unwrap_or_default();
+        b.title
+            .acm
+            .addresses
+            .push(crate::tree::AcmAddr::Affiliation(parts));
+        b.title.affils.push((who, nodes));
+        return true;
+    }
     let nodes = match b.arg_src(arg).and_then(|s| els_keyval_address(&s)) {
         Some(text) => super::api::words(&text),
         None => b.conv_arg(arg),
@@ -251,6 +269,10 @@ fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
     b.title.affils.push((who, nodes));
     true
 }
+
+/// The parts of the acmart `\affiliation` being converted (`address_line` adds them).
+#[derive(Default)]
+struct AcmParts(Option<Vec<(String, Vec<Node>)>>);
 
 /// elsarticle's key-value `\affiliation{organization={..}, city={..}, ..}`: the values
 /// joined by `, ` (as elsarticle's `\@affiliation` prints them); `None` for plain text.
@@ -303,6 +325,10 @@ fn els_keyval_address(src: &str) -> Option<String> {
 fn address_line(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let c = call.cmd;
     if is_acm(b) {
+        let text = b.conv_arg(c.args.last());
+        if let Some(parts) = super::api::state::<AcmParts>(b).0.as_mut() {
+            parts.push((call.name.to_string(), text.clone()));
+        }
         // acmart's conference formats: institution and department on lines of their own,
         // city, state and country run on, joined by `, ` (`\@ACM@addtoaddress`); the
         // street address and postcode are not printed
@@ -316,10 +342,10 @@ fn address_line(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bo
                     out.push(Node::Text(",".into()));
                     out.push(Node::Space);
                 }
-                out.extend(b.conv_arg(c.args.last()));
+                out.extend(text);
             }
             _ => {
-                out.extend(b.conv_arg(c.args.last()));
+                out.extend(text);
                 out.push(Node::LineBreak {
                     space: None,
                     star: false,
@@ -521,7 +547,92 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         let id = b.arg_text(a(0)).unwrap_or_default();
         b.settings.names.insert("@acmSubmissionID".into(), id);
     }
+    if is_acm(b) {
+        acm_metadata(b, call);
+    }
     true
+}
+
+/// acmart's metadata the journal formats print (SPEC §5.7): the `\addresses` entries of
+/// `\email` and the author notes, `\ccsdesc`, `\setcopyright`, the journal and conference
+/// data, `\authorsaddresses` and `\settopmatter`.
+fn acm_metadata(b: &mut Builder<'_>, call: &Call<'_>) {
+    use crate::tree::AcmAddr;
+    let args = &call.cmd.args;
+    let last = args.last();
+    let text = |b: &Builder<'_>| b.arg_text(last).map(|s| s.trim().to_string());
+    let opt = args
+        .iter()
+        .find(|x| matches!(x.shape, folio_syntax::ast::ArgShape::Bracket));
+    match call.name {
+        "email" => {
+            let e = text(b).unwrap_or_default();
+            b.title.acm.addresses.push(AcmAddr::Email(e));
+        }
+        "authornote" => {
+            let note = b.conv_arg(last);
+            b.title.acm.author_notes.push(note);
+            b.title.acm.addresses.push(AcmAddr::NoteMark(None));
+        }
+        "authornotemark" => {
+            let n = opt.and_then(|o| b.arg_text(Some(o))?.trim().parse().ok());
+            b.title.acm.addresses.push(AcmAddr::NoteMark(n));
+        }
+        "ccsdesc" => {
+            let weight = opt
+                .and_then(|o| b.arg_text(Some(o))?.trim().parse().ok())
+                .unwrap_or(100);
+            let body = b.conv_arg(last);
+            // `General~Specific`
+            let cut = body.iter().position(|n| matches!(n, Node::Tie));
+            let (general, specific) = match cut {
+                Some(i) => (body[..i].to_vec(), body[i + 1..].to_vec()),
+                None => (body, Vec::new()),
+            };
+            b.title.acm.concepts.push((weight, general, specific));
+        }
+        "setcopyright" => b.title.acm.copyright = text(b),
+        "acmJournal" => b.title.acm.journal = text(b),
+        "acmVolume" => b.title.acm.volume = text(b),
+        "acmNumber" => b.title.acm.number = text(b),
+        "acmArticle" => b.title.acm.article = text(b),
+        "acmMonth" => b.title.acm.month = text(b),
+        "acmDOI" => b.title.acm.doi = text(b),
+        "acmISBN" => b.title.acm.isbn = text(b),
+        "acmBooktitle" => b.title.acm.booktitle = Some(b.conv_arg(last)),
+        "authorsaddresses" => b.title.acm.authors_addresses = Some(b.conv_arg(last)),
+        "acmConference" => {
+            // `\acmConference[short]{name}{date}{venue}`: the short name defaults to the
+            // name
+            let m: Vec<_> = args
+                .iter()
+                .filter(|x| !matches!(x.shape, folio_syntax::ast::ArgShape::Bracket))
+                .collect();
+            if m.len() == 3 {
+                let name = b.conv_arg(Some(m[0]));
+                let short = match opt {
+                    Some(o) => b.conv_arg(Some(o)),
+                    None => name.clone(),
+                };
+                let date = b.conv_arg(Some(m[1]));
+                let venue = b.conv_arg(Some(m[2]));
+                b.title.acm.conference = Some([short, name, date, venue]);
+            }
+        }
+        "settopmatter" => {
+            let src = text(b).unwrap_or_default();
+            for kv in src.split(',') {
+                let (k, v) = kv.split_once('=').unwrap_or((kv, "true"));
+                let v = v.trim() == "true";
+                match k.trim() {
+                    "printacmref" => b.title.acm.print_acmref = Some(v),
+                    "printccs" => b.title.acm.print_ccs = Some(v),
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// acmart or its aamas fork (the conference formats' title block).
@@ -543,6 +654,12 @@ fn one_author(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> boo
     }
     // one \author per author (acmart, revtex, elsarticle)
     let nodes = b.conv_arg(a(1));
+    if is_acm(b) {
+        b.title
+            .acm
+            .addresses
+            .push(crate::tree::AcmAddr::Author(nodes.clone()));
+    }
     b.title.authors.push(nodes);
     true
 }

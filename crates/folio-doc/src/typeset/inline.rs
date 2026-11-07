@@ -8,7 +8,7 @@ use crate::tree::{BoxKind, Node, ParDecl, RefKind, Size};
 use folio_layout::{
     break_paragraph, make_insert, BoxNode, FontId, FontStore, Glue, Glyph, HListBuilder, ImageNode,
     Kern, KernKind, Node as LNode, NodeList, Order, ParParams, Rule, Scaled, TextParams, Whatsit,
-    FOOTINS,
+    FOOTINS, FOOTINS_B,
 };
 
 /// One horizontal item, recorded with its font so that the hlist can be built once
@@ -1182,13 +1182,18 @@ impl Engine<'_> {
         } else {
             list
         };
-        if acm && mark.is_empty() {
-            // acmart's copyright block is manyfoot's `copyrightpermission` class, set
-            // after the footnotes: \skip\footins, then \copyrightpermissionfootnoterule
+        let class = if acm && mark.is_empty() {
+            FOOTINS_B
+        } else {
+            FOOTINS
+        };
+        if class == FOOTINS_B {
+            // acmart's addresses and copyright notes are manyfoot's `authorsaddresses`
+            // and `copyrightpermission` classes, set after the footnotes: the class's
+            // \skip\footins (`FOOTINS_B`), then \copyrightpermissionfootnoterule
             // (\kern-3pt \hrule width \columnwidth \kern2.6pt)
-            let skip = self.register("footins").map_or(Scaled::pt(7), |g| g.width);
             let mut pre: NodeList = vec![
-                LNode::glue(Glue::fixed(skip)),
+                LNode::glue(self.footins_skip()),
                 LNode::kern(-Scaled::pt(3)),
                 LNode::Rule(Rule {
                     width: Some(width),
@@ -1200,7 +1205,7 @@ impl Engine<'_> {
             pre.append(&mut list);
             list = pre;
         }
-        let ins = make_insert(FOOTINS, list, Glue::fixed(fsep), strut_dp, 20_000);
+        let ins = make_insert(class, list, Glue::fixed(fsep), strut_dp, 20_000);
         // in vertical mode (a `\footnotetext` after `\maketitle`: the class's `\@thanks`)
         // the insertion goes to the vertical list; it starts no paragraph (SPEC §5.4)
         if self

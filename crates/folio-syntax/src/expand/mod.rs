@@ -1832,6 +1832,20 @@ impl Expander<'_> {
         cx: &Ctxt,
         stack: &mut Vec<Item>,
     ) {
+        // `\ifcase\m` with `\m` a known number (an xkeyval choice key's index, §4.4):
+        // that branch, else the `\else` branch
+        if c.kind == CondKind::Primitive && self.src.str(c.name) == "ifcase" {
+            if let Some((n, skip)) = self.decide_ifcase(c) {
+                let empty: Vec<NodeId> = Vec::new();
+                let b: &[NodeId] = match c.branches.get(n) {
+                    Some(b) if n == 0 => b.get(skip..).unwrap_or(&[]),
+                    Some(b) => b,
+                    None => c.else_branch.as_ref().unwrap_or(&empty),
+                };
+                Self::push_nodes(stack, b, env, cx);
+                return;
+            }
+        }
         // `\ifx` operands taken from the true branch (an empty `#1`, §4.4)
         let mut skip = 0;
         let decided = match c.kind {

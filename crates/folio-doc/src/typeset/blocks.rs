@@ -1223,6 +1223,16 @@ impl Engine<'_> {
             self.ams_chapter_title(number, title, appendix);
             return;
         }
+        if let Some(t) = self
+            .doc
+            .settings
+            .titlesec_chapter
+            .clone()
+            .filter(|t| !t.sep.is_empty())
+        {
+            self.titlesec_chapter_title(&t, number, title, appendix);
+            return;
+        }
         // \vspace*{50\p@}
         self.vspace_star(Glue::fixed(Scaled::pt(50)));
         self.push_state();
@@ -1259,6 +1269,72 @@ impl Engine<'_> {
             c.no_indent_next = true;
             c.club_next = true;
         }
+    }
+
+    /// titlesec's `display` chapter head (SPEC §5.8): `\vspace*{before}` (50pt), in
+    /// `format`: the label (`\chaptertitlename\ \thechapter`) as a paragraph,
+    /// `\nobreak\vspace{sep}`, then the title in `format` and the `before` code, ragged
+    /// right; `after` (40pt) below. A starred chapter has no label and no `sep`.
+    fn titlesec_chapter_title(
+        &mut self,
+        t: &crate::tree::TitlesecChapter,
+        number: Option<&str>,
+        title: &[Node],
+        appendix: bool,
+    ) {
+        let (before, after) = match &t.spacing {
+            Some((b, a)) => (self.glue_of(&b.0), self.glue_of(&a.0)),
+            None => (Glue::fixed(Scaled::pt(50)), Glue::fixed(Scaled::pt(40))),
+        };
+        self.vspace_star(before);
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.st_mut().align = ParDecl::RaggedRight;
+        self.nodes(&t.format);
+        if let Some(n) = number {
+            self.noindent();
+            if t.label_name {
+                self.text(if appendix { "Appendix" } else { "Chapter" });
+                self.space();
+            }
+            self.text(n);
+            self.titlesec_strut();
+            self.par_end();
+            self.vpush(LNode::Penalty(10_000));
+            let sep = self.glue_of(&t.sep);
+            self.vskip(sep);
+        }
+        self.nodes(&t.title);
+        self.noindent();
+        self.nodes(title);
+        // `\kern\z@\ttl@strut\@@par`
+        self.titlesec_strut();
+        self.par_override = Some(ParOverride {
+            inter_line: 10_000,
+            raggedright: true,
+            hang: None,
+        });
+        self.par_end();
+        self.pop_state();
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(after);
+        if let Some(c) = self.ctx.last_mut() {
+            c.nobreak = true;
+            c.no_indent_next = true;
+            c.club_next = true;
+        }
+    }
+
+    /// titlesec's `\ttl@strut` (`\strut`: .7 and .3 of the font's `\baselineskip`) at
+    /// the end of a heading's line.
+    fn titlesec_strut(&mut self) {
+        let bs = self.baselineskip().width;
+        self.push_node(LNode::Rule(Rule {
+            width: Some(Scaled::ZERO),
+            height: Some(bs.xn_over_d(7, 10)),
+            depth: Some(bs.xn_over_d(3, 10)),
+        }));
     }
 
     /// amsbook's `\@makechapterhead` (SPEC §5.7): `\global\topskip 7.5pc`, the title
@@ -2890,7 +2966,15 @@ impl Engine<'_> {
             Size::Normal
         };
         self.font_decl(FontDecl::Size(size));
-        self.st_mut().align = ParDecl::Justified;
+        // amsart's `\@floatboxreset` (which acmart and aamas inherit) adds `\centering`
+        self.st_mut().align = if matches!(
+            self.doc.settings.class_style.module,
+            Some("acmart" | "aamas")
+        ) {
+            ParDecl::Centering
+        } else {
+            ParDecl::Justified
+        };
         let list = self.vlist_of(body, width, false);
         self.pop_state();
         // \@xfloat: \color@vbox\normalcolor (SPEC §5.9)
@@ -3059,6 +3143,19 @@ impl Engine<'_> {
             self.vskip(below);
             return;
         }
+        // caption.sty ends the caption's paragraph inside `textfont`: a size there sets
+        // the lines' `\baselineskip` (pdflatex probe: `textfont=small` lines 11pt apart
+        // at 10pt)
+        let outer_size = self.st().size;
+        let text_size = copts.text_font.iter().rev().find_map(|d| match d {
+            FontDecl::Size(sz) => Some(*sz),
+            _ => None,
+        });
+        if pkg && !c.sub {
+            if let Some(sz) = text_size {
+                self.font_decl(FontDecl::Size(sz));
+            }
+        }
         let mut nodes = Vec::new();
         if !c.label.is_empty() {
             let label = Node::Text(c.label.clone());
@@ -3076,17 +3173,28 @@ impl Engine<'_> {
                 ]),
                 K::Ieee | K::Revtex => Node::Group(vec![label, Node::Text(".".into())]),
                 K::Article | K::Els => {
-                    // caption package: the label in `labelfont`, the separator after it
-                    let mut v: Vec<Node> =
-                        copts.label_font.iter().map(|d| Node::Font(*d)).collect();
+                    // caption package: the label and its separator in `labelfont`
+                    // (pdflatex probe: `Table 1.` in one font); the label keeps the
+                    // caption's own size when `textfont` sets the paragraph's below
+                    let mut v: Vec<Node> = Vec::new();
+                    if pkg
+                        && !copts
+                            .label_font
+                            .iter()
+                            .any(|d| matches!(d, FontDecl::Size(_)))
+                    {
+                        if let Some(sz) = text_size {
+                            if sz != outer_size {
+                                v.push(Node::Font(FontDecl::Size(outer_size)));
+                            }
+                        }
+                    }
+                    v.extend(copts.label_font.iter().map(|d| Node::Font(*d)));
                     v.push(label);
-                    let lab = Node::Group(v);
-                    Node::Group(if c.sub {
-                        vec![lab]
-                    } else {
-                        let sep = copts.label_sep.unwrap_or(":");
-                        vec![lab, Node::Text(sep.into())]
-                    })
+                    if !c.sub {
+                        v.push(Node::Text(copts.label_sep.unwrap_or(":").into()));
+                    }
+                    Node::Group(v)
                 }
             };
             nodes.push(lab);
@@ -3128,14 +3236,28 @@ impl Engine<'_> {
             }
             self.push_state();
             self.st_mut().align = ParDecl::Justified;
+            // caption.sty's struts: the strut's height before the text, its depth
+            // after it (pdflatex `\showbox`: `\rule(7.69997+*)` .. `\rule(0.0+3.30003)`),
+            // so the lines between keep their `\baselineskip`
+            let half_strut = |e: &mut Self, top: bool| {
+                let mut r = strut(e);
+                if let LNode::Rule(rule) = &mut r {
+                    if top {
+                        rule.depth = Some(Scaled::ZERO);
+                    } else {
+                        rule.height = Some(Scaled::ZERO);
+                    }
+                }
+                r
+            };
             if pkg {
                 self.ensure_par();
-                let s = strut(self);
+                let s = half_strut(self, true);
                 self.push_node(s);
             }
             self.nodes(&nodes);
             if pkg {
-                let s = strut(self);
+                let s = half_strut(self, false);
                 self.push_node(s);
             }
             self.par_end();

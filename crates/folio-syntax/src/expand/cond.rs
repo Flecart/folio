@@ -242,6 +242,34 @@ impl Expander<'_> {
         Some((self.meanings_equal(&a, &b), used))
     }
 
+    /// `\ifcase`'s number when its first token is a command whose meaning is digits
+    /// (an xkeyval choice key's index), with the number of nodes it took
+    /// from the first branch; `None` otherwise (§4.4).
+    pub(super) fn decide_ifcase(&self, c: &crate::ast::Conditional) -> Option<(usize, usize)> {
+        let branch = c.branches.first()?;
+        for (i, &id) in branch.iter().enumerate() {
+            match self.src.kind(id) {
+                NodeKind::Space | NodeKind::Comment(_) => {}
+                NodeKind::Command(cmd) => {
+                    let n = self.number_meaning(cmd.name)?;
+                    return Some((n, i + 1));
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// The non-negative number a command stands for when its meaning is fixed text
+    /// (`\CurrentOption`-like values, an xkeyval choice key's index).
+    fn number_meaning(&self, name: crate::ast::Sym) -> Option<usize> {
+        let sym = self.out.interner.find(self.src.str(name))?;
+        match self.lookup(sym)? {
+            super::Meaning::Text(t) => t.trim().parse().ok(),
+            _ => None,
+        }
+    }
+
     /// Decides a structural conditional (§4.4); `None` if undecidable.
     pub(super) fn decide_test(
         &mut self,

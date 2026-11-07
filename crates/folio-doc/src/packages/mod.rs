@@ -72,6 +72,7 @@ mod soul;
 mod tables;
 pub(crate) mod tikz;
 mod titleblock;
+mod titlesec;
 pub(crate) mod tufte;
 mod wallpaper;
 
@@ -231,6 +232,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &biblatex::MODULE,
     &logos::MODULE,
     &blindtext::MODULE,
+    &titlesec::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

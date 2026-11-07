@@ -5,7 +5,8 @@
 //! between the parts are the class's, and in two-column mode the block is the
 //! optional argument of `\twocolumn` (`\@topnewpage`), as the classes set it. Author
 //! rows: `IEEEtran`'s `\halign` blocks of natural width and its quantized title space,
-//! acmart's `\@mkauthors@iii` rows, revtex's grouped addresses.
+//! acmart's `\@mkauthors@iii` rows, revtex's grouped addresses. acmart's journal formats
+//! (`manuscript`, `acmsmall`, `acmlarge`, `acmtog`) are `acmtitle.rs`.
 
 use super::{vbox_nat, Engine, PageMarker, VItem};
 use crate::classes::{AbstractKind, TitleKind};
@@ -586,6 +587,7 @@ impl Engine<'_> {
         };
         let build = |e: &mut Self| match kind {
             TitleKind::Ieee => e.ieee_title(t),
+            TitleKind::Acm if e.acm_journal().is_some() => e.acm_journal_title(t),
             TitleKind::Acm => e.acm_title(t),
             TitleKind::Revtex => e.revtex_title(t),
             TitleKind::Llncs => e.llncs_title(t),
@@ -606,13 +608,22 @@ impl Engine<'_> {
             self.footnote_insert(mark, body, false, None);
         }
         // what follows the top matter in the first column
+        let journal = kind == TitleKind::Acm && self.acm_journal().is_some();
         match kind {
+            TitleKind::Acm if journal => {
+                // acmart's journal formats (`typeset/acmtitle.rs`): the first page's
+                // notes, then the abstract, concepts, keywords and reference format;
+                // `\global\@topnum\z@`: no float above the text of the first page
+                self.acm_journal_notes(t);
+                self.page_marker(PageMarker::NoTopFloats);
+                self.acm_journal_front(t);
+            }
             TitleKind::Acm => self.acm_abstract(t),
             TitleKind::Els | TitleKind::Revtex | TitleKind::Ieee | TitleKind::Llncs => {}
             TitleKind::Article => {}
         }
         let acm = kind == TitleKind::Acm;
-        if acm {
+        if acm && !journal {
             // acmart's `\@printendtopmatter`: `\par\bigskip` (sigconf's `\bigskipamount`
             // 7.69997pt plus 7.69997pt, pdflatex probe)
             self.par_end();

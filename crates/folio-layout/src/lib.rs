@@ -66,7 +66,9 @@ pub use node::{
 };
 pub use output::{compose_page, PageBox, PageLayout};
 pub use pack::{hpack, vpack, BoxProblem, PackParams, PackSpec, Packed};
-pub use page::{build_pages, make_insert, Page, PageBuilder, PageMarks, PageParams, FOOTINS};
+pub use page::{
+    build_pages, make_insert, Page, PageBuilder, PageMarks, PageParams, FOOTINS, FOOTINS_B,
+};
 pub use scaled::{badness, Scaled, Unit};
 pub use text::{HListBuilder, SfCodes, TextParams};
 pub use tfm::{FontSize, TfmError};

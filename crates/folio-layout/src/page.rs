@@ -87,6 +87,12 @@ impl Default for PageParams {
 /// number works, this one is a convention.
 pub const FOOTINS: u8 = 254;
 
+/// A second footnote class set after the footnotes, as manyfoot's
+/// `\DeclareNewFootnote` levels (acmart's authors' addresses and copyright notes,
+/// SPEC §6.3 item 3). Each note is a level of its own: it brings its `\skip` and
+/// rule in its material, and the class adds no skip.
+pub const FOOTINS_B: u8 = 250;
+
 /// The first, last and top marks of a page (TeX's `\firstmark`, `\botmark`,
 /// `\topmark`; SPEC §6.3 item 4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

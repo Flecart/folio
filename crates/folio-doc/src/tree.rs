@@ -834,6 +834,81 @@ pub struct TitleData {
     /// `teaserfigure`, `IEEEtran`'s `\IEEEtitleabstractindextext` (transmag, compsoc
     /// journals).
     pub under_authors: Option<Vec<Node>>,
+    /// acmart's top-matter metadata, for the journal formats' title block (SPEC §5.7).
+    pub acm: AcmMeta,
+}
+
+/// titlesec's chapter head (`\titleformat{\chapter}[display]{format}{label}{sep}
+/// {before}[after]`, `\titlespacing*{\chapter}{left}{before}{after}`; SPEC §5.8).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TitlesecChapter {
+    /// The `format` declarations (label and title).
+    pub format: Vec<Node>,
+    /// The label prints `\chaptertitlename` before the number (`\chaptertitlename\
+    /// \thechapter`); else only the number.
+    pub label_name: bool,
+    /// The `sep` between label and title.
+    pub sep: String,
+    /// The `before` code's declarations (the title only).
+    pub title: Vec<Node>,
+    /// `\titlespacing` before and after the head (`None`: 50pt and 40pt).
+    pub spacing: Option<(LengthExpr, LengthExpr)>,
+}
+
+/// One entry of acmart's `\addresses` list, in the order the document gives them: the
+/// journal formats' author lines and the authors' addresses note are both set from it
+/// (SPEC §5.7).
+#[derive(Clone, Debug, PartialEq)]
+pub enum AcmAddr {
+    /// `\author{name}`.
+    Author(Vec<Node>),
+    /// `\affiliation{..}`: its parts in order, each `(command, text)`: `institution`,
+    /// `department`, `streetaddress`, `city`, `state`, `postcode`, `country`, `position`.
+    Affiliation(Vec<(String, Vec<Node>)>),
+    /// `\email{address}`.
+    Email(String),
+    /// `\authornote` (`None`: the next note number) or `\authornotemark[n]`.
+    NoteMark(Option<usize>),
+}
+
+/// acmart's metadata (`\setcopyright`, `\acmJournal`, `\ccsdesc`, ..) as the journal
+/// formats print it (SPEC §5.7).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AcmMeta {
+    /// The `\addresses` list.
+    pub addresses: Vec<AcmAddr>,
+    /// `\authornote` texts, numbered in order.
+    pub author_notes: Vec<Vec<Node>>,
+    /// `\ccsdesc[weight]{General~Specific}`: (weight, general, specific).
+    pub concepts: Vec<(u32, Vec<Node>, Vec<Node>)>,
+    /// `\setcopyright` (`None`: acmart's default `acmlicensed`).
+    pub copyright: Option<String>,
+    /// `\acmJournal` code.
+    pub journal: Option<String>,
+    /// `\acmVolume`, `\acmNumber`, `\acmArticle`, `\acmMonth`, `\acmDOI`, `\acmISBN`.
+    pub volume: Option<String>,
+    /// See `volume`.
+    pub number: Option<String>,
+    /// See `volume`.
+    pub article: Option<String>,
+    /// See `volume`.
+    pub month: Option<String>,
+    /// See `volume`.
+    pub doi: Option<String>,
+    /// See `volume`.
+    pub isbn: Option<String>,
+    /// `\acmConference[short]{name}{date}{venue}`.
+    pub conference: Option<[Vec<Node>; 4]>,
+    /// `\acmBooktitle`.
+    pub booktitle: Option<Vec<Node>>,
+    /// `\authorsaddresses{..}` (`None`: the addresses from the `\addresses` list).
+    pub authors_addresses: Option<Vec<Node>>,
+    /// `\settopmatter{printacmref=..}`, `printccs=..`.
+    pub print_acmref: Option<bool>,
+    /// See `print_acmref`.
+    pub print_ccs: Option<bool>,
+    /// `\subtitle`.
+    pub subtitle: Option<Vec<Node>>,
 }
 
 /// The pre- and post-note of a citation (`\cite[pre][post]{..}`).
@@ -1331,6 +1406,9 @@ pub enum ColorDecl {
 /// Packages and preamble settings that influence layout.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
+    /// titlesec's `\titleformat{\chapter}[display]` and `\titlespacing*{\chapter}`
+    /// (SPEC §5.8), read by `packages/titlesec.rs`.
+    pub titlesec_chapter: Option<TitlesecChapter>,
     /// The date `\today` prints, as (year, month, day): `BuildOptions::today`
     /// (SPEC §5.5; also the default `\date` of `\maketitle`).
     pub today: (i32, u32, u32),

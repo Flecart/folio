@@ -4,7 +4,7 @@
 use crate::glue::Glue;
 use crate::node::{BoxNode, Kern, KernKind, Node, NodeList, Rule};
 use crate::pack::{hpack, vpack, PackParams, PackSpec};
-use crate::page::{Page, FOOTINS};
+use crate::page::{Page, FOOTINS, FOOTINS_B};
 use crate::scaled::{Scaled, INF_BAD};
 
 /// A page ready for the PDF writer: a media box and a vbox placed on it.
@@ -138,6 +138,11 @@ pub fn compose_page(page: Page, layout: &PageLayout, head: NodeList, foot: NodeL
         col.extend(footnote_rule_of(layout.footnote_rule));
         col_depth = fn_box.depth;
         col.extend(fn_box.list);
+    }
+    // a second footnote class (manyfoot): each note brings its skip and rule
+    if let Some(b) = inserts.remove(&FOOTINS_B) {
+        col_depth = b.depth;
+        col.extend(b.list);
     }
     // \vbox to\@colht{\@texttop \unvbox\@outputbox \vskip-\dp \@textbottom}
     col.push(Node::Kern(Kern {

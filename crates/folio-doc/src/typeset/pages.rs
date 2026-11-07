@@ -14,7 +14,7 @@ use crate::counters::NumStyle;
 use crate::tree::{Node, PageVar, Size};
 use folio_layout::{
     compose_page, vpack, BoxNode, Glue, Node as LNode, NodeList, Order, Page, PageBox, PageBuilder,
-    PageLayout, PageParams, Rule, Scaled, Whatsit, FOOTINS,
+    PageLayout, PageParams, Rule, Scaled, Whatsit, FOOTINS, FOOTINS_B,
 };
 
 /// The insertion class that carries `\vadjust` material (multicol's `\columnbreak` in
@@ -720,6 +720,11 @@ fn page_params(e: &Engine<'_>, g: &Geometry) -> PageParams {
     if let Some(c) = p.inserts.get_mut(&FOOTINS) {
         c.skip = e.footins_skip();
     }
+    // manyfoot's levels (acmart's addresses and copyright notes): each note brings
+    // its own `\skip\footins`
+    let mut b = folio_layout::page::InsertClass::latex_footnotes();
+    b.skip = Glue::ZERO;
+    p.inserts.insert(FOOTINS_B, b);
     p.inserts.insert(
         KLUDGE,
         folio_layout::page::InsertClass {
@@ -1613,8 +1618,10 @@ fn compose(
         phys += 1;
         let mut markers = Vec::new();
         find_markers(&page.body.list, &mut markers);
-        if let Some(ins) = page.inserts.get(&FOOTINS) {
-            find_markers(&ins.list, &mut markers);
+        for class in [FOOTINS, FOOTINS_B] {
+            if let Some(ins) = page.inserts.get(&class) {
+                find_markers(&ins.list, &mut markers);
+            }
         }
         let mut this_style: Option<String> = None;
         let mut this_walls: Vec<super::Wallpaper> = Vec::new();
@@ -1814,10 +1821,13 @@ fn attach_floats(
     }
     // \@makecol puts the footnotes under box255 before \@combinefloats adds the
     // bottom floats, so these come below the footnotes (SPEC §6.3)
-    let footnotes = if bot.is_empty() {
-        None
+    let (footnotes, footnotes_b) = if bot.is_empty() {
+        (None, None)
     } else {
-        page.inserts.remove(&FOOTINS)
+        (
+            page.inserts.remove(&FOOTINS),
+            page.inserts.remove(&FOOTINS_B),
+        )
     };
     let body = std::mem::take(&mut page.body);
     let depth = body.depth;
@@ -1838,6 +1848,9 @@ fn attach_floats(
         list.push(LNode::glue(footins_skip));
         list.extend(folio_layout::output::footnote_rule_of(fn_rule));
         list.extend(fn_box.list);
+    }
+    if let Some(b) = footnotes_b {
+        list.extend(b.list);
     }
     if !bot.is_empty() {
         // \@cflb: \textfloatsep, each float followed by \floatsep, then -\floatsep (so
@@ -2134,6 +2147,10 @@ fn column_box(
         ));
         depth = fn_box.depth;
         list.extend(fn_box.list);
+    }
+    if let Some(b) = inserts.remove(&FOOTINS_B) {
+        depth = b.depth;
+        list.extend(b.list);
     }
     list.push(LNode::Kern(folio_layout::Kern {
         width: -depth,

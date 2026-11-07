@@ -2464,8 +2464,6 @@ impl Builder<'_> {
             | "selectfont"
             | "fontencoding"
             | "fontfamily"
-            | "fontseries"
-            | "fontshape"
             | "urlstyle"
             | "frenchbsetup"
             | "babelprovide"
@@ -2478,6 +2476,28 @@ impl Builder<'_> {
             | "widowpenalty" => {}
             "bibliography" | "printbibliography" => {
                 out.push(Node::Bibliography(Vec::new()));
+            }
+            "fontseries" | "fontshape" => {
+                // NFSS's `\fontseries{b}\fontshape{it}\selectfont` (SPEC §5.2): the
+                // declaration takes effect at once (it is followed by `\selectfont`)
+                let v = self.arg_text(a(0)).unwrap_or_default();
+                let v = v.trim();
+                let decl = if name == "fontseries" {
+                    match v {
+                        "m" | "mc" | "l" | "lc" | "el" | "ul" | "c" => Some(FontDecl::Series(Series::Medium)),
+                        "" => None,
+                        _ => Some(FontDecl::Series(Series::Bold)),
+                    }
+                } else {
+                    match v {
+                        "it" => Some(FontDecl::Shape(Shape::Italic)),
+                        "sl" => Some(FontDecl::Shape(Shape::Slanted)),
+                        "sc" => Some(FontDecl::Shape(Shape::SmallCaps)),
+                        "n" | "up" => Some(FontDecl::Shape(Shape::Upright)),
+                        _ => None,
+                    }
+                };
+                out.extend(decl.map(Node::Font));
             }
             "textsuperscript" => {
                 let body = self.conv_arg(a(0));
@@ -2710,6 +2730,16 @@ impl Builder<'_> {
                 .push((k.to_string(), LengthExpr(v), false));
         }
         for (k, v) in m.names {
+            if k == "@twoside" {
+                self.class.twoside = true;
+                continue;
+            }
+            if k == "@flushbottom" {
+                // a class whose `\@textbottom` has (almost) no stretch (acmart's
+                // `\vskip\z@\@plus 1pt`): its pages are set as with `\flushbottom`
+                self.settings.flush_bottom = Some(true);
+                continue;
+            }
             self.settings.names.insert(k.to_string(), v.to_string());
         }
         for (lvl, st) in m.sections {

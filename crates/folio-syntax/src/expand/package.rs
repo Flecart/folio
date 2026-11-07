@@ -36,6 +36,17 @@ pub(super) enum KvOpt {
     Complement(String),
     /// A string option: the macro holding its value.
     Str(String),
+    /// xkeyval's `\define@choicekey`: the allowed values and the macro its code
+    /// defines, to the value's index (`\def\m{\nr}` with the `[\val\nr]` bin) or to
+    /// the value (`\def\m{#1}`).
+    Choice {
+        /// The allowed values.
+        choices: Vec<String>,
+        /// The macro the code defines.
+        target: String,
+        /// The macro gets the index, not the value.
+        index: bool,
+    },
 }
 
 /// The source offset of a command (its first argument's span; the region markers
@@ -196,6 +207,8 @@ impl Expander<'_> {
             | "ProcessKeyvalOptions"
             | "ProcessLocalKeyvalOptions"
             | "define@boolkey"
+            | "define@choicekey"
+            | "setkeys"
             | "ProcessOptionsX"
                 if !self.pkgs.is_empty() =>
             {
@@ -284,13 +297,52 @@ impl Expander<'_> {
                     f.kv.push((key, KvOpt::Bool(switch)));
                 }
             }
+            "define@choicekey" => {
+                // `\define@choicekey*[mp]{fam}{key}[\val\nr]{choices}[default]{code}`
+                let (key, choices) = (arg(self, 3), arg(self, 5));
+                let raw = |e: &Self, i: usize| {
+                    c.args
+                        .get(i)
+                        .and_then(Arg::nodes)
+                        .map(|n| crate::print_nodes(e.src, n))
+                        .unwrap_or_default()
+                };
+                let (bin, code) = (raw(self, 4), raw(self, 7));
+                let nr = bin.split('\\').nth(2).map(|x| x.trim().to_owned());
+                let Some(def) = code.trim().strip_prefix("\\def\\") else {
+                    return;
+                };
+                let Some((target, body)) = def.split_once('{') else {
+                    return;
+                };
+                let body = body.trim_end().trim_end_matches('}').trim();
+                let index = nr.is_some_and(|n| body == format!("\\{n}"));
+                if !index && body != "#1" {
+                    return;
+                }
+                let choice = KvOpt::Choice {
+                    choices: split_opts(&choices),
+                    target: target.trim().to_owned(),
+                    index,
+                };
+                if let Some(f) = self.pkgs.last_mut() {
+                    f.kv.push((key, choice));
+                }
+            }
             _ => {
-                // `\ProcessKeyvalOptions*` / `\ProcessOptionsX*`: the class options too
+                // `\ProcessKeyvalOptions*` / `\ProcessOptionsX*`: the class options too;
+                // `\setkeys[mp]{fam}{keys}`: these keys
                 let star = matches!(c.args.first().map(|a| &a.value), Some(ArgValue::Bool(true)));
+                let setkeys = nm == "setkeys";
+                let keys = if setkeys { arg(self, 4) } else { String::new() };
                 let Some(f) = self.pkgs.last() else { return };
-                let mut opts = f.options.clone();
+                let mut opts = if setkeys {
+                    split_opts(&keys)
+                } else {
+                    f.options.clone()
+                };
                 let kv = f.kv.clone();
-                if star {
+                if star && !setkeys {
                     opts.extend(self.class_options.iter().cloned());
                 }
                 for o in opts {
@@ -322,6 +374,19 @@ impl Expander<'_> {
                                 let sym = self.sym(mac);
                                 self.define(sym, Meaning::Text(v), true);
                             }
+                        }
+                        KvOpt::Choice {
+                            choices,
+                            target,
+                            index,
+                        } => {
+                            let Some(v) = v else { continue };
+                            let Some(i) = choices.iter().position(|x| *x == v) else {
+                                continue;
+                            };
+                            let text = if *index { i.to_string() } else { v };
+                            let sym = self.sym(target);
+                            self.define(sym, Meaning::Text(text), true);
                         }
                     }
                 }

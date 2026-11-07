@@ -381,7 +381,9 @@ Primitive-conditional parsing (`\if..` up to `\fi`) applies only to the names de
 conditionals (the kernel's primitives, `\newif`) and to unknown `\if..` names that a `\fi`
 closes (§3.3); an `\if..` name with a signature (etoolbox's `\ifbool{x}{T}{F}`, a user
 `\newcommand\ifmine[2]`) is a macro with braced arguments and has no `\fi`. Other primitive
-conditionals (`\ifnum`, `\ifdim`, `\if`, `\ifcat`, `\ifcase`, ...) are §9.3.
+conditionals (`\ifnum`, `\ifdim`, `\if`, `\ifcat`, `\ifcase`, ...) are §9.3, except an
+`\ifcase\m` whose `\m` has fixed digits as its meaning (an xkeyval choice key's index,
+§5.8): its `\or` branch of that number, else the `\else` branch, is expanded.
 
 Details:
 - Conditionals are parsed structurally: `\if..` opens, `\else`/`\or` separate branches and
@@ -454,7 +456,10 @@ Details:
   `\DeclareStringOption[init]{key}` the macro `\<prefix><key>`; `\ProcessKeyvalOptions`
   (`*`: with the class options) sets them from the package's `key` or `key=value`
   options. xkeyval's `\define@boolkey{fam}[mp]{key}[default]{code}` declares
-  `\if<mp><key>` (default `mp` `KV@<fam>@`), set by `\ProcessOptionsX`.
+  `\if<mp><key>` (default `mp` `KV@<fam>@`), set by `\ProcessOptionsX` and by
+  `\setkeys[mp]{fam}{key=value,..}` in package code; `\define@choicekey*[mp]{fam}{key}
+  [\val\nr]{choices}[default]{\def\m{\nr}}` (or `{\def\m{#1}}`) makes `\m` the chosen
+  value's index (or the value) when those set the key.
 - *`\expandafter` idioms* (outside package code) whose effect is structural: `\expandafter\ifx\csname
   x\endcsname\relax T\else F\fi` is `\ifcsname x\endcsname F\else T\fi`;
   `\expandafter\def\csname name\endcsname` (and `\gdef`, `\edef`, `\xdef`, `\let`,
@@ -561,7 +566,9 @@ one macro's expansion) is such a group, as `{..}` is: the sizes, fonts and lengt
 in it (`\begingroup\footnotesize\setlength{\parskip}{..}..\endgroup`) end with it; an
 `\endgroup` elsewhere (in a macro argument, after `\let\next=\endgroup`) closes only
 the counter formats and the `\let\clearpage\relax` of the group (§5.4, §5.7).
-`\fontsize{s}{b}\selectfont` (a bare number is in points) and LaTeX 2.09's
+`\fontseries{b}` (any series but `m` and the light/condensed ones is bold) and
+`\fontshape{it}` (`sl`, `sc`, `n`/`up`) take effect where they stand (they are followed by
+`\selectfont`); `\fontsize{s}{b}\selectfont` (a bare number is in points) and LaTeX 2.09's
 `\@setsize\name{b}\Npt\@Npt` select the exact size `s` (`N`) with `\baselineskip` `b`
 until the end of the group; `\DeclareCaptionFont{name}{code}` makes such code a value of
 caption's `font` keys. The name strings (`\abstractname`, `\refname`, `\figurename`, ...)
@@ -648,7 +655,8 @@ by `\setcounter`/`\stepcounter` are global). The classes
 add LaTeX's counters (`report`/`book`: sections, figures, tables and equations within
 chapters; `footnote` reset per chapter but printed arabic). Theorems from `\newtheorem`
 (shared and `within` counters), enumerate items (enumitem `label=` templates with
-`\arabic*` etc., `start=`; with the `enumerate` package, or enumitem's `shortlabels`, an
+`\arabic*` etc., `start=`; `\setlist[name,level]{keys}` and the older
+`\setitemize[level]{keys}`, `\setenumerate`, `\setdescription` set a list's defaults; with the `enumerate` package, or enumitem's `shortlabels`, an
 optional argument that is no key is a short label: its first `1`, `a`, `A`, `i` or `I`
 is the number, `[(i)]` is `label=(\roman*)`), equations (per row in `align`/`gather`, `\tag`, `\notag`,
 `subequations` as `10a`, `10b`), footnotes (`mpfootnote` as `a`, `b` in minipages) and
@@ -835,10 +843,17 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `journal` with ieeecolor.cls's head geometry), acmart (`sigconf`, `nonacm`: Linux Libertine/Biolinum through their `.fd`
   files, inconsolata `zi4`, T1, with microtype, natbib `numbers,sort&compress,square`,
   hyperref `hidelinks`, caption `labelfont=bf,textfont=bf`; the formats `acmsmall`
-  (6.75in by 10in paper), `acmlarge`, `manuscript` (sigconf's fonts on a 1.25 line
-  spread) and `sigplan` (10pt, two columns) have their own geometry, size table and
-  display skips, the one-column formats `\normalsize` headings; their title blocks are
-  sigconf's, D-062), llncs, elsarticle
+  (6.75in by 10in paper), `acmlarge`, `acmtog` (sigconf's sizes and columns on a
+  510.295pt by 615pt block, `\parindent` 9pt), `manuscript` (sigconf's fonts on a 1.25
+  line spread) and `sigplan` (10pt, two columns) have their own geometry, size table and
+  display skips; the journal formats (`manuscript`, `acmsmall`, `acmlarge`, `acmtog`) have
+  their own headings (skips in the `\normalsize` `\baselineskip`: `.75` before and
+  `.25` after `\section`/`\subsection`, `.5` before the run-in levels; `\sffamily
+  \bfseries` sections uppercased and subsections, `\sffamily\large` in acmlarge and
+  acmtog), captions (`labelfont={sf,small}`, `textfont={sf,small}`, a period after the
+  label, *Fig.*) and title block (below); every format's pages are filled as with
+  `\flushbottom` (`\@textbottom` is `\vskip\z@\@plus 1pt`), amsart's `\@floatboxreset`
+  centres float bodies, and the class is two-sided), llncs, elsarticle
   (`preprint`, 10pt/12pt) and revtex4-2 (`aps,prl,twocolumn`, laid out as a two-column
   article with revtex's parameters; `reprint` is two-column too, `preprint` one; the
   options `amsmath`, `amssymb`, `amsfonts` load those packages, manifest
@@ -939,7 +954,40 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     two columns the block is the `\@topnewpage` box. `\author` may be given once per
     author (acmart, revtex, elsarticle); acmart's metadata commands (`\ccsdesc`,
     `\settopmatter`, `\acmConference`, ..), `\email`, `\orcid` and the like are
-    accepted and print nothing;
+    accepted and print nothing in the conference formats. acmart's journal formats
+    (`manuscript`, `acmsmall`, `acmlarge`, `acmtog`; `typeset/acmtitle.rs`) set
+    `\@mktitle@i`/`\@mkauthors@i`: a box of the title (ragged right in `\LARGE
+    \sffamily\bfseries`, acmtog `\Huge\sffamily`), `\bigskip` and `\medskip`
+    (`.7` and `.35` of the `\normalsize` `\baselineskip`), then one author line per
+    group of authors given before an `\affiliation` with no interline glue above the
+    first (`\unvbox` leaves `\prevdepth` ignored): the names in capitals in
+    `\@authorfont` (`\large\sffamily` acmsmall, `\LARGE\sffamily` acmtog, else
+    `\Large\sffamily`) joined by `and` (`A, B, and C`) with their author-note marks,
+    `, ` and the affiliations in `\@affiliationfont` (`\small`, acmtog `\large`, else
+    `\normalsize`): the institution and the country, the email, department, street,
+    city, state and postcode not printed; the line's `\baselineskip` is the author
+    font's, and the box ends with a `\medskip` in that font (`\large`/`\Large` reset
+    `\medskipamount` to .35 of their `\baselineskip`, `\LARGE` does not); the box is a
+    line of the page (in `acmtog` the `\twocolumn` top box). The first page's notes
+    follow: the `\authornote`s (marked `*`, `†`, ..), the authors' addresses
+    (*Authors' addresses:* each author with its email and affiliation parts joined by
+    `, `, the authors by `; `, or the `\authorsaddresses{..}` text, ended by a period)
+    and the copyright block (the permission text of `\setcopyright`'s mode, the
+    conference line when an `\acmConference` is given (not `manuscript`), *© year owner*
+    and the journal's `ACM ISSN/year/month-ARTn` and DOI, the conference's ISBN and DOI,
+    or *Manuscript submitted to ACM*; dropped with `nonacm` or when the document
+    redefines `\footnotetextcopyrightpermission` to drop its argument), the last two as
+    manyfoot classes after the footnotes, each with `\skip\footins` and a column-wide
+    rule (§6.3 item 3). Then the abstract in `\small` (its first paragraph not
+    indented), *CCS Concepts:* (`\ccsdesc`: each general concept once as • **General**,
+    → and its concepts, weight ≥ 500 bold and ≥ 300 italic, joined by `;`, the last
+    ending with `.`) and *Additional Key Words and Phrases:*, each after `\par\medskip`
+    in `\small`, the **ACM Reference Format:** block (authors, year, title, then the
+    journal's short name from `\acmJournal` with volume, number, article and
+    *(Month Year)*, or *In Proceedings of ..* *ACM, New York, NY, USA*, the page count and
+    the DOI; `\settopmatter{printacmref=false}` or `nonacm` drop it) and `\bigskip`; no
+    float goes above the first page's text (`\@topnum` 0). Running heads, review line
+    numbers and the text differences of newer acmart versions are D-062;
   - *abstract*: IEEEtran's run-in `\small\bfseries` *Abstract*— paragraph, llncs's
     `\small` list narrowed by 1cm on each side after **Abstract.**, or kept for the title
     block; `IEEEkeywords` is set as *Index Terms*—;
@@ -1231,6 +1279,13 @@ Details (P3):
   replaces an earlier `font=`, `font+=` adds to it.
 - **titlesec**'s `\titleclass{\cmd}{class}[\upper]` is accepted: the optional argument
   is a command name, read without its arguments (`@name` on an optional argument).
+  `\titleformat{\chapter}[display]{format}{label}{sep}{before}[after]` sets the chapter
+  head as titlesec's `display` shape: `\vspace*{50pt}` (or `\titlespacing*{\chapter}`'s
+  before), in `format` the label (`\chaptertitlename\ \thechapter`, or the number) ended
+  by a `\strut` as a paragraph, `\nobreak\vspace{sep}`, the title in `format` and
+  `before`, ragged right, ended by a `\strut`, then 40pt (or the `\titlespacing` after);
+  a starred chapter has no label and no `sep`. The other levels and shapes are accepted
+  and keep the class's heading styles (D-290).
 - An unknown package, command or environment never stops page output: an unknown
   environment's body and an unknown command's last mandatory argument are typeset in the
   surrounding mode (D-007). Constructs recognised but not yet native (pgfplots axes,
@@ -1627,8 +1682,11 @@ Details (P3):
     2.5`\baselineskip` is left. Without `\usepackage{wrapfig}` the environments are
     undefined (W0002) and their body is ordinary text, as in LaTeX after the error.
   - *caption*: `\captionsetup[kind]{..}` keys `font` (sizes, `it`, `bf`, `sc`, `sf`,
-    ...), `labelfont` (the label) and `textfont` (the text) inside `font`, `skip`,
-    `position`; with `position=auto`
+    ...), `labelfont` (the label and its separator, `labelsep` `colon`, `period`, ..)
+    and `textfont` (the text) inside `font`, `skip`, `position`; the caption's paragraph
+    ends inside `textfont`, so a size there sets its lines' `\baselineskip`; a caption
+    of several lines has the strut's height before its text and its depth after it
+    (pdflatex `\showbox`), so its lines keep their `\baselineskip`; with `position=auto`
     a caption with no box before it in its float is at the top, and `\abovecaptionskip`
     and `\belowcaptionskip` swap; a zero rule between the caption and the float body
     (`\caption@rule`, next to the skip on that side) leaves no interline glue there.
@@ -2341,6 +2399,10 @@ expansion when the `microtype` package is loaded (below). Normative details:
    `\dimen\footins` = 8in, placed and split across pages as TeX does (§1008–§1010 with
    `vert_break`, §1018–§1021 with `\splittopskip` via `prune_page_top`). Held-over
    insertions go back to the front of the contribution list (LaTeX's `\@reinserts`).
+   A class's further footnote levels (manyfoot's `\DeclareNewFootnote`: acmart's
+   authors' addresses and copyright notes) are a second insertion class set after the
+   footnotes (`FOOTINS_B`); each such note brings its own `\skip\footins` and rule, so
+   a page with only those notes has no `\footnoterule`.
 4. Marks give running heads (fancyhdr semantics: first, last and top marks per page).
 5. **Two-column mode** (`twocolumn` class option, `\twocolumn[top]`, `\onecolumn`),
    as LaTeX's `\@outputdblcol` and `\@topnewpage`: `\columnwidth` is

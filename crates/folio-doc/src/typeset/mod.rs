@@ -9,6 +9,7 @@
 //! list then goes through the page builder with the float placement of
 //! `spec/floats.md` ([`pages`]).
 
+mod acmtitle;
 #[path = "../packages/beamer/typeset.rs"]
 mod beamer;
 mod bib;

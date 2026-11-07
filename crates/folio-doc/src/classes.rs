@@ -607,12 +607,14 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
 /// inconsolata (`zi4`), newtx math, 9pt on 11pt in two columns.
 fn acmart(o: &[String]) -> ClassModule {
     let mut m = acmart_sigconf();
-    let format = o
-        .iter()
-        .map(String::as_str)
-        .find(|x| matches!(*x, "acmsmall" | "acmlarge" | "manuscript" | "sigplan"));
-    // the other formats' geometry and sizes (pdflatex probes, TeX Live 2023); their
-    // title blocks stay sigconf's (D-062)
+    let format = o.iter().map(String::as_str).find(|x| {
+        matches!(
+            *x,
+            "acmsmall" | "acmlarge" | "acmtog" | "manuscript" | "sigplan"
+        )
+    });
+    // the other formats' geometry and sizes (pdflatex probes, TeX Live 2023); the
+    // journal formats' title block is `typeset/acmtitle.rs`
     let set = |m: &mut ClassModule, v: &[(&'static str, &str)]| {
         for &(k, val) in v {
             match m.lengths.iter_mut().find(|(n, _)| *n == k) {
@@ -724,6 +726,22 @@ fn acmart(o: &[String]) -> ClassModule {
                 ],
             );
         }
+        Some("acmtog") => {
+            // sigconf's 9pt sizes and columns on its own page (pdflatex probe); the
+            // title box spans the columns (`\twocolumn[\box\mktitle@bx]`)
+            set(
+                &mut m,
+                &[
+                    ("textwidth", "510.295pt"),
+                    ("textheight", "615pt"),
+                    ("oddsidemargin", "-20.26999pt"),
+                    ("evensidemargin", "-20.26999pt"),
+                    ("topmargin", "-20.26999pt"),
+                    ("footskip", "24pt"),
+                    ("parindent", "9pt"),
+                ],
+            );
+        }
         Some("sigplan") => {
             m.size = 10;
             m.sizes = ten;
@@ -781,7 +799,54 @@ fn acmart(o: &[String]) -> ClassModule {
         }
         _ => {}
     }
+    if let Some(f @ ("acmsmall" | "acmlarge" | "acmtog" | "manuscript")) = format {
+        acm_journal_sections(&mut m, f);
+        // amsart is two-sided (`manuscript`'s margins differ)
+        m.names.push(("@twoside", "1"));
+        // `\captionsetup{labelfont={sf, small}, textfont={sf, small}, margin=\z@}`,
+        // `\captionsetup[figure]{name={Fig.}}`; caption's AMS default separator is a
+        // period (pdflatex probe: `Table 1. text`, `Fig. 1. text`)
+        m.caption = &[
+            ("", "labelfont", "sf,small"),
+            ("", "textfont", "sf,small"),
+            ("", "labelsep", "period"),
+            ("table", "position", "top"),
+        ];
+        m.names.push(("figurename", "Fig."));
+    }
     m
+}
+
+/// The journal formats' headings (acmart.cls `\section`..`\paragraph`): the skips in
+/// the `\normalsize` `\baselineskip` (`-.75\baselineskip \@plus -2\p@ \@minus
+/// -.2\p@`, `.25\baselineskip`; `-.5\baselineskip` and a run-in `-3.5\p@` for
+/// `\subsubsection` and `\paragraph`), `\@secfont` `\sffamily\bfseries` uppercased
+/// and `\@subsecfont` `\sffamily\bfseries` (acmlarge and acmtog: `\sffamily\large`,
+/// not bold), `\@subsubsecfont` `\sffamily\itshape`, `\@parfont` `\itshape`.
+fn acm_journal_sections(m: &mut ClassModule, format: &str) {
+    // \baselineskip and the 3.5pt run-in space in thousandths of a pt and of an em
+    let (bs, run_in) = match format {
+        "manuscript" => (13_750, 389),
+        "acmtog" => (11_000, 389),
+        _ => (12_000, 350),
+    };
+    let large = matches!(format, "acmlarge" | "acmtog");
+    for (lvl, s) in &mut m.sections {
+        match *lvl {
+            1 | 2 => {
+                s.before = (bs * 3 / 4, 2000, 200);
+                s.after = (bs / 4, 0, 0);
+                s.sans = true;
+                s.bold = !large;
+                s.size = if large { Size::Large1 } else { Size::Normal };
+                s.upper = *lvl == 1;
+            }
+            _ => {
+                s.before = (bs / 2, 2000, 200);
+                s.run_in_space = Some(run_in);
+            }
+        }
+    }
 }
 
 /// acmart's `sigconf` layout (the default of [`acmart`]).
@@ -879,6 +944,9 @@ fn acmart_sigconf() -> ClassModule {
             // later `\pagestyle{fancy}` keeps them
             ("headrulewidth", "0pt"),
             ("footrulewidth", "0pt"),
+            // `\def\@textbottom{\vskip \z@ \@plus 1pt}` in every format: the one-column
+            // formats' pages are filled like `\flushbottom` ones (pdflatex probe)
+            ("@flushbottom", "1"),
             ("topfraction", ".97"),
             ("bottomfraction", ".97"),
             ("dbltopfraction", ".97"),
