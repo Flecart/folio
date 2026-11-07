@@ -1,0 +1,19 @@
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage[scaled=0.85]{beramono}
+\usepackage{silence}
+\usepackage{accsupp}
+\usepackage{scrlayer-scrpage}
+\usepackage{tocloft}
+\cftsetindents{section}{0em}{2em}
+\ohead{Head}\cfoot*{\pagemark}
+\WarningFilter{latex}{Text page}
+\begin{document}
+\tableofcontents
+\section{One}
+Roman text and \texttt{Bera Mono typewriter} text.
+\BeginAccSupp{ActualText={x}}x\EndAccSupp{}
+\begin{verbatim}
+verbatim  in   fvm
+\end{verbatim}
+\end{document}

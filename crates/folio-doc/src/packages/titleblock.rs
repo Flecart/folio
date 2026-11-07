@@ -9,7 +9,7 @@
 
 use super::{Call, EnvCall, Module};
 use crate::build::Builder;
-use crate::tree::{FontDecl, Node, Series, Shape, Size};
+use crate::tree::{BoxKind, FontDecl, Node, Series, Shape, Size};
 use folio_syntax::ast::ArgValue;
 
 /// The module.
@@ -195,14 +195,58 @@ fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
         .iter()
         .rev()
         .find(|x| matches!(x.value, ArgValue::Nodes(_)));
-    let nodes = match b.arg_src(arg).and_then(|s| els_keyval_address(&s)) {
-        Some(text) => super::api::words(&text),
-        None => b.conv_arg(arg),
-    };
     let who = if name == "institute" {
         usize::MAX
     } else {
         b.title.authors.len().saturating_sub(1)
+    };
+    if name == "institute" && b.class.name == "llncs" {
+        // llncs's `\institutename`: `\and` starts the next institute on a line of its
+        // own, each marked `$^{n}$\enspace` when there are several
+        let ids = match arg.map(|x| &x.value) {
+            Some(ArgValue::Nodes(n)) => n.clone(),
+            _ => Vec::new(),
+        };
+        let mut parts: Vec<Vec<folio_syntax::NodeId>> = vec![Vec::new()];
+        for id in ids {
+            if b.ast.command_name(id) == Some("and") {
+                parts.push(Vec::new());
+            } else if let Some(p) = parts.last_mut() {
+                p.push(id);
+            }
+        }
+        let numbered = parts.len() > 1;
+        for (i, ids) in parts.into_iter().enumerate() {
+            let mut o = Vec::new();
+            b.list(&ids, &mut o);
+            while matches!(o.first(), Some(Node::Space | Node::ParBreak)) {
+                o.remove(0);
+            }
+            while matches!(o.last(), Some(Node::Space | Node::ParBreak)) {
+                o.pop();
+            }
+            if numbered {
+                o.splice(
+                    0..0,
+                    [
+                        Node::Box {
+                            kind: BoxKind::Sup,
+                            body: vec![Node::Text((i + 1).to_string())],
+                        },
+                        Node::HSpace {
+                            len: crate::tree::LengthExpr(".5em".into()),
+                            star: false,
+                        },
+                    ],
+                );
+            }
+            b.title.affils.push((who, o));
+        }
+        return true;
+    }
+    let nodes = match b.arg_src(arg).and_then(|s| els_keyval_address(&s)) {
+        Some(text) => super::api::words(&text),
+        None => b.conv_arg(arg),
     };
     b.title.affils.push((who, nodes));
     true
@@ -429,8 +473,15 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         return false;
     }
     if name == "inst" {
+        // llncs: `\unskip$^{#1}$`
+        while matches!(out.last(), Some(Node::Space)) {
+            out.pop();
+        }
         let t = b.conv_arg(a(0));
-        out.push(Node::Group(t));
+        out.push(Node::Box {
+            kind: BoxKind::Sup,
+            body: t,
+        });
     }
     if name == "IEEEmembership" {
         // `, Member, IEEE` after the name: italic
@@ -633,4 +684,25 @@ fn els_page(b: &mut Builder<'_>, call: &EnvCall<'_>, _out: &mut Vec<Node>) -> bo
     page.push(Node::ClearPage { double: false });
     super::api::state::<ElsPages>(b).0.push(page);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::compile;
+
+    /// SPEC §5.7: llncs's `\inst{n}` is a superscript, and `\institute{A \and B}` sets
+    /// each institute on a line of its own, numbered when there are several.
+    #[test]
+    fn s5_7_llncs_institutes_are_numbered_lines() {
+        let c = compile(
+            "\\documentclass{llncs}\\begin{document}\\title{T}\
+             \\author{A B\\inst{1} \\and C D\\inst{2}}\
+             \\institute{Univ One \\and Univ Two}\\maketitle x\\end{document}",
+        );
+        let Some(t) = c.text() else { return };
+        let lines: Vec<&str> = t.lines().collect();
+        assert!(lines.iter().any(|l| l.ends_with("Univ One")), "{t}");
+        assert!(lines.iter().any(|l| l.ends_with("Univ Two")), "{t}");
+        assert!(!lines.iter().any(|l| l.contains("One Univ Two")), "{t}");
+    }
 }

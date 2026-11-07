@@ -259,6 +259,10 @@ pub enum OutPage {
         floats: Vec<usize>,
         /// Geometry in effect.
         geom: Box<Geometry>,
+        /// A blank page of a clearing command: the `\pagecolor`/`\nopagecolor` and
+        /// `\pagestyle` given since the last page shipped, which are in force on it
+        /// (given after the clearing, they are not).
+        blank_markers: Vec<PageMarker>,
     },
     /// A two-column page (`\@outputdblcol`, SPEC §6.3 item 5).
     Double {
@@ -697,6 +701,10 @@ struct Loop<'f> {
     ltxgrid: bool,
     /// `1.5\baselineskip`: a column with less room for text holds only its floats.
     min_room: Scaled,
+    /// The `\pagecolor`/`\nopagecolor` and `\pagestyle` markers contributed since a
+    /// text page was shipped (a clearing command's blank page is shipped with them in
+    /// force).
+    pending_markers: Vec<PageMarker>,
 }
 
 fn page_params(e: &Engine<'_>, g: &Geometry) -> PageParams {
@@ -794,6 +802,9 @@ impl Loop<'_> {
     /// which the next page starts with its double-column floats (`\@startdblcolumn`).
     fn ship(&mut self, col: Col) {
         let geom = Box::new(self.geom.clone());
+        if matches!(col, Col::Text { .. }) {
+            self.pending_markers.clear();
+        }
         if !self.twocol {
             match col {
                 Col::Text {
@@ -808,7 +819,11 @@ impl Loop<'_> {
                     geom,
                     enlarge,
                 }),
-                Col::Floats(floats) => self.out.push(OutPage::Floats { floats, geom }),
+                Col::Floats(floats) => self.out.push(OutPage::Floats {
+                    floats,
+                    geom,
+                    blank_markers: Vec::new(),
+                }),
                 Col::Empty => {}
             }
             return;
@@ -838,6 +853,7 @@ impl Loop<'_> {
                 self.out.push(OutPage::Floats {
                     floats: fp,
                     geom: Box::new(self.geom.clone()),
+                    blank_markers: Vec::new(),
                 });
                 continue;
             }
@@ -1147,6 +1163,7 @@ impl Loop<'_> {
                         Some(fp) => self.out.push(OutPage::Floats {
                             floats: fp,
                             geom: Box::new(self.geom.clone()),
+                            blank_markers: Vec::new(),
                         }),
                         None => break,
                     }
@@ -1169,6 +1186,7 @@ impl Loop<'_> {
                     _ => usize::MAX,
                 }],
                 geom: Box::new(self.geom.clone()),
+                blank_markers: self.pending_markers.clone(),
             });
         }
     }
@@ -1303,6 +1321,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             max_depth: page_params(e, &geom).max_depth,
             ltxgrid: e.doc.class.name == "revtex4-2",
             min_room: scale(e.baselineskip().width, 98_304),
+            pending_markers: Vec::new(),
         };
         lp.placer.s.dbl_bottom = ["dblfloatfix", "stfloats"]
             .iter()
@@ -1353,6 +1372,15 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                         }
                     }
                     lp.contribute(n);
+                    if let Some(
+                        m @ (PageMarker::PageColor(_)
+                        | PageMarker::PageStyle {
+                            this_page: false, ..
+                        }),
+                    ) = marker
+                    {
+                        lp.pending_markers.push(m);
+                    }
                 }
                 VItem::Float(f) => lp.float(f),
                 VItem::Clear(d) => lp.clear(d),
@@ -1437,27 +1465,6 @@ enum Found {
     Marker(folio_layout::MarkerId),
 }
 
-/// The last `\pagecolor` marker before a page's first material (boxes, rules,
-/// characters), if any.
-#[allow(clippy::option_option)] // none found / `\nopagecolor` / a colour
-fn leading_page_color(e: &Engine<'_>, list: &[LNode]) -> Option<Option<folio_layout::Color>> {
-    let mut found = None;
-    for n in list {
-        match n {
-            LNode::Whatsit(w) => {
-                if let Whatsit::Marker(id) = &**w {
-                    if let Some(PageMarker::PageColor(c)) = e.markers.get(id.0 as usize) {
-                        found = Some(*c);
-                    }
-                }
-            }
-            LNode::Glue(_) | LNode::Kern(_) | LNode::Penalty(_) | LNode::Mark(_) => {}
-            _ => break,
-        }
-    }
-    found
-}
-
 fn find_markers(list: &[LNode], out: &mut Vec<Found>) {
     for n in list {
         match n {
@@ -1508,25 +1515,10 @@ fn compose(
     let twoside = e.doc.class.twoside;
     let fp = FloatParams::from_engine(e);
     let mut ruler_count = 0i32;
-    // a `\pagecolor`/`\nopagecolor` given before a `\cleardoublepage`'s blank page is
+    // a `\pagecolor`/`\nopagecolor` given before a clearing command's blank page is
     // in force on it (it is shipped after the declaration ran), though its marker lands
-    // at the top of the next text page
-    #[allow(clippy::option_option)]
-    let leading: Vec<Option<Option<folio_layout::Color>>> = pages
-        .iter()
-        .map(|op| match op {
-            OutPage::Text { page, .. } => leading_page_color(e, &page.body.list),
-            _ => None,
-        })
-        .collect();
-    // ..of the next text page: blank pages of several clears in a row (`\newpage`
-    // then `\cleartooddpage`) come between
-    let is_text: Vec<bool> = pages
-        .iter()
-        .map(|op| matches!(op, OutPage::Text { .. }))
-        .collect();
-    let next_text = |i: usize| (i + 1..leading.len()).find(|&j| is_text[j]);
-    for (i, op) in pages.into_iter().enumerate() {
+    // at the top of the next text page: `OutPage::Floats::blank_markers`
+    for op in pages {
         // body and markers
         let (page, geom, is_blank) = match op {
             OutPage::Text {
@@ -1574,15 +1566,29 @@ fn compose(
                 );
                 (p, geom, false)
             }
-            OutPage::Floats { floats: fl, geom } => {
+            OutPage::Floats {
+                floats: fl,
+                geom,
+                blank_markers,
+            } => {
+                for m in &blank_markers {
+                    match m {
+                        PageMarker::PageColor(c) if fl.len() == 1 && fl[0] >= usize::MAX - 2 => {
+                            page_color = *c;
+                        }
+                        PageMarker::PageStyle { style: s, .. }
+                            if fl.len() == 1 && fl[0] >= usize::MAX - 2 =>
+                        {
+                            page_style.clone_from(s);
+                        }
+                        _ => {}
+                    }
+                }
                 if fl == [usize::MAX] {
                     // blank page for \cleardoublepage, only if the next page would be even
                     // (it has the current page style, as LaTeX's \hbox{}\newpage; memoir's
                     // `cleared` and KOMA-Script's `cleardoublepage=empty` styles are empty)
                     if (counter + 1) % 2 == 0 {
-                        if let Some(c) = next_text(i).and_then(|j| leading[j]) {
-                            page_color = c;
-                        }
                         let empty = e.doc.class.family != crate::tree::ClassFamily::Standard;
                         (empty_page(&geom), geom, empty)
                     } else {
@@ -1592,9 +1598,6 @@ fn compose(
                     // nextpage's `\cleartoevenpage`: a blank page if the next page
                     // would be odd
                     if (counter + 1) % 2 != 0 {
-                        if let Some(c) = next_text(i).and_then(|j| leading[j]) {
-                            page_color = c;
-                        }
                         (empty_page(&geom), geom, false)
                     } else {
                         continue;
@@ -2471,7 +2474,9 @@ impl Engine<'_> {
         let koma = self.doc.class.family.koma().is_some();
         let res = match style {
             "empty" => (Vec::new(), Vec::new()),
-            "headings" | "plain" if koma => {
+            // scrlayer-scrpage's `scrheadings`/`scrplain` (its head and foot fields are not
+            // modelled, SPEC §5.8): KOMA-Script's `headings`/`plain`
+            "headings" | "plain" | "scrheadings" | "scrplain" if koma => {
                 // KOMA-Script: the slanted mark at the outer edge of the head (`headings`),
                 // the page number at the outer edge of the foot (centred one-sided)
                 let twoside = self.doc.class.twoside;
@@ -2491,7 +2496,7 @@ impl Engine<'_> {
                         r
                     }
                 };
-                let head = if style == "headings" {
+                let head = if matches!(style, "headings" | "scrheadings") {
                     let m = if (twoside && even) || right.is_empty() {
                         left
                     } else {

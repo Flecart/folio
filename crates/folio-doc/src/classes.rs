@@ -253,6 +253,122 @@ fn has(o: &[String], k: &str) -> bool {
 /// `IEEEtran` 2015/08/26 (v1.8b), `conference` (and the journal default, which folio
 /// lays out the same way apart from the title block), 10pt, letterpaper.
 fn ieeetran(o: &[String]) -> ClassModule {
+    let mut m = ieeetran_base(o);
+    if has(o, "compsoc") && has(o, "conference") && !has(o, "a4paper") {
+        ieeetran_compsoc_conference(&mut m);
+    }
+    m
+}
+
+/// `IEEEtran` with `compsoc,conference` (10pt, letterpaper): the Computer Society
+/// conference layout. Its font sizes are in bp (`\normalsize` 10bp on 11.2bp), its text
+/// block 7in wide with 0.25in columns and 1in margins, its headings bold and numbered
+/// `1.`, `1.1.` in arabic, `\figurename` `Figure` (IEEEtran.cls; pdflatex probe). The
+/// subsection's `\sublargesize` (11bp) is set as `\large` (12bp).
+fn ieeetran_compsoc_conference(m: &mut ClassModule) {
+    m.sizes = [
+        ("5.01874", "6.02249"),
+        ("7.02625", "8.03"),
+        ("8.03", "9.03374"),
+        ("9.03374", "10.03749"),
+        ("10.03749", "11.24199"),
+        ("12.045", "14.05249"),
+        ("14.05249", "17.06374"),
+        ("17.06374", "20.075"),
+        ("20.075", "24.09"),
+        ("24.09", "28.105"),
+    ];
+    let skip = "17.42511pt plus 2.24835pt minus 4.49672pt";
+    let fsep = "9.55576pt plus 2.24835pt minus 2.24835pt";
+    let display = "6.77528pt plus 4.015pt minus 2.00749pt";
+    for (k, v) in [
+        ("textwidth", "505.89pt"),
+        ("textheight", "652.03537pt"),
+        ("topmargin", "-45.59859pt"),
+        ("oddsidemargin", "-18.06749pt"),
+        ("evensidemargin", "-18.06749pt"),
+        ("columnsep", "18.06749pt"),
+        ("headsep", "29.44092pt"),
+        ("footskip", "40.08385pt"),
+        ("parindent", "15.05623pt"),
+        ("parskip", "0pt plus 0.90335pt minus 0.4517pt"),
+        ("topskip", "11.24199pt"),
+        ("footnotesep", "7.227pt"),
+        ("footins", "10.11772pt plus 4.49672pt minus 2.24835pt"),
+        ("abovecaptionskip", "5.62099pt"),
+        ("floatsep", fsep),
+        ("textfloatsep", skip),
+        ("intextsep", fsep),
+        ("dblfloatsep", fsep),
+        ("dbltextfloatsep", skip),
+        ("topsep", "5.62099pt"),
+        ("labelsep", "5.01874pt"),
+        ("jot", "2.81049pt"),
+        ("abovedisplayskip", display),
+        ("belowdisplayskip", display),
+        ("abovedisplayshortskip", "0pt plus 4.015pt"),
+        ("belowdisplayshortskip", display),
+    ] {
+        match m.lengths.iter_mut().find(|(n, _)| *n == k) {
+            Some(e) => e.1 = v.to_string(),
+            None => m.lengths.push((k, v.to_string())),
+        }
+    }
+    for (k, v) in &mut m.names {
+        if *k == "figurename" {
+            *v = "Figure";
+        }
+    }
+    m.style.fig_name = Some("Figure");
+    // `{1\baselineskip plus 0.25\baselineskip minus 0.25\baselineskip}` before and
+    // after; `\large\bfseries`, `\sublargesize\bfseries`, `\normalsize\bfseries`
+    // (run in, 0ex after)
+    for (lvl, s) in &mut m.sections {
+        s.abs = true;
+        s.centered = false;
+        s.small_caps = false;
+        s.italic = false;
+        s.bold = true;
+        s.indent = folio_layout::Scaled::ZERO;
+        s.num_suffix = ".".into();
+        s.num_sep = 1000;
+        s.before = (11242, 2810, 2810);
+        match *lvl {
+            1 | 2 => {
+                s.after = (11242, 2810, 2810);
+                s.size = Size::Large1;
+                s.run_in = false;
+            }
+            3 => {
+                s.after = (0, 0, 0);
+                s.size = Size::Normal;
+                s.run_in = true;
+            }
+            _ => {
+                s.before = (0, 100, 100);
+                s.bold = false;
+            }
+        }
+    }
+    let n = |c: &str| num(NumStyle::Arabic, c);
+    let dot = || FmtPart::Lit(".".into());
+    m.formats = vec![
+        ("section", n("section")),
+        ("subsection", {
+            let mut v = vec![FmtPart::The("section".into()), dot()];
+            v.extend(n("subsection"));
+            v
+        }),
+        ("subsubsection", {
+            let mut v = vec![FmtPart::The("subsection".into()), dot()];
+            v.extend(n("subsubsection"));
+            v
+        }),
+        ("table", n("table")),
+    ];
+}
+
+fn ieeetran_base(o: &[String]) -> ClassModule {
     let a4 = has(o, "a4paper");
     let onecolumn = has(o, "onecolumn") || has(o, "draftcls");
     let mut lengths = l(&[
@@ -1152,7 +1268,8 @@ fn llncs(o: &[String]) -> ClassModule {
                 sec(|s| {
                     s.abs = true;
                     s.before = (18000, 4000, 4000);
-                    s.after = (14700, 4000, 4000);
+                    // `{12\p@ \@plus 4\p@ \@minus 4\p@}` (llncs.cls; pdflatex probe)
+                    s.after = (12000, 4000, 4000);
                     s.size = Size::Large1;
                     s.bold = true;
                     s.raggedright = true;
@@ -1564,5 +1681,23 @@ mod tests {
         let ieee = ieeetran(&["conference".into()]);
         assert!(ieee.twocolumn);
         assert_eq!(ieee.page_style, "empty");
+    }
+}
+
+#[cfg(test)]
+mod compsoc_tests {
+    use crate::testing::compile;
+
+    /// SPEC §5.7: `IEEEtran` `compsoc,conference` numbers its headings `1.`, `1.1.` in
+    /// arabic (not `I.`, `A.`) and calls figures `Figure`.
+    #[test]
+    fn s5_7_ieeetran_compsoc_conference_headings() {
+        let c = compile(
+            "\\documentclass[conference,compsoc]{IEEEtran}\\begin{document}\
+             \\section{Intro}\\subsection{Sub}x\\end{document}",
+        );
+        let Some(t) = c.text() else { return };
+        assert!(t.contains("1. Intro"), "{t}");
+        assert!(t.contains("1.1. Sub"), "{t}");
     }
 }

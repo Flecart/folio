@@ -436,6 +436,8 @@ mod packages {
         pkg_dblfloatfix => "pkg_dblfloatfix",
         pkg_stfloats => "pkg_stfloats",
         pkg_wallpaper => "pkg_wallpaper",
+        pkg_blindtext => "pkg_blindtext",
+        pkg_accsupp_beramono => "pkg_accsupp_beramono",
     }
 }
 

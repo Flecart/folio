@@ -46,3 +46,6 @@
 {addmargin} {addmargin*}       o m
 {captionbeside}                o m o o o
 {captionofbeside}              m
+# scrbase's language-dependent names: `\renewcaptionname{english}{\figurename}{Fig.}`
+# sets the name when the language is the current one (SPEC §5.7)
+\renewcaptionname \newcaptionname \providecaptionname  m m m @larg=1,2

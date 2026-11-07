@@ -1230,9 +1230,17 @@ impl Builder<'_> {
                     .bm()
                     .long
                     .insert("@caption", vec![Node::Text(kind.into())]);
-                let mut body = vec![Node::ParBreak];
-                self.list(&e.body, &mut body);
-                body.push(Node::ParBreak);
+                // beamer's figure and table are a `center` environment
+                // (beamerbaselocalstructure.sty)
+                let mut inner = Vec::new();
+                self.list(&e.body, &mut inner);
+                let body = vec![
+                    Node::ParBreak,
+                    Node::Env {
+                        kind: crate::tree::EnvKind::Center,
+                        body: inner,
+                    },
+                ];
                 match saved {
                     Some(s) => {
                         self.bm().long.insert("@caption", s);
@@ -1261,9 +1269,29 @@ impl Builder<'_> {
         let text = self.conv_arg(c.args.iter().rev().find(|x| x.shape == ArgShape::Brace));
         let mut v = vec![Node::ParBreak, Node::Font(FontDecl::Size(Size::Small))];
         let mut name = kind;
-        name.push(Node::Text(":".into()));
-        v.push(self.colored("caption name", name));
-        v.push(Node::Space);
+        // `\setbeamertemplate{caption}[numbered]`: `\insertcaptionname~\insertcaptionnumber`
+        let numbered = self.pkg.beamer.as_ref().is_some_and(
+            |b| matches!(b.templates.get("caption"), Some(Tpl::Pre(o)) if o == "numbered"),
+        );
+        if numbered {
+            let counter = if crate::tree::plain_text(&name) == "Table" {
+                "table"
+            } else {
+                "figure"
+            };
+            self.counters.step(counter);
+            name.push(Node::Tie);
+            name.push(Node::Text(self.counters.the(counter)));
+        }
+        let sep = self.template("caption label separator");
+        if sep.is_empty() {
+            name.push(Node::Text(":".into()));
+            v.push(self.colored("caption name", name));
+            v.push(Node::Space);
+        } else {
+            v.push(self.colored("caption name", name));
+            v.extend(sep);
+        }
         v.extend(text);
         v.push(Node::ParBreak);
         out.push(Node::Group(v));
@@ -1279,6 +1307,30 @@ impl Builder<'_> {
             Some(b) => b.styles.color(name, t),
             None => (None, None),
         }
+    }
+
+    /// An xcolor expression that names beamer colours as `name.fg`/`name.bg`
+    /// (`alerted text.fg!40`): beamer defines those xcolor colours whenever the beamer
+    /// colour is used (`\usebeamercolor`, `\alert`), so a document's TikZ fills can
+    /// mix them. `None` outside beamer or when a part does not resolve.
+    pub(crate) fn beamer_color_expr(&self, expr: &str) -> Option<Color> {
+        let b = self.pkg.beamer.as_ref()?;
+        let mut t = self.settings.colors.clone();
+        for part in expr.split('!') {
+            let part = part.trim();
+            let (name, which) = if let Some(n) = part.strip_suffix(".fg") {
+                (n, 0)
+            } else if let Some(n) = part.strip_suffix(".bg") {
+                (n, 1)
+            } else {
+                continue;
+            };
+            let (fg, bg) = b.styles.color(name, &self.settings.colors);
+            if let Some(c) = if which == 0 { fg } else { bg } {
+                t.define(part, c);
+            }
+        }
+        t.eval(expr).ok()
     }
 
     fn bfont(&self, name: &str) -> Vec<FontDecl> {

@@ -43,6 +43,14 @@ AGENTS.md; this file is the human's queue.)
       documents to pdflatex. Decide: route documents with an `axis` to the §9.3 fallback
       (support.rs), or start a native pgfplots subset (axes, ticks, `\addplot
       coordinates`/functions) on top of the TikZ module.
+- [ ] **TikZ: forest trees.** The `forest` package (pgf trees with automatic packing,
+      `for tree={..}` styles, `edge path`s) is `ignored` in the manifest: its `forest`
+      environments are typeset as unknown environments (the bracket code as text), and
+      the package does not trigger `W0114`, so `--fallback=auto` keeps such documents
+      native. arxiv/2510.15476v6 draws its three taxonomy figures with it (G3 outlier p4,
+      goal:g3-blocked). Decide: route documents with a `forest` environment to the §9.3
+      fallback (support.rs), or a native subset (bracket syntax, `grow`, `parent anchor`,
+      `edges`, node styles) on the TikZ module. (G3 outliers round.)
 - [ ] **Review ADR-0015** (a second vector primitive, `Whatsit::Stroke`, in the layout IR
       contract of ADR-0006).
 
@@ -77,6 +85,14 @@ AGENTS.md; this file is the human's queue.)
       biber needs a `.bcf` control file, which folio would have to write — or folio
       could stay hermetic and only warn. Decide:
       opt-in flag, default on in the CLI, or never. (G3 round 2.)
+- [ ] **classicthesis: native module?** `classicthesis.sty` (with
+      classicthesis-arsclassica, eulervm, typearea, mparhack, ..) exceeds the package
+      expansion limits as a whole: `bisect-package` finds no single culprit (lines
+      220–564: typearea, the paper and font setup, titlesec chapter/part layout), so the
+      style is dropped and the document comes out in plain KOMA-Script layout (36 vs 41
+      pages, books/classicthesis in goal:g3-blocked). Decide: a native module (spaced small
+      capitals, its chapter/part pages and margins, as for tufte), a larger budget for
+      such styles, or leave it to the §9.3 fallback. (G3 outliers round.)
 - [ ] **File inclusion at expansion time? (D-038)** `\input`/`\include`/`\import`/`\subfile`
       are spliced before parsing; file names are expanded with the parameterless macros
       defined so far (`\input{\olpath/sty/x}` works). Splicing commands that only a macro

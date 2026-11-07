@@ -465,6 +465,13 @@ impl<'a> Engine<'a> {
                     .get("Hv@scale")
                     .map(|f| ("Hv@@scale".to_string(), format!("s*[{}]", f.trim())))
                     .into_iter()
+                    // beramono's `scaled` for t1fvm.fd
+                    .chain(
+                        doc.settings
+                            .names
+                            .get("fvm@Scale")
+                            .map(|f| ("fvm@@Scale".to_string(), format!("s*[{}]", f.trim()))),
+                    )
                     // the autoinst .fd files (libertine, biolinum): no scaling unless set
                     .chain(
                         ["LinuxLibertineT@@scale", "LinuxBiolinumT@@scale"]

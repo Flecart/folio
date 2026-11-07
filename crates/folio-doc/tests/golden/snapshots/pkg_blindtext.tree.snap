@@ -1,0 +1,46 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages babel,blindtext
+Space
+Heading 1 Some("1") "Text"
+Space
+Text "Hello, here is some text without a meaning. This text should show what a printed text will look like at this place. If you read this text, you will get no information. Really? Is there no information? Is there a difference between this text and some nonsense like ``Huardest gefburn''? Kjift -- not at all! A blind text like this gives you information about the selected font, how the letters are written and an impression of the look. This text should contain all letters of the alphabet and it should be written in of the original language. There is no need for special content, but the length of words should match the language. "
+ParBreak
+Group:
+  Text "Hello, here is some text without a meaning. This text should show what a printed text will look like at this place. If you read this text, you will get no information. Really? Is there no information? Is there a difference between this text and some nonsense like ``Huardest gefburn''? Kjift -- not at all! A blind text like this gives you information about the selected font, how the letters are written and an impression of the look. This text should contain all letters of the alphabet and it should be written in of the original language. There is no need for special content, but the length of words should match the language. "
+  ParBreak
+Group:
+  Text "This is the second paragraph. Hello, here is some text without a meaning. This text should show what a printed text will look like at this place. If you read this text, you will get no information. Really? Is there no information? Is there a difference between this text and some nonsense like ``Huardest gefburn''? Kjift -- not at all! A blind text like this gives you information about the selected font, how the letters are written and an impression of the look. This text should contain all letters of the alphabet and it should be written in of the original language. There is no need for special content, but the length of words should match the language. "
+  ParBreak
+Group:
+  Text "And after the second paragraph follows the third paragraph. Hello, here is some text without a meaning. This text should show what a printed text will look like at this place. If you read this text, you will get no information. Really? Is there no information? Is there a difference between this text and some nonsense like ``Huardest gefburn''? Kjift -- not at all! A blind text like this gives you information about the selected font, how the letters are written and an impression of the look. This text should contain all letters of the alphabet and it should be written in of the original language. There is no need for special content, but the length of words should match the language. "
+  ParBreak
+Space
+Heading 1 Some("2") "Lists"
+Space
+List Itemize inline=false
+  Item "•"
+    Text "First item in a list"
+  Item "•"
+    Text "Second item in a list"
+  Item "•"
+    Text "Third item in a list"
+Space
+List Enumerate inline=false
+  Item "1."
+    Text "First item in a list"
+  Item "2."
+    Text "Second item in a list"
+  Item "3."
+    Text "Third item in a list"
+Space
+List Description inline=false
+  Item "First"
+    Text "item in a list"
+  Item "Second"
+    Text "item in a list"
+Space
+toc Contents 1 "1" "Text"
+toc Contents 1 "2" "Lists"

@@ -42,6 +42,7 @@ pub use splice::{is_native, splice_packages, splice_packages_mapped, SpliceMode,
 mod algorithmic;
 pub(crate) mod amsart;
 pub(crate) mod beamer;
+mod blindtext;
 pub(crate) mod bookclass;
 pub(crate) mod boxes;
 mod cleveref;
@@ -229,6 +230,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &wallpaper::MODULE,
     &biblatex::MODULE,
     &logos::MODULE,
+    &blindtext::MODULE,
 ];
 
 /// A handler for commands a module accepts without output.

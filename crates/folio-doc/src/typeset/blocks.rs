@@ -2568,6 +2568,7 @@ impl Engine<'_> {
             ListOf::Contents => "Contents",
             ListOf::Figures => "List of Figures",
             ListOf::Tables => "List of Tables",
+            ListOf::Listings => "List of Listings",
         };
         let title = call.title.as_deref().unwrap_or(default);
         let title_nodes = vec![Node::Text(title.into())];
@@ -2642,6 +2643,7 @@ impl Engine<'_> {
             let entry = match which {
                 ListOf::Figures => "figure",
                 ListOf::Tables => "table",
+                ListOf::Listings => "lstlisting",
                 ListOf::Contents => match e.level {
                     -1 => "part",
                     0 => "chapter",
@@ -2731,7 +2733,7 @@ impl Engine<'_> {
             // \@dottedtocline{level}{indent}{numwidth}
             let (indent, numw) = match (is_book, which, e.level) {
                 _ if line.is_some() => line.unwrap_or_default(),
-                (_, ListOf::Figures | ListOf::Tables, _) => {
+                (_, ListOf::Figures | ListOf::Tables | ListOf::Listings, _) => {
                     (em.xn_over_d(15, 10), em.xn_over_d(23, 10))
                 }
                 (true, _, 1) => (em.xn_over_d(15, 10), em.xn_over_d(23, 10)),
@@ -2881,7 +2883,13 @@ impl Engine<'_> {
         let here = placement.contains('H');
         self.push_state();
         self.font_decl(FontDecl::Normal);
-        self.font_decl(FontDecl::Size(Size::Normal));
+        // \@floatboxreset: \reset@font\normalsize; llncs's is `\small`
+        let size = if self.doc.settings.class_style.module == Some("llncs") {
+            Size::Small
+        } else {
+            Size::Normal
+        };
+        self.font_decl(FontDecl::Size(size));
         self.st_mut().align = ParDecl::Justified;
         let list = self.vlist_of(body, width, false);
         self.pop_state();
@@ -3202,7 +3210,9 @@ impl Engine<'_> {
                 raggedright: false,
                 hang: None,
             });
-            self.pending_parfill = Some(Glue::ZERO);
+            // \@verbatim: \parfillskip\@flushglue (a stretchable typewriter space, as
+            // Inconsolata's, must not stretch the line)
+            self.pending_parfill = Some(fil());
             self.par_end();
             self.pending_parfill = None;
         }

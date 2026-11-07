@@ -198,6 +198,19 @@ impl Builder<'_> {
                 // \captionsetup[kind]{keys}
                 let kind = self.arg_text(args.first()).unwrap_or_default();
                 let items = keyval::parse(self.arg_pieces(args.get(1)));
+                // `type=figure` (caption package): `\caption` works outside a float until
+                // the group or environment ends (`build.rs` restores `in_float`); the
+                // other keys of such a local setup are not made document-wide
+                if let Some(t) = items.iter().find(|it| it.key == "type") {
+                    if self.in_float.is_none() {
+                        let v = t.value.as_deref().map(|v| self.kv_text(v));
+                        self.in_float = Some(match v.as_deref() {
+                            Some("table") => FloatKind::Table,
+                            _ => FloatKind::Figure,
+                        });
+                    }
+                    return true;
+                }
                 for it in items {
                     let v = it
                         .value
@@ -794,4 +807,22 @@ fn tcb_size(b: &mut TcBox, v: &str) {
     b.pad_title[3] = l("0pt");
     b.arc = l(arc);
     b.outer_arc = outer.map(l);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::compile_body;
+
+    /// SPEC §5.8: caption's `\captionsetup{type=figure}` makes `\caption` work outside a
+    /// float until the group ends; after it a `\caption` is outside a float again.
+    #[test]
+    fn s5_8_captionsetup_type_outside_a_float() {
+        let c = compile_body(
+            "caption",
+            "{\\captionsetup{type=figure}\\caption{Teaser}}\n\nText.",
+        );
+        assert!(!c.codes().contains(&"W0312"), "{:?}", c.codes());
+        let Some(t) = c.text() else { return };
+        assert!(t.contains("Figure 1: Teaser"), "{t}");
+    }
 }

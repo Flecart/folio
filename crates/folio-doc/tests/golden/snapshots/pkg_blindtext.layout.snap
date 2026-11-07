@@ -1,0 +1,10 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 2 iterations 2 converged true
+page 1 lines 41 text 85b1d08254c77c62
+  first "1 Text"
+  last  "1"
+page 2 lines 5 text 0dd291af2c7550bb
+  first "2. Second item in a list"
+  last  "2"

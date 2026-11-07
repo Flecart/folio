@@ -260,7 +260,9 @@ fn mix(a: Color, b: Color, pct: i64) -> Color {
     };
     let b = convert(b, a);
     let (x, y) = (comps(a), comps(b));
-    let pa = pct.clamp(0, 100 * UNITY);
+    // above 100 xcolor extrapolates away from `b` (`orange!140` is redder than orange);
+    // components out of range are clamped as the PDF viewer clamps pdfTeX's
+    let pa = pct.max(0);
     let pb = 100 * UNITY - pa;
     let v: Vec<i64> = x
         .iter()
@@ -526,6 +528,10 @@ mod tests {
         assert_eq!(show(t.eval("white!70!blue").unwrap()), "0.7 0.7 1");
         assert_eq!(show(t.eval("black!15!blue").unwrap()), "0 0 0.85");
         assert_eq!(show(t.eval("black!15").unwrap()), "0.85");
+        // above 100: extrapolated away from white, out-of-range parts clamped
+        // (pdflatex: `red!150` is rgb 1,-0.5,-0.5)
+        assert_eq!(show(t.eval("red!150").unwrap()), "1 0 0");
+        assert_eq!(show(t.eval("gray!150").unwrap()), "0.25");
     }
 
     #[test]

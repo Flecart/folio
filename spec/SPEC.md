@@ -826,7 +826,11 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   (kind `Class`, `module: true`, the class signature file and the packages the class
   loads as `requires`) and never executed: IEEEtran (`conference`, and `journal`, the
   default without `conference`/`technote`/`peerreview`: a 696pt text block with its own head
-  and foot; 10pt Times, `ptm`/`phv`/`pcr`), the IEEE variants `ieeeconf` (laid out as
+  and foot; 10pt Times, `ptm`/`phv`/`pcr`; `compsoc,conference` on letter paper: the
+  Computer Society's bp font sizes (10bp on 11.2bp), its 7in text block with 0.25in columns
+  and 1in margins, bold headings `1.`/`1.1.` in arabic one `\baselineskip` before and after
+  (`\large`, `\sublargesize` set as `\large`, run-in `\normalsize` subsubsections),
+  `Figure` captions, arabic tables), the IEEE variants `ieeeconf` (laid out as
   IEEEtran `conference` with ieeeconf.cls's page geometry) and `ieeecolor` (IEEEtran
   `journal` with ieeecolor.cls's head geometry), acmart (`sigconf`, `nonacm`: Linux Libertine/Biolinum through their `.fd`
   files, inconsolata `zi4`, T1, with microtype, natbib `numbers,sort&compress,square`,
@@ -1200,6 +1204,19 @@ Details (P3):
   wallpapers are not drawn (W0301).
 - **hologo, mflogo.** `\hologo{name}`/`\Hologo{name}` and `\MF`, `\MP` without executing the
   packages (D-212): the TeX-family logos are `\TeX`/`\LaTeX` with their prefixes as text.
+- **blindtext.** Filler text without executing `blindtext.sty`: `\blindtext[n]` is n copies
+  of the package's paragraph text in the running paragraph (each followed by a space),
+  `\Blindtext[p][n]` p paragraphs of n copies (with the English paragraph starts "This is
+  the second paragraph." .. in a cycle of four), `\blindlist{env}[n]`, `\blinditemize`,
+  `\blindenumerate`, `\blinddescription` (capitalised: items of the whole text; the
+  `..optional` forms: the number in the label) a list of n (5) items; the counters
+  `blindtext` (1) and `Blindtext` (5) give the defaults. The text is the English one when
+  babel or polyglossia was loaded before the package and the current language is `english`
+  or `american`, else the Latin one (D-260). `\blinddocument` and `\blindlistlist` are W0301.
+- **accsupp, axessibility, silence** are not executed (they change nothing visible; their
+  code exceeded the package expansion limits or redefined the math environments); their
+  commands take their arguments and do nothing. **beramono** sets `\ttdefault` to `fvm`
+  (`scaled[=f]`: 0.9 or f).
 - **biblatex.** The document commands' signatures (`\printbibliography`, `\addbibresource`,
   `\textcite`, `\parencite`, ...); the bibliography is §7.1's (D-211).
 - **footnote.** `\makesavenoteenv`, `\savenotes`/`\spewnotes` are accepted and the
@@ -1843,12 +1860,17 @@ the end of the build is kept in the settings for colour keys read at layout (tco
   of `c` converted to its model (a gray colour so far first takes `c`'s model:
   `white!70!blue` is rgb 0.7,0.7,1, as xcolor computes it) (a missing last name is `white`), with xcolor's arithmetic
   (`⟨decimal⟩⟨dimen⟩` products, `\rrshift` re-reading the printed value); `-` takes the
-  complement. Conversions use `\adjustUCRBG` = 1,1,1,1 and the NTSC gray weights. Postfix
+  complement. A p above 100 extrapolates away from `c` (`orange!140` is redder), as xcolor
+  does; components outside [0, 1] are clamped, as the PDF viewer clamps pdfTeX's. In beamer,
+  `name.fg`/`name.bg` name the parts of beamer colour `name` (beamer defines them whenever the
+  colour is used), also in TikZ keys. Conversions use `\adjustUCRBG` = 1,1,1,1 and the NTSC gray weights. Postfix
   `!!` operators and `rgb:..` extended expressions are not supported (warning). `.` is black.
 - Commands: `\color[model]{spec}` (a declaration until the group ends), `\textcolor`,
   `\normalcolor`, `\colorbox`, `\fcolorbox` (background over the `\fboxsep` area, frame in
   the frame colour, text in the current colour), `\pagecolor`/`\nopagecolor` (the background of the page the command lands on and of
-  the following pages, until the next one).
+  the following pages, until the next one; a clearing command's blank page — `\cleardoublepage`,
+  nextpage's `\cleartooddpage`/`\cleartoevenpage` — is shipped with the page colour and
+  `\pagestyle` given before the clearing, not with those given after it).
   Undefined colours are a warning and the command is ignored.
 - colortbl: a cell's background is `\cellcolor` in the cell, else `\rowcolor` in the row's
   first cell or the `\rowcolors{start}{odd}{even}` alternation (rows with cells, from 1),

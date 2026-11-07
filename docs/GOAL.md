@@ -80,6 +80,11 @@ outlier documents with their outlier pages.
 |---|---|
 | `books/open-logic-complete` | HUMAN.md "File inclusion at expansion time? (D-038)": the body is `\subfile`d by an xparse macro |
 | `beamer/thesis-defense-1610` | HUMAN.md "TikZ: pgfplots": the coloured plots are pgfplots `axis` environments |
+| `beamer/metropolis-demo` | HUMAN.md "TikZ: pgfplots": the p24 bar chart is a pgfplots `axis` (the p19 TikZ figure is drawn since round 3) |
+| `arxiv/2510.15476v6` | HUMAN.md "TikZ: forest trees": the three taxonomy figures are `forest` trees (p4); the later figure (p9) moves with them |
+| `journals/acmart-manuscript` | D-062: the journal formats' title block (title, author lines, CCS/keywords, ACM reference, the addresses and copyright footnotes) is sigconf's, so page 1 holds ~10 more lines and the `[h]` figure lands a page early (p6, p7) |
+| `arxiv/2610.27456v2` | D-062: the `acmsmall` title block puts folio 0.4 pages behind at p2; its `[htbp]` tables then fall one float later around the float pages p33–p37, where the probe jumps |
+| `books/classicthesis` | HUMAN.md "classicthesis: native module?": `classicthesis.sty` exceeds the package expansion limits as a whole and is dropped (chapter/part layout, spacing, fonts); its biblatex bibliography has no `.bbl` (HUMAN.md biber item) |
 <!-- /goal:g3-blocked -->
 
 **G4: unsupported documents.** Every corpus document with `W0114` (a class folio has no

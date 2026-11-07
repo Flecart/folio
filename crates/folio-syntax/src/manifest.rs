@@ -402,6 +402,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("fontenc"),
     module("lmodern"),
     module("inconsolata"),
+    module("beramono"),
     module("upquote"),
     module("csquotes"),
     module("upgreek"),
@@ -444,6 +445,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     // hologo, mflogo: logos without executing the packages (folio-doc packages/logos)
     native("hologo", sig!("logos"), &[]),
     native("mflogo", sig!("logos"), &[]),
+    native("blindtext", sig!("blindtext"), &[]),
     // ---- never executed: unwanted (line numbers) or far outside the subset (§5.8)
     ignored("lineno"),
     // programming-layer libraries: loading one is silent (the code using them is
@@ -485,6 +487,34 @@ pub const PACKAGES: &[PackageSpec] = &[
     ignored("hyperxmp"),
     ignored("tikzpagenodes"),
     ignored("forest"),
+    // accsupp: PDF accessibility (`/ActualText`) only; its `.sty` exceeds the package
+    // expansion limits, which dropped every package executed with it (eccv.sty)
+    PackageSpec {
+        sig: sig!("accsupp"),
+        ..ignored("accsupp")
+    },
+    // axessibility: the math source as PDF `/ActualText`, nothing visible; executing it
+    // redefined `equation` and friends (their bodies were read as text)
+    ignored("axessibility"),
+    // scrlayer-scrpage: KOMA-Script's head and foot fields; executing it exceeded the
+    // expansion limits (with cleanthesis.sty, which then lost its colours and fonts). Its
+    // `scrheadings`/`scrplain` styles are KOMA-Script's `headings`/`plain`
+    PackageSpec {
+        sig: sig!("scrlayer-scrpage"),
+        ..ignored("scrlayer-scrpage")
+    },
+    // tocloft: the contents lists' layout; folio sets the lists natively, and executing
+    // tocloft's redefined `\tableofcontents`/`\listoffigures` printed their titles twice
+    PackageSpec {
+        sig: sig!("tocloft"),
+        ..ignored("tocloft")
+    },
+    // silence: filters LaTeX warnings, nothing visible; its `\WarningFilter`s from a
+    // style (eccv.sty) blew the expansion limits of the packages executed with it
+    PackageSpec {
+        sig: sig!("silence"),
+        ..ignored("silence")
+    },
     ignored("listingsutf8"),
     ignored("pdfpages"),
     ignored("standalone"),

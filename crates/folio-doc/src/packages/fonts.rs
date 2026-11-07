@@ -2,7 +2,7 @@
 //! packages, libertine, newpxtext and the TeX Gyre text packages, the math font packages
 //! (newtxmath, newpxmath, txfonts, pxfonts, kpfonts, libertinust1math: their math is
 //! folio-math's setups, chosen in `math.rs`), which set `\rmdefault`, `\sfdefault` and `\ttdefault` (the families
-//! of the text font commands), inconsolata (`\ttdefault` zi4) and upquote (accepted without effect:
+//! of the text font commands), inconsolata (`\ttdefault` zi4), beramono (fvm, `scaled`) and upquote (accepted without effect:
 //! verbatim quotes stay the typewriter font's).
 
 use super::{Load, Module};
@@ -30,6 +30,8 @@ const PSNFSS: &[Psnfss] = &[
     ("charter", Some("bch"), None, None),
     ("avant", None, Some("pag"), None),
     ("inconsolata", None, None, Some("zi4")),
+    // Bera Mono (its `.sty` runs a key-value option loop outside the subset)
+    ("beramono", None, None, Some("fvm")),
     // text-font packages outside PSNFSS (their `.fd` files and metrics are TeX Live's)
     (
         "libertine",
@@ -68,6 +70,7 @@ pub(crate) const MODULE: Module = Module {
         "charter",
         "avant",
         "inconsolata",
+        "beramono",
         "libertine",
         "newpxtext",
         "newpxmath",
@@ -121,6 +124,17 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
                     .find_map(|o| o.trim().strip_prefix("helvratio="))
                     .unwrap_or("0.94");
                 s.names.insert("qhv@scale".into(), ratio.trim().to_string());
+            }
+            if name == "beramono" {
+                // `scaled` (0.9) or `scaled=f` sets \fvm@Scale for t1fvm.fd
+                for o in l.options {
+                    let o = o.trim();
+                    if o == "scaled" {
+                        s.names.insert("fvm@Scale".into(), "0.9".into());
+                    } else if let Some(f) = o.strip_prefix("scaled=") {
+                        s.names.insert("fvm@Scale".into(), f.trim().to_string());
+                    }
+                }
             }
             if name == "helvet" {
                 // `scaled` (0.95) or `scaled=f` sets \Hv@scale for t1phv.fd

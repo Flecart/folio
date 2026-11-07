@@ -1681,7 +1681,13 @@ impl Builder<'_> {
             self.tikz_opts(&body, out);
             return;
         }
-        let color = |b: &Self, s: &str| b.settings.colors.eval(s).ok();
+        let color = |b: &Self, s: &str| {
+            b.settings
+                .colors
+                .eval(s)
+                .ok()
+                .or_else(|| b.beamer_color_expr(s))
+        };
         let width = |w: &str| Opt::LineWidth(w.to_string());
         let opt = match key {
             "draw" => Opt::Draw(Some(if v.is_empty() || v == "none" {
@@ -2478,6 +2484,18 @@ fn split_top(s: &str, sep: char) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // SPEC §5.9, §5.11: in beamer, a TikZ colour may name a beamer colour's parts
+    // (`alerted text.fg!40`), as beamer defines them as xcolor colours
+    #[test]
+    fn s5_9_beamer_colour_parts_in_tikz() {
+        let c = crate::testing::compile(
+            "\\documentclass{beamer}\\usepackage{tikz}\\begin{document}\\begin{frame}\n\
+             \\begin{tikzpicture}\\fill[alerted text.fg!40] (0,0) rectangle (1,1);\
+             \\end{tikzpicture}\n\\end{frame}\\end{document}",
+        );
+        assert!(!c.codes().contains(&"W0301"), "{:?}", c.codes());
+    }
 
     // SPEC §5.11: `\foreach` lists and ranges
     #[test]

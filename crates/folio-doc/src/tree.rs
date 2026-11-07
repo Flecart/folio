@@ -737,6 +737,8 @@ pub enum ListOf {
     Figures,
     /// `\listoftables`
     Tables,
+    /// listings' `\lstlistoflistings` (its entries: `\addcontentsline{lol}`)
+    Listings,
 }
 
 impl ListOf {
@@ -746,6 +748,7 @@ impl ListOf {
             ListOf::Contents => "contentsname",
             ListOf::Figures => "listfigurename",
             ListOf::Tables => "listtablename",
+            ListOf::Listings => "lstlistlistingname",
         }
     }
 }

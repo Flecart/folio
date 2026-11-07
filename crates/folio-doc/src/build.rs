@@ -1241,7 +1241,11 @@ impl Builder<'_> {
                 let c = c.clone();
                 let mut inner = Vec::new();
                 self.format_undo.push(Vec::new());
+                // caption's `\captionsetup{type=figure}` makes the group a float of
+                // that type for `\caption` until the group ends
+                let in_float = self.in_float;
                 self.list(&c, &mut inner);
+                self.in_float = in_float;
                 self.end_format_group();
                 out.push(Node::Group(inner));
             }
@@ -1271,7 +1275,9 @@ impl Builder<'_> {
             }
             NodeKind::Environment(e) => {
                 let e = (**e).clone();
+                let in_float = self.in_float;
                 self.environment(id, &e, out);
+                self.in_float = in_float;
             }
             NodeKind::Conditional(c) => {
                 // undecided conditionals (§4.4): take the else branch if there is one,
@@ -1881,6 +1887,7 @@ impl Builder<'_> {
             "tableofcontents" => out.push(self.list_call(ListOf::Contents)),
             "listoffigures" => out.push(self.list_call(ListOf::Figures)),
             "listoftables" => out.push(self.list_call(ListOf::Tables)),
+            "lstlistoflistings" => out.push(self.list_call(ListOf::Listings)),
             // a class's `\tableofcontents` over `\@starttoc{toc}`: the list without its
             // heading (SPEC §5.8 "Redefinitions")
             "@starttoc" => {
@@ -1902,6 +1909,7 @@ impl Builder<'_> {
                 let list = match self.arg_text(a(0)).as_deref() {
                     Some("lof") => ListOf::Figures,
                     Some("lot") => ListOf::Tables,
+                    Some("lol") => ListOf::Listings,
                     _ => ListOf::Contents,
                 };
                 let level = match self.arg_text(a(1)).as_deref() {
@@ -2406,6 +2414,9 @@ impl Builder<'_> {
             | "bibliographystyle"
             | "addbibresource"
             | "pdfbookmark"
+            | "currentpdfbookmark"
+            | "belowpdfbookmark"
+            | "subpdfbookmark"
             | "bookmark"
             | "bookmarksetup"
             | "phantomsection"

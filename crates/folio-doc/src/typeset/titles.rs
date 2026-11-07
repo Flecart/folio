@@ -1461,11 +1461,32 @@ impl Engine<'_> {
                         .skip_while(|n| matches!(n, Node::Space | Node::ParBreak))
                         .cloned(),
                 );
+                // a list item: its lines break across pages (an abstract that does not
+                // fit on the title page continues on the next, as in pdflatex)
                 self.push_state();
                 self.st_mut()
                     .lengths
                     .insert("parindent".into(), Glue::fixed(Scaled::ZERO));
-                self.narrow_block(cm, Size::Small, &b);
+                self.size_cmd(Size::Small);
+                let (old_w, old_l) = {
+                    let c = self.ctx_last();
+                    (c.width, c.left)
+                };
+                {
+                    let c = self.ctx_last();
+                    c.width -= cm.mul_int(2);
+                    c.left += cm;
+                }
+                if let Some(c) = self.ctx.last_mut() {
+                    c.no_indent_next = true;
+                }
+                self.nodes(&b);
+                self.par_end();
+                {
+                    let c = self.ctx_last();
+                    c.width = old_w;
+                    c.left = old_l;
+                }
                 self.pop_state();
                 // the list's \topsep and \partopsep below (measured against pdflatex)
                 self.addvspace(Glue::new(

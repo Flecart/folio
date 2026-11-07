@@ -6,7 +6,7 @@ Space
 Space
 Space
 Space
-TitleBlock(TitleData { title: Some([Text("An"), Space, Text("LNCS"), Space, Text("Paper")]), authors: [[Text("Ada"), Space, Text("Lovelace"), Group([Text("1")]), Space], [Text("Charles"), Space, Text("Babbage"), Group([Text("2")])]], date: None, thanks: [], affils: [(18446744073709551615, [Text("Analytical"), Space, Text("Engines"), Space, Text("Ltd."), Space, Text("Difference"), Space, Text("Engines")])], abstract_body: None, keywords: None })
+TitleBlock(TitleData { title: Some([Text("An"), Space, Text("LNCS"), Space, Text("Paper")]), authors: [[Text("Ada"), Space, Text("Lovelace"), Box { kind: Sup, body: [Text("1")] }, Space], [Text("Charles"), Space, Text("Babbage"), Box { kind: Sup, body: [Text("2")] }]], date: None, thanks: [], affils: [(18446744073709551615, [Box { kind: Sup, body: [Text("1")] }, HSpace { len: LengthExpr(".5em"), star: false }, Text("Analytical"), Space, Text("Engines"), Space, Text("Ltd.")]), (18446744073709551615, [Box { kind: Sup, body: [Text("2")] }, HSpace { len: LengthExpr(".5em"), star: false }, Text("Difference"), Space, Text("Engines")])], abstract_body: None, keywords: None })
 Abstract:
   Text "Short"
   Space

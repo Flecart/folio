@@ -66,6 +66,7 @@ pub(crate) fn dest_names(doc: &crate::tree::Document) -> std::collections::HashM
         let counter = match (e.list, e.level) {
             (crate::tree::ListOf::Figures, _) => "figure",
             (crate::tree::ListOf::Tables, _) => "table",
+            (crate::tree::ListOf::Listings, _) => "lstlisting",
             (_, -1) => "part",
             (_, 0) => "chapter",
             (_, 1) => "section",

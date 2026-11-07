@@ -820,8 +820,19 @@ impl Engine<'_> {
         // the first-level list parameters in effect: a class module's (acmart: \itemsep
         // and \parsep 0pt) or the preamble's, else the size's
         let kernel = self.doc.settings.class_style.module.is_none();
+        let llncs = self.doc.settings.class_style.module == Some("llncs");
         let lp = if !self.standard_lists() {
             class::list_params(self.doc.class.size, 1)
+        } else if llncs && !cfg.natbib {
+            // llncs's thebibliography is a \list after its `\small`, whose `\@listi`
+            // sets `\topsep 8pt plus2pt minus4pt`, `\parsep 0pt plus1pt minus1pt`,
+            // `\itemsep 0pt`
+            class::ListParams {
+                top_sep: Glue::new(Scaled::pt(8), Scaled::pt(2), Scaled::pt(4)),
+                par_sep: Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)),
+                item_sep: Glue::ZERO,
+                ..class::list_params(self.doc.class.size, 1)
+            }
         } else if cfg.natbib {
             self.list_skips(1, false)
         } else if kernel {
@@ -928,6 +939,8 @@ impl Engine<'_> {
                 // sets its own
                 let (open, close) = match &self.doc.settings.kernel.biblabel {
                     Some((a, b)) if !cfg.natbib => (a.clone(), b.clone()),
+                    // llncs's thebibliography: `\def\@biblabel##1{##1.}`
+                    _ if llncs && !cfg.natbib => (String::new(), ".".to_string()),
                     _ => ("[".to_string(), "]".to_string()),
                 };
                 let mut n = vec![Node::Text(open)];
@@ -942,6 +955,8 @@ impl Engine<'_> {
             if let Some(w) = self.doc.settings.bib.widest.clone() {
                 let (open, close) = match &self.doc.settings.kernel.biblabel {
                     Some((a, b)) if !cfg.natbib => (a.clone(), b.clone()),
+                    // llncs's thebibliography: `\def\@biblabel##1{##1.}`
+                    _ if llncs && !cfg.natbib => (String::new(), ".".to_string()),
                     _ => ("[".to_string(), "]".to_string()),
                 };
                 let mut n = vec![Node::Text(open)];
