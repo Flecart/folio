@@ -486,6 +486,50 @@
 ......\glue 0.0 plus 1.0fil minus 1.0fil
 ....\hbox(0.0+0.0)x1.2, shifted -2.5
 .\mathoff
+=== r11_sqrt_rel
+\hbox(9.57779+2.8223)x63.45483
+.\mathon
+.\hbox(9.57779+2.8223)x35.44786
+..\hbox(0.39998+11.60013)x10.00002, shifted -8.77783
+...\OMX/cmex/m/n/10 p
+..\vbox(9.57779+1.94444)x25.44785
+...\kern0.39998
+...\rule(0.39998+0.0)x*
+...\kern1.37784
+...\hbox(7.4+1.94444)x25.44785
+....\OML/cmm/m/it/10 g
+....\kern0.35878
+....\hbox(4.51111+0.0)x4.48613, shifted -2.88889
+.....\OT1/cmr/m/n/7 2
+....\glue(\medmuskip) 2.22217 plus 1.11108 minus 2.22217
+....\OMS/cmsy/m/n/10 ^^B
+....\glue(\medmuskip) 2.22217 plus 1.11108 minus 2.22217
+....\OML/cmm/m/it/10 t
+.\glue(\thickmuskip) 2.77771 plus 2.77771
+.\OMS/cmsy/m/n/10 ^^R
+.\glue(\thickmuskip) 2.77771 plus 2.77771
+.\hbox(8.00272+2.39725)x14.67375
+..\kern 0.0
+..\kern 2.77771
+..\hbox(3.22221+0.0)x3.40283, shifted -3.36331
+...\mathon
+...\OT1/cmr/m/n/5 3
+...\mathoff
+..\kern -5.55542
+..\kern 0.0
+..\hbox(8.00272+2.39725)x14.04863
+...\mathon
+...\hbox(8.00272+2.39725)x14.04863
+....\hbox(0.39998+9.6)x8.33336, shifted -7.20276
+.....\OMS/cmsy/m/n/10 p
+....\vbox(8.00272+0.0)x5.71527
+.....\kern0.39998
+.....\rule(0.39998+0.0)x*
+.....\kern2.89722
+.....\hbox(4.30554+0.0)x5.71527
+......\OML/cmm/m/it/10 x
+...\mathoff
+.\mathoff
 === r19_paren
 \hbox(7.5+2.5)x13.49307
 .\mathon

@@ -5,6 +5,12 @@
 //! With `--compare` each PDF is also compared with the one folio makes from the
 //! system TeX Live; with `--strace`, every file the bundle-only run opens must be in
 //! the data tree, the document's directory or the system's runtime libraries.
+//! Files of a TeX Live package listed in `dist/pending-licence.txt` (left out only
+//! until the maintainer decides its licence, HUMAN.md) make a document *skipped*
+//! ("skipped: needs rsfs10.tfm, licence decision pending (..)") instead of failed,
+//! when nothing else about it differs (files TeX Live read beyond it must still be in
+//! the data tree: without the pending file the document runs another way, a virtual
+//! font's fallback); every other difference still fails.
 
 use crate::util::{self, Result};
 use std::collections::BTreeSet;
@@ -20,6 +26,84 @@ pub struct CheckOptions {
     pub compare: bool,
     pub strace: bool,
     pub work: PathBuf,
+}
+
+/// A TeX Live package left out of the data tree pending a licence decision
+/// (`dist/pending-licence.txt`): its name, file patterns and the HUMAN.md item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub package: String,
+    pub patterns: Vec<String>,
+    pub note: String,
+}
+
+/// Parses `dist/pending-licence.txt` (`<package> <pattern>.. <note>`; the note
+/// starts at `HUMAN.md` or a quote).
+pub fn parse_pending(text: &str) -> Vec<Pending> {
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let Some(package) = words.next() else {
+            continue;
+        };
+        let mut patterns = Vec::new();
+        let mut note = Vec::new();
+        for w in words {
+            if note.is_empty() && w != "HUMAN.md" && !w.starts_with('"') {
+                patterns.push(w.to_string());
+            } else {
+                note.push(w);
+            }
+        }
+        out.push(Pending {
+            package: package.to_string(),
+            patterns,
+            note: note.join(" "),
+        });
+    }
+    out
+}
+
+/// `name` matches `pat` (`*` matches any run of characters).
+fn glob(pat: &str, name: &str) -> bool {
+    match pat.split_once('*') {
+        None => pat == name,
+        Some((pre, rest)) => {
+            let Some(tail) = name.strip_prefix(pre) else {
+                return false;
+            };
+            (0..=tail.len()).any(|i| tail.is_char_boundary(i) && glob(rest, &tail[i..]))
+        }
+    }
+}
+
+/// The pending package a reported file (`tfm rsfs10.tfm` or a path) belongs to.
+pub fn pending_for<'a>(pending: &'a [Pending], file: &str) -> Option<&'a Pending> {
+    let name = file
+        .rsplit([' ', '/'])
+        .next()
+        .unwrap_or(file)
+        .trim_matches(['`', '\'', ',']);
+    pending
+        .iter()
+        .find(|p| p.patterns.iter().any(|pat| glob(pat, name)))
+}
+
+/// The names of every file in the data tree.
+fn file_names(dir: &Path) -> BTreeSet<String> {
+    util::walk(dir, &|_| true)
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect()
+}
+
+fn load_pending() -> Vec<Pending> {
+    std::fs::read_to_string(util::root().join("dist/pending-licence.txt"))
+        .map(|t| parse_pending(&t))
+        .unwrap_or_default()
 }
 
 /// The documents checked by default.
@@ -180,6 +264,9 @@ pub fn check(o: &CheckOptions) -> Result<()> {
         "bundle s",
         if o.compare { "vs TeX Live" } else { "" }
     );
+    let pending = load_pending();
+    let mut tree_names: Option<BTreeSet<String>> = None;
+    let mut skipped: Vec<String> = Vec::new();
     for doc in &o.docs {
         let stem = doc
             .file_stem()
@@ -195,12 +282,34 @@ pub fn check(o: &CheckOptions) -> Result<()> {
         let pdf_b = o.work.join(format!("{tag}.bundle.pdf"));
         let slog = o.work.join(format!("{tag}.strace"));
         let r = run_folio(o, doc, &pdf_b, true, o.strace.then_some(slog.as_path()))?;
-        let missing = r.stderr.contains("W0801");
+        // files left out pending a licence decision: the document is skipped
+        let mut needs_pending: BTreeSet<String> = BTreeSet::new();
+        let mut doc_failures: Vec<String> = Vec::new();
+        // a pending file the bundle-only run looked for and missed (a missing local
+        // font of a virtual font can stop the run before any W0801)
+        if let Ok(t) = std::fs::read_to_string(pdf_b.with_extension("trace")) {
+            for l in t.lines() {
+                let f: Vec<&str> = l.split('\t').collect();
+                if f.len() == 5 && f[4] == "-" && pending_for(&pending, f[2]).is_some() {
+                    needs_pending.insert(f[2].to_string());
+                }
+            }
+        }
+        let w0801: Vec<&str> = r.stderr.lines().filter(|l| l.contains("W0801")).collect();
+        let missing = w0801.iter().any(|l| {
+            let pend = l
+                .split_whitespace()
+                .find_map(|w| pending_for(&pending, w).map(|p| (w, p)));
+            if let Some((w, _)) = pend {
+                needs_pending.insert(w.trim_matches(['`', '\'', ',']).to_string());
+            }
+            pend.is_none()
+        });
         // 1 is a document with errors (27_errors); with --compare the TeX-Live-backed
         // run must agree. Fatal errors and crashes always fail.
         let ok_exit = matches!(r.code, Some(0 | 1));
         if missing || !ok_exit {
-            failures.push(format!(
+            doc_failures.push(format!(
                 "{tag}: exit {:?}{}\n{}",
                 r.code,
                 if missing { ", missing data files" } else { "" },
@@ -251,14 +360,31 @@ pub fn check(o: &CheckOptions) -> Result<()> {
                 .difference(&have)
                 .cloned()
                 .collect();
+            let (held, gaps): (Vec<String>, Vec<String>) = gaps
+                .into_iter()
+                .partition(|g| pending_for(&pending, g).is_some());
+            for g in held {
+                needs_pending.insert(g.rsplit(' ').next().unwrap_or(&g).to_string());
+            }
+            // a document that needs a pending file runs another way from the data tree
+            // (a virtual font without its local fonts falls back): what TeX Live read
+            // beyond it only fails when the data tree does not have the file at all
+            let gaps: Vec<String> = if needs_pending.is_empty() {
+                gaps
+            } else {
+                let names = tree_names.get_or_insert_with(|| file_names(&o.data_dir));
+                gaps.into_iter()
+                    .filter(|g| !names.contains(g.rsplit(' ').next().unwrap_or(g)))
+                    .collect()
+            };
             if !gaps.is_empty() {
-                failures.push(format!(
+                doc_failures.push(format!(
                     "{tag}: found in TeX Live but not in the data tree: {}",
                     gaps.join(", ")
                 ));
             }
             if s.code != r.code {
-                failures.push(format!(
+                doc_failures.push(format!(
                     "{tag}: exit {:?} from the data tree, {:?} from TeX Live",
                     r.code, s.code
                 ));
@@ -266,12 +392,35 @@ pub fn check(o: &CheckOptions) -> Result<()> {
             cmp = if same {
                 "identical".into()
             } else if s.code.is_some_and(|c| c <= 1) {
-                differ.push(tag.clone());
+                if needs_pending.is_empty() {
+                    differ.push(tag.clone());
+                }
                 "DIFFERS".into()
             } else {
                 format!("TL exit {:?}", s.code)
             };
         }
+        // skipped only when nothing else is wrong: no other missing file, no other
+        // gap against TeX Live, no panic (an exit code or PDF difference is the
+        // pending file's)
+        let other_gaps = doc_failures
+            .iter()
+            .any(|f| f.contains("not in the data tree"));
+        if !needs_pending.is_empty() && !missing && !other_gaps && !r.stderr.contains("panicked") {
+            let who: BTreeSet<&str> = needs_pending
+                .iter()
+                .filter_map(|f| pending_for(&pending, f))
+                .map(|p| p.note.as_str())
+                .collect();
+            let note = who.into_iter().collect::<Vec<_>>().join("; ");
+            skipped.push(format!(
+                "{tag}: skipped: needs {}, licence decision pending ({note})",
+                needs_pending.iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
+            doc_failures.clear();
+            cmp = "skipped".into();
+        }
+        failures.extend(doc_failures);
         println!(
             "{:<34} {:>5} {:>8.2} {:>10}",
             tag,
@@ -290,6 +439,9 @@ pub fn check(o: &CheckOptions) -> Result<()> {
             }
         }
     }
+    for sk in &skipped {
+        println!("{sk}");
+    }
     if !differ.is_empty() {
         println!(
             "PDFs that differ from the TeX-Live-backed run: {}",
@@ -298,8 +450,13 @@ pub fn check(o: &CheckOptions) -> Result<()> {
     }
     if failures.is_empty() && (foreign.is_empty() || !o.strace) {
         println!(
-            "dist check: {} document(s) compiled from the data tree only",
-            o.docs.len()
+            "dist check: {} document(s) compiled from the data tree only{}",
+            o.docs.len() - skipped.len(),
+            if skipped.is_empty() {
+                String::new()
+            } else {
+                format!(", {} skipped pending a licence decision", skipped.len())
+            }
         );
         Ok(())
     } else {
@@ -318,6 +475,19 @@ pub fn check(o: &CheckOptions) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // SPEC §8.1: files left out pending a licence decision are recognised by name.
+    #[test]
+    fn s8_1_pending_licence_files() {
+        let p = parse_pending("# c\nrsfs  rsfs*.tfm rsfs*.pfb  HUMAN.md \"Licences\"\n");
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].patterns, ["rsfs*.tfm", "rsfs*.pfb"]);
+        assert_eq!(p[0].note, "HUMAN.md \"Licences\"");
+        assert!(pending_for(&p, "tfm rsfs10.tfm").is_some());
+        assert!(pending_for(&p, "/x/fonts/type1/public/rsfs/rsfs5.pfb").is_some());
+        assert!(pending_for(&p, "tfm cmr10.tfm").is_none());
+        assert!(pending_for(&p, "tfm xrsfs10.tfm").is_none());
+    }
 
     #[test]
     fn strace_paths_outside_the_allowed_places_are_reported() {

@@ -211,6 +211,12 @@ fn tex_char(s: &str) -> u16 {
         .map_or(0, |c| u16::try_from(u32::from(c)).unwrap_or(0))
 }
 
+thread_local! {
+    /// The math font package setup whose fonts `\showbox` names refer to.
+    static SETUP: std::cell::Cell<Option<&'static folio_math::setup::Setup>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// `\OML/cmm/m/it/7` → (tfm, size).
 fn tex_font(name: &str) -> (String, i64) {
     let parts: Vec<&str> = name.trim_start_matches('\\').split('/').collect();
@@ -218,6 +224,21 @@ fn tex_font(name: &str) -> (String, i64) {
         return (name.to_owned(), 0);
     }
     let size = sp(parts[4]);
+    if let Some(setup) = SETUP.with(std::cell::Cell::get) {
+        let shape = parts[..4].join("/");
+        let found = (0..setup.fams.len()).find_map(|f| {
+            let fam = Fam(u8::try_from(f).ok()?);
+            (setup.shape(fam) == Some(shape.as_str()))
+                .then(|| setup.font(fam, Scaled(size as i32)))
+                .flatten()
+        });
+        if let Some(spec) = found {
+            return (spec.tfm, spec.at.map_or(size, |a| i64::from(a.0)));
+        }
+        if let Some(spec) = setup.font_of_ident(name.trim_start_matches('\\')) {
+            return (spec.tfm.clone(), spec.at.map_or(size, |a| i64::from(a.0)));
+        }
+    }
     let fam = match (parts[0], parts[1], parts[2], parts[3]) {
         ("OT1", "cmr", "m", "n") => Fam::RM,
         ("OT1", "cmr", "bx", "n") => Fam::BF,
@@ -1093,6 +1114,187 @@ fn s6_5_oracle_agreement() {
 
 /// The minimum percentage of formulas within tolerance (SPEC §6.5).
 const MIN_PERCENT: usize = 100;
+
+// ---- math font packages ----------------------------------------------------------
+
+/// `tests/oracle/setups.txt`: the runs `(setup, size)` and the formulas.
+fn setup_corpus() -> (Vec<(String, u8)>, Vec<Formula>) {
+    let text = std::fs::read_to_string(dir().join("setups.txt")).expect("setups.txt");
+    let (mut runs, mut fs) = (Vec::new(), Vec::new());
+    let mut in_runs = false;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match line {
+            "@runs" => in_runs = true,
+            "@formulas" => in_runs = false,
+            _ if in_runs => {
+                let (n, s) = line.split_once(' ').unwrap_or((line, "10"));
+                runs.push((n.to_owned(), s.trim().parse().unwrap_or(10)));
+            }
+            _ => {
+                let mut parts = line.splitn(3, ' ');
+                let id = parts.next().unwrap_or_default().to_owned();
+                let style = parts.next().unwrap_or("t");
+                fs.push(Formula {
+                    id,
+                    size: 10,
+                    display: style == "d",
+                    src: parts.next().unwrap_or_default().to_owned(),
+                });
+            }
+        }
+    }
+    (runs, fs)
+}
+
+/// The probe preamble of a setup at class size `size`.
+fn setup_doc(setup: &folio_math::setup::Setup, size: u8) -> String {
+    let probe = setup.probe.replacen(
+        "\\documentclass{article}",
+        &format!("\\documentclass[{size}pt]{{article}}"),
+        1,
+    );
+    probe.replacen("\\usepackage", "\n\\usepackage", 1)
+}
+
+fn regen_setups(runs: &[(String, u8)], fs: &[Formula]) {
+    let tmp = std::env::temp_dir().join(format!("folio-math-setups-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("tmpdir");
+    let mut expected = String::from(
+        "# pdflatex \\showbox dumps for tests/oracle/setups.txt (generated; see tests/oracle.rs)\n",
+    );
+    for (k, (name, size)) in runs.iter().enumerate() {
+        let setup = folio_math::setup::by_name(name).expect("setup");
+        let mut doc = format!(
+            "{}\n\\showboxdepth=1000000 \\showboxbreadth=1000000 \\errorcontextlines=-1\n\
+             \\begin{{document}}\n",
+            setup_doc(setup, *size)
+        );
+        for f in fs {
+            let ds = if f.display { "\\displaystyle " } else { "" };
+            let _ = writeln!(
+                doc,
+                "\\typeout{{@@FOLIO {name}/{size}/{}}}\\setbox0=\\hbox{{${ds}{}$}}\\showbox0",
+                f.id, f.src
+            );
+        }
+        doc.push_str("\\end{document}\n");
+        let tex = tmp.join(format!("s{k}.tex"));
+        std::fs::write(&tex, doc).expect("write tex");
+        let _ = std::process::Command::new("timeout")
+            .args(["300", "pdflatex", "-interaction=batchmode"])
+            .arg(&tex)
+            .current_dir(&tmp)
+            .env("max_print_line", "100000")
+            .stdin(std::process::Stdio::null())
+            .status();
+        let raw = std::fs::read(tmp.join(format!("s{k}.log"))).expect("log");
+        let log: String = raw.iter().map(|&b| char::from(b)).collect();
+        let mut in_box = false;
+        let mut cur: Option<String> = None;
+        for line in &log_lines(&log) {
+            let line = line.as_str();
+            if let Some(id) = line.strip_prefix("@@FOLIO ") {
+                cur = Some(id.trim().to_owned());
+                continue;
+            }
+            if line.starts_with("> \\box0=") {
+                in_box = true;
+                if let Some(id) = &cur {
+                    let _ = writeln!(expected, "=== {id}");
+                }
+                continue;
+            }
+            if in_box {
+                if line.starts_with("! OK") {
+                    in_box = false;
+                } else if !line.is_empty() {
+                    expected.push_str(line);
+                    expected.push('\n');
+                }
+            }
+        }
+    }
+    std::fs::write(dir().join("setups_expected.txt"), expected).expect("write expected");
+}
+
+/// SPEC §6.5: the math font packages' setups (newtxmath, acmart, mathptmx,
+/// mathpazo, newpxmath, txfonts, pxfonts, libertinust1math, kpfonts) against
+/// pdflatex with the package loaded.
+#[test]
+fn s6_5_setup_oracle_agreement() {
+    let (runs, fs) = setup_corpus();
+    if std::env::var_os("FOLIO_ORACLE_REGEN").is_some() {
+        regen_setups(&runs, &fs);
+    }
+    let Ok(text) = std::fs::read_to_string(dir().join("setups_expected.txt")) else {
+        return;
+    };
+    let mut exp: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut cur = String::new();
+    for line in text.lines() {
+        if let Some(id) = line.strip_prefix("=== ") {
+            cur = id.to_owned();
+            exp.insert(cur.clone(), String::new());
+        } else if !line.starts_with('#') {
+            if let Some(l) = exp.get_mut(&cur) {
+                l.push_str(line);
+                l.push('\n');
+            }
+        }
+    }
+    let mut report = String::new();
+    let (mut ok, mut total) = (0usize, 0usize);
+    for (name, size) in &runs {
+        let Some(env) = common::env_setup(name, *size) else {
+            folio_testkit::skip("math font package TFM files");
+            return;
+        };
+        SETUP.with(|c| c.set(env.fonts.config.setup));
+        let mut run_ok = 0;
+        let mut run_total = 0;
+        for f in &fs {
+            let id = format!("{name}/{size}/{}", f.id);
+            let Some(dump) = exp.get(&id) else {
+                continue;
+            };
+            let ours = common::typeset(&env, &f.src, f.display);
+            let ours_t = from_box(&ours, false, &env.store);
+            let Some(tex_t) = parse_dump(dump, &env.store, &env.kpse) else {
+                let _ = writeln!(report, "{id:<34} unparsable dump");
+                continue;
+            };
+            let (v, why) = compare(&ours_t, &tex_t);
+            if std::env::var("FOLIO_ORACLE_SHOW").is_ok_and(|s| s == id) {
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                flatten(&ours_t, 0, 0, &mut a);
+                flatten(&tex_t, 0, 0, &mut b);
+                println!("--- ours\n{a:#?}\n--- tex\n{b:#?}\n--- dump\n{dump}");
+            }
+            run_total += 1;
+            if v == Verdict::Mismatch {
+                let _ = writeln!(report, "{id:<34} MISMATCH {why}");
+            } else {
+                run_ok += 1;
+            }
+        }
+        let _ = writeln!(report, "{name}/{size}: {run_ok}/{run_total}");
+        ok += run_ok;
+        total += run_total;
+        SETUP.with(|c| c.set(None));
+    }
+    let _ = writeln!(report, "\n{total} formulas: {ok} within tolerance");
+    println!("{report}");
+    assert!(
+        total == 0 || ok * 100 >= total * MIN_SETUP_PERCENT,
+        "{report}"
+    );
+}
+
+/// The minimum percentage of package-setup formulas within tolerance (SPEC §6.5).
+const MIN_SETUP_PERCENT: usize = 100;
 
 // ---- displays -------------------------------------------------------------------
 

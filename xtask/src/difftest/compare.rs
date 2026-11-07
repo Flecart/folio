@@ -112,6 +112,49 @@ pub fn marks(bbox: &str, cols: u8) -> (Vec<Mark>, usize) {
     (out, page)
 }
 
+/// Horizontal differences below this (pt) are rounding (area `math`).
+pub const X_EPS: f64 = 0.3;
+
+/// Area `math`: [`compare`] plus the markers' x positions. A marker on the same
+/// line in both PDFs whose `xMin` differs by more than [`X_EPS`] mismatches; the
+/// class is the first such marker in reference order (`x Mfrac +0.83pt`: the
+/// formula before it is too wide), unless a vertical class comes first.
+pub fn compare_math(r: &[Mark], f: &[Mark], pages: (usize, usize), tol: f64) -> Outcome {
+    let mut out = compare(r, f, pages, tol);
+    let key = |m: &Mark| (m.name.clone(), m.occ);
+    let fmap: std::collections::HashMap<_, _> = f.iter().map(|m| (key(m), m)).collect();
+    let mut first_x: Option<(&Mark, &Mark)> = None;
+    for m in r {
+        let Some(g) = fmap.get(&key(m)).copied() else {
+            continue;
+        };
+        let same_line = g.page == m.page && g.col == m.col && (g.y - m.y).abs() <= tol;
+        if same_line && (g.x - m.x).abs() > X_EPS {
+            if !out.diffs.iter().any(|d| d.reference == *m) {
+                out.diffs.push(Diff {
+                    reference: m.clone(),
+                    folio: Some(g.clone()),
+                });
+            }
+            first_x = first_x.or(Some((m, g)));
+        }
+    }
+    if let Some((m, g)) = first_x {
+        // the vertical class wins only if it names an earlier marker
+        let vertical_first = out.class.is_some()
+            && out.diffs.iter().any(|d| {
+                d.reference.page < m.page
+                    || (d.reference.page == m.page && d.reference.y < m.y - tol)
+            });
+        if !vertical_first {
+            out.class = Some(format!("x {}", kind(&m.name)));
+            out.dy = g.x - m.x;
+            out.at = format!("{} x ref {:.1} folio {:.1} ({})", m.name, m.x, g.x, m.pos());
+        }
+    }
+    out
+}
+
 /// One mismatching marker.
 #[derive(Debug, Clone)]
 pub struct Diff {
@@ -305,5 +348,33 @@ mod tests {
         assert_eq!(o.class.as_deref(), Some("break P→Ia"));
         let o = compare(&rm, &fm[..1], (1, 1), 1.5);
         assert_eq!(o.class.as_deref(), Some("missing Ia"));
+    }
+}
+
+#[cfg(test)]
+mod math_tests {
+    use super::*;
+
+    fn mk(name: &str, y: f64, x: f64) -> Mark {
+        Mark {
+            name: name.into(),
+            occ: 0,
+            page: 1,
+            col: 0,
+            y,
+            x,
+        }
+    }
+
+    // SPEC §9.2: area `math` compares x on a line.
+    #[test]
+    fn s9_2_math_markers_compare_x() {
+        let r = [mk("P1q", 100.0, 72.0), mk("Mfrac2q", 100.0, 150.0)];
+        let f = [mk("P1q", 100.0, 72.0), mk("Mfrac2q", 100.0, 151.0)];
+        let o = compare_math(&r, &f, (1, 1), 0.5);
+        assert_eq!(o.class.as_deref(), Some("x Mfrac"));
+        assert!(o.mismatch());
+        let o = compare_math(&r, &r, (1, 1), 0.5);
+        assert!(!o.mismatch());
     }
 }

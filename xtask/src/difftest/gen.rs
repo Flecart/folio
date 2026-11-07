@@ -45,6 +45,11 @@ pub const AREAS: &[(&str, Generator, &str)] = &[
         paragraphs,
         "line breaks of random paragraphs: font setups x microtype (no markers)",
     ),
+    (
+        "math",
+        math,
+        "inline and display formulas x math font package x size: marker x/y, line breaks",
+    ),
 ];
 
 /// The marker kinds and what they mark (documentation and the report's legend).
@@ -967,6 +972,192 @@ pub fn paragraphs(seed: u64) -> Doc {
     tex.push_str("\n\\end{document}\n");
     Doc {
         area: "paragraphs",
+        seed,
+        tex,
+    }
+}
+
+/// The math font setups of area `math`: (name, preamble, class sizes). The
+/// preambles load the packages the way papers do (SPEC §6.5).
+pub const MATH_SETUPS: &[(&str, &str, &[u8])] = &[
+    ("cm", "\\usepackage{amsmath,amssymb}", &[10, 11, 12]),
+    (
+        "newtx",
+        "\\usepackage{amsmath,amssymb}\n\\usepackage{newtxtext}\n\\usepackage{newtxmath}",
+        &[10, 11, 12],
+    ),
+    ("newtxmath", "\\usepackage{amsmath,amssymb}\n\\usepackage{newtxmath}", &[10]),
+    // acmart's font block in an article (acmart's own page layout is not what this
+    // area tests; the AAMAS/ACM papers check the class)
+    (
+        "acmfonts",
+        "\\usepackage{amsmath,amssymb}\n\\usepackage[T1]{fontenc}\n\\usepackage[tt=false, type1=true]{libertine}\n\\usepackage[varqu]{zi4}\n\\usepackage[libertine]{newtxmath}",
+        &[10],
+    ),
+    ("mathptmx", "\\usepackage{amsmath,amssymb}\n\\usepackage{mathptmx}", &[10, 11]),
+    ("mathpazo", "\\usepackage{amsmath,amssymb}\n\\usepackage{mathpazo}", &[10, 11]),
+    (
+        "newpx",
+        "\\usepackage{amsmath,amssymb}\n\\usepackage{newpxtext}\n\\usepackage{newpxmath}",
+        &[10, 11],
+    ),
+    ("txfonts", "\\usepackage{amsmath,amssymb}\n\\usepackage{txfonts}", &[10]),
+    ("pxfonts", "\\usepackage{amsmath,amssymb}\n\\usepackage{pxfonts}", &[10]),
+    (
+        "libertinust1math",
+        "\\usepackage{amsmath,amssymb}\n\\usepackage{libertine}\n\\usepackage{libertinust1math}",
+        &[10],
+    ),
+    ("kpfonts", "\\usepackage{amsmath,amssymb}\n\\usepackage{kpfonts}", &[10]),
+];
+
+/// The formula kinds of area `math` (the marker after a formula is `M<kind><n>q`).
+const MATH_KINDS: &[&str] = &[
+    "plain", "script", "frac", "sqrt", "sum", "int", "delim", "accent", "rel", "alpha", "bold",
+    "ams", "op", "greek",
+];
+
+const LETTERS: &[&str] = &[
+    "x", "y", "z", "a", "b", "n", "k", "f(x)", "g", "t", "i", "j",
+];
+const GREEK: &[&str] = &[
+    "\\alpha",
+    "\\beta",
+    "\\gamma",
+    "\\delta",
+    "\\epsilon",
+    "\\theta",
+    "\\lambda",
+    "\\mu",
+    "\\pi",
+    "\\sigma",
+    "\\phi",
+    "\\omega",
+    "\\Gamma",
+    "\\Delta",
+    "\\Omega",
+    "\\varepsilon",
+    "\\varphi",
+];
+const BINS: &[&str] = &["+", "-", "\\cdot", "\\times", "\\pm", "\\circ", "\\oplus"];
+const RELS: &[&str] = &[
+    "=",
+    "<",
+    ">",
+    "\\leq",
+    "\\geq",
+    "\\neq",
+    "\\approx",
+    "\\sim",
+    "\\equiv",
+    "\\in",
+    "\\subseteq",
+    "\\to",
+    "\\mapsto",
+    "\\Rightarrow",
+    "\\propto",
+];
+
+fn atom(r: &mut Rng) -> String {
+    if r.chance(0.3) {
+        (*r.pick(GREEK)).to_string()
+    } else if r.chance(0.15) {
+        r.range(1, 99).to_string()
+    } else {
+        (*r.pick(LETTERS)).to_string()
+    }
+}
+
+/// A random formula of `kind` (`display`: larger constructs).
+fn formula(r: &mut Rng, kind: &str, display: bool) -> String {
+    let a = atom(r);
+    let b = atom(r);
+    let c = atom(r);
+    let bin = *r.pick(BINS);
+    let rel = *r.pick(RELS);
+    let core = match kind {
+        "script" => format!("{a}^{{{b}}}_{{{c}}} {bin} {b}_{{i}}^2"),
+        "frac" => format!("\\frac{{{a} {bin} {b}}}{{{c}}} {rel} \\tfrac{{1}}{{2}}"),
+        "sqrt" => format!("\\sqrt{{{a}^2 {bin} {b}}} {rel} \\sqrt[3]{{{c}}}"),
+        "sum" => format!("\\sum_{{i=1}}^{{n}} {a}_i {rel} \\prod_{{k}} {b}_k"),
+        "int" => format!("\\int_0^{{1}} {a}\\,d{b} {rel} \\oint {c}"),
+        "delim" => format!(
+            "\\left( {a} {bin} \\frac{{{b}}}{{{c}}} \\right) {rel} \\bigl[ {a} \\bigr] {bin} \\|{b}\\|"
+        ),
+        "accent" => format!("\\hat{{{a}}} {bin} \\bar{{{b}}} {rel} \\tilde{{{c}}} {bin} \\vec{{v}} {bin} \\widehat{{xy}}"),
+        "rel" => format!("{a} {rel} {b} {} {c}", r.pick(RELS)),
+        "alpha" => format!("\\mathcal{{L}}({a}) {rel} \\mathbb{{E}}[{b}] {bin} \\mathrm{{d}}{c}"),
+        "bold" => format!("\\mathbf{{{}}} {bin} \\boldsymbol{{{a}}}", r.pick(&["x", "A", "W"])),
+        "ams" => format!("{a} \\leqslant {b} \\lesssim {c} {bin} \\mathfrak{{g}}"),
+        "op" => format!("\\log {a} {bin} \\max_{{i}} {b} {bin} \\exp({c}) {rel} \\lim_{{n\\to\\infty}} {a}_n"),
+        "greek" => format!("{} {bin} {} {rel} {}", r.pick(GREEK), r.pick(GREEK), r.pick(GREEK)),
+        _ => format!("{a} {bin} {b} {rel} {c}"),
+    };
+    if display && r.chance(0.5) {
+        format!(
+            "{core} {} \\frac{{\\partial {a}}}{{\\partial {b}}}",
+            r.pick(BINS)
+        )
+    } else {
+        core
+    }
+}
+
+/// The math generator: paragraphs of text with inline formulas (each followed by a
+/// marker `M<kind><n>q`, so its x position measures the formula's width), and
+/// displays between markers, under one of [`MATH_SETUPS`] at one of its class sizes,
+/// justified (line breaks) or ragged right (x positions without glue setting).
+pub fn math(seed: u64) -> Doc {
+    let r = &mut Rng::new(seed);
+    let ids = &mut Ids::default();
+    let &(name, pre, sizes) = r.pick(MATH_SETUPS);
+    let size = *r.pick(sizes);
+    let ragged = r.chance(0.5);
+    let mut tex = format!("% difftest area=math seed={seed} setup={name}-{size} cols=1\n");
+    let _ = writeln!(tex, "\\documentclass[{size}pt]{{article}}");
+    tex.push_str(pre);
+    tex.push('\n');
+    tex.push_str("\\raggedbottom\n");
+    tex.push_str("\\begin{document}\n");
+    if ragged {
+        tex.push_str("\\raggedright\n");
+    }
+    let mut body = Vec::new();
+    for _ in 0..r.range(5, 9) {
+        let mut p = format!("{} {}", ids.m("P"), words(r, 3, 8));
+        for _ in 0..r.range(2, 6) {
+            let kind = *r.pick(MATH_KINDS);
+            let f = formula(r, kind, false);
+            let _ = write!(
+                p,
+                " ${f}$ {} {}",
+                ids.m(&format!("M{kind}")),
+                words(r, 2, 9)
+            );
+        }
+        if r.chance(0.4) {
+            let kind = *r.pick(MATH_KINDS);
+            let f = formula(r, kind, true);
+            let env = if r.chance(0.5) {
+                "equation"
+            } else {
+                "equation*"
+            };
+            let _ = write!(
+                p,
+                " {}\n\\begin{{{env}}}\n{f}\n\\end{{{env}}}\n{} {}",
+                ids.m("B"),
+                ids.m("A"),
+                words(r, 3, 10)
+            );
+        }
+        let _ = write!(p, " {}.", ids.m("Z"));
+        body.push(p);
+    }
+    tex.push_str(&body.join("\n\n"));
+    tex.push_str("\n\\end{document}\n");
+    Doc {
+        area: "math",
         seed,
         tex,
     }

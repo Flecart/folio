@@ -427,6 +427,12 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("tgheros"),
     module("tgschola"),
     module("tgbonum"),
+    // math font packages (folio-math setups, SPEC §6.5); newtxmath loads amsmath
+    native("newtxmath", sig!("mathfonts"), &["amsmath"]),
+    native("txfonts", sig!("mathfonts"), &[]),
+    native("pxfonts", sig!("mathfonts"), &[]),
+    native("kpfonts", sig!("mathfonts"), &[]),
+    native("libertinust1math", sig!("mathfonts"), &[]),
     // ---- packages added with `cargo xtask new-package` (ADR-0016); its rows go here
     native("dirtytalk", sig!("dirtytalk"), &[]),
     native("footnote", sig!("footnote"), &[]),

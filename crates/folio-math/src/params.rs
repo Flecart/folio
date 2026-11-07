@@ -115,6 +115,42 @@ impl MathParams {
         }
     }
 
+    /// The math parameters a math font package sets (mathptmx's muskips,
+    /// ...; [`crate::setup::Setup::params`]).
+    #[must_use]
+    pub fn with_setup(mut self, setup: Option<&crate::setup::Setup>) -> MathParams {
+        let Some(s) = setup else {
+            return self;
+        };
+        let glue = |v: &str| parse_glue(v);
+        if let Some(g) = s.param("thinmuskip").and_then(glue) {
+            self.thin_mu_skip = g;
+        }
+        if let Some(g) = s.param("medmuskip").and_then(glue) {
+            self.med_mu_skip = g;
+        }
+        if let Some(g) = s.param("thickmuskip").and_then(glue) {
+            self.thick_mu_skip = g;
+        }
+        let dimen = |v: &str| parse_glue(v).map(|g| g.width);
+        if let Some(d) = s.param("scriptspace").and_then(dimen) {
+            self.script_space = d;
+        }
+        if let Some(d) = s.param("nulldelimiterspace").and_then(dimen) {
+            self.null_delimiter_space = d;
+        }
+        if let Some(d) = s.param("delimitershortfall").and_then(dimen) {
+            self.delimiter_shortfall = d;
+        }
+        if let Some(n) = s
+            .param("delimiterfactor")
+            .and_then(|v| v.trim().parse().ok())
+        {
+            self.delimiter_factor = n;
+        }
+        self
+    }
+
     /// `0pt plus 1fil minus 1fil` (TeX's `ss_glue`).
     pub fn ss_glue() -> Glue {
         Glue {
@@ -130,5 +166,63 @@ impl MathParams {
 impl Default for MathParams {
     fn default() -> Self {
         MathParams::latex(10)
+    }
+}
+
+/// A glue as TeX prints it (`4.0mu plus 1.5mu minus 1.0mu`, `0.5pt`,
+/// `0.0pt plus 1.0fil`); mu and pt both read as the number in units of 65536.
+#[allow(clippy::many_single_char_names)]
+fn parse_glue(s: &str) -> Option<Glue> {
+    let num = |t: &str| -> Option<(Scaled, Order)> {
+        let (v, order) = if let Some(v) = t.strip_suffix("filll") {
+            (v, Order::Filll)
+        } else if let Some(v) = t.strip_suffix("fill") {
+            (v, Order::Fill)
+        } else if let Some(v) = t.strip_suffix("fil") {
+            (v, Order::Fil)
+        } else {
+            (
+                t.trim_end_matches("mu").trim_end_matches("pt"),
+                Order::Normal,
+            )
+        };
+        let (neg, v) = v.strip_prefix('-').map_or((false, v), |r| (true, r));
+        let (i, f) = v.split_once('.').unwrap_or((v, ""));
+        let x = Scaled::from_decimal(i.parse().ok()?, f);
+        Some((if neg { -x } else { x }, order))
+    };
+    let mut toks = s.split_whitespace();
+    let (width, _) = num(toks.next()?)?;
+    let mut g = Glue::fixed(width);
+    while let Some(k) = toks.next() {
+        let (v, o) = num(toks.next()?)?;
+        match k {
+            "plus" => {
+                g.stretch = v;
+                g.stretch_order = o;
+            }
+            "minus" => {
+                g.shrink = v;
+                g.shrink_order = o;
+            }
+            _ => return None,
+        }
+    }
+    Some(g)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn s6_5_package_params_parse() {
+        let g = parse_glue("2.5mu plus 1.0mu minus 1.0mu").expect("glue");
+        assert_eq!(g.width, Scaled::from_decimal(2, "5"));
+        assert_eq!(g.stretch, Scaled::pt(1));
+        assert_eq!(
+            parse_glue("0.5pt").map(|g| g.width),
+            Some(Scaled::from_decimal(0, "5"))
+        );
     }
 }

@@ -61,7 +61,12 @@ impl Engine<'_, '_> {
                 radicand,
                 left,
                 up,
-            } => self.root(index, radicand, left, up),
+            } => {
+                // amsmath's \root opens a \bgroup: the kerns and boxes are one
+                // ord box (kept whole at a line break)
+                let l = self.root(index, radicand, left, up);
+                vec![Item::noad(NoadKind::Ord, Field::MList(l))]
+            }
             Deferred::Big { delim, size, kind } => {
                 let b = self.big(delim, size);
                 vec![Item::noad(kind, Field::Box(Node::HList(Box::new(b))))]
@@ -81,7 +86,7 @@ impl Engine<'_, '_> {
                 vec![ord_box(Node::HList(Box::new(hpack_to(list, Scaled::ZERO))))]
             }
             Deferred::Bold(l) => {
-                let l = bold(l);
+                let l = bold(self.fonts, l);
                 let b = self.styled_box_plain(l);
                 vec![ord_box(Node::HList(Box::new(b)))]
             }
@@ -232,12 +237,18 @@ impl Engine<'_, '_> {
         let rootbox = hpack_nat(self.sub_mlist(l, StyleCode::T));
         // \setboxz@h{$\m@th#1\sqrtsign{#2}$}
         let rad = Item::Noad(Box::new(Noad::new(
-            NoadKind::Radical(crate::DelimCode {
-                class: 0,
-                small_fam: Fam::SY,
-                small_ch: 0x70,
-                large_fam: Fam::EX,
-                large_ch: 0x70,
+            NoadKind::Radical(match self.fonts.symbols.package("sqrtsign") {
+                Some(crate::setup::Entry {
+                    def: crate::Def::Radical(d),
+                    ..
+                }) => d,
+                _ => crate::DelimCode {
+                    class: 0,
+                    small_fam: Fam::SY,
+                    small_ch: 0x70,
+                    large_fam: Fam::EX,
+                    large_ch: 0x70,
+                },
             }),
             simplify(radicand),
         )));
@@ -247,14 +258,21 @@ impl Engine<'_, '_> {
         // \setbox\@ne\hbox{$\m@th#1\mskip\uproot@ mu$}\advance\dimen@ by1.667\wd\@ne
         let w1 = crate::engine::math_glue(&Glue::fixed(Scaled(up * 65536)), self.cur_mu).width;
         dimen += times(1, frac("667"), w1);
-        let mut rb = rootbox;
-        rb.shift = -times(0, frac("6"), dimen);
         let mu = |n: i32| Scaled(n * 65536);
+        // amsmath: \mkern5mu\raise.6\dimen@ .. \mkern-10mu (txfonts: 6mu, .68, -9mu)
+        let (before, raise, after) =
+            self.fonts
+                .config
+                .setup
+                .and_then(|s| s.root)
+                .unwrap_or((mu(5), frac("6"), mu(-10)));
+        let mut rb = rootbox;
+        rb.shift = -times(0, raise, dimen);
         vec![
             Item::MuKern(mu(-left)),
-            Item::MuKern(mu(5)),
+            Item::MuKern(before),
             ord_box(Node::HList(Box::new(rb))),
-            Item::MuKern(mu(-10)),
+            Item::MuKern(after),
             Item::MuKern(mu(left)),
             ord_box(Node::HList(Box::new(box0))),
         ]
@@ -269,11 +287,12 @@ impl Engine<'_, '_> {
         self.params.null_delimiter_space = Scaled::ZERO;
         let mid = if size > 0 {
             // \big@size = 1.2\ht\Mathstrutbox@ + 1.2\dp\Mathstrutbox@
+            // \resetMathstrut@: the `(` of \mathcode`\( in its \textfont
+            let pc = self.fonts.symbols.mathcode('(');
             let paren = self
-                .store
-                .get(self.fonts.text_fonts[0])
-                .char(u16::from(b'('))
-                .copied();
+                .fonts
+                .font(pc.fam, crate::Size::Text)
+                .and_then(|f| self.store.get(f).char(u16::from(pc.ch)).copied());
             let (h, d) = paren.map_or((Scaled::ZERO, Scaled::ZERO), |m| (m.height, m.depth));
             let big = times(1, frac("2"), h) + times(1, frac("2"), d);
             let target = times(size / 65536, size % 65536, big);
@@ -1100,38 +1119,35 @@ pub(crate) fn ex_at(size: Scaled) -> Scaled {
 }
 
 /// Maps a list's families to the bold math version (`\mathversion{bold}`).
-fn bold(l: MList) -> MList {
-    l.into_iter().map(bold_item).collect()
+fn bold(fonts: &crate::MathFonts, l: MList) -> MList {
+    l.into_iter().map(|i| bold_item(fonts, i)).collect()
 }
 
-fn bold_char(m: MathChar) -> MathChar {
-    let fam = match m.fam {
-        Fam::RM => Fam::BF,
-        Fam::MI => Fam::BMI,
-        Fam::SY => Fam::BSY,
-        f => f,
-    };
-    MathChar { fam, ..m }
+fn bold_char(fonts: &crate::MathFonts, m: MathChar) -> MathChar {
+    MathChar {
+        fam: fonts.bold(m.fam),
+        ..m
+    }
 }
 
-fn bold_field(f: Field) -> Field {
+fn bold_field(fonts: &crate::MathFonts, f: Field) -> Field {
     match f {
-        Field::Char(m) => Field::Char(bold_char(m)),
-        Field::TextChar(m) => Field::TextChar(bold_char(m)),
-        Field::MList(l) => Field::MList(bold(l)),
+        Field::Char(m) => Field::Char(bold_char(fonts, m)),
+        Field::TextChar(m) => Field::TextChar(bold_char(fonts, m)),
+        Field::MList(l) => Field::MList(bold(fonts, l)),
         other => other,
     }
 }
 
-fn bold_item(i: Item) -> Item {
+fn bold_item(fonts: &crate::MathFonts, i: Item) -> Item {
     match i {
         Item::Noad(n) => {
             let n = *n;
             Item::Noad(Box::new(Noad {
                 kind: n.kind,
-                nucleus: bold_field(n.nucleus),
-                sup: bold_field(n.sup),
-                sub: bold_field(n.sub),
+                nucleus: bold_field(fonts, n.nucleus),
+                sup: bold_field(fonts, n.sup),
+                sub: bold_field(fonts, n.sub),
             }))
         }
         other => other,

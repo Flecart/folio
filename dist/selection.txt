@@ -85,12 +85,28 @@ core bibtex/bst/acmart/ACM-Reference-Format.bst
 core bibtex/bst/llncs/splncs04.bst
 core bibtex/bst/elsarticle/elsarticle-num.bst
 core bibtex/bst/revtex/apsrev4-2.bst
-core tex/latex/libertine/{T1,TS1}Linux{Libertine,Biolinum}T-TLF.fd
-core fonts/tfm/public/libertine/Lin{Libertine,Biolinum}T*-tlf-{t1,ts1}*.tfm
-core fonts/vf/public/libertine/Lin{Libertine,Biolinum}T*-tlf-{t1,ts1}.vf
+core tex/latex/libertine/{T1,TS1,OT1}Linux{Libertine,Biolinum}T-TLF.fd
+core fonts/tfm/public/libertine/Lin{Libertine,Biolinum}T*-tlf-{t1,ts1,ot1}*.tfm
+core fonts/vf/public/libertine/Lin{Libertine,Biolinum}T*-tlf-{t1,ts1,ot1}.vf
 core fonts/type1/public/libertine/Lin{Libertine,Biolinum}T*.pfb
 core fonts/enc/dvips/libertine/*.enc
 core tex/latex/inconsolata/{t1,ts1,ot1}zi4.fd
 core fonts/tfm/public/inconsolata/{t1,ts1,ot1}-zi4*.tfm
 core fonts/type1/public/inconsolata/Inconsolata-zi4*.pfb
 core fonts/enc/dvips/inconsolata/*.enc
+
+# ---- math font setups (SPEC §6.5): the newtx files acmart's math (libertine +
+# ---- newtxmath[libertine]) reads: its virtual math fonts (LPPL support files), the
+# ---- Libertine-derived outlines (OFL/GPL), the txfonts-derived ones (GPL), STIX's
+# ---- script (OFL), and txfonts' txsyc (GPL). The FreeFont-derived NewTX* fonts (GPL-3)
+# ---- wait for a licence decision (dist/pending-licence.txt, HUMAN.md); the other math
+# ---- font packages' fonts come from the data packs
+core tex/latex/newtx/*.fd
+core fonts/enc/dvips/newtx/*.enc
+core fonts/{tfm,vf}/public/newtx/{ntx,ntxb}{sy,sy5,sy7,syc,sym,exx,exa}.{tfm,vf}
+core fonts/{tfm,vf}/public/newtx/{nxl,nxlb}{mi,mi5,mi7,mia}.{tfm,vf}
+core fonts/{tfm,type1}/public/newtx/LibertineMath{MI,MI5,MI7,RM,BMI,BMI5,BMI7,BRM}.{tfm,pfb}
+core fonts/{tfm,type1}/public/newtx/{tx,txb}{sys,sym,exs,exas,ex-bar,miaX,miaSTbb}.{tfm,pfb}
+core fonts/{tfm,type1}/public/newtx/stxscr.{tfm,pfb}
+core fonts/tfm/public/txfonts/tx{,b}syc.tfm
+core fonts/type1/public/txfonts/tx{,b}syc.pfb

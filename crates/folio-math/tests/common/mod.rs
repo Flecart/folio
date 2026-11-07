@@ -26,6 +26,7 @@ pub fn env(size: u8) -> Option<Env> {
         text_size: MathConfig::class_size(size),
         amsmath: true,
         amssymb: true,
+        setup: None,
     };
     let fonts = MathFonts::load(&kpse, &mut store, cfg).ok()?;
     // text fonts the callback may use
@@ -40,6 +41,46 @@ pub fn env(size: u8) -> Option<Env> {
         store,
         fonts,
         params: MathParams::latex(size),
+    })
+}
+
+/// Like [`env`], with a math font package's setup (`newtx`, `acmart`, ...)
+/// for a `size`-pt class (acmart: 9pt).
+pub fn env_setup(setup: &str, size: u8) -> Option<Env> {
+    let kpse = KpseResolver::new("pdflatex");
+    let mut store = FontStore::new();
+    let cfg = MathConfig {
+        text_size: if size == 9 {
+            folio_layout::Scaled::pt(9)
+        } else {
+            MathConfig::class_size(size)
+        },
+        amsmath: true,
+        amssymb: true,
+        setup: Some(folio_math::setup::by_name(setup)?),
+    };
+    let fonts = MathFonts::load(&kpse, &mut store, cfg).ok()?;
+    for &s in &fonts.sizes {
+        for fam in [Fam::RM, Fam::BF] {
+            let (name, at) = font_for(fam, s, true);
+            let _ = store.load(&kpse, name, FontSize::At(at));
+        }
+    }
+    let class = if size == 9 { 10 } else { size };
+    let mut params = MathParams::latex(class).with_setup(cfg.setup);
+    if size == 9 {
+        // acmart sigconf: \baselineskip 11pt, \jot 2.75pt
+        let bs = folio_layout::Scaled::pt(11);
+        params.baseline_skip = folio_layout::Glue::fixed(bs);
+        params.strut_height = bs.xn_over_d(folio_layout::scaled::round_decimals("7"), 65536);
+        params.strut_depth = bs.xn_over_d(folio_layout::scaled::round_decimals("3"), 65536);
+        params.jot = folio_layout::Scaled::from_decimal(2, "75");
+    }
+    Some(Env {
+        kpse,
+        store,
+        fonts,
+        params,
     })
 }
 

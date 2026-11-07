@@ -1,6 +1,7 @@
 //! Math font sets (SPEC §6.5): which TFM font each family uses at text,
 //! script and scriptscript size, following LaTeX's `fontmath.ltx`, the
-//! `.fd` files of the CM/AMS fonts and `\DeclareMathSizes`.
+//! `.fd` files of the CM/AMS fonts and `\DeclareMathSizes`; or, with a math
+//! font package, the package's setup (`setup.rs`).
 
 use crate::symbols::{Fam, SymbolSet};
 use folio_layout::{FileResolver, Font, FontId, FontSize, FontStore, LoadError, Scaled};
@@ -29,6 +30,9 @@ pub struct MathConfig {
     /// and `\mathfrak` work, and cmex is loaded at the math sizes
     /// (amsfonts' `<-7.5>cmex7 ...` font shape) instead of `sfixed*cmex10`.
     pub amssymb: bool,
+    /// The math font package's setup (`newtx`, `acmart`, `mathptmx`, ...;
+    /// [`crate::setup::by_name`]); `None` is Computer Modern.
+    pub setup: Option<&'static crate::setup::Setup>,
 }
 
 impl MathConfig {
@@ -38,6 +42,7 @@ impl MathConfig {
             text_size: Scaled::pt(10),
             amsmath: true,
             amssymb: true,
+            setup: None,
         }
     }
 
@@ -275,13 +280,17 @@ impl MathFonts {
     /// eufm, at the sizes of [`math_sizes`]. Sets `\skewchar` as the `.fd`
     /// files do (127 for cmmi, 48 for cmsy).
     ///
-    /// Fails only if a font of families 0–3 is missing; other families are
+    /// Fails only if a font of families 0–3 is missing (with a package setup,
+    /// also if a virtual font's local fonts are missing); other families are
     /// optional.
     pub fn load(
         resolver: &dyn FileResolver,
         store: &mut FontStore,
         config: MathConfig,
     ) -> Result<MathFonts, LoadError> {
+        if let Some(setup) = config.setup {
+            return Self::load_setup(resolver, store, config, setup);
+        }
         let sizes = math_sizes(config.text_size);
         let mut fams = Vec::with_capacity(Fam::COUNT);
         for f in 0..Fam::COUNT {
@@ -322,9 +331,130 @@ impl MathFonts {
             config,
             symbols: SymbolSet {
                 ams: config.amssymb,
+                setup: None,
             },
             text_fonts: rm,
         })
+    }
+
+    /// Loads the families of a math font package's setup at the setup's math
+    /// sizes for [`MathConfig::text_size`], with the `\skewchar` and the
+    /// `\fontdimen` parameters pdflatex has for them.
+    fn load_setup(
+        resolver: &dyn FileResolver,
+        store: &mut FontStore,
+        config: MathConfig,
+        setup: &'static crate::setup::Setup,
+    ) -> Result<MathFonts, LoadError> {
+        let sizes = setup.math_sizes(config.text_size);
+        let vf_before = store.vf_warnings().len();
+        let mut fams = Vec::with_capacity(setup.fams.len());
+        for f in 0..setup.fams.len() {
+            let fam = Fam(u8::try_from(f).unwrap_or(u8::MAX));
+            if setup.fams[f].is_none() {
+                fams.push(None);
+                continue;
+            }
+            let mut ids = [FontId(0); 3];
+            let mut ok = true;
+            for (i, &sz) in sizes.iter().enumerate() {
+                let Some(spec) = setup.font(fam, sz) else {
+                    ok = false;
+                    break;
+                };
+                let size = spec.at.map_or(FontSize::Design, FontSize::At);
+                match store.load(resolver, &spec.tfm, size) {
+                    Ok(id) => {
+                        let font = store.get_mut(id);
+                        font.skew_char = spec.skew;
+                        if let Some(d) = setup.dimens(&spec.tfm, spec.at) {
+                            if font.params.len() < d.len() {
+                                font.params.resize(d.len(), Scaled::ZERO);
+                            }
+                            font.params[1..d.len()].copy_from_slice(&d[1..]);
+                        }
+                        ids[i] = id;
+                    }
+                    Err(e) => {
+                        if f <= 3 {
+                            return Err(e);
+                        }
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            fams.push(ok.then_some(ids));
+        }
+        // a virtual math font whose local fonts are missing (a data tree without
+        // them) cannot be set: the caller falls back to Computer Modern
+        if let Some(w) = store.vf_warnings().get(vf_before) {
+            return Err(LoadError::NotFound(w.clone()));
+        }
+        let rm = fams[0].unwrap_or([FontId(0); 3]);
+        Ok(MathFonts {
+            fams,
+            sizes,
+            config,
+            symbols: SymbolSet {
+                ams: true,
+                setup: Some(setup),
+            },
+            text_fonts: rm,
+        })
+    }
+
+    /// The family of math alphabet `name` (`mathbf`, `mathcal`, `mathbb`,
+    /// ...; also the old switches' `bf`, `cal`, ...), `None` if the setup has
+    /// none.
+    pub fn alphabet(&self, name: &str) -> Option<Fam> {
+        let name = match name {
+            "bold" | "bf" => "mathbf",
+            "Bbb" => "mathbb",
+            "frak" => "mathfrak",
+            "rm" => "mathrm",
+            "it" => "mathit",
+            "sf" => "mathsf",
+            "tt" => "mathtt",
+            "cal" => "mathcal",
+            "mit" => "mathnormal",
+            n => n,
+        };
+        if let Some(s) = self.config.setup {
+            return s.alphabet(name).or(match name {
+                "mathrm" => Some(Fam::RM),
+                "mathnormal" => Some(Fam::MI),
+                "mathscr" => s.alphabet("mathcal"),
+                _ => None,
+            });
+        }
+        Some(match name {
+            "mathrm" => Fam::RM,
+            "mathbf" => Fam::BF,
+            "mathit" => Fam::IT,
+            "mathsf" => Fam::SF,
+            "mathtt" => Fam::TT,
+            "mathcal" | "mathscr" => Fam::SY,
+            "mathnormal" => Fam::MI,
+            "mathbb" => Fam::MSB,
+            "mathbbm" => Fam::BBM,
+            "mathfrak" => Fam::FRAK,
+            _ => return None,
+        })
+    }
+
+    /// The family `fam` stands for in the bold math version (amsmath's
+    /// `\boldsymbol`, `\bm`: `\mathversion{bold}`).
+    pub fn bold(&self, fam: Fam) -> Fam {
+        if let Some(s) = self.config.setup {
+            return s.bold.get(usize::from(fam.0)).copied().unwrap_or(fam);
+        }
+        match fam {
+            Fam::RM => Fam::BF,
+            Fam::MI => Fam::BMI,
+            Fam::SY => Fam::BSY,
+            f => f,
+        }
     }
 
     /// Builds a set from already loaded fonts (tests, custom setups).
@@ -341,6 +471,7 @@ impl MathFonts {
             config,
             symbols: SymbolSet {
                 ams: config.amssymb,
+                setup: config.setup,
             },
             text_fonts: rm,
         }

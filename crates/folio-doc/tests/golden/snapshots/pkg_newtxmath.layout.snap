@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 3 text 864f1fc585f25cb3
+  first "Inline ^^0b ^^cf ^^14 p, ^^cd k, R, L, v and ^^0c < ."
+  last  "1"

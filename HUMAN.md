@@ -93,6 +93,20 @@ AGENTS.md; this file is the human's queue.)
 
 ## Reviews
 
+- [ ] **Licences of the math font setups' files (SPEC §6.5, mathfonts round).** The core
+      data tree now takes the newtx files acmart's math reads (`dist/licenses.tsv` row:
+      tlpdb `lppl1.3` and the README cover the TeX support files; the outlines carry their
+      sources' notices: LibertineMath* "Libertine font Copyright Philip Poll" (GPL/OFL),
+      tx* "Version 3.x, GPL", stxscr STIX (OFL)) and txfonts' `txsyc` (GPL). Two packages
+      wait for you, listed in `dist/pending-licence.txt` (`dist check` skips the documents
+      that need them; delete the line when decided): **newtx's NewTX\* fonts** ("Derived
+      from TX fonts and GNUFreeFont, GNU 3.0": GPL-3, not on the allow-list; acmart's
+      virtual math fonts read their metrics, so from the data tree alone acmart's math
+      falls back to Computer Modern with a warning) and **rsfs** (tlpdb `other-free`, no
+      licence text; mathptmx's virtual math fonts read `rsfs10.tfm`). Either add the
+      licence (allow-list entry or licence text + row, then the files in
+      `dist/selection.txt`) or leave them to the data packs.
+
 - [ ] **Licence.** `crates/folio-doc/src/microtype.rs`, the font-expansion code in
       `crates/folio-layout/src/font.rs` and `vf.rs` are derived from pdfTeX (GPL). Fine under
       the current GPL-2.0-or-later; they block any future relicence unless rewritten.

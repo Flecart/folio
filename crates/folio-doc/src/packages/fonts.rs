@@ -1,6 +1,7 @@
 //! Font packages (SPEC §5.3): fontenc (the text encoding), lmodern, the PSNFSS
-//! packages, libertine, newpxtext and the TeX Gyre text packages (newpxmath: the math
-//! stays CM, D-081), which set `\rmdefault`, `\sfdefault` and `\ttdefault` (the families
+//! packages, libertine, newpxtext and the TeX Gyre text packages, the math font packages
+//! (newtxmath, newpxmath, txfonts, pxfonts, kpfonts, libertinust1math: their math is
+//! folio-math's setups, chosen in `math.rs`), which set `\rmdefault`, `\sfdefault` and `\ttdefault` (the families
 //! of the text font commands), inconsolata (`\ttdefault` zi4) and upquote (accepted without effect:
 //! verbatim quotes stay the typewriter font's).
 
@@ -44,6 +45,10 @@ const PSNFSS: &[Psnfss] = &[
     ("tgheros", None, Some("qhv"), None),
     ("tgschola", Some("qcs"), None, None),
     ("tgbonum", Some("qbk"), None, None),
+    // math font packages that also set the text fonts
+    ("txfonts", Some("txr"), Some("txss"), Some("txtt")),
+    ("pxfonts", Some("pxr"), Some("pxss"), Some("pxtt")),
+    ("kpfonts", Some("jkp"), Some("jkpss"), Some("jkptt")),
 ];
 
 /// The module.
@@ -73,6 +78,11 @@ pub(crate) const MODULE: Module = Module {
         "tgschola",
         "tgbonum",
         "upquote",
+        "newtxmath",
+        "txfonts",
+        "pxfonts",
+        "kpfonts",
+        "libertinust1math",
     ],
     load: Some(load),
     ..Module::EMPTY
@@ -87,8 +97,9 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
             }
         }
         "lmodern" => s.lmodern = true,
-        // newpxmath: the math stays Computer Modern (D-081)
-        "newpxmath" => {}
+        // math font packages without text fonts: their math setup is chosen by
+        // `math.rs::math_setup` from the loaded packages (SPEC §6.5)
+        "newpxmath" | "newtxmath" | "libertinust1math" => {}
         name => {
             let Some(&(_, rm, sf, tt)) = PSNFSS.iter().find(|p| p.0 == name) else {
                 return;

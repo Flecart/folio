@@ -28,6 +28,7 @@ r11_sqrt2 t \sqrt{x^2+y^2}
 r11_root t \sqrt[3]{x}
 r11_sqrt_d d \sqrt{\frac{a}{b}}
 r11_sqrt_big d \sqrt{\frac{\frac{a}{b}}{\frac{c}{d}}}
+r11_sqrt_rel t \sqrt{g^2 \times t} \subseteq \sqrt[3]{x}
 r19_paren t \left( x \right)
 r19_bracket_d d \left[ \frac{a}{b} \right]
 r19_brace d \left\{ \sum_i x_i \right\}

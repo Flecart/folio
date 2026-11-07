@@ -749,6 +749,48 @@ impl Engine<'_> {
 
 // ------------------------------------------------------------------ folio-math
 
+/// The math font package setup (`folio_math::setup`) the document's class and
+/// packages select (SPEC §6.5): acmart's (and aamas.cls's) libertine +
+/// newtxmath, newtxmath with newtxtext, alone or with its `libertine`
+/// option, mathptmx, mathpazo, newpxmath with newpxtext or alone, txfonts,
+/// pxfonts, libertinust1math, kpfonts; `None` is Computer Modern.
+pub(crate) fn math_setup(doc: &crate::tree::Document) -> Option<&'static folio_math::setup::Setup> {
+    let p = &doc.settings.packages;
+    let has = |n: &str| p.contains_key(n);
+    let name = if matches!(doc.class.name.as_str(), "acmart" | "aamas") {
+        "acmart"
+    } else if let Some(o) = p.get("newtxmath") {
+        if o.iter().any(|o| o.trim() == "libertine") {
+            "newtx-libertine"
+        } else if has("newtxtext") {
+            "newtx"
+        } else {
+            "newtxmath"
+        }
+    } else if has("newpxmath") {
+        if has("newpxtext") {
+            "newpx"
+        } else {
+            "newpxmath"
+        }
+    } else if let Some(n) = [
+        "mathptmx",
+        "mathpazo",
+        "txfonts",
+        "pxfonts",
+        "libertinust1math",
+        "kpfonts",
+    ]
+    .into_iter()
+    .find(|n| has(n))
+    {
+        n
+    } else {
+        return None;
+    };
+    folio_math::setup::by_name(name)
+}
+
 const TEXT_COMMANDS: &[&str] = &[
     "text",
     "textnormal",
@@ -772,10 +814,11 @@ const TEXT_COMMANDS: &[&str] = &[
 
 impl Engine<'_> {
     /// The math font set for the current text size (loaded once per size).
+    #[allow(clippy::map_entry)] // an entry would borrow `self` across the warning
     fn math_fonts_ready(&mut self) -> Option<i32> {
         let size = self.size_sp();
         // math sizes follow the normal size of the class for the body text
-        if let std::collections::btree_map::Entry::Vacant(e) = self.math.fonts.entry(size) {
+        if !self.math.fonts.contains_key(&size) {
             let s = &self.doc.settings.packages;
             let ams = s.contains_key("amsmath") || s.contains_key("mathtools");
             let amssymb = s.contains_key("amssymb") || s.contains_key("amsfonts");
@@ -783,9 +826,18 @@ impl Engine<'_> {
                 text_size: Scaled(size),
                 amsmath: ams,
                 amssymb,
+                setup: math_setup(self.doc),
             };
-            let mf = folio_math::MathFonts::load(self.resolver, &mut self.fonts, cfg).ok();
-            e.insert(mf);
+            let mut mf = folio_math::MathFonts::load(self.resolver, &mut self.fonts, cfg);
+            if let (Err(e), true) = (&mf, cfg.setup.is_some()) {
+                // a package setup whose fonts are missing falls back to Computer Modern
+                let msg =
+                    format!("math font package fonts missing ({e}); math set in Computer Modern");
+                self.warn_once("math:setup-fonts", msg);
+                let cm = folio_math::MathConfig { setup: None, ..cfg };
+                mf = folio_math::MathFonts::load(self.resolver, &mut self.fonts, cm);
+            }
+            self.math.fonts.insert(size, mf.ok());
         }
         self.math
             .fonts
@@ -851,7 +903,8 @@ impl Engine<'_> {
     /// `\baselineskip` (and so `\strutbox`), display skips, `\jot` and `\arraycolsep`
     /// (SPEC §5.6).
     fn math_params(&mut self) -> folio_math::MathParams {
-        let mut p = folio_math::MathParams::latex(self.doc.class.size);
+        let mut p =
+            folio_math::MathParams::latex(self.doc.class.size).with_setup(math_setup(self.doc));
         let bs = self.baselineskip();
         p.baseline_skip = bs;
         let seven = folio_layout::scaled::round_decimals("7");
@@ -1008,5 +1061,43 @@ impl Engine<'_> {
         }
         self.set_ctx_prev_depth(pd);
         true
+    }
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use crate::testing::compile;
+
+    fn setup_of(src: &str) -> Option<&'static str> {
+        super::math_setup(&compile(src).doc).map(|s| s.name)
+    }
+
+    /// SPEC §6.5: the math font setup follows the class and the math font packages.
+    #[test]
+    fn s6_5_math_setup_follows_packages() {
+        let doc =
+            |p: &str| format!("\\documentclass{{article}}{p}\\begin{{document}}x\\end{{document}}");
+        assert_eq!(setup_of(&doc("\\usepackage{amsmath}")), None);
+        assert_eq!(
+            setup_of(&doc("\\usepackage{newtxtext,newtxmath}")),
+            Some("newtx")
+        );
+        assert_eq!(setup_of(&doc("\\usepackage{newtxmath}")), Some("newtxmath"));
+        assert_eq!(
+            setup_of(&doc(
+                "\\usepackage{libertine}\\usepackage[libertine]{newtxmath}"
+            )),
+            Some("newtx-libertine")
+        );
+        assert_eq!(setup_of(&doc("\\usepackage{mathptmx}")), Some("mathptmx"));
+        assert_eq!(
+            setup_of(&doc("\\usepackage{newpxtext,newpxmath}")),
+            Some("newpx")
+        );
+        assert_eq!(setup_of(&doc("\\usepackage{kpfonts}")), Some("kpfonts"));
+        assert_eq!(
+            setup_of("\\documentclass[sigconf]{acmart}\\begin{document}x\\end{document}"),
+            Some("acmart")
+        );
     }
 }

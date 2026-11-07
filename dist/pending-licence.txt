@@ -1,0 +1,9 @@
+# TeX Live packages left out of the folio data tree only because their licence is
+# awaiting the maintainer's decision (HUMAN.md). `cargo xtask dist check` reports a
+# document that needs one of these files as skipped, not failed; every other
+# difference still fails. Remove the line once the decision is made.
+#
+#   <package>  <file pattern>[ <file pattern>..]  <HUMAN.md item>
+# Patterns are file names with `*` (matched against the name dist check reports).
+rsfs  rsfs*.tfm rsfs*.pfb  HUMAN.md "Licences of the math font setups' files"
+newtx  NewTX*.tfm NewTX*.pfb  HUMAN.md "Licences of the math font setups' files" (GNU FreeFont-derived, GPL-3)

@@ -1,8 +1,8 @@
 \documentclass{article}
-% SPEC §5.3: text-font packages outside PSNFSS (the last one's families win; newpxmath
-% keeps Computer Modern math, D-081)
+% SPEC §5.3, §6.5: text-font packages outside PSNFSS (the last one's families win; newpxmath
+% sets the math fonts with newpxtext: the newpx setup)
 \usepackage{tgheros,tgschola,tgbonum,tgtermes,tgpagella,newpxmath,libertine,newpxtext}
 \begin{document}
 Pagella-like roman from newpxtext, \textsf{Biolinum sans} and \texttt{Libertine mono};
-math $a^2+b^2$ stays Computer Modern.
+math $a^2+b^2$ in newpxmath's fonts.
 \end{document}

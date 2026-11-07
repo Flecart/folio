@@ -178,6 +178,8 @@ fn find(table: &[(&str, Def)], name: &str) -> Option<Def> {
 pub struct SymbolSet {
     /// amsfonts/amssymb are loaded (their definitions override the kernel's).
     pub ams: bool,
+    /// A math font package's setup: its definitions replace the tables.
+    pub setup: Option<&'static crate::setup::Setup>,
 }
 
 impl SymbolSet {
@@ -186,6 +188,14 @@ impl SymbolSet {
     /// `amsfonts.sty`/`amssymb.sty`. Composite commands (`\neq`, `\mapsto`,
     /// `\cdots`, ...) are not here; the math list builder knows them.
     pub fn command(self, name: &str) -> Option<Def> {
+        if let Some(s) = self.setup {
+            let name = match name {
+                "{" => "lbrace",
+                "}" => "rbrace",
+                n => n,
+            };
+            return s.command(name).map(|e| e.def);
+        }
         if self.ams {
             if let Some(d) = find(AMS, name) {
                 return Some(d);
@@ -206,6 +216,9 @@ impl SymbolSet {
     /// `fontmath.ltx`; INITEX defaults otherwise: letters and digits are
     /// variable-family, everything else is class 0 in family 0).
     pub fn mathcode(self, c: char) -> MathChar {
+        if let Some(m) = self.setup.and_then(|s| s.mathcode(c)) {
+            return m;
+        }
         if let Ok(i) = CHARS.binary_search_by(|(k, _, _)| k.cmp(&c)) {
             if let Def::Sym(m) = CHARS[i].1 {
                 return m;
@@ -224,6 +237,9 @@ impl SymbolSet {
     pub fn delcode(self, c: char) -> Option<DelimCode> {
         if c == '.' {
             return Some(DelimCode::NULL);
+        }
+        if let Some(s) = self.setup {
+            return s.delcode(c);
         }
         let i = CHARS.binary_search_by(|(k, _, _)| k.cmp(&c)).ok()?;
         match CHARS[i].2 {
@@ -250,9 +266,19 @@ impl SymbolSet {
     }
 
     /// All symbol command names of the tables (for coverage reports).
-    pub fn command_names(self) -> impl Iterator<Item = &'static str> {
+    pub fn command_names(self) -> Box<dyn Iterator<Item = &'static str>> {
+        if let Some(s) = self.setup {
+            return Box::new(s.command_names());
+        }
         let ams: &'static [(&'static str, Def)] = if self.ams { AMS } else { &[] };
-        BASE.iter().chain(ams.iter()).map(|(n, _)| *n)
+        Box::new(BASE.iter().chain(ams.iter()).map(|(n, _)| *n))
+    }
+
+    /// The package setup's own definition of `name` (`None` without a setup):
+    /// it overrides the math builder's composite definitions (newtxmath's
+    /// `\neq` is one glyph, not `\not=`).
+    pub fn package(self, name: &str) -> Option<crate::setup::Entry> {
+        self.setup.and_then(|s| s.command(name))
     }
 }
 
@@ -269,7 +295,10 @@ mod tests {
 
     #[test]
     fn s6_5_mathcodes_follow_fontmath() {
-        let s = SymbolSet { ams: true };
+        let s = SymbolSet {
+            ams: true,
+            setup: None,
+        };
         assert_eq!(s.mathcode('x'), mc(7, 1, b'x'));
         assert_eq!(s.mathcode('1'), mc(7, 0, b'1'));
         assert_eq!(s.mathcode('-'), mc(2, 2, 0));
@@ -288,6 +317,13 @@ mod tests {
         assert_eq!(s.delimiter("\\{"), Some(dc(4, 2, 0x66, 3, 0x08)));
         // amsfonts redefines \hbar
         assert_eq!(s.command("hbar"), Some(Def::Sym(mc(0, 5, 0x7E))));
-        assert_eq!(SymbolSet { ams: false }.command("hbar"), None);
+        assert_eq!(
+            SymbolSet {
+                ams: false,
+                setup: None
+            }
+            .command("hbar"),
+            None
+        );
     }
 }

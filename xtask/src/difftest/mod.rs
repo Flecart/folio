@@ -350,6 +350,24 @@ impl Engines {
         };
         let (rm, rp) = compare::marks(&rb, cols);
         let (fm, fp) = compare::marks(&fb, cols);
+        if tex.lines().next().is_some_and(|l| l.contains("area=math")) {
+            // area `math`: marker x and y, then the paragraphs' line breaks
+            let mut o = compare::compare_math(&rm, &fm, (rp, fp), self.tol);
+            if let (Ok(rl), Ok(fl)) = (pdftotext_layout(&rpdf), pdftotext_layout(&fpdf)) {
+                // paragraphs whose words align (formula glyphs extract differently
+                // in the two PDFs, so unmatched paragraphs are not counted)
+                let pb = crate::conform::parbreak::agreement(&rl, &fl);
+                o.broken_paragraphs = pb.matched - pb.agree;
+                if o.class.is_none() && o.broken_paragraphs > 0 {
+                    o.class = Some("lines".into());
+                    o.at = format!(
+                        "{} of {} matched paragraphs break differently",
+                        o.broken_paragraphs, pb.matched
+                    );
+                }
+            }
+            return Check::Done(o);
+        }
         Check::Done(compare::compare(&rm, &fm, (rp, fp), self.tol))
     }
 
@@ -376,6 +394,14 @@ impl Engines {
 fn describe(tex: &str) -> String {
     if let Some(s) = paragraphs_setup(tex) {
         return format!("setup {s}");
+    }
+    if let Some(s) = tex
+        .lines()
+        .next()
+        .filter(|l| l.contains("area=math"))
+        .and_then(|l| l.split_whitespace().find_map(|w| w.strip_prefix("setup=")))
+    {
+        return format!("math {s}");
     }
     tex.lines()
         .find_map(|l| l.strip_prefix("\\documentclass"))

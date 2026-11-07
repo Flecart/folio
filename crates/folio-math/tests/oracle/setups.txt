@@ -1,0 +1,74 @@
+# Oracle corpus for the math font packages (SPEC §6.5, tests/oracle.rs
+# `s6_5_setup_oracle_agreement`). `@setup NAME` selects a setup of
+# data/mathfonts (and its probe preamble for pdflatex), `@size N` the class
+# size (article only; acmart is 9pt). The formulas below `@formulas` are run
+# under every setup line that follows the `@runs` block.
+@runs
+newtx 10
+newtx 11
+newtx 12
+newtxmath 10
+acmart 9
+newtx-libertine 10
+mathptmx 10
+mathpazo 10
+newpx 10
+newpxmath 10
+txfonts 10
+pxfonts 10
+libertinust1math 10
+kpfonts 10
+@formulas
+letters t a+b=c
+greek t \alpha\beta\gamma\delta\epsilon\varepsilon\theta\lambda\mu\pi\sigma\phi\varphi\omega\Gamma\Delta\Omega
+sup t x^2+y_i^2
+subsup t a_{i_1}^{n_2}+e^{-x^2}
+prime t f'(x)+g''
+frac t \frac{a}{b}+\frac{x+1}{y-1}
+frac_d d \frac{1}{2}+\frac{x+y}{z}
+dfrac t \dfrac{a}{b}+\tfrac{c}{d}
+binom d \binom{n}{k}
+sqrt t \sqrt{x}+\sqrt{x^2+y^2}
+root t \sqrt[3]{x}
+sqrt_d d \sqrt{\frac{a}{b}}
+sum_t t \sum_{i=1}^n x_i
+sum_d d \sum_{i=1}^{n} x_i^2
+prod_d d \prod_{k=1}^{\infty} a_k
+int_t t \int_0^1 f(x)\,dx
+int_d d \int_{-\infty}^{\infty} e^{-x^2}\,dx
+iint d \iint_D f\,dA
+oint d \oint_C \omega
+lim t \lim_{x\to 0}\frac{\sin x}{x}
+lim_d d \lim_{n\to\infty} a_n
+ops t \log n+\max_i x_i+\exp(x)
+opname t \operatorname{rank}(A)
+bigops d \bigcup_{i} A_i\cap\bigcap_j B_j
+left d \left(\frac{a}{b}\right)
+leftbig d \left[\sum_{i=1}^n x_i\right]
+leftbrace d \left\{x\in X : x>0\right\}
+angle d \left\langle u,v\right\rangle
+big t \big(\Big(\bigg(\Bigg(x\Bigg)\bigg)\Big)\big)
+norm t \|x\|+|y|+\lVert z\rVert
+accents t \hat{a}+\bar{x}+\vec{v}+\tilde{n}+\dot{x}+\ddot{y}+\check{c}+\breve{u}
+wide t \widehat{xyz}+\widetilde{abc}+\overline{AB}
+rel t a\leq b\geq c\neq d\equiv e\approx f\sim g\cong h
+sets t A\subseteq B\subset C\cup D\cap E\in F\notin G\emptyset
+arrows t a\to b\mapsto c\Rightarrow d\Leftrightarrow e\longrightarrow f\leftarrow g
+bin t a\cdot b\times c\pm d\mp e\circ f\ast g\oplus h\otimes i
+misc t \partial f+\nabla g+\infty+\forall x\exists y\neg p\ell\hbar
+dots t 1,\ldots,n+1+\cdots+n
+dots2 t x_1+\dots+x_n
+cal t \mathcal{L}+\mathcal{O}(n)+\mathcal{F}
+bb t \mathbb{R}+\mathbb{N}+\mathbb{E}[X]
+frak t \mathfrak{g}+\mathfrak{A}
+bf t \mathbf{x}+\mathbf{A}+\mathrm{d}x+\mathit{diff}
+sf t \mathsf{P}+\mathtt{tt}
+bold t \boldsymbol{\alpha}+\boldsymbol{x}+\boldsymbol{\Sigma}
+ams t a\leqslant b\geqslant c\lesssim d\square\blacksquare\nexists
+amsrel t A\subsetneq B\preceq C\succeq D\vDash E
+matrix d \begin{pmatrix}a&b\\c&d\end{pmatrix}
+cases d f(x)=\begin{cases}1&x>0\\0&x\leq 0\end{cases}
+colon t f\colon A\to B
+mid t \{x\mid x>0\}
+punct t f(x,y);\quad g(x)
+mixed d \mathbb{P}\left[\sum_{t=1}^T \|\nabla f(x_t)\|^2\geq\epsilon\right]\leq\delta

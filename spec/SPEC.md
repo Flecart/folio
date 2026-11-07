@@ -585,18 +585,21 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
 - The family of `\rmfamily`/`\sffamily`/`\ttfamily` is `\rmdefault`/`\sfdefault`/
   `\ttdefault` as defined in the preamble (`\renewcommand{\rmdefault}{ptm}`), else the
   defaults above. The PSNFSS packages set them: `times` (ptm/phv/pcr), `mathptmx` (ptm;
-  its math fonts are not modelled), `helvet` (phv; option `scaled=f` sets the `s*[f]` scale
+  its math fonts are §6.5's `mathptmx` setup), `helvet` (phv; option `scaled=f` sets the `s*[f]` scale
   of `t1phv.fd`), `courier` (pcr), `palatino` (ppl/phv/pcr), `newcent`, `bookman`,
   `charter`. So do the text-font packages `libertine` (`LinuxLibertineT-TLF`,
   `LinuxBiolinumT-TLF`, `LinuxLibertineMonoT-TLF`), `newpxtext` (`zpltlf`, with T1),
   `newtxtext` (`ntxtlf`, `qhv` at `\qhv@scale` = `helvratio` 0.94, `ntxtt`) and
   the TeX Gyre packages `tgpagella`, `tgtermes`, `tgheros`, `tgschola`, `tgbonum` (`qpl`,
-  `qtm`, `qhv`, `qcs`, `qbk`, with T1); `newpxmath` is accepted and the math stays
-  Computer Modern (D-081). Size functions are read with spaces removed (`ssub * ptm/b/n`), control
+  `qtm`, `qhv`, `qcs`, `qbk`, with T1); `txfonts` (txr/txss/txtt), `pxfonts`
+  (pxr/pxss/pxtt) and `kpfonts` (jkp/jkpss/jkptt) also set the text families; the math
+  font packages (`newtxmath`, `newpxmath`, `mathptmx`, `mathpazo`, `txfonts`, `pxfonts`,
+  `libertinust1math`, `kpfonts`, and acmart's/aamas's font block) select a math font
+  setup (§6.5). Size functions are read with spaces removed (`ssub * ptm/b/n`), control
   sequences in them (`\Hv@@scale`) expand to the scale `s*[f]` or to nothing, and a scale
   multiplies the requested size (`s*[0.9]`).
-- Like LaTeX, math is unaffected: `operators` (and so `\mathrm` and operator names) keep
-  `cmr` unless a math package changes them, because `\DeclareSymbolFont{operators}` is
+- Like LaTeX, math is unaffected by the text packages: `operators` (and so `\mathrm` and
+  operator names) keep `cmr` unless a math package changes them (§6.5), because `\DeclareSymbolFont{operators}` is
   fixed to `OT1/cmr` by the kernel (`\rmdefault` is not consulted).
 - Symbol fonts in the U encoding: pifont's `\ding{n}` is character `n` of `U/pzd/m/n`
   (Zapf Dingbats, `pzdr`) at the current size; `\mathbbm{X}` (bbm) is `U/bbm/m/n`
@@ -694,7 +697,8 @@ Normative details (implemented by `folio-math`):
   `\displaylimits`); `\big`..`\Bigg` are amsmath's `\bBigg@` (1, 1.5, 2, 2.5 ×
   `\big@size`); `\dots` looks at the next item as amsmath's `\mdots@@` does; `\text` is
   typeset by the document layer at the size of the style (amstext's `\mathchoice`);
-  `\phantom`, `\smash`, `\sqrt[n]`, nested accents, `\pmb`, `\boldsymbol`,
+  `\phantom`, `\smash`, `\sqrt[n]` (one ord group, amsmath's `\root` opens a
+  `\bgroup`: a line break before it keeps its kerns), nested accents, `\pmb`, `\boldsymbol`,
   `\overrightarrow`, `\xrightarrow`, `\overbrace`, `\cong`, `\notin` and `\vdots` build the
   boxes of their LaTeX definitions in the style in effect (`\mathpalette`). The old font
   switches `\rm`, `\bf`, `\it`, `\sf`, `\tt`, `\cal`, `\mit` set the family of class-7
@@ -2265,6 +2269,38 @@ specification we adopt verbatim, because it is well defined. Normative details:
   cmtt, eufm, cmmib/cmbsy (bold math). Text/script/scriptscript sizes are
   `\DeclareMathSizes` (10/7/5pt for `10pt`, 10.95/8/6pt for `11pt`, 12/8/6pt for `12pt`),
   and each family's TFM per size is taken from its `.fd` file.
+- **Math font packages.** A document that loads `newtxmath` (with `newtxtext`, alone, or
+  with its `libertine` option), `newpxmath` (with `newpxtext` or alone), `mathptmx`,
+  `mathpazo`, `txfonts`, `pxfonts`, `libertinust1math` or `kpfonts`, or the class `acmart`
+  or `aamas` (libertine, zi4, `newtxmath[libertine]`), is set with that package's *math font
+  setup* (`folio-math/src/setup.rs`, chosen in `folio-doc/src/math.rs::math_setup` in that
+  order of precedence): the state pdflatex has after the package's `.sty` ran,
+  probed by `folio-math/tools/gen_mathfonts.py` (after `amsmath`, `amssymb`, as papers
+  load them) into `folio-math/data/mathfonts/<setup>.txt`. It holds the symbol fonts of the
+  normal and bold math versions (`\DeclareSymbolFont`, `\SetSymbolFont`), the math
+  alphabets (`\DeclareMathAlphabet`, `\SetMathAlphabet`, `\DeclareSymbolFontAlphabet`;
+  an alphabet defined as another, mathpazo's `\mathbb` = `\PazoBB`, is followed), the
+  TFM and `at` size of every family at every math size (the package's
+  `\DeclareMathSizes`, newtxmath's 10/7.3/5.5pt, and its `.fd` size functions, including
+  virtual fonts), each font's `\skewchar`, the `\fontdimen` parameters of the family 2
+  and 3 fonts (which replace the TFM's), `\mathcode` and `\delcode` of every character,
+  the math parameters (`\thinmuskip`.. as mathptmx sets them, `\scriptspace`,
+  `\nulldelimiterspace`, `\delimiterfactor`, `\delimitershortfall`) and the meaning of
+  every math symbol command (`\DeclareMathSymbol`/`\DeclareMathDelimiter`/
+  `\DeclareMathAccent`/`\DeclareMathRadical` remaps; a command that reaches a symbol
+  through amsmath's wrappers, `\sum` = `\DOTSI\sumop\slimits@`, keeps its limits
+  convention). TeX's family numbers are mapped to folio's logical families (`operators`,
+  `letters`, `symbols`, `largesymbols`, `AMSa`, `AMSb` keep 0–5). A package's own
+  definition of a command wins over the math builder's composite one (newtxmath's `\neq`,
+  `\iint`, `\widehat` are single glyphs); `\boldsymbol`/`\bm` use the bold version's
+  families; `\big`'s `\big@size` is measured on the `(` of `\mathcode`\(` (amsmath's
+  `\Mathstrutbox@`). Package macros that differ from the kernel's are read from the probe:
+  `\joinrel`'s kern (newtxmath −2.5mu), amsmath's `\r@@t` kerns and raise (txfonts' 6mu,
+  .68, −9mu), txfonts' `\mkern3mu` before `\sqrt`, mathpazo's `\hbar` kerns, PSNFSS's
+  `\hbar` (a lowered `\rlap` of `\char22`), libertinust1math's one-glyph `\cdots`/
+  `\mathellipsis`. Package options other than newtxmath's `libertine` are not modelled
+  (D-190). When a setup's fonts cannot be loaded (a data tree without them, or a virtual
+  font whose local fonts are missing) the math is set in Computer Modern with a warning.
 - Leaders inside math (arrow fills, `\overbrace`) are expanded into the boxes and rules
   that `hlist_out` would place (§626–§628), since the layout IR has no leaders (D-017).
 - Validation: `crates/folio-math/tests/oracle.rs` compares glyph and rule positions and
@@ -2274,7 +2310,11 @@ specification we adopt verbatim, because it is well defined. Normative details:
   point. On its 29 displays (`equation` with numbers, `\tag`, squeezing and own-line
   numbers, `split`, `cases`, matrices; `align`, `align*`, `flalign`, `alignat`, `gather`,
   `multline` with tags moved to their own line; the corpus's amsmath displays) all 29
-  match exactly. The test fails if either agreement drops below 100%. Not covered:
+  match exactly. On the math font packages (`tests/oracle/setups.txt`: 53 formulas ×
+  14 runs: newtx at 10/11/12pt, newtxmath, acmart at 9pt, newtx-libertine, mathptmx,
+  mathpazo, newpx, newpxmath, txfonts, pxfonts, libertinust1math, kpfonts; pdflatex
+  with the setup's probe preamble) all 742 match within ±2sp. The test fails if any
+  agreement drops below 100%. Not covered:
   `fleqn`, `leqno` in `align` (tags are placed at the left margin without amsmath's
   own-line shifting), `\intertext` paragraphs (typeset by the document layer).
 
@@ -2757,7 +2797,7 @@ lines or more) whose words all align with folio's, the share whose lines break a
 same words (a hyphenated break counts inside its word), per document and summed per set.
 
 **Differential layout testing** (`cargo xtask difftest`, `xtask/src/difftest/`). For an
-area of layout (`floats`, `vspace`, `chapters`) a generator writes random but valid
+area of layout (`floats`, `vspace`, `chapters`, `paragraphs`, `math`) a generator writes random but valid
 documents, reproducible from a seed, with *marker words* (`P12q`, `Ia3q`) at the start
 and end of every construct. Each is compiled by pdflatex and folio; a marker
 *mismatches* when it is missing or on another page or column, or its baseline (the
@@ -2769,6 +2809,13 @@ classes are ranked by documents. A mismatching document is reduced by delta debu
 over its blocks, lines and preamble lines while its class (and, for a gap, about the
 same difference) persists. Reduced documents become spec tests with pdflatex's
 distances.
+The area `math` sets paragraphs of text with inline formulas (fractions, radicals,
+operators with limits, delimiters, accents, alphabets, `\boldsymbol`, AMS symbols), each
+followed by a marker `M<kind>Nq`, and displays between `B`/`A` markers, under one of
+the math font setups of §6.5 at one of its class sizes, half of them ragged right; a
+marker on the same line in both PDFs also mismatches when its `xMin` differs by more
+than 0.3bp (class `x M<kind>`: the formula before it has another width), and a paragraph
+whose words align but whose line breaks differ gives the class `lines`.
 
 **§9.3 Unsupported (with explicit diagnostics).** These are recognised and reported with a
 specific message. A construct inside a macro body (outside package code) is reported when

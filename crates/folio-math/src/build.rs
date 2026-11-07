@@ -618,6 +618,18 @@ impl<'a> Builder<'a> {
 
     /// A symbol command: a table entry or one of the composite definitions.
     fn symbol(&mut self, name: &str, class: Option<AtomClass>, out: &mut MList) {
+        if let Some(e) = self.syms.package(name) {
+            match e.def {
+                Def::Sym(m) if m.class == 1 && e.limits.is_some() => out.push(Item::noad(
+                    NoadKind::Op(e.limits.unwrap_or_default()),
+                    Field::Char(m.with_fam(self.fam)),
+                )),
+                Def::Sym(m) => self.push_char(m, out),
+                Def::Delim(d) => self.push_char(d.as_char(), out),
+                Def::Accent(_) | Def::Radical(_) => {}
+            }
+            return;
+        }
         if self.composite(name, out) {
             return;
         }
@@ -634,6 +646,17 @@ impl<'a> Builder<'a> {
                         .push(MathWarning::UnknownCommand(format!("\\{name}")));
                 }
             }
+        }
+    }
+
+    /// `\sqrtsign`'s radical code: the package's, or `\radical"270370`.
+    fn sqrt_delim(&self) -> DelimCode {
+        match self.syms.package("sqrtsign") {
+            Some(crate::setup::Entry {
+                def: Def::Radical(d),
+                ..
+            }) => d,
+            _ => cm_sqrt_delim(),
         }
     }
 
@@ -662,8 +685,9 @@ impl<'a> Builder<'a> {
     }
 
     /// `\joinrel` = `\mathrel{\mkern-3mu}`.
-    fn joinrel() -> Item {
-        Item::noad(NoadKind::Rel, Field::MList(vec![Item::MuKern(mu(-3))]))
+    fn joinrel(&self) -> Item {
+        let k = self.syms.setup.and_then(|s| s.joinrel).unwrap_or(mu(-3));
+        Item::noad(NoadKind::Rel, Field::MList(vec![Item::MuKern(k)]))
     }
 
     /// `\relbar` = `\mathrel{\smash-}`.
@@ -764,41 +788,41 @@ impl<'a> Builder<'a> {
                 self.push_sym("mapstochar", out);
                 let rb = self.relbar();
                 out.push(rb);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 self.push_sym("rightarrow", out);
             }
             "longrightarrow" => {
                 let rb = self.relbar();
                 out.push(rb);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 self.push_sym("rightarrow", out);
             }
             "longleftarrow" => {
                 self.push_sym("leftarrow", out);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 let rb = self.relbar();
                 out.push(rb);
             }
             "Longrightarrow" => {
                 let rb = self.big_relbar();
                 out.push(rb);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 self.push_sym("Rightarrow", out);
             }
             "Longleftarrow" => {
                 self.push_sym("Leftarrow", out);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 let rb = self.big_relbar();
                 out.push(rb);
             }
             "longleftrightarrow" => {
                 self.push_sym("leftarrow", out);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 self.push_sym("rightarrow", out);
             }
             "Longleftrightarrow" => {
                 self.push_sym("Leftarrow", out);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 self.push_sym("Rightarrow", out);
             }
             "iff" | "implies" | "impliedby" => {
@@ -813,12 +837,12 @@ impl<'a> Builder<'a> {
             }
             "hookrightarrow" => {
                 self.push_sym("lhook", out);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 self.push_sym("rightarrow", out);
             }
             "hookleftarrow" => {
                 self.push_sym("leftarrow", out);
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 self.push_sym("rhook", out);
             }
             "bowtie" => {
@@ -826,14 +850,14 @@ impl<'a> Builder<'a> {
                 let b = self.sym("triangleleft");
                 if let (Some(a), Some(b)) = (a, b) {
                     out.push(Item::noad(NoadKind::Rel, Field::Char(a)));
-                    out.push(Self::joinrel());
+                    out.push(self.joinrel());
                     out.push(Item::noad(NoadKind::Rel, Field::Char(b)));
                 }
             }
             "models" => {
                 let bar = self.syms.mathcode('|');
                 out.push(Item::noad(NoadKind::Rel, Field::Char(bar)));
-                out.push(Self::joinrel());
+                out.push(self.joinrel());
                 let rb = self.big_relbar();
                 out.push(rb);
             }
@@ -856,13 +880,23 @@ impl<'a> Builder<'a> {
                     Field::MList(vec![Item::Noad(Box::new(op))]),
                 ));
             }
-            "hbar" if !self.syms.ams => {
-                // {\mathchar'26\mkern-9muh}
-                let l = vec![
+            "hbar" if self.syms.setup.is_some_and(|s| s.psnfss_hbar) => self.psnfss_hbar(out),
+            "hbar" if !self.syms.ams || self.syms.setup.is_some() => {
+                // {\mathchar'26\mkern-9muh} (mathpazo: \mkern0.8mu first, -6.8mu)
+                let (a, b) = self
+                    .syms
+                    .setup
+                    .and_then(|s| s.hbar_kerns)
+                    .unwrap_or((Scaled::ZERO, mu(-9)));
+                let mut l = Vec::new();
+                if a != Scaled::ZERO {
+                    l.push(Item::MuKern(a));
+                }
+                l.extend([
                     Item::noad(NoadKind::Ord, Field::Char(mc(0, Fam::RM, 0x16))),
-                    Item::MuKern(mu(-9)),
+                    Item::MuKern(b),
                     Item::noad(NoadKind::Ord, Field::Char(mc(7, Fam::MI, b'h'))),
-                ];
+                ]);
                 out.push(Item::noad(NoadKind::Ord, Field::MList(l)));
             }
             "surd" => {
@@ -922,6 +956,12 @@ impl<'a> Builder<'a> {
                     },
                 ));
             }
+            // \let\lbrack[ (amsmath: `\lbrack` is `\delimiter"4..` only
+            // in the CM table)
+            "lbrack" | "rbrack" if self.syms.setup.is_some() => {
+                let m = self.syms.mathcode(if name == "lbrack" { '[' } else { ']' });
+                self.push_char(m, out);
+            }
             "lbrack" => self.push_char(mc(4, Fam::RM, 0x5B), out),
             "rbrack" => self.push_char(mc(5, Fam::RM, 0x5D), out),
             "lvert" | "rvert" | "lVert" | "rVert" => self.push_sym(name, out),
@@ -947,6 +987,47 @@ impl<'a> Builder<'a> {
             _ => return false,
         }
         true
+    }
+
+    /// PSNFSS's `\hbar` (mathptmx.sty, mathpazo.sty): `{\dimen@.03em
+    /// \dimen@ii.06em \mathchoice{..}{..}{..}{..}h}` with
+    /// `{\lower#1\dimen@\rlap{\kern#1\dimen@ii\the#20\char22}}` per style
+    /// (`#1` 1, 1, `\defaultscriptratio`, `\defaultscriptscriptratio`).
+    fn psnfss_hbar(&mut self, out: &mut MList) {
+        use crate::Size::{Script, ScriptScript, Text};
+        let em = self.text_quad();
+        let d = em.xn_over_d(3, 100);
+        let dii = em.xn_over_d(6, 100);
+        let branch = |b: &Builder<'_>, size: crate::Size, ratio: (i32, i32)| -> MList {
+            let Some(f) = b.fonts.font(Fam::RM, size) else {
+                return MList::new();
+            };
+            let c = b.text_char_box(f, 22);
+            let inner = vec![
+                Node::kern(dii.xn_over_d(ratio.0, ratio.1)),
+                Node::HList(Box::new(c)),
+                Node::glue(crate::MathParams::ss_glue()),
+            ];
+            let mut rl = crate::engine::hpack_to(inner, Scaled::ZERO);
+            rl.shift = d.xn_over_d(ratio.0, ratio.1);
+            let outer = crate::engine::hpack_nat(vec![Node::HList(Box::new(rl))]);
+            vec![Item::noad(
+                NoadKind::Ord,
+                Field::Box(Node::HList(Box::new(outer))),
+            )]
+        };
+        let choice = [
+            branch(self, Text, (1, 1)),
+            branch(self, Text, (1, 1)),
+            branch(self, Script, (7, 10)),
+            branch(self, ScriptScript, (5, 10)),
+        ];
+        let h = self.syms.mathcode('h').with_fam(self.fam);
+        let l = vec![
+            Item::Choice(Box::new(choice)),
+            Item::noad(NoadKind::Ord, Field::Char(h)),
+        ];
+        out.push(Item::noad(NoadKind::Ord, Field::MList(l)));
     }
 
     /// mathtools' colon relations (`\vcentcolon`, `\coloneqq`, ...; the
@@ -1024,6 +1105,21 @@ impl<'a> Builder<'a> {
     /// amsmath's `\ldots`/`\cdots` (`\mathinner{\ldotp\ldotp\ldotp}`), with
     /// the thin space `\extrap@` adds before punctuation.
     fn dots(&mut self, centered: bool, out: &mut MList) {
+        // a package's one-glyph ellipsis (`\mathinner{\unicodeellipsis}`)
+        let one = if centered { "@cdots" } else { "mathellipsis" };
+        if let Some(crate::setup::Entry {
+            def: Def::Sym(m),
+            inner: true,
+            ..
+        }) = self.syms.package(one)
+        {
+            out.push(Item::noad(NoadKind::Inner, Field::Char(m)));
+            return;
+        }
+        if let (true, Some(Def::Sym(m))) = (centered, self.syms.command("@cdots")) {
+            self.push_char(m, out);
+            return;
+        }
         let dot = if centered { "cdotp" } else { "ldotp" };
         let mut l = MList::new();
         for _ in 0..3 {
@@ -1161,6 +1257,19 @@ impl<'a> Builder<'a> {
         out: &mut MList,
     ) -> usize {
         let ams = self.amsmath;
+        // a math font package's own definition wins over the builder's
+        // composite and special definitions (newtxmath's `\neq`, `\widehat`)
+        if let Some(e) = self.syms.package(name) {
+            if let (true, Def::Sym(m)) = (e.inner, e.def) {
+                out.push(Item::noad(
+                    NoadKind::Inner,
+                    Field::Char(m.with_fam(self.fam)),
+                ));
+            } else {
+                self.symbol_def(name, Some(e.def), e.limits, c, out);
+            }
+            return i + 1;
+        }
         match name {
             "ldots" | "dots" | "dotsc" | "dotso" | "hdots" | "mathellipsis" | "cdots" | "dotsb"
             | "dotsm" | "dotsi" => self.dots_cmd(name, ids, i, out),
@@ -1318,13 +1427,17 @@ impl<'a> Builder<'a> {
                         up: 0,
                     })));
                 } else {
+                    // txfonts' \@x@sqrt: \mkern3mu\hbox{$#1\sqrtsign{#2}$}
+                    if let Some(k) = self.syms.setup.and_then(|s| s.sqrt_kern) {
+                        out.push(Item::MuKern(k));
+                    }
                     let f = self.group_field(&rad);
-                    out.push(Item::noad(NoadKind::Radical(sqrt_delim()), f));
+                    out.push(Item::noad(NoadKind::Radical(self.sqrt_delim()), f));
                 }
             }
             "sqrtsign" => {
                 let f = self.group_field(self.marg(c, 0));
-                out.push(Item::noad(NoadKind::Radical(sqrt_delim()), f));
+                out.push(Item::noad(NoadKind::Radical(self.sqrt_delim()), f));
             }
             // ---- styles ----
             "displaystyle" => out.push(Item::Style(StyleCode::D)),
@@ -1340,32 +1453,13 @@ impl<'a> Builder<'a> {
             // ---- math alphabets ----
             "mathrm" | "mathbf" | "mathit" | "mathsf" | "mathtt" | "mathcal" | "mathnormal"
             | "mathbb" | "mathfrak" | "mathscr" | "Bbb" | "frak" | "bold" | "mathbbm" => {
-                let fam = match name {
-                    "mathrm" => Fam::RM,
-                    "mathbf" | "bold" => Fam::BF,
-                    "mathit" => Fam::IT,
-                    "mathsf" => Fam::SF,
-                    "mathtt" => Fam::TT,
-                    "mathcal" | "mathscr" => Fam::SY,
-                    "mathnormal" => Fam::MI,
-                    "mathbb" | "Bbb" => Fam::MSB,
-                    "mathbbm" => Fam::BBM,
-                    _ => Fam::FRAK,
-                };
+                let fam = self.fonts.alphabet(name).unwrap_or(Fam::RM);
                 let f = self.fam_field(self.marg(c, 0), fam);
                 out.push(Item::noad(NoadKind::Ord, f));
             }
             // the old font switches: the family for the rest of the group (`{\bf x}`)
             "rm" | "bf" | "it" | "sf" | "tt" | "cal" | "mit" => {
-                self.fam = Some(match name {
-                    "rm" => Fam::RM,
-                    "bf" => Fam::BF,
-                    "it" => Fam::IT,
-                    "sf" => Fam::SF,
-                    "tt" => Fam::TT,
-                    "cal" => Fam::SY,
-                    _ => Fam::MI,
-                });
+                self.fam = Some(self.fonts.alphabet(name).unwrap_or(Fam::MI));
             }
             "ensuremath" => {
                 let l = self.list(self.marg(c, 0));
@@ -1761,38 +1855,59 @@ impl<'a> Builder<'a> {
                 if self.composite(name, out) {
                     return i + 1;
                 }
-                match self.syms.command(name) {
-                    Some(Def::Accent(a)) => {
-                        let a = a.with_fam(self.fam);
-                        if let Some((codes, nucleus)) = self.accent_chain(a, self.marg(c, 0)) {
-                            // amsmath's \macc@nested: accents over accents
-                            let nucleus = self.list(&nucleus);
-                            out.push(Item::Deferred(Box::new(Deferred::NestedAccent {
-                                codes,
-                                nucleus,
-                            })));
-                        } else {
-                            let f = self.group_field(self.marg(c, 0));
-                            out.push(Item::noad(NoadKind::Accent(a), f));
-                        }
-                    }
-                    Some(Def::Radical(d)) => {
-                        let f = self.group_field(self.marg(c, 0));
-                        out.push(Item::noad(NoadKind::Radical(d), f));
-                    }
-                    Some(Def::Sym(m)) => self.push_char(m, out),
-                    Some(Def::Delim(d)) => self.push_char(d.as_char(), out),
-                    None => {
-                        if let Some((w, l)) = operator_name(name) {
-                            self.operator(w, l, out);
-                        } else {
-                            self.unknown(name, c, out);
-                        }
-                    }
-                }
+                let def = self.syms.command(name);
+                self.symbol_def(name, def, None, c, out);
             }
         }
         i + 1
+    }
+
+    /// A symbol command with its definition `def` (an accent or radical takes
+    /// `c`'s argument; `limits` is the convention of an operator reached
+    /// through amsmath's `\slimits@`/`\ilimits@`).
+    fn symbol_def(
+        &mut self,
+        name: &str,
+        def: Option<Def>,
+        limits: Option<Limits>,
+        c: &Command,
+        out: &mut MList,
+    ) {
+        match def {
+            Some(Def::Sym(m)) if m.class == 1 && limits.is_some() => {
+                out.push(Item::noad(
+                    NoadKind::Op(limits.unwrap_or_default()),
+                    Field::Char(m.with_fam(self.fam)),
+                ));
+            }
+            Some(Def::Accent(a)) => {
+                let a = a.with_fam(self.fam);
+                if let Some((codes, nucleus)) = self.accent_chain(a, self.marg(c, 0)) {
+                    // amsmath's \macc@nested: accents over accents
+                    let nucleus = self.list(&nucleus);
+                    out.push(Item::Deferred(Box::new(Deferred::NestedAccent {
+                        codes,
+                        nucleus,
+                    })));
+                } else {
+                    let f = self.group_field(self.marg(c, 0));
+                    out.push(Item::noad(NoadKind::Accent(a), f));
+                }
+            }
+            Some(Def::Radical(d)) => {
+                let f = self.group_field(self.marg(c, 0));
+                out.push(Item::noad(NoadKind::Radical(d), f));
+            }
+            Some(Def::Sym(m)) => self.push_char(m, out),
+            Some(Def::Delim(d)) => self.push_char(d.as_char(), out),
+            None => {
+                if let Some((w, l)) = operator_name(name) {
+                    self.operator(w, l, out);
+                } else {
+                    self.unknown(name, c, out);
+                }
+            }
+        }
     }
 
     /// If `arg` is itself a single accent command (amsmath counts nested
@@ -2533,7 +2648,7 @@ fn deferred(kind: NoadKind, d: Deferred) -> Item {
 }
 
 /// `\sqrtsign`'s delimiter: `\radical"270370`.
-fn sqrt_delim() -> DelimCode {
+fn cm_sqrt_delim() -> DelimCode {
     DelimCode {
         class: 0,
         small_fam: Fam::SY,

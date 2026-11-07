@@ -82,6 +82,7 @@ pub mod fonts;
 pub mod mlist;
 pub mod params;
 mod resolve;
+pub mod setup;
 pub mod symbols;
 mod symbols_gen;
 

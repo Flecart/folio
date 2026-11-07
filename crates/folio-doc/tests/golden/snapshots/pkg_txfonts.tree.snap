@@ -1,0 +1,29 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages amsmath,amstext,txfonts
+Space
+Text "Inline"
+Space
+Math display=false nodes=5
+Text ","
+Space
+Math display=false nodes=2
+Text ","
+Space
+Math display=false nodes=1
+Text ","
+Space
+Math display=false nodes=1
+Text ","
+Space
+Math display=false nodes=1
+Space
+Text "and"
+Space
+Math display=false nodes=3
+Text "."
+Space
+DisplayMath \[ [None]
+Space

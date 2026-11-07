@@ -400,6 +400,73 @@ core	fonts/enc/dvips/lm/lm-rmtt.enc	2359	a7e57fefbc33f63d	lm	GFL-1.0	gfl	-
 core	fonts/enc/dvips/lm/lm-t5.enc	2902	3e651241cf8d76c8	lm	GFL-1.0	gfl	-
 core	fonts/enc/dvips/lm/lm-texnansi.enc	2479	cc45c464542ee4b0	lm	GFL-1.0	gfl	-
 core	fonts/enc/dvips/lm/lm-ts1.enc	3031	e30914c06480bfb7	lm	GFL-1.0	gfl	-
+core	fonts/enc/dvips/newtx/alt-mn-greek.enc	2538	97587c6df5ab67ed	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/lbtsI_77t54r.enc	2997	4563352c3c1f2665	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/lbtsI_hhbt6z.enc	3041	37eb461313506a34	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/lbtsI_n4gj6t.enc	3049	eaf0044031835ae9	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/lbtsI_ugujza.enc	3011	3d4aeafbe8b234db	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/lbtsI_xaezkf.enc	3067	de37f7429b5ae350	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/lbtsI_yt5vb5.enc	2907	ea7af46d8facc699	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/libcaps.enc	2619	a7d5367abfd2bb7f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/libertinealt.enc	2533	bb128e9a2e0e911d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-lf-pc.enc	3211	a7228cbc748d4bcc	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-lf-sc.enc	3211	8db54e08c46e8b76	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-lf.enc	3010	0c06570348c4fc56	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-osf-pc.enc	3244	e38b019f8f69a90d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-osf-sc.enc	3244	08858837bfeb58c5	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-osf.enc	3013	34a5ce305e7a4dc6	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-tlf-pc.enc	3136	3d79795f4727dda4	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-tlf-sc.enc	3136	7ffd777f5182be90	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-tlf.enc	2914	33a92fc7763b9867	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-tosf-pc.enc	3257	146e68072bdaa8d4	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-tosf-sc.enc	3257	6fe626996ceca717	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ec-tosf.enc	3027	23dbad7a44167983	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ecth-lf.enc	3009	135e4f66abc7d8d2	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ecth-osf.enc	3022	b96282902c2a36cf	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ecth-tlf.enc	2996	a8add4816ff98e18	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ecth-tosf.enc	3036	ecf319016217bbc0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-lf-pc.enc	2260	cdf1083519d2ab7f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-lf-sc.enc	2260	d8ac85a1389a3c80	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-lf.enc	2132	4dee865e47971f27	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-osf-pc.enc	2301	ffc9db1a024e6482	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-osf-sc.enc	2301	36d7b0ea648e73d5	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-osf.enc	2173	f0151d75a707874a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-th-osf.enc	2176	6adffebf50c3985a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-th-tlf.enc	2146	b6fff63002c1a30c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-tlf-pc.enc	2211	3a90488d23a5d0ae	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-tlf-sc.enc	2211	2756a74b8d6d0e31	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-tlf.enc	2083	0ebc0a9e1b22b60e	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-tosf-pc.enc	2332	c743b5c9c3e69680	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-tosf-sc.enc	2332	0155aee9cac0e29f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-ot1-tosf.enc	2204	bdcc5e5c27fc4a1f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-lf-pc.enc	3196	273daf711c260974	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-lf-sc.enc	3196	2845d0e36c862d21	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-lf.enc	3039	2e2742912764c83f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-osf-pc.enc	3237	6116dcd6a89ba779	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-osf-sc.enc	3237	d9c08e41810df14c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-osf.enc	3080	9f8d66a887a2fad7	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-th-osf.enc	2708	5e8a2b6d49f4b433	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-th-tlf.enc	3062	230b58341036330d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-tlf-pc.enc	3148	99fb1cb06daf4926	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-tlf-sc.enc	3148	4c9e8550212e47b7	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-tlf.enc	2990	fc9ae2332f29637a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-tosf-pc.enc	3268	b3abf51396f007d0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-tosf-sc.enc	3268	c414a1af423726dd	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntx-texnansi-tosf.enc	3111	a6036a3337ad812c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxdnom_ly1.enc	3050	b8f5cf7d300fca5d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxdnom_ot1.enc	2114	ac7085aa93c88971	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxdnom_t1.enc	2968	73b1d85a83090263	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxinf_ly1.enc	3086	5d83e64f73e149b5	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxinf_ot1.enc	2153	00abb54ef777ddd5	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxinf_t1.enc	3016	031156734638ee49	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxmiaalt.enc	2643	34dea9d1260a4e9e	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxnumr_ly1.enc	3050	140e669fb31c6221	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxnumr_ot1.enc	2114	92ffc35f15ef5965	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxnumr_t1.enc	2968	41cfb1da449990b7	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxsups-ts1.enc	3679	4b125e1deb272753	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxsups_ly1.enc	3607	ea309086cb841677	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxsups_ot1.enc	2856	f036acdb67069191	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/enc/dvips/newtx/ntxsups_t1.enc	3684	a06110907d87d07a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
 core	fonts/map/pdftex/folio/pdftex.map	-	-	00texlive.image	GPL-2+ and LPPL-1.3c+ and OFL-1.1 and GFL-1.0	-	pdftex.map of TeX Live, restricted to the tier's fonts
 core	fonts/pk/ljfour/public/bbm/bbm10.600pk	-	-	bbm	bbm	other-free	mf mode=ljfour mag=600/600 bbm10; gftopk
 core	fonts/pk/ljfour/public/bbm/bbm10.657pk	-	-	bbm	bbm	other-free	mf mode=ljfour mag=657/600 bbm10; gftopk
@@ -2045,42 +2112,62 @@ core	fonts/tfm/public/latex-fonts/lcmssb8.tfm	1316	09ee04981516406e	latex-fonts	
 core	fonts/tfm/public/latex-fonts/lcmssi8.tfm	1496	74020bdc8146ea62	latex-fonts	LPPL-1.3c+	lppl	-
 core	fonts/tfm/public/latex-fonts/line10.tfm	748	09bb451512999f72	latex-fonts	LPPL-1.3c+	lppl	-
 core	fonts/tfm/public/latex-fonts/linew10.tfm	748	d005ca1550de9d99	latex-fonts	LPPL-1.3c+	lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumT-tlf-ot1--base.tfm	1344	07923a11402e459f	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumT-tlf-ot1.tfm	5524	8c2cb9a994ecce8f	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumT-tlf-t1--base.tfm	1744	faf6198d8061313a	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumT-tlf-t1.tfm	19548	c54eb46657eef724	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumT-tlf-ts1--base.tfm	1476	aa2a1fa0c386e1cc	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumT-tlf-ts1.tfm	1508	1a4009031b75788f	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumTB-tlf-ot1--base.tfm	1368	6f73fe41837764e3	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumTB-tlf-ot1.tfm	5536	3e581e216db001b8	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTB-tlf-t1--base.tfm	1768	24a028c061081b8a	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTB-tlf-t1.tfm	19416	6ce7022f263b3fff	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTB-tlf-ts1--base.tfm	1492	baafc482228a3187	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTB-tlf-ts1.tfm	1520	14db57e72822da6d	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumTBO-tlf-ot1--base.tfm	1444	48e926d9ca7f6198	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumTBO-tlf-ot1.tfm	5612	77d1bd156574081b	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTBO-tlf-t1--base.tfm	1872	404702616ed31eb7	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTBO-tlf-t1.tfm	19520	5d6bbb7c8f990a2d	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTBO-tlf-ts1--base.tfm	1532	7a61c82a553444ee	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTBO-tlf-ts1.tfm	1560	dbd7f9b484ff139c	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumTI-tlf-ot1--base.tfm	1592	447e2a902b3100f8	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinBiolinumTI-tlf-ot1.tfm	5796	afb6810656715dd5	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTI-tlf-t1--base.tfm	1988	50aa905396f56b31	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTI-tlf-t1.tfm	20012	5cf62d1e6ca432bd	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTI-tlf-ts1--base.tfm	1648	cb8d348d7ffe602e	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinBiolinumTI-tlf-ts1.tfm	1680	65e828f1deb1366f	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineT-tlf-ot1--base.tfm	1396	1040202ad319cef6	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineT-tlf-ot1.tfm	5612	ec562191021f291c	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineT-tlf-t1--base.tfm	1740	ff4aa87bc4a2565a	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineT-tlf-t1.tfm	19504	eb015195297680a5	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineT-tlf-ts1--base.tfm	1488	10fb583941471dcb	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineT-tlf-ts1.tfm	1516	90ac7b5e84f441f8	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTB-tlf-ot1--base.tfm	1352	45c85fa1e3962b76	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTB-tlf-ot1.tfm	5536	3582fbcd6920a9fa	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTB-tlf-t1--base.tfm	1724	a585858a9b77ab64	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTB-tlf-t1.tfm	19488	e84fa9f5acfdfefb	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTB-tlf-ts1--base.tfm	1468	f65d6f0ac5c8bca5	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTB-tlf-ts1.tfm	1504	752e6bcfbe09d162	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTBI-tlf-ot1--base.tfm	1600	d5d9fd74957932e4	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTBI-tlf-ot1.tfm	5816	5f14e8b82a987619	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTBI-tlf-t1--base.tfm	1972	8206f6bb1651d747	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTBI-tlf-t1.tfm	19968	c7340ed0e0b0e120	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTBI-tlf-ts1--base.tfm	1616	30509afb11a1e926	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTBI-tlf-ts1.tfm	1644	2e50413b06954289	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTI-tlf-ot1--base.tfm	1604	68cf3371f671bfb1	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTI-tlf-ot1.tfm	5840	3b7c1ea627313714	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTI-tlf-t1--base.tfm	1932	585ddc08d9ff2517	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTI-tlf-t1.tfm	19920	8690cb54479f754d	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTI-tlf-ts1--base.tfm	1624	b92eba2477ca5c2c	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTI-tlf-ts1.tfm	1652	ca56547bf301bcdb	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTZ-tlf-ot1--base.tfm	1360	925f988a851eb8cf	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTZ-tlf-ot1.tfm	7980	51309a19bda979e6	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTZ-tlf-t1--base.tfm	1720	e192452e14a4c1de	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTZ-tlf-t1.tfm	24148	a0d700fa168c5d01	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTZ-tlf-ts1--base.tfm	1472	c219e3bc3213ad11	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTZ-tlf-ts1.tfm	1508	b41aeb7806e03ecb	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTZI-tlf-ot1--base.tfm	1616	1e396e0881ad3764	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/tfm/public/libertine/LinLibertineTZI-tlf-ot1.tfm	2636	ca2cb68dc03cb0e9	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTZI-tlf-t1--base.tfm	2012	ea9b03314e6b6737	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTZI-tlf-t1.tfm	3192	7715d36faf56d606	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/tfm/public/libertine/LinLibertineTZI-tlf-ts1--base.tfm	1628	a7273ad0c6f722bb	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
@@ -2321,6 +2408,51 @@ core	fonts/tfm/public/lm/ts1-lmvtl10.tfm	1548	f648105b108168b2	lm	GFL-1.0	gfl	-
 core	fonts/tfm/public/lm/ts1-lmvtlo10.tfm	1732	9a8419645c29b1d3	lm	GFL-1.0	gfl	-
 core	fonts/tfm/public/lm/ts1-lmvtt10.tfm	1548	03af2c42aba380d2	lm	GFL-1.0	gfl	-
 core	fonts/tfm/public/lm/ts1-lmvtto10.tfm	1732	cc85fad59876e4d5	lm	GFL-1.0	gfl	-
+core	fonts/tfm/public/newtx/LibertineMathBMI.tfm	1544	322c1a9cd419d07d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/LibertineMathBMI5.tfm	1600	932bebcc8a21f877	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/LibertineMathBMI7.tfm	1576	3da34d3f62bf2f2a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/LibertineMathBRM.tfm	1172	2b52c6ac11988a72	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/LibertineMathMI.tfm	1552	e708a79c06494c02	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/LibertineMathMI5.tfm	1604	4b813a6ddb62239f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/LibertineMathMI7.tfm	1576	fdb88f7b8e5e6b19	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/LibertineMathRM.tfm	768	7976379013da2fe3	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxbexa.tfm	800	ee3c93bbb9449c43	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxbexx.tfm	1796	735447b31ed80e87	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxbsy.tfm	2020	2567df183e5e4d84	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxbsy5.tfm	2036	c17c38c13a4a2ad9	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxbsy7.tfm	2016	2773659a17fab796	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxbsyc.tfm	1040	c2b0f6eb6e60ef65	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxbsym.tfm	1572	3c4f9f38fbd5d2af	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxexa.tfm	760	8c51dc33a0978682	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxexx.tfm	1788	cb225cc5e9ae4718	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxsy.tfm	2028	a49444f6aba306fb	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxsy5.tfm	2024	d712c017dc1b9af6	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxsy7.tfm	1992	5010122142e0800c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxsyc.tfm	1028	f0974a5f139c4ad4	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/ntxsym.tfm	1560	b6f04da99b99df40	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlbmi.tfm	3340	986c5297a9af4191	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlbmi5.tfm	3340	d0c536797bfa7375	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlbmi7.tfm	3304	c0079b32ad1bc2e4	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlbmia.tfm	2676	1694620480b8e84b	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlmi.tfm	3284	351ff835e49897c9	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlmi5.tfm	3308	a41f6974af626242	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlmi7.tfm	3320	42392621c12ef23a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/nxlmia.tfm	2616	f35cbada32ad2ebd	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/stxscr.tfm	1836	52dd6708ac7f137b	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txbex-bar.tfm	908	f5e5df17f353b3af	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txbexas.tfm	864	88a1f3b917a69aaa	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txbexs.tfm	1544	97f9bd5c3ed15917	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txbmiaSTbb.tfm	956	1c6b62c0229612ea	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txbmiaX.tfm	1704	b1e1f14fe2697da1	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txbsys.tfm	1692	3614cb64736f51f3	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txex-bar.tfm	900	eec27f2ca352dbea	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txexas.tfm	816	17a6b8e79be7fdce	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txexs.tfm	1552	8a318f050345a3f2	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txmiaSTbb.tfm	920	bee7995421f66dc3	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txmiaX.tfm	1716	fac1ebd0d0b1aac6	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/newtx/txsys.tfm	1660	5ece48b1b240c6d7	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/tfm/public/txfonts/txbsyc.tfm	1096	c1302d987ac171b2	txfonts	GPL-2+	gpl	-
+core	fonts/tfm/public/txfonts/txsyc.tfm	1084	12c79c8bfe4a524e	txfonts	GPL-2+	gpl	-
 core	fonts/type1/public/amsfonts/cm/cmb10.pfb	31983	517940ad809c98ed	amsfonts	OFL-1.1	ofl	-
 core	fonts/type1/public/amsfonts/cm/cmbsy10.pfb	34793	30daa975680ac782	amsfonts	OFL-1.1	ofl	-
 core	fonts/type1/public/amsfonts/cm/cmbx10.pfb	34811	1686a7888772f8dc	amsfonts	OFL-1.1	ofl	-
@@ -2680,6 +2812,31 @@ core	fonts/type1/public/lm/lmvtl10.pfb	119231	856645b67b1a96a4	lm	GFL-1.0	gfl	-
 core	fonts/type1/public/lm/lmvtlo10.pfb	137951	f1fd4ee69c5f466d	lm	GFL-1.0	gfl	-
 core	fonts/type1/public/lm/lmvtt10.pfb	117731	c081efdb5542ff8b	lm	GFL-1.0	gfl	-
 core	fonts/type1/public/lm/lmvtto10.pfb	132850	760da45407960d1c	lm	GFL-1.0	gfl	-
+core	fonts/type1/public/newtx/LibertineMathBMI.pfb	37232	5d5f008272c38c9a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/LibertineMathBMI5.pfb	36820	f5a70b496db36936	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/LibertineMathBMI7.pfb	37524	4a5239b669e26e72	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/LibertineMathBRM.pfb	30598	0d36d877850fdf35	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/LibertineMathMI.pfb	35829	06a3055235f06f6b	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/LibertineMathMI5.pfb	36138	e157cfd34c2271f0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/LibertineMathMI7.pfb	36894	8d69a6345d51ff73	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/LibertineMathRM.pfb	17941	e0afadd148801414	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/stxscr.pfb	77528	15751c5129298c2b	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txbex-bar.pfb	15466	cc0b7f7690db1f93	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txbexas.pfb	24222	e373f9c2f6fca76a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txbexs.pfb	31874	98d279d4865a6ebc	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txbmiaSTbb.pfb	15627	d79de674fe74bd39	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txbmiaX.pfb	51382	38cfeeb3e11a19d5	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txbsym.pfb	47786	00cd716f4c8e6ef0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txbsys.pfb	47027	404647ad0e070a33	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txex-bar.pfb	15299	61c396e2d150be5e	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txexas.pfb	23767	6ac39d8c06e34224	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txexs.pfb	33424	8b19b3b433da5413	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txmiaSTbb.pfb	15249	ae0a60b811f321eb	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txmiaX.pfb	56686	8eac7ff5b2dd9d06	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txsym.pfb	44726	da1ef45e25b82628	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/newtx/txsys.pfb	45943	3c1c8bb767d03bae	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/type1/public/txfonts/txbsyc.pfb	27176	f2095c75cbe8391e	txfonts	GPL-2+	gpl	-
+core	fonts/type1/public/txfonts/txsyc.pfb	27693	5eda5ceccf5b493d	txfonts	GPL-2+	gpl	-
 core	fonts/type1/urw/courier/ucrb8a.pfb	50493	2d38ecfcae8d8dbb	courier	GPL-2+	gpl	-
 core	fonts/type1/urw/courier/ucrbo8a.pfb	51527	da8d66da15300263	courier	GPL-2+	gpl	-
 core	fonts/type1/urw/courier/ucrr8a.pfb	45758	e1653c23ecb12134	courier	GPL-2+	gpl	-
@@ -2804,26 +2961,56 @@ core	fonts/vf/adobe/times/zptmcm7y.vf	964	78d1bcda24dc9d1d	times	GPL-2+	gpl	-
 core	fonts/vf/adobe/times/zptmcmr.vf	1108	41320fb8abb4c1f9	times	GPL-2+	gpl	-
 core	fonts/vf/adobe/times/zptmcmrm.vf	1084	be903a3295a9974c	times	GPL-2+	gpl	-
 core	fonts/vf/adobe/times/zpzccmry.vf	968	0061c17a46a3efe0	times	GPL-2+	gpl	-
+core	fonts/vf/public/libertine/LinBiolinumT-tlf-ot1.vf	876	faa857cb1c3074d5	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumT-tlf-t1.vf	1728	14fefc2868a48834	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumT-tlf-ts1.vf	588	d32251718bb056eb	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinBiolinumTB-tlf-ot1.vf	880	01a6ce407bd58a90	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumTB-tlf-t1.vf	1728	77d13c387dc9cf1f	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumTB-tlf-ts1.vf	584	3b5c0d5a82576aca	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinBiolinumTBO-tlf-ot1.vf	880	7754d921afa67d86	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumTBO-tlf-t1.vf	1728	cc0ba3862adc4beb	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumTBO-tlf-ts1.vf	584	d0ebe0bc843865d6	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinBiolinumTI-tlf-ot1.vf	880	1440b126eaa4c16a	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumTI-tlf-t1.vf	1728	03c5edd29b4fdc01	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinBiolinumTI-tlf-ts1.vf	588	3c712216495ac480	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinLibertineT-tlf-ot1.vf	968	d157057d2d1713f6	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineT-tlf-t1.vf	1728	0e8d66af4bd4749b	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineT-tlf-ts1.vf	640	5be392542466a9e1	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinLibertineTB-tlf-ot1.vf	908	03900b3aff15dd00	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTB-tlf-t1.vf	1768	e4b2e9cc0e0f253b	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTB-tlf-ts1.vf	648	606f8dda5a64d6e3	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinLibertineTBI-tlf-ot1.vf	896	bd1060ed59cc462e	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTBI-tlf-t1.vf	1768	847ceb48359b870d	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTBI-tlf-ts1.vf	624	74ce676ace9c6968	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinLibertineTI-tlf-ot1.vf	936	17ebf9ed8038adc9	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTI-tlf-t1.vf	1768	04594fedab227be8	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTI-tlf-ts1.vf	628	abe0750ff2ffe698	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinLibertineTZ-tlf-ot1.vf	928	9cd40b03facfeb34	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTZ-tlf-t1.vf	1768	eaea6b4d338f4dba	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTZ-tlf-ts1.vf	624	dc39c71e15badb6c	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/libertine/LinLibertineTZI-tlf-ot1.vf	928	a305807d91e2bbfc	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTZI-tlf-t1.vf	1720	58512588f18f653f	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	fonts/vf/public/libertine/LinLibertineTZI-tlf-ts1.vf	636	4f02a0f79c94db8e	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	fonts/vf/public/newtx/ntxbexa.vf	580	5db5a8721c8df549	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxbexx.vf	1692	a8bf706f4c746b59	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxbsy.vf	1852	b9c13fca87b7d6e8	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxbsy5.vf	1860	ae2ba8becae66d25	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxbsy7.vf	1924	3475dff4828bca68	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxbsyc.vf	1416	19a70a0f6cd07e1f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxexa.vf	576	f4bb1d0d9e9e507c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxexx.vf	1716	648cb310d6e4b0c5	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxsy.vf	1804	63dee19bd30138ae	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxsy5.vf	1852	bf793f930bb387fc	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxsy7.vf	1932	c87221e8406503ae	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/ntxsyc.vf	1416	3360f1fb0dd31171	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlbmi.vf	2744	cee32c33dff5f25d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlbmi5.vf	2740	ce6e9b32f58be597	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlbmi7.vf	2740	47d43bedb72bcaa2	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlbmia.vf	2176	409992d5be443474	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlmi.vf	2744	f39d80b86bc81165	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlmi5.vf	2740	3f8654433d2b8b9d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlmi7.vf	2740	cf206612a7e8ab07	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	fonts/vf/public/newtx/nxlmia.vf	2252	eb558372a3f7d248	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
 core	tex/generic/hyph-utf8/patterns/tex/hyph-ca.tex	8076	c43a3fde918d1565	hyphen-catalan	LPPL-1.3c+	-	-
 core	tex/generic/hyph-utf8/patterns/tex/hyph-da.tex	8454	69b562636b9ac9b6	hyphen-danish	Expat	lppl	-
 core	tex/generic/hyph-utf8/patterns/tex/hyph-de-1901.tex	259355	a6017694fcd4e73c	hyphen-german	Expat	-	-
@@ -2882,6 +3069,8 @@ core	tex/latex/base/ullasy.fd	2189	3b95174c664308df	latex	LPPL-1.3c+	lppl1.3c	-
 core	tex/latex/inconsolata/ot1zi4.fd	1033	a22fc4c5f6af46a3	inconsolata	OFL-1.1 and LPPL-1.3c+	ofl apache2 lppl1.3	-
 core	tex/latex/inconsolata/t1zi4.fd	1021	0e83d7cf8c12f459	inconsolata	OFL-1.1 and LPPL-1.3c+	ofl apache2 lppl1.3	-
 core	tex/latex/inconsolata/ts1zi4.fd	862	abfedf677631aa2e	inconsolata	OFL-1.1 and LPPL-1.3c+	ofl apache2 lppl1.3	-
+core	tex/latex/libertine/OT1LinuxBiolinumT-TLF.fd	2293	b37321ec9761b4ae	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
+core	tex/latex/libertine/OT1LinuxLibertineT-TLF.fd	3019	3777584e376e4a90	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	tex/latex/libertine/T1LinuxBiolinumT-TLF.fd	2264	882f1c9c95437e4c	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	tex/latex/libertine/T1LinuxLibertineT-TLF.fd	2980	89db10c075926538	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
 core	tex/latex/libertine/TS1LinuxBiolinumT-TLF.fd	1329	58ae5b3ec408c8ab	libertine	GPL-2+ and OFL-1.1 and LPPL-1.3c+	gpl ofl lppl	-
@@ -2931,6 +3120,90 @@ core	tex/latex/microtype/mt-ppl.cfg	6374	f6438fd801970582	microtype	LPPL-1.3c+	l
 core	tex/latex/microtype/mt-ptm.cfg	12427	fa9109b8aeb0037b	microtype	LPPL-1.3c+	lppl1.3c	-
 core	tex/latex/microtype/mt-ugm.cfg	8311	f48e8c7fff0860aa	microtype	LPPL-1.3c+	lppl1.3c	-
 core	tex/latex/microtype/mt-zpeu.cfg	2606	386596b76df95ff5	microtype	LPPL-1.3c+	lppl1.3c	-
+core	tex/latex/newtx/LY1MinLibertinusSerif-Inf.fd	3170	9d567ff96c18a71b	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/OT1MinLibertinusSerif-Inf.fd	3170	d18ada12ec1d591f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/T1MinLibertinusSerif-Inf.fd	3140	f7c8e42ec9b506df	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/lmsntxsy.fd	1140	8501d38555b955f1	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/lmxntxexx.fd	549	4a781f96bd81d40a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1minebgaramond.fd	8965	a7a994ae750ade9c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1minlibertine.fd	593	c034c39480e5b179	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1minlibertinus.fd	807	0a66b5a25e5b376f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1minntx.fd	2488	23ef5333d2d8fdff	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxdnom.fd	1887	d22f8255b95b895f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxinf.fd	1851	229b6cadbbf8f331	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxinfalt.fd	1962	d7135f3b561246f0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxlf.fd	2203	077c04395a9c0374	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxnumr.fd	1887	70e87873802a4d07	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxosf.fd	1960	9a1968f36be95e84	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxsups.fd	1904	019ca578f6b84c94	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxsupsalt.fd	2019	b9d109920ab25a70	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxth-lf.fd	1679	6a1a8f9433578f79	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxth-osf.fd	1717	9711ecec18e0ec45	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxth-tlf.fd	1717	f0737b1d0e83e1d0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxth-tosf.fd	1756	c6fbbcff7480e432	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxtlf.fd	2242	9014a83cf37aa9b7	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxtosf.fd	2309	2725536f7c143e23	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ly1ntxtt.fd	1516	ca5c0c5818c2c237	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/omlntxebgmi.fd	818	2bd0a92b98720faf	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/omlntxmi.fd	1919	84f39a52d8545bd9	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/omlntxstx2mi.fd	781	c0445ff876dfe76f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/omlnxlmi.fd	3537	dfbc24b987591f85	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/omlzbvmi.fd	769	11ce6ca0f833b15a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/omlzmnmi.fd	769	a89a1cce28143475	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/omlzutmi.fd	769	18d04217bf27302e	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1minebgaramond.fd	8965	1764d2b85f922c5c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1minlibertine.fd	593	3f760fdd04a3dced	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1minlibertinus.fd	807	d9bce3d509b7fbc3	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1minntx.fd	2498	0efc6c08e1b954c7	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxdnom.fd	1888	9070da6afe924c76	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxinf.fd	1850	12089b69ddd37888	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxinfalt.fd	1961	e35d26907eeb18aa	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxlf.fd	2203	a01e67dcaa7c4a7c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxnumr.fd	1888	e9919f34def58cb0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxosf.fd	2247	e12f8228cf6af97c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxsups.fd	1905	062c44350beed555	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxsupsalt.fd	2010	2a331f442ad051ec	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxth-lf.fd	1679	dde96f4127dccaa5	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxth-osf.fd	1717	0755e92e9057a441	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxth-tlf.fd	1717	40121d3d1af359e0	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxth-tosf.fd	1755	552001f92f3d24af	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxtlf.fd	2241	4a9b4ba726eab573	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxtosf.fd	2309	b59e8015c1767b9f	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ot1ntxtt.fd	1494	60eb69831886b974	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1fxl1.fd	1435	8bc297bb8e7a8be1	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1minebgaramond.fd	8852	23598da66b153c33	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1minlibertine.fd	583	37feef9ba55bfd53	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1minlibertinus.fd	794	62c6cc5b1cf9b937	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1minntx.fd	2488	1d89bbaeba13c7c8	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxdnom.fd	1862	3bb31ffb2a042b22	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxinf.fd	1825	ef220245894f7269	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxinfalt.fd	1939	e4248c63e637cb56	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxlf.fd	2169	9b08da7a1e88e8f8	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxnumr.fd	1863	2e452b23d3a7d199	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxosf.fd	2213	72fe90f44be66d2c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxsups.fd	1881	1836d018aa400c9a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxsupsalt.fd	1986	77e69bcdb2f3f00a	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxth-lf.fd	1656	57b079d2803c2a8c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxth-osf.fd	1696	50cb196f729f3c56	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxth-tlf.fd	1687	81843326790cefcf	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxth-tosf.fd	1733	fcdd8b1ed1affcb9	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxtlf.fd	2211	1efb402e0902724d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxtosf.fd	2275	97114f5083521acc	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/t1ntxtt.fd	1500	2b4597974e385430	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ts1ntxlf.fd	1136	e5c370084b85bde9	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ts1ntxosf.fd	1226	e0f8be1b2eb6c0cd	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ts1ntxsups.fd	1876	423f8749ac9ae871	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ts1ntxsupsalt.fd	1993	8c67ff9aefbdd500	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ts1ntxtlf.fd	1219	bead4579a83db321	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ts1ntxtosf.fd	1250	60786de402a1d21c	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/ts1ntxtt.fd	1483	6318e8193b09d4fc	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/untxebgmia.fd	814	bb2d94837d21584d	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/untxexa.fd	558	ffc20a8e3c53658e	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/untxmia.fd	3832	ea11f6cd62f5b2c8	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/untxsyc.fd	558	d715b8dae2719d17	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/untxsym.fd	568	c3f361949c785dbd	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/untxtt.fd	1460	ecc1ba76a4d13ac9	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
+core	tex/latex/newtx/uzmnmia.fd	766	b3c9185a33d63f3e	newtx	LPPL-1.3c+ and GPL-2+ and OFL-1.1	lppl1.3	-
 core	tex/latex/psnfss/ot1pcr.fd	985	4508bf9e7ceeeef1	psnfss	LPPL-1.3c+	lppl	-
 core	tex/latex/psnfss/ot1phv.fd	1679	8eea291d31ebfb17	psnfss	LPPL-1.3c+	lppl	-
 core	tex/latex/psnfss/ot1ptm.fd	961	5484ac40f049694b	psnfss	LPPL-1.3c+	lppl	-
