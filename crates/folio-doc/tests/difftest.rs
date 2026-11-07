@@ -487,3 +487,21 @@ fn s5_8_heading_mark_after_the_title() {
 fn s5_8_addpenalty_keeps_the_depth() {
     assert_gap("addpenalty_depth.tex", "B61q", "A62q", 43.836);
 }
+
+/// SPEC §6.2: a paragraph that starts after a heading keeps `\clubpenalty` 10000 after
+/// a display (TeX resumes it without `\everypar`), so the line after the display is no
+/// breakpoint and the `\flushbottom` column ends at the display (a generated `floats`
+/// document).
+#[test]
+fn s6_2_club_penalty_survives_a_display() {
+    assert_gap("display_club.tex", "P19q", "P21q", 252.943);
+}
+
+/// floats.md §F.4 (SPEC §6.3): the output routine's `\addpenalty` after a float not
+/// placed here lies before the held page's last skip (`\vskip-L\penalty\vskip L`,
+/// no depth in `\output`), so the column still takes the next line (a generated
+/// `floats` document).
+#[test]
+fn s6_3_float_point_addpenalty_before_the_skip() {
+    assert_gap("float_addpenalty_skip.tex", "P22q", "W24q", 365.828);
+}

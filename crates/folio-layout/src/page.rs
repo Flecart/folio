@@ -204,6 +204,13 @@ impl PageBuilder {
         self.pause = true;
     }
 
+    /// The last node waiting on the contribution list: after [`Self::restart`], the
+    /// end of the held page (or of its re-inserted insertions), which is what an
+    /// output routine's `\lastskip` sees after `\unvbox\@holdpg`.
+    pub fn last_contribution(&self) -> Option<&Node> {
+        self.contrib.back()
+    }
+
     /// `true` if contributions wait (the builder paused after a page).
     pub fn has_pending(&self) -> bool {
         self.paused

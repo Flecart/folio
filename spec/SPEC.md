@@ -2126,7 +2126,10 @@ expansion when the `microtype` package is loaded (below). Normative details:
   indent; inserts and marks in a line migrate to the vertical list after it. Between
   lines go `\interlinepenalty` + `\clubpenalty` (after the first) + `\widowpenalty`
   (before the last) + `\brokenpenalty` (after a hyphenated line), and interline glue
-  per TeX §679 (`\baselineskip`, or `\lineskip` below `\lineskiplimit`).
+  per TeX §679 (`\baselineskip`, or `\lineskip` below `\lineskiplimit`). The part of a paragraph
+  after a display keeps the paragraph's `\clubpenalty`: TeX resumes it without
+  `\everypar`, so a paragraph started after a heading (`\@afterheading`'s 10000) has no
+  breakpoint after the first line under the display either.
 - Validation (ADR-0001): on the P2 demo corpus (198 paragraphs, `article` 10pt, cmr10,
   hsize 345/200/150/100pt) the breaks are identical to pdflatex's in 100% of paragraphs.
 - **microtype** (`\usepackage{microtype}` with pdfTeX defaults: `protrusion` and

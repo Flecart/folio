@@ -357,6 +357,10 @@ pub struct Engine<'a> {
     /// The paragraph being ended is interrupted by a display: its widow line takes
     /// `\displaywidowpenalty` (TeX's `line_break(display_widow_penalty)`, §1145).
     pub(crate) before_display: bool,
+    /// The paragraph a display interrupted had `\clubpenalty` 10000 (it started after a
+    /// heading): TeX resumes it after the display without `\everypar`, so its
+    /// continuation keeps that club penalty.
+    pub(crate) resume_club: bool,
     /// The column width of a `listings` listing with fixed columns being set (SPEC §5.8).
     pub(crate) lst_cell: Option<Scaled>,
     pub(crate) clear_single: bool,
@@ -513,6 +517,7 @@ impl<'a> Engine<'a> {
             wrap: None,
             resume_after_display: false,
             before_display: false,
+            resume_club: false,
             lst_cell: None,
             clear_single: false,
             cols: if doc.class.twocolumn { 2 } else { 1 },

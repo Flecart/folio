@@ -146,6 +146,7 @@ impl Engine<'_> {
         let parskip = self.register("parskip").unwrap_or(Glue::ZERO);
         let indent_w = self.register("parindent").map_or(Scaled::ZERO, |g| g.width);
         let resume = std::mem::take(&mut self.resume_after_display);
+        let resume_club = resume && std::mem::take(&mut self.resume_club);
         let c = self.ctx.last_mut().expect("checked above");
         let main = matches!(c.kind, super::CtxKind::Main);
         if resume {
@@ -159,7 +160,7 @@ impl Engine<'_> {
         let mut par = Par::new(true);
         par.lang = lang;
         par.mins = mins;
-        par.club = std::mem::take(&mut c.club_next);
+        par.club = std::mem::take(&mut c.club_next) || resume_club;
         c.nobreak = false;
         let no_indent = std::mem::take(&mut c.no_indent_next) || std::mem::take(&mut c.endpe);
         if let Some(label) = c.label.take() {
@@ -329,6 +330,7 @@ impl Engine<'_> {
             params.club_penalty = 10_000;
         }
         if self.before_display {
+            self.resume_club = par.club;
             params.widow_penalty = self
                 .st()
                 .lengths

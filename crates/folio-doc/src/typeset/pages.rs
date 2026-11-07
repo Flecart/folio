@@ -941,8 +941,7 @@ impl Loop<'_> {
                 let sep = self.placer.p.in_text_sep;
                 let b = self.placer.floats[f].vbox.clone();
                 // \@addtocurcol: \nobreak after a heading, else \addpenalty\interlinepenalty
-                let pen = if self.nobreak { 10_000 } else { 0 };
-                self.contribute(LNode::Penalty(pen));
+                self.output_addpenalty();
                 self.contribute(LNode::glue(sep));
                 self.contribute(b.into_vlist());
                 self.contribute(LNode::Penalty(0));
@@ -987,8 +986,36 @@ impl Loop<'_> {
     /// between two lines of a paragraph whose club or widow penalty would cost more);
     /// then the page held back is built again.
     fn after_float(&mut self) {
-        let pen = if self.nobreak { 10_000 } else { 0 };
-        self.contribute(LNode::Penalty(pen));
+        self.output_addpenalty();
+    }
+
+    /// `\nobreak` after a heading, else `\addpenalty\interlinepenalty` as the output
+    /// routine runs it after `\unvbox\@holdpg` (and `\@reinserts`): when the held
+    /// page ends with a skip `L` (`\lastskip` ≠ 0; an insertion after it hides it),
+    /// `\vskip-L \penalty \vskip L` with no depth term (`\prevdepth` is `-1000pt` in
+    /// `\output`), so the breakpoint lies before that skip (floats.md §F.4).
+    fn output_addpenalty(&mut self) {
+        if self.nobreak {
+            self.contribute(LNode::Penalty(10_000));
+            return;
+        }
+        let last = match self.pb.last_contribution() {
+            Some(LNode::Glue(g)) if g.spec.width != Scaled::ZERO => Some(*g),
+            _ => None,
+        };
+        let Some(l) = last else {
+            self.contribute(LNode::Penalty(0));
+            return;
+        };
+        let back = Glue {
+            width: -l.spec.width,
+            stretch: -l.spec.stretch,
+            shrink: -l.spec.shrink,
+            ..l.spec
+        };
+        self.contribute(LNode::glue(back));
+        self.contribute(LNode::Penalty(0));
+        self.contribute(LNode::Glue(l));
     }
 
     /// Floats wait for a later column: on the bottom list of this one, or deferred

@@ -162,7 +162,12 @@ material (`\@reinserts`: the footnotes first, then `\@kludgeins`, i.e.
 `\enlargethispage`), so a footnote may now be split where the float was read. Then,
 unless the float went here, `\addpenalty\interlinepenalty` (`\nobreak` after a
 heading) adds a breakpoint at the float, even between two lines of a paragraph whose
-club or widow penalty would cost more.
+club or widow penalty would cost more. That `\addpenalty` runs in `\output` after
+`\unvbox\@holdpg` and `\@reinserts`: when the held page ends with a skip `L`
+(`\lastskip` ≠ 0; a re-inserted footnote after it hides it) it is
+`\vskip-L \penalty \vskip L`, without the depth term (`\prevdepth` is `-1000pt`
+in `\output`), so the breakpoint does not count `L` (a list's closing `\topsep`). The
+same holds for the `\addpenalty` before an `h` float's `\intextsep`.
 
 ## F.5 Starting a column (`\@startcolumn`)
 
