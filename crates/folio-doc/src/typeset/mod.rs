@@ -307,7 +307,7 @@ pub struct Laid {
     /// The keys of the previous iteration's [`PageRefs`] this iteration read: its
     /// layout depends on the previous page numbers only through these (§7).
     pub ref_reads: std::collections::BTreeSet<String>,
-    /// The links to `\ref` targets ([`Engine::ref_target`]): the link to
+    /// The links to `\ref` targets (`Engine::ref_target`): the link to
     /// `\u{1}<n>` goes to entry `n`'s first anchor if the final page values place it
     /// (have its key), else to its second ([`crate::Resolved::link_dests`]).
     pub link_dests: Vec<(String, String)>,
