@@ -106,7 +106,9 @@ impl P<'_> {
     }
 }
 
-fn apply_factor(v: Scaled, neg: bool, int: i32, frac: &str) -> Scaled {
+/// `int.frac` times `v` with TeX's arithmetic (`3.5ex`: §455's `nx_plus_y` and
+/// `xn_over_d` on the fraction rounded with `round_decimals`), negated when `neg`.
+pub(crate) fn apply_factor(v: Scaled, neg: bool, int: i32, frac: &str) -> Scaled {
     let f = folio_layout::scaled::round_decimals(frac);
     let r = Scaled(
         (i64::from(v.0) * i64::from(int) + (i64::from(v.0) * i64::from(f)) / 65536)

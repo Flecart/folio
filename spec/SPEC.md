@@ -513,7 +513,9 @@ its skip so that a following `\addvspace` adds to it, `\vskip` does not, so
 `\addvspace` (the larger of the two) replaces it. In a paragraph `\vspace` is
 `\vadjust{\vskip #1\vskip\z@skip}`: the skip goes after the line it is on and still adds
 to the `\addvspace` of a heading or list that follows (`Text.\vspace{-5pt}` then
-`\paragraph{..}`). Likewise `\\[len]` in a justified paragraph is `\vadjust{\vskip len}`
+`\paragraph{..}`). After a space it is `\@bsphack`..`\@esphack`: the space stays before
+the `\vadjust`, `\nobreak\hskip\z@skip` follows and the space after it is ignored, so a
+line break at that space puts the skip after the *next* line. Likewise `\\[len]` in a justified paragraph is `\vadjust{\vskip len}`
 after the line it ends (`\\*`: `\vadjust{\penalty10000}`); `\vadjust` material goes to
 the vertical list after its line and leaves `\prevdepth` as the line set it. `\hrule [height h] [width w]` is a
 rule of the line width (0.4pt high by default) in its own paragraph. The integer
@@ -748,6 +750,13 @@ horizontal mode (no `\partopsep`), and a display right after a display drops it.
   `\hskip2\arraycolsep\hfil${#}$\hfil` in text style, `\hskip2\arraycolsep$\displaystyle#$\hfil`)
   between `\@centering` tabskips, the number in a zero-width box at the right margin, a
   number per row (`\nonumber`), plain interline glue and `\jot` between rows.
+  In these top-level displays `\\[len]` is `\cr\noalign{\vskip len}` (`\math@cr@@`,
+  the kernel's `\@yeqncr`): glue below the row that leaves the next row's interline glue
+  computed from the row's depth. A `\\` that ends the body starts one more, empty row
+  (`\math@cr`/`\@@eqncr` end with `\cr`, not `\crcr`): it is set with its strut and,
+  in a numbered environment, takes an equation number (`multline` puts its number there).
+  Alignments inside a formula (`aligned`, `gathered`, `split`, `cases`, matrices) end with
+  `\crcr`, so a final `\\` there adds nothing.
 
 **§5.7 Classes.** `article`, `report`, `book`, `amsart`, `beamer` (§5.10), and `memoir`
 (best effort) are *native class modules*. They provide the size tables, the sectioning
@@ -1085,7 +1094,8 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   head/foot sizes; `\restoregeometry` returns to the preamble layout. As in pdfTeX's
   default configuration, the PDF media box is A4 unless `geometry`, `hyperref` or a
   package that loads the `pdftex.def` driver (graphics, graphicx, color, xcolor, colortbl,
-  tikz, pgfplots, siunitx) sets it from `\paperwidth`/`\paperheight`.
+  tikz, pgfplots, siunitx) sets it from `\paperwidth`/`\paperheight`; IEEEtran sets it
+  itself (letter by default).
 
 **§5.8 Packages.** `\usepackage[opts]{name}` loads a **native package module**: Rust code
 that registers signatures, environments, counters and layout hooks. A package (or class)
@@ -1338,7 +1348,9 @@ Details (P3):
   (`\bfseries #1\unskip:`). IEEEtran's `journal` headings skip 3.0ex plus 1.5ex
   minus 1.5ex (`\section`) and 3.5ex plus 1.5ex minus 1.5ex (`\subsection`) before
   them (`conference`: 1.5ex plus 1.5ex minus .5ex); `\paragraph` is run in at
-  2`\parindent` after 0ex plus .1ex minus .1ex, numbered `a)` (`secnumdepth` 4). The first `\item` of a list (and of a trivlist:
+  2`\parindent` after 0ex plus .1ex minus .1ex, numbered `a)` (`secnumdepth` 4). Its
+  `\@beginparpenalty`, `\@endparpenalty` and `\@itempenalty` are 0 (the kernel's −51
+  elsewhere) and `\displaywidowpenalty` is 1000. The first `\item` of a list (and of a trivlist:
   a theorem, `center`, `quote`, verbatim) right after a
   heading (`\if@nobreak`) is LaTeX's `\@nbitem`: `\addvspace{\@outerparskip -
   \parsep}` instead of the list's top skip, so the heading's after-skip (or, after a
@@ -1358,7 +1370,19 @@ Details (P3):
   blank line starts an indented paragraph (`\@endpefalse`). folio's anchors (a `\refstepcounter` it
   records in the vertical list or at the end of a paragraph) are not material: they do
   not stop an `\addvspace` or `\addpenalty` from reaching the last skip, and the space
-  before an anchor that ends a paragraph is removed with the paragraph's last space. A blank line right after `\begin{thm}` (or `\begin{proof}`) is a `\par` in
+  before an anchor that ends a paragraph is removed with the paragraph's last space.
+  `\addpenalty{p}` after a skip `L` (`\lastskip` ≠ 0 by its natural width) is the
+  kernel's `\vskip-(L+d)\penalty p\vskip d\vskip L` with `d` = `\prevdepth` (at most
+  `\maxdepth`): the page builder sees the break without the skip and the last line's
+  depth, and a second one right after it (two lists ending together) sees `d`; with
+  `\lastskip` 0 it is a plain penalty. `\addvspace{s}` after a skip of natural width 0
+  adds `s` (the kernel compares natural widths only). `\endtrivlist` of a `\list`
+  (lists, `quote`, `quotation`, `verse`) that ends with a positive skip replaces it with
+  that skip + `\parsep` − the outer `\parskip` before `\@endparenv`'s
+  `\addvspace{\@topsepadd}`, so a nested list's end can leave `0pt minus 1pt` and the
+  outer list's stretch and shrink differ from its `\topsep`'s. amsthm's `\qed` is
+  `\unskip\penalty9999\hbox{}\nobreak\hfill\quad` *□*: the last word goes to the next
+  line with the symbol when that is better than a break before the symbol. A blank line right after `\begin{thm}` (or `\begin{proof}`) is a `\par` in
   vertical mode before the head's paragraph has started (`\@inlabel`): the body still runs
   in after the head.
   The kernel's `\begin{list}{label}{declarations}` is a list whose items without
@@ -2191,9 +2215,13 @@ expansion when the `microtype` package is loaded (below). Normative details:
    `\intextsep`, and `\vskip-\parskip` for a float met between paragraphs. Placing a bottom float on the page sets the page's `\maxdepth` to 0
    (LaTeX's `\@addtobot`), so the depth of the page's last line counts in its total.
    `\enlargethispage{l}` adds `l` to the goal of the current page and its text
-   block grows by `l` (`\enlargethispage*` is the same). The end of the document is
+   block grows by `l` (`\enlargethispage*` is the same); like LaTeX's `\@kludgeins`
+   insertion it belongs to the page it lands on, the next one when the page was broken
+   before it. Footnote text is set with `\interlinepenalty` 100
+   (`\interfootnotelinepenalty`), the costs at which a footnote is split. The end of the document is
    `\vfil\penalty-10000`. The main vertical list starts with `\prevdepth` 0pt (as after
-   `\begin{document}`), and `\clearpage`/`\cleardoublepage` (also a chapter's) leave it
+   `\begin{document}`; revtex and one-column IEEEtran leave TeX's −1000pt, so a `\vspace*` at the
+   start is followed by no interline glue), and `\clearpage`/`\cleardoublepage` (also a chapter's) leave it
    at 0pt (their `\vbox{}`), so the first box after a `\vspace*` at the top of a page
    gets its `\baselineskip` glue; `\vspace*{s}` is LaTeX's `\@vspacer` (an invisible
    rule, `\nobreak`, `\vskip s`, `\vskip\z@skip`) and restores the `\prevdepth` from

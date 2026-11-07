@@ -529,6 +529,13 @@ impl PageBuilder {
                 if self.insert_penalties >= 10_000 {
                     c = AWFUL_BAD;
                 }
+                if std::env::var_os("FOLIO_DBG_PAGETRACE").is_some() {
+                    // like `\tracingpages=1`
+                    eprintln!(
+                        "% t={} plus {} minus {} g={} b={b} p={pi} c={c}",
+                        self.total, self.stretch[0], self.shrink, self.goal
+                    );
+                }
                 if c <= self.least_cost {
                     self.best_break = Some(self.page.len());
                     self.best_size = self.goal;
@@ -651,6 +658,12 @@ impl PageBuilder {
             w = class.max_size - r.height;
         }
         let (q, best_hd) = vert_break(&ins.list, w, ins.depth);
+        if std::env::var_os("FOLIO_DBG_INS").is_some() {
+            eprintln!(
+                "DBGI split to w={w} best={best_hd} at={q:?} of {}",
+                ins.list.len()
+            );
+        }
         r.height += best_hd;
         let best_hd = scale(best_hd);
         self.goal -= best_hd;

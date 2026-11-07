@@ -328,6 +328,13 @@ impl Engine<'_> {
         if par.club {
             params.club_penalty = 10_000;
         }
+        if self.before_display {
+            params.widow_penalty = self
+                .st()
+                .lengths
+                .get("#displaywidowpenalty")
+                .map_or(50, |g| g.width.0);
+        }
         if let Some(g) = self.pending_parfill {
             params.par_fill_skip = g;
         }
@@ -1046,6 +1053,11 @@ impl Engine<'_> {
         self.st_mut().series = crate::tree::Series::Medium;
         self.st_mut().shape = crate::tree::Shape::Upright;
         self.parbox_restore();
+        // `\interlinepenalty\interfootnotelinepenalty` (100): the breaks inside a
+        // footnote that the page builder may split it at cost that much
+        self.st_mut()
+            .lengths
+            .insert("#interlinepenalty".into(), Glue::fixed(Scaled(100)));
         let em = self.em();
         // a class's `\@makefntext` (SPEC §5.8 "Redefinitions"): its `\parindent` and
         // mark box; the kernel's is `\parindent 1em\noindent\hb@xt@1.8em{\hss\@makefnmark}`
@@ -1812,7 +1824,8 @@ impl FilBoth for Glue {
 
 /// Where a float anchor at the end of `items` begins (`items.len()` if there is none):
 /// the anchor, followed by `\@Esphack`'s `\nobreak\hskip\z@skip` when a space came
-/// before the float (floats.md §F.11.2).
+/// before the float (floats.md §F.11.2). A `\vspace` in a paragraph (a `\vadjust`
+/// between `\@bsphack` and `\@esphack`, SPEC §4.5) is invisible the same way.
 pub(crate) fn float_anchor_start(items: &[HItem]) -> usize {
     let mut n = items.len();
     if n >= 3
@@ -1822,7 +1835,11 @@ pub(crate) fn float_anchor_start(items: &[HItem]) -> usize {
         n -= 2;
     }
     match items[..n].last() {
-        Some(HItem::Node(LNode::Insert(i))) if i.class == super::pages::FLOAT_ANCHOR => n - 1,
+        Some(HItem::Node(LNode::Insert(i)))
+            if i.class == super::pages::FLOAT_ANCHOR || i.class == super::pages::VADJUST =>
+        {
+            n - 1
+        }
         _ => items.len(),
     }
 }

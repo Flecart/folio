@@ -34,7 +34,8 @@ pub struct MathParams {
     pub below_display_skip: Glue,
     /// `\abovedisplayshortskip` (10pt: 0pt plus 3pt).
     pub above_display_short_skip: Glue,
-    /// `\belowdisplayshortskip` (10pt: 6pt plus 3pt minus 3pt).
+    /// `\belowdisplayshortskip` (10pt: 6pt plus 3pt minus 3pt; 11pt and 12pt: 6.5pt plus
+    /// 3.5pt minus 3pt).
     pub below_display_short_skip: Glue,
     /// `\predisplaypenalty` (10000).
     pub pre_display_penalty: i32,
@@ -69,13 +70,23 @@ impl MathParams {
             11 => (
                 Glue::new(pt(11), pt(3), pt(6)),
                 Glue::new(pt(0), pt(3), pt(0)),
-                Glue::new(pt(6) + Scaled::from_decimal(0, "5"), pt(3), pt(3)),
+                // size1x.clo: `6.5\p@ \@plus3.5\p@ \@minus3\p@`
+                Glue::new(
+                    pt(6) + Scaled::from_decimal(0, "5"),
+                    pt(3) + Scaled::from_decimal(0, "5"),
+                    pt(3),
+                ),
                 pt(13) + Scaled::from_decimal(0, "6"),
             ),
             12 => (
                 Glue::new(pt(12), pt(3), pt(7)),
                 Glue::new(pt(0), pt(3), pt(0)),
-                Glue::new(pt(6) + Scaled::from_decimal(0, "5"), pt(3), pt(3)),
+                // size1x.clo: `6.5\p@ \@plus3.5\p@ \@minus3\p@`
+                Glue::new(
+                    pt(6) + Scaled::from_decimal(0, "5"),
+                    pt(3) + Scaled::from_decimal(0, "5"),
+                    pt(3),
+                ),
                 pt(14) + Scaled::from_decimal(0, "5"),
             ),
             _ => (

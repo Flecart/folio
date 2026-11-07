@@ -362,7 +362,14 @@ impl Engines {
             if let (Ok(rl), Ok(fl)) = (pdftotext_layout(&rpdf), pdftotext_layout(&fpdf)) {
                 // paragraphs whose words align (formula glyphs extract differently
                 // in the two PDFs, so unmatched paragraphs are not counted)
-                let pb = crate::conform::parbreak::agreement(&rl, &fl);
+                // the text words only: formula glyphs come out in an order decided
+                // by sub-bp noise, their scripts and fractions make lines of their own
+                // (a break inside a formula moves the next marker's x or y instead)
+                let text = |w: &str| {
+                    let w = w.trim_end_matches(['.', ',', ';', ':']);
+                    w.len() >= 3 && w.chars().all(|c| c.is_ascii_alphanumeric())
+                };
+                let pb = crate::conform::parbreak::agreement_of(&rl, &fl, &text);
                 o.broken_paragraphs = pb.matched - pb.agree;
                 if o.class.is_none() && o.broken_paragraphs > 0 {
                     o.class = Some("lines".into());

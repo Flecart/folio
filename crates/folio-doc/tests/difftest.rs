@@ -387,3 +387,103 @@ fn s6_3_revtex_last_page_balanced() {
     assert!((z7 - top).abs() < 0.01, "{z7} {top}");
     assert_x(&p, name, "P8q", 326.976);
 }
+
+/// SPEC §5.6: a `\\` that ends a top-level amsmath display or `eqnarray` sets one more,
+/// empty (numbered) row; `\\[len]` there is a `\noalign{\vskip len}` below the row; an
+/// inner `aligned` ends with `\crcr` (no extra row).
+#[test]
+fn s5_6_amsmath_trailing_row_and_row_skip() {
+    let name = "amsmath_rows.tex";
+    assert_gap(name, "B2q", "A3q", 58.779);
+    assert_gap(name, "B4q", "A5q", 62.765);
+    assert_gap(name, "B6q", "A7q", 76.712);
+    assert_gap(name, "B8q", "A9q", 62.765);
+    assert_gap(name, "B10q", "A11q", 58.780);
+    assert_gap(name, "B12q", "A13q", 29.888);
+}
+
+/// SPEC §4.5: `\vspace` after a space in a paragraph keeps that space before its
+/// `\vadjust` (`\@bsphack`..`\@esphack`): a line break at the space puts the skip
+/// after the next line.
+#[test]
+fn s4_5_vspace_in_a_paragraph_after_a_space() {
+    let name = "vspace_in_par.tex";
+    assert_gap(name, "Z2q", "Z3q", 21.918);
+    assert_gap(name, "Z3q", "P4q", 11.955);
+}
+
+/// SPEC §5.8: amsthm's `\qed` is `\unskip\penalty9999\hbox{}\nobreak\hfill\quad□`: the
+/// last word goes to a line of its own with the symbol when that is the better break.
+#[test]
+fn s5_8_amsthm_qed_penalty() {
+    assert_gap("amsthm_qed.tex", "Pf1q", "Z2q", 13.55);
+    assert_gap("amsthm_qed.tex", "Z2q", "P3q", 22.515);
+}
+
+/// SPEC §6.3 item 5: the column that ends a revtex document keeps its last skip (a
+/// list's `\@endparenv`) and the last line's depth when ltxgrid balances the page, and
+/// revtex's heading skips are exactly `0.8cm`/`0.5cm`.
+#[test]
+fn s6_3_revtex_balance_keeps_the_last_skip() {
+    let name = "revtex_balance_tail.tex";
+    assert_gap(name, "P2q", "Z3q", 47.821);
+    assert_gap(name, "Ia6q", "Z9q", 67.871);
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    assert_x(&p, name, "Ia6q", 341.92);
+}
+
+/// SPEC §6.3: one-column `IEEEtran` starts the document with `\prevdepth` −1000pt, so a
+/// `\vspace*` at the start is followed by no interline glue.
+#[test]
+fn s6_3_ieeetran_vspace_star_at_the_start() {
+    let Some(p) = pages(&fixture("ieeetran_vspace_star.tex")) else {
+        return;
+    };
+    // pdflatex: P1q's yMax 78.366bp; Times (IEEEtran) puts yMax 2.152bp under the
+    // baseline (`difftest --doc` agrees to 0.05bp); without the -1000pt the line
+    // would be 5.06pt lower (its \baselineskip glue)
+    let (_, y) = marker(&p, "P1q");
+    let b = bp(y);
+    assert!((b - 76.214).abs() < 0.05, "{b}");
+    assert_gap("ieeetran_vspace_star.tex", "P1q", "P3q", 11.955);
+}
+
+/// SPEC §6.1, §5.6: `\linespread{1.3}` multiplies `\baselineskip` with TeX's
+/// arithmetic (15.60004pt) and the amsmath rows' strut follows it.
+#[test]
+fn s6_1_linespread_display_strut() {
+    let name = "linespread_display.tex";
+    assert_gap(name, "B3q", "A4q", 51.008);
+    assert_gap(name, "A4q", "Z5q", 93.251);
+}
+
+/// SPEC §5.8: the first `\item` of a trivlist right after a heading is `\@nbitem`
+/// (`\@outerparskip − \parskip`): a theorem or `flushright` adds nothing to the
+/// heading's after-skip, the paragraph inside still gets its `\parskip`; a `quote`
+/// adds `\@outerparskip − \parsep`.
+#[test]
+fn s5_8_trivlist_first_item_after_a_heading() {
+    let name = "heading_nbitem.tex";
+    assert_gap(name, "Sss3q", "T4q", 25.156);
+    assert_gap(name, "T4q", "C6q", 62.806);
+    assert_gap(name, "C6q", "Q9q", 77.252);
+    assert_gap(name, "Q9q", "P10q", 30.386);
+}
+
+/// SPEC §5.8: `\@sect` puts the heading's mark after its title, so the glue after the
+/// mark is no page break: page 3 ends before `\section` (at its `\addpenalty`) and its
+/// `\flushbottom` glue stretches as pdflatex's (a generated `floats` document).
+#[test]
+fn s5_8_heading_mark_after_the_title() {
+    assert_gap("heading_mark_page.tex", "P10q", "P11q", 153.076);
+}
+
+/// SPEC §5.8: `\addpenalty` after a skip leaves the last line's depth between two list
+/// ends (`\vskip-(L+d)\penalty\vskip d\vskip L`); page 3 breaks where pdflatex's does
+/// (a generated `vspace` document).
+#[test]
+fn s5_8_addpenalty_keeps_the_depth() {
+    assert_gap("addpenalty_depth.tex", "B61q", "A62q", 43.836);
+}

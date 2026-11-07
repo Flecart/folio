@@ -4128,16 +4128,12 @@ impl Builder<'_> {
                     }
                 });
             }
-            // a trailing empty row (after the last \\) gets no number
-            let empty_row = per_row && ri + 1 == rows.len() && ri > 0 && {
-                rows[ri].iter().all(|&c| match self.ast.kind(c) {
-                    NodeKind::Cell(v) => v.is_empty(),
-                    _ => false,
-                })
-            };
+            // a trailing empty row (after the last \\) is a row and is numbered:
+            // amsmath's `\math@cr` and the kernel's `\@@eqncr` end the body with a
+            // `\cr` (SPEC §5.6)
             let number = if let Some(t) = tag {
                 Some(t)
-            } else if star || notag || empty_row || base == "displaymath" {
+            } else if star || notag || base == "displaymath" {
                 None
             } else if let Some((parent, n)) = &mut self.subequation {
                 *n += 1;

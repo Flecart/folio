@@ -35,6 +35,15 @@ pub(crate) const KLUDGE: u8 = 255;
 /// number is the insert's `float_cost`; the list is empty.
 pub(crate) const FLOAT_ANCHOR: u8 = 251;
 
+/// The `\enlargethispage` amount of a fired page: its `\@kludgeins` insertions (each
+/// a `\kern-d`), so the page they landed on grows, not the page being filled when the
+/// command was read (a paragraph's last line can still move to the next page).
+fn kludge(page: &Page) -> Scaled {
+    page.inserts
+        .get(&KLUDGE)
+        .map_or(Scaled::ZERO, |b| -b.height)
+}
+
 /// Float placement parameters (floats.md §F.1).
 #[derive(Clone, Copy, Debug)]
 pub struct FloatParams {
@@ -666,8 +675,6 @@ struct Loop<'f> {
     fired: std::collections::VecDeque<folio_layout::Page>,
     geom: Geometry,
     reserved: Scaled,
-    /// `\enlargethispage` total for the page being built.
-    enlarge: Scaled,
     /// The last penalty contributed (glue, kerns and whatsits aside) forbids a break:
     /// LaTeX's `\if@nobreak` after a heading.
     nobreak: bool,
@@ -685,6 +692,9 @@ struct Loop<'f> {
     prev_depth: Option<Scaled>,
     /// `\maxdepth`.
     max_depth: Scaled,
+    /// ltxgrid (revtex) redefines `\newpage` and `\clearpage` without the kernel's
+    /// `\vskip -\prevdepth`.
+    ltxgrid: bool,
     /// `1.5\baselineskip`: a column with less room for text holds only its floats.
     min_room: Scaled,
 }
@@ -768,7 +778,7 @@ impl Loop<'_> {
             }
             let top = std::mem::take(&mut self.placer.s.toplist);
             let bot = std::mem::take(&mut self.placer.s.botlist);
-            let enlarge = std::mem::take(&mut self.enlarge);
+            let enlarge = kludge(&page);
             self.ship(Col::Text {
                 page,
                 top,
@@ -1025,6 +1035,9 @@ impl Loop<'_> {
     /// (at most `\maxdepth`), so the last line's depth does not count against the
     /// page goal (a page that fits only without it still breaks at the `\newpage`).
     fn depth_skip(&mut self) {
+        if self.ltxgrid {
+            return;
+        }
         if let Some(d) = self.prev_depth.filter(|d| *d > Scaled::ZERO) {
             self.contribute(LNode::glue(Glue::fixed(-d.min(self.max_depth))));
         }
@@ -1254,7 +1267,6 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             fired: std::collections::VecDeque::new(),
             geom: geom.clone(),
             reserved: Scaled::ZERO,
-            enlarge: Scaled::ZERO,
             nobreak: false,
             parskip: e.register("parskip").unwrap_or(Glue::ZERO),
             twocol,
@@ -1262,6 +1274,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             top_box: None,
             prev_depth: None,
             max_depth: page_params(e, &geom).max_depth,
+            ltxgrid: e.doc.class.name == "revtex4-2",
             min_room: scale(e.baselineskip().width, 98_304),
         };
         lp.placer.s.dbl_bottom = ["dblfloatfix", "stfloats"]
@@ -1288,7 +1301,10 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                                 format!("HList h={} d={} n={}", b.height, b.depth, b.list.len())
                             }
                             LNode::VList(b) => format!("VList h={}", b.height),
-                            LNode::Glue(g) => format!("Glue {:?} {}", g.kind, g.spec.width),
+                            LNode::Glue(g) => format!(
+                                "Glue {:?} {} plus {} minus {}",
+                                g.kind, g.spec.width, g.spec.stretch, g.spec.shrink
+                            ),
                             LNode::Penalty(p) => format!("Penalty {p}"),
                             LNode::Whatsit(w) => format!("Whatsit {w:?}"),
                             LNode::Kern(k) => format!("Kern {}", k.width),
@@ -1334,15 +1350,16 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 },
                 VItem::Enlarge(d) => {
                     // LaTeX's \@enlargepage: \insert\@kludgeins{\vskip-d} (this page)
+                    // the kern records the amount: the page the insertion lands on
+                    // (not the one being filled when it is read) is enlarged
                     lp.contribute(LNode::Insert(Box::new(folio_layout::Insert {
                         class: KLUDGE,
-                        list: Vec::new(),
+                        list: vec![LNode::kern(-d)],
                         height: -d,
                         depth: Scaled::ZERO,
                         split_top_skip: Glue::ZERO,
                         float_cost: 0,
                     })));
-                    lp.enlarge += d;
                 }
                 VItem::Geometry(g) => {
                     lp.clear(0);
@@ -1358,7 +1375,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
         let pb = std::mem::replace(&mut lp.pb, PageBuilder::new(page_params(e, &geom)));
         let rest: Vec<_> = lp.fired.drain(..).chain(pb.finish()).collect();
         for p in rest {
-            let enlarge = std::mem::take(&mut lp.enlarge);
+            let enlarge = kludge(&p);
             lp.ship(Col::Text {
                 page: p,
                 top: Vec::new(),
@@ -1651,6 +1668,8 @@ fn compose(
             .iter()
             .any(|p| e.doc.settings.packages.contains_key(*p))
             || e.register("#pdfmedia").is_some()
+            // IEEEtran.cls sets `\pdfpagewidth\paperwidth` (and the height) itself
+            || e.doc.class.name == "IEEEtran"
         {
             (geom.paper_width, geom.paper_height)
         } else {
@@ -1851,11 +1870,23 @@ fn balance(
 
 /// The material of a text column without what `\clearpage` left at its end (ltxgrid's
 /// `\recover@column`: trailing glue, kerns and penalties; whatsits and marks stay).
-fn recover_column(page: &Page) -> Option<NodeList> {
+fn recover_column(page: &Page, keep_tail: bool) -> Option<NodeList> {
     if page.inserts.values().any(|b| !b.list.is_empty()) {
         return None;
     }
     let mut list = page.body.list.clone();
+    if keep_tail {
+        // the column that ends the document keeps its last skip (an environment's
+        // `\@endparenv`): ltxgrid balances it with that skip and the last line's depth
+        // (its `\clearpage` adds no `\vskip-\prevdepth`); only the `\vfil` goes
+        while matches!(
+            list.last(),
+            Some(LNode::Glue(g)) if g.spec.stretch_order != folio_layout::Order::Normal
+        ) {
+            list.pop();
+        }
+        return Some(list);
+    }
     let mut tail = Vec::new();
     while let Some(n) = list.pop() {
         match n {
@@ -1906,13 +1937,13 @@ fn balance_last_page(last: &mut OutPage, top_skip: Glue, marry: Scaled) {
     if !top.is_empty() || !bot.is_empty() {
         return;
     }
-    let Some(mut all) = recover_column(lpage) else {
+    let Some(mut all) = recover_column(lpage, matches!(right, Col::Empty)) else {
         return;
     };
     match right {
         Col::Empty => {}
         Col::Text { page, top, bot, .. } if top.is_empty() && bot.is_empty() => {
-            let Some(r) = recover_column(page) else {
+            let Some(r) = recover_column(page, true) else {
                 return;
             };
             if !r.is_empty() {
@@ -1932,6 +1963,14 @@ fn balance_last_page(last: &mut OutPage, top_skip: Glue, marry: Scaled) {
         _ => return,
     }
     let total = vbox_nat(all.clone()).height;
+    if std::env::var_os("FOLIO_DBG_BALANCE").is_some() {
+        for n in all.iter().rev().take(3) {
+            eprintln!(
+                "DBGB tail {}",
+                format!("{n:?}").chars().take(100).collect::<String>()
+            );
+        }
+    }
     let mut h = Scaled(total.0 / 2);
     let mut step = h;
     let split = |h: Scaled| -> (NodeList, NodeList) {
@@ -1947,7 +1986,12 @@ fn balance_last_page(last: &mut OutPage, top_skip: Glue, marry: Scaled) {
         let diff = vbox_nat(first.clone()).height - vbox_nat(rest.clone()).height;
         step = Scaled(step.0 / 2);
         if std::env::var_os("FOLIO_DBG_BALANCE").is_some() {
-            eprintln!("DBGB total={total} h={h} step={step} diff={diff}");
+            eprintln!(
+                "DBGB total={total} h={h} step={step} diff={diff} first={} rest={} at={}",
+                vbox_nat(first.clone()).height,
+                vbox_nat(rest.clone()).height,
+                first.len()
+            );
         }
         if (diff < half && diff > -half) || step < half {
             break (first, rest);
@@ -2238,8 +2282,12 @@ fn subst(nodes: &[Node], page: &str, left: &str, right: &str) -> Vec<Node> {
 
 impl Engine<'_> {
     /// LaTeX's `\newpage` before its `\vfil` (floats.md §F.7): `\vskip -\prevdepth`,
-    /// at most `\maxdepth`, when `\prevdepth` is positive.
+    /// at most `\maxdepth`, when `\prevdepth` is positive (not in revtex: ltxgrid's
+    /// `\newpage` has none).
     pub(crate) fn newpage_depth_skip(&mut self) {
+        if self.doc.class.name == "revtex4-2" {
+            return;
+        }
         let Some(d) = self.ctx_prev_depth().filter(|d| *d > Scaled::ZERO) else {
             return;
         };

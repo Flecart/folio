@@ -443,6 +443,12 @@ pub struct SectionStyle {
     pub upper: bool,
     /// `before`/`after` are in thousandths of a pt, not of an ex.
     pub abs: bool,
+    /// The natural widths of `before`/`after` exactly, overriding their first
+    /// components: a class's `0.8cm` is 22.76228pt (TeX's §458 arithmetic), which
+    /// thousandths of a pt cannot hold, and 19sp per heading move a balanced page. With
+    /// it, the stretch and shrink of `before`/`after` are in thousandths of an ex even
+    /// when `abs` is set (`0.8cm \@plus1ex \@minus.2ex`).
+    pub natural_sp: Option<(Scaled, Scaled)>,
     /// Text after the number (`\@seccntformat`: `IEEEtran`'s `.`); empty by default.
     pub num_suffix: String,
     /// The space after the number in thousandths of an em (`\quad` = 1000; 0 is

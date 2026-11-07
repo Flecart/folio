@@ -226,6 +226,14 @@ fn l(v: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
     v.iter().map(|(k, x)| (*k, (*x).to_string())).collect()
 }
 
+/// aps4-2.rtx's heading skips: `0.8cm` before and `0.5cm` after, exactly.
+fn cm_8_5() -> (folio_layout::Scaled, folio_layout::Scaled) {
+    (
+        folio_layout::Scaled::parse("0.8cm").unwrap_or_default(),
+        folio_layout::Scaled::parse("0.5cm").unwrap_or_default(),
+    )
+}
+
 fn sec(f: impl FnOnce(&mut SectionStyle)) -> SectionStyle {
     let mut s = SectionStyle::default();
     f(&mut s);
@@ -315,6 +323,12 @@ fn ieeetran(o: &[String]) -> ClassModule {
     lengths.push(("#hyphenpenalty", hyphen.into()));
     lengths.push(("#clubpenalty", "1000sp".into()));
     lengths.push(("#widowpenalty", "1000sp".into()));
+    // `\displaywidowpenalty` 1000, `\@beginparpenalty`/`\@endparpenalty`/
+    // `\@itempenalty` 0 (lists are not preferred page breaks)
+    lengths.push(("#displaywidowpenalty", "1000sp".into()));
+    for k in ["#beginparpenalty", "#endparpenalty", "#itempenalty"] {
+        lengths.push((k, "0sp".into()));
+    }
     if a4 {
         // IEEEtran's a4paper: the same text block, centred on the A4 sheet
         lengths.push(("oddsidemargin", "-30.0pt".into()));
@@ -1400,13 +1414,14 @@ fn revtex(o: &[String]) -> ClassModule {
         sections: vec![
             (
                 1,
-                // aps4-2.rtx: `0.8cm \@plus1ex \@minus .2ex` before, `0.5cm` after (in
-                // pt: the normal size's ex is 4.30554pt)
+                // aps4-2.rtx: `0.8cm \@plus1ex \@minus .2ex` before, `0.5cm` after
+                // (`natural_sp`: exact cm, stretch and shrink in the normal font's ex)
                 sec(|s| {
                     s.indent_after = true;
                     s.abs = true;
-                    s.before = (22762, 4306, 861);
+                    s.before = (22762, 1000, 200);
                     s.after = (14226, 0, 0);
+                    s.natural_sp = Some(cm_8_5());
                     s.size = Size::Small;
                     s.bold = true;
                     s.centered = true;
@@ -1420,8 +1435,9 @@ fn revtex(o: &[String]) -> ClassModule {
                 sec(|s| {
                     s.indent_after = true;
                     s.abs = true;
-                    s.before = (22762, 4306, 861);
+                    s.before = (22762, 1000, 200);
                     s.after = (14226, 0, 0);
+                    s.natural_sp = Some(cm_8_5());
                     s.size = Size::Small;
                     s.bold = true;
                     s.centered = true;
@@ -1434,8 +1450,9 @@ fn revtex(o: &[String]) -> ClassModule {
                 sec(|s| {
                     s.indent_after = true;
                     s.abs = true;
-                    s.before = (22762, 4306, 861);
+                    s.before = (22762, 1000, 200);
                     s.after = (14226, 0, 0);
+                    s.natural_sp = Some(cm_8_5());
                     s.size = Size::Small;
                     s.italic = true;
                     s.centered = true;

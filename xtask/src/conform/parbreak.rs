@@ -94,7 +94,7 @@ fn unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-fn parse(bbox: &str) -> Vec<Word> {
+fn parse(bbox: &str, keep: &dyn Fn(&str) -> bool) -> Vec<Word> {
     let mut toks: Vec<Tok> = Vec::new();
     let (mut page, mut block, mut line) = (0usize, 0usize, 0usize);
     let mut rest = bbox;
@@ -111,6 +111,10 @@ fn parse(bbox: &str) -> Vec<Word> {
             let tag = &rest[..end];
             let body_end = rest.find("</word>").unwrap_or(end);
             let raw = unescape(rest.get(end + 1..body_end).unwrap_or(""));
+            if !keep(&raw) {
+                rest = &rest[1..];
+                continue;
+            }
             toks.push(Tok {
                 raw,
                 block,
@@ -305,7 +309,15 @@ fn align(a: &[&str], b: &[&str]) -> Vec<Option<usize>> {
 
 /// The paragraph line-break agreement of folio's PDF with the reference's.
 pub fn agreement(reference: &str, folio: &str) -> ParBreaks {
-    let (a, b) = (parse(reference), parse(folio));
+    agreement_of(reference, folio, &|_| true)
+}
+
+/// [`agreement`] over the words `keep` accepts only (the others are dropped before
+/// the visual lines are rebuilt). `difftest math` keeps the text words: a formula's
+/// glyphs come out of pdftotext in an order decided by sub-bp position noise, and its
+/// scripts, fractions and limits make visual lines of their own.
+pub fn agreement_of(reference: &str, folio: &str, keep: &dyn Fn(&str) -> bool) -> ParBreaks {
+    let (a, b) = (parse(reference, keep), parse(folio, keep));
     let ka: Vec<&str> = a.iter().map(|w| w.key.as_str()).collect();
     let kb: Vec<&str> = b.iter().map(|w| w.key.as_str()).collect();
     let amap = align(&ka, &kb);

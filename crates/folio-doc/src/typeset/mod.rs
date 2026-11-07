@@ -354,6 +354,9 @@ pub struct Engine<'a> {
     /// An active `wrapfigure` (SPEC §5.8).
     pub(crate) wrap: Option<boxes::WrapState>,
     pub(crate) resume_after_display: bool,
+    /// The paragraph being ended is interrupted by a display: its widow line takes
+    /// `\displaywidowpenalty` (TeX's `line_break(display_widow_penalty)`, §1145).
+    pub(crate) before_display: bool,
     /// The column width of a `listings` listing with fixed columns being set (SPEC §5.8).
     pub(crate) lst_cell: Option<Scaled>,
     pub(crate) clear_single: bool,
@@ -509,6 +512,7 @@ impl<'a> Engine<'a> {
             pending_floats: Vec::new(),
             wrap: None,
             resume_after_display: false,
+            before_display: false,
             lst_cell: None,
             clear_single: false,
             cols: if doc.class.twocolumn { 2 } else { 1 },
@@ -780,17 +784,21 @@ impl<'a> Engine<'a> {
             self.st().size,
             &self.doc.settings.size_overrides,
         );
+        // `\baselineskip\baselinestretch\baselineskip` (`\set@fontsize`): TeX's
+        // `1.3\dimen` arithmetic (the fraction rounded to sp first), not a float product
         let stretch = self
             .doc
             .settings
             .names
             .get("baselinestretch")
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .unwrap_or(1.0);
-        let b = if (stretch - 1.0).abs() > 1e-9 {
-            Scaled((f64::from(b.0) * stretch).round() as i32)
-        } else {
-            b
+            .map(|s| s.trim())
+            .filter(|s| s.parse::<f64>().is_ok_and(|v| (v - 1.0).abs() > 1e-9));
+        let b = match stretch {
+            Some(s) => {
+                let (int, frac) = s.split_once('.').unwrap_or((s, ""));
+                crate::dims::apply_factor(b, false, int.parse().unwrap_or(0), frac)
+            }
+            None => b,
         };
         Glue::fixed(b)
     }
@@ -1431,6 +1439,13 @@ impl<'a> Engine<'a> {
                 GlueKind::Normal | GlueKind::BelowDisplaySkip | GlueKind::BelowDisplayShortSkip
             ) {
                 let l = last.spec;
+                if l.width == Scaled::ZERO {
+                    // `\ifdim\lastskip=\z@`: LaTeX's \addvspace adds the skip (only the
+                    // natural widths are compared), keeping the last one's stretch and
+                    // shrink (`\endtrivlist` can leave `0pt minus 1pt`)
+                    c.v.items.push(VItem::N(LNode::glue(g)));
+                    return;
+                }
                 if l.width < g.width {
                     last.spec = g;
                 } else if g.width < Scaled::ZERO && l.width >= Scaled::ZERO {
@@ -1449,15 +1464,39 @@ impl<'a> Engine<'a> {
         c.v.items.push(VItem::N(LNode::glue(g)));
     }
 
-    /// LaTeX's `\addpenalty`: a penalty before trailing glue.
+    /// LaTeX's `\addpenalty` (SPEC §5.8): after a skip `L` (`\lastskip` ≠ 0) it is
+    /// `\vskip -(L+d) \penalty p \vskip d \vskip L`, `d` the `\prevdepth` (at most
+    /// `\maxdepth`), so the page builder sees the break without the skip and the last
+    /// line's depth, and a second `\addpenalty` right after it sees `d` (two list ends
+    /// in a row); otherwise just the penalty.
     pub(crate) fn addpenalty(&mut self, p: i32) {
+        let maxdepth = self.register("maxdepth").map(|g| g.width);
         let c = self.ctx();
-        match last_non_anchor(&c.v.items) {
-            Some(k) if matches!(c.v.items[k], VItem::N(LNode::Glue(_))) => {
-                c.v.items.insert(k, VItem::N(LNode::Penalty(p)));
-            }
-            _ => c.v.items.push(VItem::N(LNode::Penalty(p))),
+        let k = last_non_anchor(&c.v.items);
+        let last = k.and_then(|k| match &c.v.items[k] {
+            VItem::N(LNode::Glue(g)) if g.spec.width != Scaled::ZERO => Some(*g),
+            _ => None,
+        });
+        let (Some(k), Some(l)) = (k, last) else {
+            c.v.items.push(VItem::N(LNode::Penalty(p)));
+            return;
+        };
+        let mut d = c.v.prev_depth.unwrap_or_default();
+        if let Some(m) = maxdepth {
+            d = d.min(m);
         }
+        let back = Glue {
+            width: -(l.spec.width + d),
+            stretch: -l.spec.stretch,
+            shrink: -l.spec.shrink,
+            ..l.spec
+        };
+        let mut seq = vec![VItem::N(LNode::glue(back)), VItem::N(LNode::Penalty(p))];
+        if d != Scaled::ZERO {
+            seq.push(VItem::N(LNode::glue(Glue::fixed(d))));
+        }
+        seq.push(VItem::N(LNode::Glue(l)));
+        c.v.items.splice(k + 1..=k, seq);
     }
 
     pub(crate) fn vskip(&mut self, g: Glue) {
@@ -1471,8 +1510,16 @@ impl<'a> Engine<'a> {
         let doc = self.doc;
         let w = self.column_width();
         let mut main = Ctx::new(CtxKind::Main, w, Scaled::ZERO);
-        // `\begin{document}` leaves `\prevdepth` at 0pt, as `\clearpage` does (SPEC §6.2)
-        main.v.prev_depth = Some(Scaled::ZERO);
+        // `\begin{document}` leaves `\prevdepth` at 0pt, as `\clearpage` does (SPEC §6.2);
+        // revtex and one-column IEEEtran leave TeX's initial -1000pt (no interline glue
+        // before the first line, after a `\vspace*` say)
+        let ignore_depth =
+            doc.class.name == "revtex4-2" || (doc.class.name == "IEEEtran" && !doc.class.twocolumn);
+        main.v.prev_depth = if ignore_depth {
+            None
+        } else {
+            Some(Scaled::ZERO)
+        };
         self.ctx.push(main);
         let f = self.font();
         let _ = f;

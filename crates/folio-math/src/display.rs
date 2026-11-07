@@ -415,7 +415,7 @@ impl MathLayout<'_, '_> {
     /// `\intertext`.
     pub fn align_rows(&self, body: &[NodeId]) -> Vec<AlignRow> {
         let mut b = Builder::new(self.ast, self.fonts, self.store, self.params);
-        let rows = b.rows_of(body);
+        let rows = b.all_rows(body);
         let skips = b.row_skips(body);
         let mut out = Vec::new();
         let mut pending_inter: Option<Vec<NodeId>> = None;
@@ -903,13 +903,25 @@ impl MathLayout<'_, '_> {
             } else if ri > 0 {
                 v.push(Node::Penalty(10000));
             }
-            if let Some(skip) = rows.get(ri).map(|r| r.skip) {
-                if skip != Scaled::ZERO {
-                    b.depth += skip;
+            // `\\[dim]` ends the previous row with `\cr\noalign{\vskip dim}`
+            // (`\math@cr@@`, the kernel's `\@yeqncr`): glue after the row's
+            // penalty that leaves `\prevdepth` alone, so the next row's
+            // interline glue still sees the previous row's depth; amsmath's
+            // `\math@cr` adds it as `\vskip 0pt` without `[dim]`
+            if let Some(skip) = ri.checked_sub(1).and_then(|p| rows.get(p)).map(|r| r.skip) {
+                if skip != Scaled::ZERO || kind != AlignKind::EqnArray {
+                    v.push(Node::glue(Glue::fixed(skip)));
                 }
             }
             b.shift = dp.display_indent;
             v.append_box(b, bs, ls, lsl);
+        }
+        if kind != AlignKind::EqnArray {
+            // the `\math@cr` that ends the body: `\penalty\@eqpen` (from `\everycr`) and
+            // `\vskip\z@`; the glue puts the last row's depth into the page total at
+            // the `\postdisplaypenalty` break
+            v.push(Node::Penalty(10000));
+            v.push(Node::glue(Glue::fixed(Scaled::ZERO)));
         }
         v.push(Node::Penalty(params.post_display_penalty));
         v.push(Node::glue_kind(

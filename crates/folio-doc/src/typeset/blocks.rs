@@ -280,20 +280,23 @@ impl Engine<'_> {
                     // the line it ends up in; the zero skip keeps a following \addvspace
                     // (a heading's, a list's) from absorbing it
                     // `\@bsphack`..`\@esphack`: after a space, `\nobreak\hskip\z@skip` and
-                    // the space after it is ignored (no second breakpoint); folio puts
-                    // the space back after the adjustment
-                    let space = self.cur_par().and_then(|p| match p.items.last() {
-                        Some(HItem::Space(f)) => Some(*f),
-                        _ => None,
-                    });
-                    if space.is_some() {
-                        if let Some(p) = self.cur_par() {
-                            p.items.pop();
-                        }
+                    // the space after it is ignored (no second breakpoint): a break at
+                    // the space before it puts the adjustment in the next line, so the
+                    // skip comes after that line
+                    let space = self
+                        .cur_par()
+                        .is_some_and(|p| matches!(p.items.last(), Some(HItem::Space(_))));
+                    // revtex's `\@vspace@ltx`: `\vadjust{\@restorepar\nobreak\vskip..}`
+                    let mut adj = Vec::with_capacity(3);
+                    if self.doc.class.name == "revtex4-2" {
+                        adj.push(LNode::Penalty(10_000));
                     }
-                    self.vadjust(vec![LNode::glue(g), LNode::glue(Glue::ZERO)]);
-                    if let Some(f) = space {
-                        self.push_item(HItem::Space(f));
+                    adj.extend([LNode::glue(g), LNode::glue(Glue::ZERO)]);
+                    self.vadjust(adj);
+                    if space {
+                        // the space after it is ignored (`float_anchor_start`)
+                        self.push_node(LNode::Penalty(10_000));
+                        self.push_node(LNode::glue(Glue::ZERO));
                     }
                 } else if *star {
                     self.vspace_star(g);
@@ -718,7 +721,8 @@ impl Engine<'_> {
     }
 
     fn line_break(&mut self, space: Option<&str>, star: bool) {
-        if self.st().align != ParDecl::Justified || self.in_vertical() {
+        let centercr = self.st().lengths.contains_key("#centercr");
+        if self.st().align != ParDecl::Justified || self.in_vertical() || centercr {
             // \@centercr: \par, then cancel the next \parskip
             if self.in_vertical() {
                 return;
@@ -823,11 +827,18 @@ impl Engine<'_> {
         let em_normal = self.em();
         self.pop_state();
         let unit = if style.abs { Scaled::pt(1) } else { ex };
-        let exg = |t: (i32, i32, i32)| {
+        // thousandths of `u` as TeX scans `3.5ex` or `22.762pt`
+        let times = |u: Scaled, t: i32| {
+            let frac = format!("{:03}", (t % 1000).abs());
+            crate::dims::apply_factor(u, t < 0, (t / 1000).abs(), &frac)
+        };
+        let exg = |t: (i32, i32, i32), exact: Option<Scaled>| {
+            // an exact natural width comes with stretch and shrink in ex
+            let u = if exact.is_some() { ex } else { unit };
             Glue::new(
-                unit.xn_over_d(t.0, 1000),
-                unit.xn_over_d(t.1, 1000),
-                unit.xn_over_d(t.2, 1000),
+                exact.unwrap_or_else(|| times(unit, t.0)),
+                times(u, t.1),
+                times(u, t.2),
             )
         };
         let number = if style.no_number { None } else { number };
@@ -858,7 +869,10 @@ impl Engine<'_> {
         let parskip_adj = self.parskip_pkg();
         if !nobreak {
             self.addpenalty(-300);
-            self.addvspace(add(exg(style.before), neg(parskip_adj)));
+            self.addvspace(add(
+                exg(style.before, style.natural_sp.map(|n| n.0)),
+                neg(parskip_adj),
+            ));
         }
         // the anchor goes into the heading (as hyperref's), not before it: a whatsit
         // in the vertical list would make the glue after it a legal page break
@@ -872,6 +886,7 @@ impl Engine<'_> {
         // (`myheadings` keeps the marks the document set: its \sectionmark is empty)
         // (IEEEtran's headings never redefine the kernel's `\sectionmark`, `\@gobble`:
         // its running heads are the document's `\markboth`)
+        let mut heading_mark: Option<Node> = None;
         let gobbled = self.doc.class.name == "IEEEtran";
         if matches!(ps.as_str(), "headings" | "fancy") && level <= both_level + 1 && !gobbled {
             let koma = self.doc.class.family.koma().is_some();
@@ -891,15 +906,23 @@ impl Engine<'_> {
             // the standard classes and memoir uppercase their marks; KOMA-Script doesn't
             let t = if koma { t } else { t.to_uppercase() };
             if level == both_level {
-                self.node(&Node::Mark {
+                heading_mark = Some(Node::Mark {
                     left: Some(t),
                     right: String::new(),
                 });
             } else if ps == "headings" || is_book {
-                self.node(&Node::Mark {
+                heading_mark = Some(Node::Mark {
                     left: None,
                     right: t,
                 });
+            }
+        }
+        // `\@sect` puts `\sectionmark` after the title's paragraph (before `\@xsect`'s
+        // `\nobreak`): a mark before the title box would make the glue after it a legal
+        // page break (a page ending with the heading's beforeskip)
+        if style.run_in {
+            if let Some(m) = heading_mark.take() {
+                self.node(&m);
             }
         }
         self.push_state();
@@ -978,6 +1001,9 @@ impl Engine<'_> {
                 c.runin = Some(items);
                 c.no_indent_next = true;
                 c.nobreak = true;
+                // `\@xsect` runs `\@afterheading` for a run-in title too: the
+                // paragraph it starts gets `\clubpenalty` 10000
+                c.club_next = true;
             }
             return;
         }
@@ -1011,9 +1037,15 @@ impl Engine<'_> {
         });
         self.par_end();
         self.pop_state();
+        if let Some(m) = heading_mark {
+            self.node(&m);
+        }
         // \nobreak \vskip afterskip \@afterheading
         self.vpush(LNode::Penalty(10_000));
-        self.vskip(add(exg(style.after), neg(parskip_adj)));
+        self.vskip(add(
+            exg(style.after, style.natural_sp.map(|n| n.1)),
+            neg(parskip_adj),
+        ));
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
             c.no_indent_next = !style.indent_after;
@@ -1329,13 +1361,39 @@ impl Engine<'_> {
         if self.ctx.last().is_some_and(|c| c.nobreak) {
             return;
         }
-        self.addpenalty(-51);
+        self.addpenalty(self.list_penalty("#beginparpenalty"));
         self.addvspace(skip);
+    }
+
+    /// `\endtrivlist`'s `\parskip` correction, before the state of the list is left:
+    /// when the list ends with a positive skip (a nested list's, a display's), that skip
+    /// becomes `\lastskip + \parskip − \@outerparskip` (the list's `\parsep` against the
+    /// `\parskip` outside it), so its stretch and shrink can differ from the larger of
+    /// the two skips that `\addvspace` keeps (SPEC §5.8).
+    fn endtrivlist_parskip(&mut self, inner: Glue, outer: Glue) {
+        if inner == outer {
+            return;
+        }
+        let c = self.ctx();
+        let Some(k) = super::last_non_anchor(&c.v.items) else {
+            return;
+        };
+        if let Some(VItem::N(LNode::Glue(last))) = c.v.items.get_mut(k) {
+            if last.spec.width > Scaled::ZERO {
+                last.spec = add(add(last.spec, inner), neg(outer));
+            }
+        }
+    }
+
+    /// `\@beginparpenalty`, `\@endparpenalty` or `\@itempenalty` (`#beginparpenalty`,
+    /// ..): the kernel's `\@lowpenalty` (`-51`), a class's own (`IEEEtran`: 0).
+    fn list_penalty(&self, name: &str) -> i32 {
+        self.st().lengths.get(name).map_or(-51, |g| g.width.0)
     }
 
     fn trivlist_end(&mut self, tsadd: Glue) {
         self.par_end();
-        self.addpenalty(-51);
+        self.addpenalty(self.list_penalty("#endparpenalty"));
         self.addvspace(tsadd);
         if let Some(c) = self.ctx.last_mut() {
             c.endpe = true;
@@ -1524,14 +1582,14 @@ impl Engine<'_> {
                     // \@nbitem: \addvspace{\@outerparskip - \parskip}
                     self.addvspace(add(outer_parskip, neg(parsep)));
                 } else {
-                    self.addpenalty(-51);
+                    self.addpenalty(self.list_penalty("#beginparpenalty"));
                     if !opts.no_top {
                         self.addvspace(first_topsep);
                     }
                     self.addvspace(neg(parsep));
                 }
             } else {
-                self.addpenalty(-51);
+                self.addpenalty(self.list_penalty("#itempenalty"));
                 self.addvspace(itemsep);
             }
             // \@labels: \hskip\itemindent \hskip-\labelwidth \hskip-\labelsep
@@ -1599,6 +1657,7 @@ impl Engine<'_> {
             c.left = old_l;
             c.list_depth -= 1;
         }
+        self.endtrivlist_parskip(parsep, outer_parskip);
         self.pop_state();
         self.trivlist_end(tsadd);
     }
@@ -1634,6 +1693,9 @@ impl Engine<'_> {
         }
         let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
         let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
+        // right after a heading the first `\item` is `\@nbitem`: `\@outerparskip −
+        // \parskip` instead of the top skip and `\addvspace{-\parskip}`
+        let nbitem = self.ctx.last().is_some_and(|c| c.nobreak);
         self.trivlist_top(add(tsadd, outer_parskip));
         self.push_state();
         let em = self.em();
@@ -1649,9 +1711,16 @@ impl Engine<'_> {
                 let lm = self
                     .list_left_margin(depth)
                     .unwrap_or_else(|| em.xn_over_d(lp.left_margin_em, 1000));
+                // verse: `\itemindent -1.5em \listparindent\itemindent \rightmargin
+                // \leftmargin \advance\leftmargin 1.5em` (a wrapped line hangs 1.5em)
+                let hang = if kind == EnvKind::Verse {
+                    em.xn_over_d(15, 10)
+                } else {
+                    Scaled::ZERO
+                };
                 let c = self.ctx_last();
-                c.width -= lm.mul_int(2);
-                c.left += lm;
+                c.width -= lm.mul_int(2) + hang;
+                c.left += lm + hang;
                 c.list_depth += 1;
                 // quotation: `\parsep\z@\@plus\p@`; quote and verse keep the level's
                 let parsep = if kind == EnvKind::Quotation {
@@ -1660,23 +1729,41 @@ impl Engine<'_> {
                     lp.par_sep
                 };
                 self.st_mut().lengths.insert("parskip".into(), parsep);
+                if kind == EnvKind::Verse {
+                    // `\let\\\@centercr`: `\\` ends the paragraph (each verse line
+                    // is a paragraph, with its club and widow penalties)
+                    self.st_mut()
+                        .lengths
+                        .insert("#centercr".into(), Glue::fixed(Scaled(1)));
+                }
                 if kind == EnvKind::Quotation {
                     self.st_mut()
                         .lengths
                         .insert("parindent".into(), Glue::fixed(em.xn_over_d(15, 10)));
+                } else if kind == EnvKind::Verse {
+                    self.st_mut()
+                        .lengths
+                        .insert("parindent".into(), Glue::fixed(-hang));
                 } else {
                     self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
                 }
-                self.addvspace(neg(parsep));
+                if nbitem {
+                    self.addvspace(add(outer_parskip, neg(parsep)));
+                } else {
+                    self.addvspace(neg(parsep));
+                }
             }
         }
         if matches!(
             kind,
             EnvKind::Center | EnvKind::FlushLeft | EnvKind::FlushRight
         ) {
-            // \trivlist \item\relax: \parskip is the outer one minus itself
+            // \trivlist \item\relax: \parskip is the outer one minus itself (after a
+            // heading `\@nbitem` adds `\@outerparskip − \parskip`, nothing)
             let ps = self.register("parskip").unwrap_or(Glue::ZERO);
-            self.addvspace(neg(ps));
+            if !nbitem {
+                self.addvspace(neg(ps));
+            }
             if let Some(c) = self.ctx.last_mut() {
                 c.no_indent_next = true;
             }
@@ -1688,6 +1775,8 @@ impl Engine<'_> {
             c.width = old_w;
             c.left = old_l;
             c.list_depth -= 1;
+            let inner = self.register("parskip").unwrap_or(Glue::ZERO);
+            self.endtrivlist_parskip(inner, outer_parskip);
         }
         self.pop_state();
         self.trivlist_end(tsadd);
@@ -1759,6 +1848,9 @@ impl Engine<'_> {
             let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
             (add(tsadd, outer_parskip), tsadd)
         };
+        // right after a heading the first `\item` is `\@nbitem` (`\@outerparskip −
+        // \parskip`, nothing for a trivlist), not `\addvspace{-\parskip}`
+        let nbitem = self.ctx.last().is_some_and(|c| c.nobreak);
         self.trivlist_top(pre);
         // amsthm's proof is `\item[\hskip\labelsep\itshape Proof.]`: no indentation
         // (amsbook's own proof indents it)
@@ -1768,7 +1860,9 @@ impl Engine<'_> {
         }
         self.push_state();
         let ps = self.register("parskip").unwrap_or(Glue::ZERO);
-        self.addvspace(neg(ps));
+        if !nbitem {
+            self.addvspace(neg(ps));
+        }
         self.ensure_par();
         if t.style == "proof" {
             // \proofname. in italics, indented by \parindent
@@ -1891,8 +1985,17 @@ impl Engine<'_> {
             .count();
         self.nodes(&t.body[lead..]);
         if t.style == "proof" {
-            // \qed: \hfill \openbox
+            // \qed: \leavevmode\unskip\penalty9999 \hbox{}\nobreak\hfill\quad
+            // \hbox{\qedsymbol} (\openbox): the last word and the symbol share a line
+            // unless a break at the 9999 penalty is better
             self.ensure_par();
+            if let Some(p) = self.cur_par() {
+                if matches!(p.items.last(), Some(HItem::Space(_))) {
+                    p.items.pop();
+                }
+            }
+            self.push_node(LNode::Penalty(9999));
+            self.push_node(hbox_nat(Vec::new()).into_hlist());
             self.push_node(LNode::Penalty(10_000));
             self.push_node(LNode::glue(Glue {
                 stretch: Scaled::pt(1),
@@ -1900,6 +2003,7 @@ impl Engine<'_> {
                 ..Glue::ZERO
             }));
             let em = self.em();
+            self.push_node(LNode::glue(Glue::fixed(em)));
             let side = em.xn_over_d(6, 10);
             let ht = em.xn_over_d(675, 1000);
             let r = class::pt("0.4");
@@ -2959,7 +3063,8 @@ impl Engine<'_> {
         self.ctx_last().v.prev_depth = None;
     }
 
-    /// Ends the paragraph before a display (TeX's `\displaywidowpenalty` aside).
+    /// Ends the paragraph before a display: its second-to-last line's penalty has
+    /// `\displaywidowpenalty` in place of `\widowpenalty`.
     fn par_end_keep_empty(&mut self) {
         let Some(c) = self.ctx.last_mut() else { return };
         let empty = c.par.as_ref().is_some_and(|p| {
@@ -2973,7 +3078,9 @@ impl Engine<'_> {
             c.par = None;
             return;
         }
+        self.before_display = true;
         self.par_end();
+        self.before_display = false;
     }
 
     // ------------------------------------------------------------ index

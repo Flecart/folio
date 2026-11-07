@@ -2381,6 +2381,23 @@ impl<'a> Builder<'a> {
 
     /// Rows of cells (node lists) of an alignment body.
     pub(crate) fn rows_of(&self, body: &[NodeId]) -> Vec<Vec<Vec<NodeId>>> {
+        let mut rows = self.all_rows(body);
+        // a trailing empty row after a final \\ is not a row (\crcr)
+        if rows
+            .last()
+            .is_some_and(|r: &Vec<Vec<NodeId>>| r.len() <= 1 && r.iter().all(|c| self.blank(c)))
+            && rows.len() > 1
+        {
+            rows.pop();
+        }
+        rows
+    }
+
+    /// Every row of an alignment body, a trailing empty one after a final `\\`
+    /// included: amsmath's top-level displays (`align`, `gather`, `multline`, ..) and
+    /// the kernel's `eqnarray` end with `\math@cr`/`\@@eqncr`, a `\cr` that sets
+    /// the empty row (SPEC §5.6); inner alignments end with `\crcr` ([`Self::rows_of`]).
+    pub(crate) fn all_rows(&self, body: &[NodeId]) -> Vec<Vec<Vec<NodeId>>> {
         let mut rows = Vec::new();
         for &b in body {
             if let NodeKind::Rows(rs) = self.ast.kind(b) {
@@ -2398,14 +2415,6 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
-        }
-        // a trailing empty row after a final \\ is not a row (\crcr)
-        if rows
-            .last()
-            .is_some_and(|r: &Vec<Vec<NodeId>>| r.len() <= 1 && r.iter().all(|c| self.blank(c)))
-            && rows.len() > 1
-        {
-            rows.pop();
         }
         rows
     }
