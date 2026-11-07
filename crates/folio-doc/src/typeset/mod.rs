@@ -185,6 +185,9 @@ pub enum VItem {
     /// `\onecolumn` (1) or `\twocolumn` (2) with the box of its optional argument
     /// (`\@topnewpage`, SPEC §6.3 item 5): the page is cleared first.
     Columns(u8, Option<BoxNode>),
+    /// revtex's `\onecolumngrid` (1) / `\twocolumngrid` (2): the page so far is set
+    /// above the new column mode, on the same page (SPEC §6.3 item 5).
+    Grid(u8),
     /// A `multicols` region, split into columns by the page builder.
     MultiCol(Box<MultiColItem>),
     /// A `breakable` tcolorbox, split into framed parts where the pages end (SPEC §5.8).
@@ -363,6 +366,8 @@ pub struct Engine<'a> {
     /// An active `wrapfigure` (SPEC §5.8).
     pub(crate) wrap: Option<boxes::WrapState>,
     pub(crate) resume_after_display: bool,
+    /// The next vertical list built is a float's body (`Engine::float_vlist`).
+    pub(crate) float_top: bool,
     /// The paragraph being ended is interrupted by a display: its widow line takes
     /// `\displaywidowpenalty` (TeX's `line_break(display_widow_penalty)`, §1145).
     pub(crate) before_display: bool,
@@ -537,6 +542,7 @@ impl<'a> Engine<'a> {
             pending_floats: Vec::new(),
             wrap: None,
             resume_after_display: false,
+            float_top: false,
             before_display: false,
             resume_club: false,
             lst_cell: None,
@@ -1677,6 +1683,14 @@ impl<'a> Engine<'a> {
         self.vlist_with(nodes, width, true, minipage)
     }
 
+    /// A float's body (`\@xfloat`): `\@parboxrestore`, and `\@floatboxreset`'s
+    /// `\@setminipage`, so an `\addvspace` at its top (a `center`, a list) adds
+    /// nothing; unlike a minipage, `\textwidth` and `\columnwidth` stay (SPEC §6.3).
+    pub(crate) fn float_vlist(&mut self, nodes: &[Node], width: Scaled) -> NodeList {
+        self.float_top = true;
+        self.vlist_with(nodes, width, true, false)
+    }
+
     /// A vertical list of `width`; `restore`: with `\@parboxrestore` (`\parbox`,
     /// minipage), else with the surrounding paragraph settings (`\vbox`).
     pub(crate) fn vlist_in(&mut self, nodes: &[Node], width: Scaled, restore: bool) -> NodeList {
@@ -1692,7 +1706,7 @@ impl<'a> Engine<'a> {
     ) -> NodeList {
         let mut c = Ctx::new(CtxKind::VBox, width, Scaled::ZERO);
         c.list_depth = 0;
-        c.mp_top = minipage;
+        c.mp_top = minipage || std::mem::take(&mut self.float_top);
         self.ctx.push(c);
         self.push_state();
         if minipage {

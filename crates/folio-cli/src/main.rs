@@ -829,8 +829,12 @@ fn run(args: &Args) -> u8 {
                     use folio_layout::FileResolver;
                     k.find(f, folio_layout::FileKind::Tex)
                 };
-                let (t, spliced, map) =
-                    folio_doc::packages::splice_packages_mapped(t, &base_dir, &find, *mode);
+                // the distributed file a local copy of a native class is compared with
+                // (SPEC §5.8 "Local copies of native classes")
+                let installed = |f: &str| search.find_installed(f, folio_data::FileFormat::Tex);
+                let (t, spliced, map) = folio_doc::packages::splice_packages_installed(
+                    t, &base_dir, &find, &installed, *mode,
+                );
                 (t.into_bytes(), spliced, map)
             }
             Err(_) => (bytes.clone(), Vec::new(), folio_diag::SpliceMap::default()),

@@ -1236,6 +1236,9 @@ pub enum Node {
         /// The optional argument of `\twocolumn`.
         top: Vec<Node>,
     },
+    /// revtex's `\onecolumngrid` (1) / `\twocolumngrid` (2), ltxgrid's page grid
+    /// (SPEC §6.3 item 5): the column mode changes where it is read, without a new page.
+    ColumnGrid(u8),
     /// A multi-column region (`multicols`, SPEC §6.3 item 5).
     MultiCols {
         /// Number of columns.
@@ -1668,6 +1671,7 @@ impl Node {
                 | Node::FloatBarrier
                 | Node::Geometry(_)
                 | Node::Columns { .. }
+                | Node::ColumnGrid(_)
                 | Node::MultiCols { .. }
                 | Node::ColumnBreak
         ) || matches!(self, Node::Verbatim { inline: false, .. })
@@ -1841,6 +1845,9 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
             let _ = writeln!(out, "{pad}Columns({n})");
         }
         Node::Columns { n, top } => dump_list(&format!("Columns({n})"), top, depth, out),
+        Node::ColumnGrid(n) => {
+            let _ = writeln!(out, "{pad}ColumnGrid({n})");
+        }
         Node::Tabular(t) => {
             let _ = writeln!(
                 out,

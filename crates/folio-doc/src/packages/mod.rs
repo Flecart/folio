@@ -33,11 +33,15 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 pub(crate) mod api;
+mod localcopy;
 pub(crate) mod siunitx;
 mod splice;
 
 pub use siunitx::{format_number, format_unit};
-pub use splice::{is_native, splice_packages, splice_packages_mapped, SpliceMode, SplicedPackage};
+pub use splice::{
+    is_native, splice_packages, splice_packages_installed, splice_packages_mapped, SpliceMode,
+    SplicedPackage,
+};
 
 mod algorithmic;
 pub(crate) mod amsart;

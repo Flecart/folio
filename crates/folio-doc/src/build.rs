@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 
 mod bib;
 mod boxreg;
-mod redefs;
+pub(crate) mod redefs;
 
 /// The special characters of `\index` arguments, as a makeindex style (`.ist`) sets
 /// them (SPEC §7, D-084): `sort@display!sub|encap`, `"` quoting the next one.
@@ -1785,13 +1785,43 @@ impl Builder<'_> {
                     self.thm_styles.insert(n.trim().to_string(), style);
                 }
             }
-            "numberwithin" | "counterwithin" => {
+            // a differing definition of a local copy of a native class (SPEC §5.8,
+            // `packages/localcopy.rs`)
+            "FolioNotFollowed" => {
+                if let Some(n) = self.arg_text(a(0)) {
+                    if let Some((file, what)) = n.split_once(": ") {
+                        // a local copy that is another version of the file
+                        self.sink.emit(
+                            Diagnostic::new(
+                                codes::DOC_REDEF_NOT_FOLLOWED,
+                                format!(
+                                    "the local copy of `{file}` ({what}) is another version of \
+                                     the file: its definitions are not followed"
+                                ),
+                            )
+                            .with_primary(span, "loaded here")
+                            .with_note("folio implements the distributed file natively (SPEC §5.8 \"Local copies of native classes\")"),
+                        );
+                    } else {
+                        self.note_not_followed(n.trim().trim_start_matches('\\'), span);
+                    }
+                }
+            }
+            "numberwithin" | "counterwithin" | "@addtoreset" => {
                 let (x, p) = (
                     self.arg_text(a(a_off(args))),
                     self.arg_text(a(a_off(args) + 1)),
                 );
+                // `\@addtoreset` and `\counterwithin*` only reset the counter with
+                // its parent; `\thex` stays (SPEC §5.6)
+                let reset_only = name == "@addtoreset"
+                    || args.first().is_some_and(|a| matches!(a.shape, ArgShape::Star));
                 if let (Some(x), Some(p)) = (x, p) {
-                    self.counters.within(&x, &p);
+                    if reset_only {
+                        self.counters.reset_with(&x, &p);
+                    } else {
+                        self.counters.within(&x, &p);
+                    }
                 }
             }
             "pagestyle" => {
@@ -2195,6 +2225,12 @@ impl Builder<'_> {
                     _ => Vec::new(),
                 };
                 out.push(Node::Columns { n: 2, top });
+            }
+            // revtex (ltxgrid): no new page (SPEC §6.3 item 5)
+            "onecolumngrid" | "twocolumngrid"
+                if self.settings.class_style.module == Some("revtex4-2") =>
+            {
+                out.push(Node::ColumnGrid(if name == "onecolumngrid" { 1 } else { 2 }));
             }
             "onecolumn" => out.push(Node::Columns {
                 n: 1,

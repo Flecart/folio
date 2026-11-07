@@ -177,8 +177,14 @@ impl Engine<'_> {
                 }
             }
             Node::PageBreak(p) => {
-                if self.cur_par().is_none() && self.is_main() {
-                    self.vpush(LNode::Penalty(*p));
+                if self.is_main() {
+                    if self.cur_par().is_none() {
+                        self.vpush(LNode::Penalty(*p));
+                    } else {
+                        // `\pagebreak[n]` in a paragraph: `\vadjust{\penalty..}`, a break
+                        // after the line it ends up in (SPEC §6.3)
+                        self.vadjust(vec![LNode::Penalty(*p)]);
+                    }
                 }
             }
             Node::SkipBreak { penalty, len } => {
@@ -466,6 +472,7 @@ impl Engine<'_> {
                 }
             }
             Node::Columns { n, top } => self.columns(*n, top),
+            Node::ColumnGrid(n) => self.column_grid(*n),
             Node::MultiCols { n, pre, body, star } => self.multicols(*n, pre, body, *star),
             Node::Beamer(b) => self.beamer_node(b),
             Node::MarginNote { left, body } => self.margin_note(left.as_deref(), body),
@@ -601,6 +608,26 @@ impl Engine<'_> {
             None
         };
         self.vitem(VItem::Columns(n, tb));
+    }
+
+    /// revtex's `\onecolumngrid`/`\twocolumngrid` (ltxgrid, SPEC §6.3 item 5): the
+    /// paragraph ends and the column width changes; the page loop sets the page so far
+    /// above the new grid (`VItem::Grid`).
+    fn column_grid(&mut self, n: u8) {
+        self.par_end();
+        if !self.is_main() {
+            return;
+        }
+        let n = n.clamp(1, 2);
+        if n == self.cols {
+            return;
+        }
+        self.cols = n;
+        let w = self.column_width();
+        if let Some(c) = self.ctx.first_mut() {
+            c.width = w;
+        }
+        self.vitem(VItem::Grid(n));
     }
 
     /// The box of `\@topnewpage`: material of width `w` set by `f`, then
@@ -983,11 +1010,11 @@ impl Engine<'_> {
         if style.sans {
             self.font_decl(FontDecl::Family(crate::tree::Family::Sans));
         }
-        if let Some(c) = style
+        let head_color = style
             .color
             .as_deref()
-            .and_then(|n| self.doc.settings.colors.eval(n).ok())
-        {
+            .and_then(|n| self.doc.settings.colors.eval(n).ok());
+        if let Some(c) = head_color.filter(|_| !style.run_in) {
             self.color_decl(&crate::tree::ColorDecl::Text(c));
         }
         if style.centered && !style.run_in {
@@ -1002,6 +1029,11 @@ impl Engine<'_> {
                 Scaled::ZERO,
             ));
             self.ctx_last().par = Some(super::inline::Par::new(false));
+            // the style's `\color` colours the run-in title, set in its own box here
+            let colored = head_color.is_some();
+            if let Some(c) = head_color {
+                self.color_decl(&crate::tree::ColorDecl::Text(c));
+            }
             // `\hskip #3`: the heading's indent (the paragraph's own indent box is
             // removed by `\everypar`)
             if style.indent != Scaled::ZERO {
@@ -1034,6 +1066,12 @@ impl Engine<'_> {
                 self.text(".");
             }
             let em = em_normal;
+            if colored {
+                // the title's colour ends in its box
+                self.end_group_colors(1);
+                let st = self.st_mut();
+                st.color.pushes = st.color.pushes.saturating_sub(1);
+            }
             if let Some(c) = self.ctx.pop() {
                 if let Some(p) = c.par {
                     items = p.items;
@@ -3150,7 +3188,7 @@ impl Engine<'_> {
         } else {
             ParDecl::Justified
         };
-        let list = self.vlist_of(body, width, false);
+        let list = self.float_vlist(body, width);
         self.pop_state();
         // \@xfloat: \color@vbox\normalcolor (SPEC §5.9)
         let list = if self.doc.settings.colors.loaded {
@@ -3365,6 +3403,9 @@ impl Engine<'_> {
                         }
                     }
                     v.extend(copts.label_font.iter().map(|d| Node::Font(*d)));
+                    if let Some(c) = copts.label_color {
+                        v.push(Node::Color(crate::tree::ColorDecl::Text(c)));
+                    }
                     v.push(label);
                     if !c.sub {
                         v.push(Node::Text(copts.label_sep.unwrap_or(":").into()));
@@ -3380,10 +3421,13 @@ impl Engine<'_> {
                 nodes.push(Node::Space);
             }
         }
-        if copts.text_font.is_empty() {
+        if copts.text_font.is_empty() && copts.text_color.is_none() {
             nodes.extend(c.text.iter().cloned());
         } else {
             let mut v: Vec<Node> = copts.text_font.iter().map(|d| Node::Font(*d)).collect();
+            if let Some(col) = copts.text_color {
+                v.push(Node::Color(crate::tree::ColorDecl::Text(col)));
+            }
             v.extend(c.text.iter().cloned());
             nodes.push(Node::Group(v));
         }

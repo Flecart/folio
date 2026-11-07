@@ -1537,7 +1537,8 @@ fn elsarticle(o: &[String]) -> ClassModule {
 
 // ------------------------------------------------------------------ revtex4-2
 
-/// revtex4-2 (2019/01/18, v4.2c), `aps,prl,twocolumn`: modelled as a two-column
+/// revtex4-2 (2019/01/18, v4.2c), `aps,prl,twocolumn` (other APS journals: their
+/// 10/11.5 `\normalsize`): modelled as a two-column
 /// article with revtex's geometry, sizes and heading style; footnotes stay footnotes
 /// (revtex moves them into the bibliography) and the APS bibliography style runs.
 fn revtex(o: &[String]) -> ClassModule {
@@ -1554,7 +1555,9 @@ fn revtex(o: &[String]) -> ClassModule {
             ("7", "8"),
             ("8", "9.5"),
             ("9", "10.5"),
-            ("10", "12"),
+            // aps10pt4-2.rtx: `\normalsize` 10/11.5; PRL's setup hook makes it 10/12
+            // (aps4-2.rtx `\rtx@apsprl`, pdflatex probe)
+            ("10", if has(o, "prl") { "12" } else { "11.5" }),
             ("12", "14"),
             ("14.4", "18"),
             ("17.28", "22"),
@@ -1749,6 +1752,19 @@ mod tests {
         let ieee = ieeetran(&["conference".into()]);
         assert!(ieee.twocolumn);
         assert_eq!(ieee.page_style, "empty");
+    }
+
+    // SPEC §5.7: revtex's `\normalsize` is 10/11.5pt (aps10pt4-2.rtx), 10/12pt in PRL
+    // (pdflatex probe of `\baselineskip`)
+    #[test]
+    fn s5_7_revtex_normalsize_by_journal() {
+        let normal = |o: &[&str]| {
+            let o: Vec<String> = o.iter().map(|s| (*s).to_string()).collect();
+            revtex(&o).sizes[4]
+        };
+        assert_eq!(normal(&["aps", "prl", "twocolumn"]), ("10", "12"));
+        assert_eq!(normal(&["aps", "prx", "twocolumn"]), ("10", "11.5"));
+        assert_eq!(normal(&["aps", "prd", "reprint"]), ("10", "11.5"));
     }
 }
 

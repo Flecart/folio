@@ -576,3 +576,38 @@ fn s5_7_leavevmode_line_and_vertical_hbox() {
 fn s5_8_list_declaration_before_the_first_item() {
     assert_gap("list_predecl.tex", "A1q", "A2q", 9.465);
 }
+
+/// SPEC §5.2: a float body is in LaTeX's `\if@minipage` state (`\@floatboxreset`'s
+/// `\@setminipage`): a `center` at its top adds no `\topsep` (only its end skip before
+/// the caption). Every revtex figure in arXiv 2607.26707v3 was 10pt too tall.
+#[test]
+fn s5_2_center_at_float_top_adds_no_topsep() {
+    assert_gap("float_center.tex", "Alpha", "Pzero", 31.82);
+}
+
+/// SPEC §6.3: `\pagebreak[3]` inside a paragraph is `\vadjust{\penalty-301}`: the page
+/// breaks after the line holding the request (diffyqs' chapter 7 overflowed by a page).
+#[test]
+fn s6_3_pagebreak_in_paragraph_is_vadjust() {
+    let Some(p) = pages(&fixture("pagebreak_vadjust.tex")) else {
+        return;
+    };
+    assert_eq!(marker(&p, "A37q").0, 0);
+    assert_eq!(marker(&p, "end").0, 1, "the paragraph's rest starts page 2");
+    assert_eq!(marker(&p, "N38q").0, 1);
+}
+
+/// SPEC §6.3 item 5: revtex's `\onecolumngrid` balances the page so far and continues
+/// in one column on the same page (ltxgrid), as pdflatex.
+#[test]
+fn s6_3_onecolumngrid_continues_the_page() {
+    let Some(p) = pages(&fixture("grid_switch.tex")) else {
+        return;
+    };
+    assert_eq!(marker(&p, "W3q").0, 0);
+    let g = gap(&p, "P1q", "W3q");
+    assert!(
+        (g - 47.82).abs() < 0.05,
+        "P1q→W3q {g:.3}bp, pdflatex 47.82bp"
+    );
+}

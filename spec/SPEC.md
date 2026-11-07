@@ -651,7 +651,8 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   `\begin` runs `\small` (G3 drift round).
 
 **§5.4 Counters.** These are native, with LaTeX's reset hierarchy (`\newcounter{x}[parent]`,
-`\counterwithin`, `\numberwithin` with or without amsmath's optional format) and `\thex`
+`\counterwithin`, `\numberwithin` with or without amsmath's optional format; `\counterwithin*`
+and `\@addtoreset{x}{parent}` reset `x` with `parent` and leave `\thex` as it is) and `\thex`
 formatting macros. Users MAY redefine them.
 Counters are evaluated by the document builder in source order; their values never
 depend on layout, so every number is final before layout (only page numbers are left to
@@ -967,8 +968,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     `\homepage[pre]{..}` are footnotes of the last author marked `*`, `†`, `‡`.. whose
     texts go to the foot of the first column;
     revtex loads graphicx and, without `\bibliographystyle`, uses `apsrev4-2`, `aipnum4-2`
-    with the `aip` option, and `aip,jmp` is one column; `\onecolumngrid`/`\twocolumngrid` are accepted, the material
-    stays in the column); elsarticle's `graphicalabstract` and `highlights` are pages of
+    with the `aip` option, and `aip,jmp` is one column; `\onecolumngrid`/`\twocolumngrid` switch the column mode
+    without a new page (ltxgrid's page grid, §6.3 item 5); `\normalsize` is 10/11.5pt in
+    the APS journals other than PRL (`aps10pt4-2.rtx`), 10/12pt in PRL); elsarticle's `graphicalabstract` and `highlights` are pages of
     their own before the title page (`\Large` *Graphical Abstract*/*Highlights*, the
     title, the body; the highlights an `itemize`), its key-value `\affiliation`
     (`organization=`, `city=`, ..) prints the values joined by `, `, and `\journal{J}`
@@ -1123,7 +1125,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
     `\textfloatsep` 15pt plus 8pt minus 5pt, `\intextsep` 12pt plus 6pt minus 4pt,
     `\@fptop` 0pt and `\@fpsep` 8pt without fil (amsart the same). A class's own copy that
     redefines `\section`.. with `\@startsection` keeps the period, number format and
-    `\linespacing`/`\normalparindent` lengths of the AMS sections. Page styles (both
+    `\linespacing`/`\normalparindent` lengths of the AMS sections (two lengths without
+    arguments, so `\normalparindent{..}` is two `\@startsection` arguments); a `\color` in
+    its style colours the title, a run-in one inside its own box. Page styles (both
     classes): `plain` and `firstpage` the number centred in a `\scriptsize` foot;
     `headings` the mark centred in a `\scriptsize` head, the number left on even pages
     (`\leftmark`: `1. TITLE` of the chapter, amsart the authors) and right on odd ones
@@ -1194,7 +1198,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `\emergencystretch` 3em), as in LaTeX. Inside a `minipage` (also subcaption's
   `subfigure`/`subtable`) `\textwidth` and `\columnwidth` are the box's width
   (`\@iiiminipage`), so `\includegraphics[width=\textwidth]` fills the minipage. Before
-  its first paragraph a `minipage` is in LaTeX's `\if@minipage` state: `\addvspace` and
+  its first paragraph a `minipage`, and a float body (`\@floatboxreset`'s
+  `\@setminipage`: a `center` at the top of a figure adds no `\topsep`), is in LaTeX's
+  `\if@minipage` state: `\addvspace` and
   `\addpenalty` add nothing there (a list, `verbatim`, `center` at its top has no
   `\topsep`), and `\end{minipage}` removes a last glue (`\par\unskip`: the closing
   `\topsep` of a list that ends it).
@@ -1480,6 +1486,22 @@ Details (P3):
   `\maketitle` sets `\@makefnmark` for its `\thanks` in a `\begingroup`) ends with the
   group (§4.3); since the parameters read are the document's, such a local one does not
   change the output.
+- **Local copies of native classes.** A document directory that holds its own copy of a
+  class or package folio implements natively (`amsbook.cls` with red headings) is not
+  executed; it is compared with the distributed file of that name (the folio data tree or
+  the installed TeX tree, never the document's directory), top-level definition by
+  definition (`\def`, `\newcommand`.., `\newenvironment`.., `\let`, `\@namedef`; text
+  compared without comments and with runs of white space as one space;
+  `packages/localcopy.rs`). The definitions that differ are spliced after the
+  `\documentclass`/`\usepackage` as a package region named after the file: a tracked
+  name of the rule above (a `\section` over `\@startsection` with `\color` in its style is
+  read; `\@makechapterhead` warns) and a parameterless `\def\..name` text macro outside a
+  top-level conditional are applied; every other differing definition (a document command
+  the native class implements, a definition inside a conditional) is not followed and gets
+  one `W0313` naming the file. Scratch macros (`\@temp..`) are not compared. A copy with
+  more than 16 differing definitions is another version of the file (an older acmart.cls),
+  not a modification: none is applied and one `W0313` names the file. Without a
+  distributed file to compare with, the copy is ignored.
 - **List skips.** In the standard classes (article, report, book and the ext- ones) and
   the classes with a native module, a first-level list takes `\topsep`, `\itemsep` and `\parsep` from the
   class's `\@listI` (a class module's list skips, or a `\def\@listI`), not from the
@@ -1738,7 +1760,8 @@ Details (P3):
     undefined (W0002) and their body is ordinary text, as in LaTeX after the error.
   - *caption*: `\captionsetup[kind]{..}` keys `font` (sizes, `it`, `bf`, `sc`, `sf`,
     ...), `labelfont` (the label and its separator, `labelsep` `colon`, `period`, ..)
-    and `textfont` (the text) inside `font`, `skip`, `position`; the caption's paragraph
+    and `textfont` (the text) inside `font`, each with `color=name` (the label's or the
+    text's colour), `skip`, `position`; the caption's paragraph
     ends inside `textfont`, so a size there sets its lines' `\baselineskip`; a caption
     of several lines has the strut's height before its text and its depth after it
     (pdflatex `\showbox`), so its lines keep their `\baselineskip`; with `position=auto`
@@ -2511,6 +2534,13 @@ expansion when the `microtype` package is loaded (below). Normative details:
    both columns are set to the taller part's height (at most `\@colht`) with their own
    glue (revtex is `flushbottom`: the shorter column stretches). A last page with
    floats or footnotes, or whose material stays in the first column, is not balanced (D-180).
+   **revtex's `\onecolumngrid`/`\twocolumngrid`** (ltxgrid's `\do@columngrid`) change the
+   mode without a new page: the page so far is taken from the page builder
+   (`\pagesofar`); leaving two columns its columns are balanced as the last page's and
+   set as one row of `\textwidth`, the one-column material following on the same page;
+   leaving one column it becomes the top box of a two-column page (as `\twocolumn[top]`,
+   without the clearing). A page that already holds floats or footnotes is ended in each
+   column instead (D-310). Deferred floats stay deferred.
 6. **Submission rulers.** When a conference style's own switch says the copy is not final
    (`\iclrfinal` false for iclr20xx_conference.sty, `\icmlshowauthors` false for ICML;
    the expander reports the final value of every `\newif` boolean), every page gets the
@@ -2524,7 +2554,8 @@ expansion when the `microtype` package is loaded (below). Normative details:
 Page-break requests: `\pagebreak` and `\pagebreak[4]` end the page as `\newpage`;
 `\pagebreak[n]` for n < 4 is the vertical penalty `-\@lowpenalty` (51), `-\@medpenalty`
 (151), `-\@highpenalty` (301) or 0 for n = 0, a place the page builder prefers but need not
-take; inside a paragraph it is dropped (LaTeX's `\vadjust` puts it after the line).
+take; inside a paragraph it is LaTeX's `\vadjust{\penalty..}`: the penalty follows the
+line the request ends up in.
 `\smallbreak`, `\medbreak` and `\bigbreak` end the paragraph and then, when the last skip
 of the vertical list is smaller than `\smallskipamount`/`\medskipamount`/`\bigskipamount`,
 remove it and add the penalty −50/−100/−200 and the skip followed by `\vskip\z@skip` (the

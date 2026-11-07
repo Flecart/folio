@@ -102,11 +102,27 @@ pub fn splice_packages_mapped(
     find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
     mode: SpliceMode,
 ) -> (String, Vec<SplicedPackage>, folio_diag::SpliceMap) {
+    splice_packages_installed(text, dirs, find, find, mode)
+}
+
+/// [`splice_packages_mapped`] with `installed`, the lookup of the distributed file of a
+/// name (not the document's directory): a local copy of a native class or package is
+/// compared with it, and its differing definitions are spliced after the
+/// `\documentclass`/`\usepackage` (SPEC §5.8 "Local copies of native classes",
+/// `packages/localcopy.rs`).
+pub fn splice_packages_installed(
+    text: &str,
+    dirs: &crate::SearchDirs,
+    find: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+    installed: &dyn Fn(&str) -> Option<std::path::PathBuf>,
+    mode: SpliceMode,
+) -> (String, Vec<SplicedPackage>, folio_diag::SpliceMap) {
     let mut done = Vec::new();
     let mut budget = 8usize << 20;
     let cx = Splice {
         dirs,
         find,
+        installed,
         mode,
         required: std::cell::RefCell::new(Vec::new()),
         preludes: std::cell::RefCell::new(Vec::new()),
@@ -119,6 +135,8 @@ pub fn splice_packages_mapped(
 struct Splice<'a> {
     dirs: &'a crate::SearchDirs,
     find: &'a dyn Fn(&str) -> Option<std::path::PathBuf>,
+    /// The distributed file of a name (for local copies of native files).
+    installed: &'a dyn Fn(&str) -> Option<std::path::PathBuf>,
     mode: SpliceMode,
     /// The packages already looked at by [`Splice::native_requirements`], over the
     /// whole splice (each native requirement is loaded once).
@@ -136,6 +154,53 @@ impl Splice<'_> {
         } else {
             (self.find)(file).map(|p| (p, false))
         }
+    }
+
+    /// The definitions of a local copy of the native class or package `name` that
+    /// differ from the distributed file, as a region to splice after its
+    /// `\documentclass`/`\usepackage` (SPEC §5.8 "Local copies of native classes"):
+    /// applied ones as written, the others as `\FolioNotFollowed{name}`. `None` without
+    /// a local copy, a distributed file, or a difference.
+    fn local_copy(&self, name: &str, class: bool) -> Option<(std::path::PathBuf, String)> {
+        if !self.may_execute(true) {
+            return None;
+        }
+        let file = format!("{name}.{}", if class { "cls" } else { "sty" });
+        let local = self.dirs.find(std::slice::from_ref(&file))?;
+        let same = |p: &std::path::Path| {
+            std::fs::canonicalize(p).ok() == std::fs::canonicalize(&local).ok()
+        };
+        let dist = (self.installed)(&file).filter(|p| !same(p))?;
+        let read = |p: &std::path::Path| {
+            let b = std::fs::read(p).ok()?;
+            (b.len() <= 1 << 20).then(|| String::from_utf8_lossy(&b).into_owned())
+        };
+        let (l, d) = (read(&local)?, read(&dist)?);
+        let outcomes = super::localcopy::differing_definitions(package_text(&l), package_text(&d));
+        if outcomes.is_empty() {
+            return None;
+        }
+        let mut t = format!("\\FolioPackage{{{file}}}{{}}%\n");
+        if outcomes.len() > super::localcopy::MAX_CHANGES {
+            // another version of the file, not a modified copy: folio follows the
+            // distributed one (one warning)
+            t.push_str(&format!(
+                "\\FolioNotFollowed{{{file}: {} differing definitions}}\n\\FolioEndPackage{{{file}}}",
+                outcomes.len()
+            ));
+            return Some((local, t));
+        }
+        for o in outcomes {
+            match o {
+                super::localcopy::Outcome::Apply(def) => t.push_str(&def),
+                super::localcopy::Outcome::Warn(n) => {
+                    t.push_str(&format!("\\FolioNotFollowed{{{n}}}"));
+                }
+            }
+            t.push('\n');
+        }
+        t.push_str(&format!("\\FolioEndPackage{{{file}}}"));
+        Some((local, t))
     }
 
     /// May the loader execute a file found locally (`true`) or through kpathsea?
@@ -434,10 +499,22 @@ fn splice_rec(
         // native packages required by files that are not executed (§5.8)
         let mut required: Vec<(String, String)> = Vec::new();
         let mut pieces = Vec::new();
+        // the differing definitions of local copies of native files
+        let mut copies: Vec<String> = Vec::new();
         for name in &u.names {
             let stem = name.rsplit('/').next().unwrap_or(name).to_string();
             if is_native(&stem) {
                 native.push(name.clone());
+                if !done.iter().any(|d| d.name == format!("{stem}#local")) {
+                    if let Some((path, t)) = cx.local_copy(name, u.class) {
+                        done.push(SplicedPackage {
+                            name: format!("{stem}#local"),
+                            path,
+                            local: true,
+                        });
+                        copies.push(t);
+                    }
+                }
                 continue;
             }
             if done.iter().any(|d| d.name == stem) {
@@ -576,6 +653,10 @@ fn splice_rec(
             out.push_str(&inner);
             map.synthetic(out.len(), tail.len(), i);
             out.push_str(&tail);
+        }
+        for t in copies {
+            map.synthetic(out.len(), t.len(), i);
+            out.push_str(&t);
         }
         i = u.end;
         run = (i, out.len());

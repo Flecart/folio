@@ -100,8 +100,6 @@ pub(crate) const MODULE: Module = Module {
                 "pacs",
                 "preprint",
                 "noaffiliation",
-                "onecolumngrid",
-                "twocolumngrid",
                 "IEEEoverridecommandlockouts",
                 "IEEEpeerreviewmaketitle",
                 "IEEEmembership",

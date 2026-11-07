@@ -203,6 +203,16 @@ impl Builder<'_> {
         });
     }
 
+    /// A definition of a local copy of a native class or package that folio does not
+    /// apply (`\FolioNotFollowed{name}`, `packages/localcopy.rs`): one `W0313`.
+    pub(crate) fn note_not_followed(&mut self, name: &str, span: Span) {
+        self.redefs.push(Redef {
+            name: name.to_string(),
+            span,
+            followed: Some(false),
+        });
+    }
+
     /// `\let\x\y` of a tracked name: `\let\footnoterule\relax` removes the rule,
     /// `\let\@maketitle\relax` is `\maketitle`'s cleanup; any other `\let` of a
     /// tracked name is not followed.

@@ -7,3 +7,5 @@
 \Small \SMALL                  -
 # amsart.cls internals documents redefine (`\renewcommand{\subjclassname}{..}`)
 \subjclassname \tocsection \tocsubsection \tocsubsubsection  -
+# lengths of the AMS classes (`\@startsection` arguments in a class copy): no arguments
+\normalparindent \linespacing  -

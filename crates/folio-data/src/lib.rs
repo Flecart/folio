@@ -378,6 +378,16 @@ impl Search {
         hit.map(|h| h.0)
     }
 
+    /// Finds the installed `name` (a data tree, else the system tree; not the current
+    /// directory, not the pack cache): the distributed file a document's local copy is
+    /// compared with (SPEC §5.8 "Local copies of native classes"). Not traced.
+    pub fn find_installed(&self, name: impl AsRef<[u8]>, fmt: FileFormat) -> Option<PathBuf> {
+        let n = String::from_utf8_lossy(name.as_ref());
+        self.of(TreeKind::Bundle)
+            .chain(self.of(TreeKind::System))
+            .find_map(|t| t.search.find_installed(&n, fmt))
+    }
+
     /// Finds `name` in the trees of kind `kind` only.
     pub fn find_in(
         &self,

@@ -443,8 +443,19 @@ impl Tree {
 
     /// Searches `names` (tried in order with every element) along the path of `fmt`.
     fn search(&self, fmt: FileFormat, names: &[String]) -> Option<PathBuf> {
+        self.search_where(fmt, names, |_| true)
+    }
+
+    /// [`Tree::search`] along the elements `keep` accepts.
+    fn search_where(
+        &self,
+        fmt: FileFormat,
+        names: &[String],
+        keep: impl Fn(&Element) -> bool,
+    ) -> Option<PathBuf> {
         let els = self.ready().paths.get(&fmt)?;
-        for el in els {
+        let els: Vec<&Element> = els.iter().filter(|e| keep(e)).collect();
+        for el in els.iter().copied() {
             match self.covering(&el.dir) {
                 Some((db, rel)) => {
                     if let Some(p) = names.iter().find_map(|n| Self::db(db, &rel, el, n)) {
@@ -460,7 +471,7 @@ impl Tree {
             }
         }
         // second pass: elements under a database that may also be searched on disk
-        for el in els.iter().filter(|e| !e.db_only) {
+        for el in els.iter().copied().filter(|e| !e.db_only) {
             if self.covering(&el.dir).is_some() {
                 if let Some(p) = names.iter().find_map(|n| self.disk(el, n)) {
                     return Some(p);
@@ -492,6 +503,16 @@ impl Tree {
             c.insert(key, r.clone());
         }
         r
+    }
+
+    /// [`Tree::find`] without the path elements relative to the current directory
+    /// (`.`): the installed file, not a document's own copy of it (SPEC §5.8 "Local
+    /// copies of native classes"). Not cached.
+    pub fn find_installed(&self, name: &str, fmt: FileFormat) -> Option<PathBuf> {
+        if name.is_empty() || name.contains('/') {
+            return None;
+        }
+        self.search_where(fmt, &fmt.candidates(name), |el| el.dir.is_absolute())
     }
 
     /// Finds the PK font `name` at `dpi` (SPEC §8.1).

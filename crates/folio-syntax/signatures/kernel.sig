@@ -111,6 +111,8 @@
 \labelformat                   m m @targ=1
 \value \arabic \roman \Roman \alph \Alph \fnsymbol  m @targ=all
 \counterwithin \counterwithout s m m @targ=all
+\@addtoreset                    m m @targ=all
+\FolioNotFollowed               m @larg=1
 \the                           m
 \thepage \thesection \thesubsection \thesubsubsection \theparagraph \thesubparagraph \thepart
 \theequation \thefigure \thetable \thefootnote \thempfootnote \theenumi \theenumii \theenumiii \theenumiv

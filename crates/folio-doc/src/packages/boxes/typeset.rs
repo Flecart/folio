@@ -44,6 +44,10 @@ pub(crate) struct CaptionOpts {
     pub label_font: Vec<FontDecl>,
     /// `textfont` (the caption text)
     pub text_font: Vec<FontDecl>,
+    /// `color=` in `labelfont` (the label's colour)
+    pub label_color: Option<folio_layout::Color>,
+    /// `color=` in `textfont` (the caption text's colour)
+    pub text_color: Option<folio_layout::Color>,
     /// The caption is above the float body (`position=auto` with nothing before it,
     /// or `position=top`): the skips swap.
     pub top: bool,
@@ -383,13 +387,17 @@ impl Engine<'_> {
                 "skip" | "aboveskip" => o.skip = Some(self.glue_of(val)),
                 "font" | "font+" | "labelfont" | "textfont" => {
                     let mut decls = Vec::new();
+                    let mut color = None;
                     for f in val.split(',') {
                         let f = f
                             .trim()
                             .trim_start_matches('{')
                             .trim_end_matches('}')
                             .trim();
-                        if let Some(d) = caption_font(f) {
+                        if let Some(c) = f.strip_prefix("color=") {
+                            // caption's `color=name` font option
+                            color = self.doc.settings.colors.eval(c.trim()).ok();
+                        } else if let Some(d) = caption_font(f) {
                             decls.push(d);
                         } else if let Some((_, _, code)) = opts
                             .iter()
@@ -402,8 +410,15 @@ impl Engine<'_> {
                     match key.as_str() {
                         "font" => main_font = decls,
                         "font+" => main_font.extend(decls),
-                        "labelfont" => o.label_font = decls,
-                        _ => o.text_font = decls,
+                        "labelfont" => {
+                            o.label_font = decls;
+                            o.label_color = color;
+                        }
+                        "textfont" => {
+                            o.text_font = decls;
+                            o.text_color = color;
+                        }
+                        _ => {}
                     }
                 }
                 "position" => position = val.clone(),
