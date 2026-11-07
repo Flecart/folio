@@ -458,7 +458,7 @@ impl<'a> Engine<'a> {
             diags: Vec::new(),
             warned: std::collections::BTreeSet::new(),
             stack: vec![State {
-                family: Family::Roman,
+                family: default_family(&doc.settings.names),
                 series: Series::Medium,
                 shape: Shape::Upright,
                 size: Size::Normal,
@@ -951,6 +951,17 @@ impl<'a> Engine<'a> {
         let font = self.fonts.get_mut(id);
         self.mt_cfg
             .apply(self.resolver, o, font, enc, fam, series, shape, ex);
+        if std::env::var_os("FOLIO_DBG_MT").is_some() {
+            let f = self.fonts.get(id);
+            let codes = f.mt.as_deref().map_or(String::new(), |m| {
+                (0..256u16)
+                    .filter(|&c| m.code(c, 0) != 0 || m.code(c, 1) != 0)
+                    .map(|c| format!("{c}:{},{}", m.code(c, 0), m.code(c, 1)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            });
+            eprintln!("MT {enc}/{fam}/{series}/{shape} {} {codes}", f.name);
+        }
     }
 
     /// The TS1 (textcomp) font matching the current font.
@@ -1433,6 +1444,7 @@ impl<'a> Engine<'a> {
     }
 
     pub(crate) fn font_decl(&mut self, d: FontDecl) {
+        let default_fam = default_family(&self.doc.settings.names);
         let st = self.st_mut();
         match d {
             FontDecl::Family(f) => st.family = f,
@@ -1449,7 +1461,7 @@ impl<'a> Engine<'a> {
                     .insert("baselineskip".into(), Glue::fixed(Scaled(skip)));
             }
             FontDecl::Normal => {
-                st.family = Family::Roman;
+                st.family = default_fam;
                 st.series = Series::Medium;
                 st.shape = Shape::Upright;
             }
@@ -1668,5 +1680,66 @@ impl Engine<'_> {
         }
         self.image_cache.insert(key, r);
         r
+    }
+}
+
+/// The family of `\normalfont` and of the document's start: `\familydefault`
+/// (`\sfdefault`, `\ttdefault`, or a family name equal to one of them), else roman
+/// (SPEC §5.3).
+fn default_family(names: &BTreeMap<String, String>) -> Family {
+    let clean = |v: &str| {
+        v.trim()
+            .trim_matches(|c| c == '{' || c == '}')
+            .trim()
+            .to_string()
+    };
+    let Some(v) = names.get("familydefault").map(|v| clean(v)) else {
+        return Family::Roman;
+    };
+    let v = v.trim_start_matches('\\');
+    let named = |key: &str| names.get(key).is_some_and(|d| clean(d) == v);
+    if v == "sfdefault" || named("sfdefault") {
+        Family::Sans
+    } else if v == "ttdefault" || named("ttdefault") {
+        Family::Mono
+    } else {
+        Family::Roman
+    }
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::{default_family, Family};
+    use std::collections::BTreeMap;
+
+    // SPEC §5.3: \familydefault picks the family of the document's start and \normalfont.
+    #[test]
+    fn s5_3_familydefault() {
+        let mut n = BTreeMap::new();
+        assert_eq!(default_family(&n), Family::Roman);
+        n.insert("familydefault".to_string(), "\\sfdefault".to_string());
+        assert_eq!(default_family(&n), Family::Sans);
+        n.insert("familydefault".to_string(), "{\\ttdefault}".to_string());
+        assert_eq!(default_family(&n), Family::Mono);
+        n.insert("sfdefault".to_string(), "phv".to_string());
+        n.insert("familydefault".to_string(), "phv".to_string());
+        assert_eq!(default_family(&n), Family::Sans);
+        n.insert("familydefault".to_string(), "ptm".to_string());
+        assert_eq!(default_family(&n), Family::Roman);
+    }
+
+    // SPEC §5.3: a text font command has `\check@icl` inside and `\check@icr` after it.
+    #[test]
+    fn s5_3_text_font_commands_check_italic_corrections() {
+        let t = crate::testing::compile_body("", "g \\textbf{x} \\textit{,y} \\textbf{}").tree();
+        let bold = t.find("Font(Series(Bold))").expect("a bold group");
+        assert!(
+            t[bold..]
+                .trim_start_matches("Font(Series(Bold))")
+                .trim_start()
+                .starts_with("MaybeIc"),
+            "{t}"
+        );
+        assert_eq!(t.matches("MaybeIc").count(), 3, "{t}");
     }
 }

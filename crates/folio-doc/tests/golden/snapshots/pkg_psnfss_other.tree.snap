@@ -18,11 +18,12 @@ Text "default;"
 Space
 Group:
   Font(Family(Sans))
+  MaybeIc
   Text "avant"
   Space
   Text "garde"
   Space
   Text "sans"
-  ItalicCorr
+MaybeIc
 Text "."
 Space

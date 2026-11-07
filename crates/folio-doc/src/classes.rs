@@ -897,7 +897,8 @@ fn icml(o: &[String]) -> ClassModule {
                     s.bold = true;
                     s.raggedright = true;
                     s.num_suffix = ".".into();
-                    s.num_sep = 333;
+                    // `\@svsec.~`: the tie is the bold font's interword space
+                    s.num_sep = 250;
                 }),
             ),
             (
@@ -910,7 +911,8 @@ fn icml(o: &[String]) -> ClassModule {
                     s.bold = true;
                     s.raggedright = true;
                     s.num_suffix = ".".into();
-                    s.num_sep = 333;
+                    // `\@svsec.~`: the tie is the bold font's interword space
+                    s.num_sep = 250;
                 }),
             ),
             (
@@ -923,7 +925,8 @@ fn icml(o: &[String]) -> ClassModule {
                     s.small_caps = true;
                     s.raggedright = true;
                     s.num_suffix = ".".into();
-                    s.num_sep = 333;
+                    // `\@svsec.~`: the tie is the bold font's interword space
+                    s.num_sep = 250;
                 }),
             ),
         ],

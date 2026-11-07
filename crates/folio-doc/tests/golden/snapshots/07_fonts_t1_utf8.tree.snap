@@ -58,42 +58,48 @@ Text "±."
 Space
 Group:
   Font(Series(Bold))
+  MaybeIc
   Text "Bold"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Group:
   Font(Shape(Italic))
+  MaybeIc
   Text "italic"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Group:
   Font(Shape(Slanted))
+  MaybeIc
   Text "slanted"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Group:
   Font(Shape(SmallCaps))
+  MaybeIc
   Text "Small"
   Space
   Text "Caps"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "typewriter"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Group:
   Font(Family(Sans))
+  MaybeIc
   Text "sans"
   Space
   Text "serif"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Group:

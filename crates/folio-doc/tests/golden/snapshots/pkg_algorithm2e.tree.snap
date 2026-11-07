@@ -39,8 +39,9 @@ Float Algorithm [t]:
       Item ""
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "Input:"
-          ItalicCorr
+        MaybeIc
         Space
         Text "a"
         Space
@@ -56,8 +57,9 @@ Float Algorithm [t]:
       Item ""
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "Output:"
-          ItalicCorr
+        MaybeIc
         Space
         Text "the"
         Space
@@ -73,34 +75,39 @@ Float Algorithm [t]:
       Item "2"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "for"
-          ItalicCorr
+        MaybeIc
         Space
         Math display=false nodes=3
         Space
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "to"
-          ItalicCorr
+        MaybeIc
         Space
         Math display=false nodes=1
         Space
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "do"
-          ItalicCorr
+        MaybeIc
       Item "3"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "if"
-          ItalicCorr
+        MaybeIc
         Space
         Math display=false nodes=3
         Space
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "then"
-          ItalicCorr
+        MaybeIc
       Item "4"
         Math display=false nodes=3
         Text ";"
@@ -108,20 +115,23 @@ Float Algorithm [t]:
       Item "5"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "else"
-          ItalicCorr
+        MaybeIc
       Item "6"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "if"
-          ItalicCorr
+        MaybeIc
         Space
         Math display=false nodes=3
         Space
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "then"
-          ItalicCorr
+        MaybeIc
         Space
         Text "count"
         Space
@@ -144,38 +154,44 @@ Float Algorithm [t]:
       Item "8"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "end"
-          ItalicCorr
+        MaybeIc
       Item "9"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "end"
-          ItalicCorr
+        MaybeIc
       Item "10"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "while"
-          ItalicCorr
+        MaybeIc
         Space
         Text "false"
         Space
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "do"
-          ItalicCorr
+        MaybeIc
       Item "11"
         Text "never"
         Text ";"
       Item "12"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "end"
-          ItalicCorr
+        MaybeIc
       Item "13"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "return"
-          ItalicCorr
+        MaybeIc
         Tie
         Group:
           Math display=false nodes=1

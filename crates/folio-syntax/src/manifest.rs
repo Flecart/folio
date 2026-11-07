@@ -421,6 +421,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("libertine"),
     module("newpxtext"),
     module("newpxmath"),
+    module("newtxtext"),
     module("tgpagella"),
     module("tgtermes"),
     module("tgheros"),

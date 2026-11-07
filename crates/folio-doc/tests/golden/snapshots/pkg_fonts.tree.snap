@@ -24,27 +24,32 @@ Text "dashes."
 Space
 Group:
   Font(Series(Bold))
+  MaybeIc
   Text "bold"
-  ItalicCorr
+MaybeIc
 Space
 Group:
   Font(Shape(Italic))
+  MaybeIc
   Text "italic"
-  ItalicCorr
+MaybeIc
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "mono"
-  ItalicCorr
+MaybeIc
 Space
 Group:
   Font(Family(Sans))
+  MaybeIc
   Text "sans"
-  ItalicCorr
+MaybeIc
 Space
 Group:
   Font(Shape(SmallCaps))
+  MaybeIc
   Text "Caps"
-  ItalicCorr
+MaybeIc
 Text "."
 Space

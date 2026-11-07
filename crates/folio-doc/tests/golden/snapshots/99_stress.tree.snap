@@ -14,8 +14,9 @@ Text "Officia"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "deserunt"
-  ItalicCorr
+MaybeIc
 Space
 Text "aliquip"
 Space
@@ -75,8 +76,9 @@ Text "nulla"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "enim"
-  ItalicCorr
+MaybeIc
 Space
 Text "excepteur."
 Space
@@ -118,8 +120,9 @@ Text "ad"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "duis"
-  ItalicCorr
+MaybeIc
 Space
 Text "dolor"
 Space
@@ -131,8 +134,9 @@ Text "nulla"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "aliquip"
-  ItalicCorr
+MaybeIc
 Space
 Text "proident"
 Space
@@ -144,8 +148,9 @@ Text "aliqua"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "penalties"
-  ItalicCorr
+MaybeIc
 Space
 Text "ipsum"
 Space
@@ -217,15 +222,17 @@ Text "glyph"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "aliqua"
-  ItalicCorr
+MaybeIc
 Space
 Text "ligature"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "magna"
-  ItalicCorr
+MaybeIc
 Space
 Text "ut"
 Space
@@ -293,8 +300,9 @@ Text "Voluptate"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "culpa"
-  ItalicCorr
+MaybeIc
 Space
 Text "mollit"
 Space
@@ -306,8 +314,9 @@ Text "enim"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "proident"
-  ItalicCorr
+MaybeIc
 Space
 Text "excepteur"
 Space
@@ -325,8 +334,9 @@ Text "ligature"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "exercitation"
-  ItalicCorr
+MaybeIc
 Space
 Text "aliqua"
 Space
@@ -482,8 +492,9 @@ Text "cillum"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "voluptate"
-  ItalicCorr
+MaybeIc
 Space
 Text "et,"
 Space
@@ -503,8 +514,9 @@ Text "sed"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "nisi"
-  ItalicCorr
+MaybeIc
 Space
 Text "tempor"
 Space
@@ -542,8 +554,9 @@ Text "eiusmod"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "nulla"
-  ItalicCorr
+MaybeIc
 Space
 Text "boxes"
 Space
@@ -587,8 +600,9 @@ Text "eiusmod"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "minim"
-  ItalicCorr
+MaybeIc
 Space
 Text "glue"
 Space
@@ -624,8 +638,9 @@ Text "in"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "laboris"
-  ItalicCorr
+MaybeIc
 Space
 Text "elit"
 Space
@@ -665,8 +680,9 @@ Text "ad"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "est"
-  ItalicCorr
+MaybeIc
 Space
 Text "elit"
 Space
@@ -682,8 +698,9 @@ Text "anim"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "ut"
-  ItalicCorr
+MaybeIc
 Space
 Text "ut"
 Space
@@ -823,8 +840,9 @@ Text "voluptate"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "nostrud"
-  ItalicCorr
+MaybeIc
 Space
 Text "id"
 Space
@@ -856,8 +874,9 @@ Text "magna"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "sed"
-  ItalicCorr
+MaybeIc
 Space
 Text "commodo,"
 Space
@@ -883,8 +902,9 @@ Text "justification"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "minim"
-  ItalicCorr
+MaybeIc
 Space
 Text "adipiscing."
 Space
@@ -902,15 +922,17 @@ Text "et"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "nostrud"
-  ItalicCorr
+MaybeIc
 Space
 Text "incididunt"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "minim"
-  ItalicCorr
+MaybeIc
 Space
 Text "voluptate"
 Space
@@ -952,8 +974,9 @@ Text "glyph"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "ex"
-  ItalicCorr
+MaybeIc
 Space
 Text "proident"
 Space
@@ -979,8 +1002,9 @@ Text "nostrud"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "dolor"
-  ItalicCorr
+MaybeIc
 Space
 Text "ut"
 Space
@@ -990,8 +1014,9 @@ Text "do"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "ad"
-  ItalicCorr
+MaybeIc
 Space
 Text "labore"
 Space
@@ -1148,8 +1173,9 @@ Text "aliquip"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "esse"
-  ItalicCorr
+MaybeIc
 Space
 Text "excepteur"
 Space
@@ -1157,8 +1183,9 @@ Text "tempor"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "lorem"
-  ItalicCorr
+MaybeIc
 Space
 Text "typesetting"
 Space
@@ -1318,8 +1345,9 @@ Text "ut"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "nulla"
-  ItalicCorr
+MaybeIc
 Space
 Text "ex"
 Space
@@ -1329,8 +1357,9 @@ Text "fugiat"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "do"
-  ItalicCorr
+MaybeIc
 Space
 Text "qui"
 Space
@@ -1364,8 +1393,9 @@ Text "kerning"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "enim"
-  ItalicCorr
+MaybeIc
 Space
 Text "adipiscing"
 Space
@@ -1389,8 +1419,9 @@ Text "ligature"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "laboris"
-  ItalicCorr
+MaybeIc
 Space
 Text "sit"
 Space
@@ -1446,8 +1477,9 @@ Text "aute"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "ea"
-  ItalicCorr
+MaybeIc
 Space
 Text "non"
 Space
@@ -1467,38 +1499,6 @@ Text "font"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "magna"
-  ItalicCorr
-Space
-Text "ut"
-Space
-Text "sit"
-Space
-Text "dolore"
-Space
-Text "occaecat"
-Space
-Text "dolore"
-Space
-Text "nostrud"
-Space
-Text "officia"
-Space
-Text "voluptate"
-Space
-Text "anim"
-Space
-Text "veniam"
-Space
-Text "labore,"
-Space
-Text "duis"
-Space
-Text "fugiat"
-Space
-Text "nostrud"
-Space
-Text "ad,"
-Space
-Text "deserunt"
-... 67294 lines in all, fnv1a64 ef6962534da77edc
+... 68876 lines in all, fnv1a64 277cb75c606206cc

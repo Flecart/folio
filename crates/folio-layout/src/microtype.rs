@@ -6,7 +6,7 @@
 //! `find_protchar_left`/`right`, `total_pw`, `fix_expand_value`, `divide_scaled`.
 
 use crate::font::{FontId, FontStore};
-use crate::node::{KernKind, Node};
+use crate::node::{GlueKind, KernKind, Node};
 
 /// The protrusion and expansion settings of one font (what `\lpcode`, `\rpcode`,
 /// `\efcode` and `\pdffontexpand` set).
@@ -133,17 +133,91 @@ pub fn node_ex(fonts: &FontStore, list: &[Node], i: usize) -> (i64, i64) {
             ) else {
                 return (0, 0);
             };
-            if l.0 != r.0 || ex(fonts, l.0).is_none() {
-                return (0, 0);
-            }
-            let w = k.width.0;
-            let m = ex(fonts, l.0).map_or((0, 0), |m| (m.stretch, m.shrink));
-            let s = (round_xn_over_d(w, 1000 + m.0, 1000) - w).abs();
-            let h = (w - round_xn_over_d(w, 1000 - m.1, 1000)).abs();
-            (i64::from(s), i64::from(h))
+            kern_ex(fonts, l.0, r.0, k.width.0)
         }
+        // the replacement text of a discretionary is part of the line unless it breaks
+        // there (pdfTeX's `line_break` adds the stretch of the `replace_count` nodes)
+        Node::Disc(d) => list_ex(fonts, &d.replace),
         _ => (0, 0),
     }
+}
+
+/// The font stretch and shrink of every node of a paragraph or line, in pdfTeX's
+/// order: a discretionary's replacement text follows it in the list (TeX keeps it
+/// there, `replace_count`), so it counts with the discretionary, and a font kern counts
+/// only between two characters that are its immediate neighbours in that order (a kern
+/// at the end of a replacement text sees the character after the discretionary).
+pub fn flat_ex(fonts: &FontStore, list: &[Node]) -> Vec<(i64, i64)> {
+    // the flat sequence: (node, index of the main-list node it belongs to)
+    let mut flat: Vec<(&Node, usize)> = Vec::with_capacity(list.len());
+    for (i, n) in list.iter().enumerate() {
+        flat.push((n, i));
+        if let Node::Disc(d) = n {
+            flat.extend(d.replace.iter().map(|r| (r, i)));
+        }
+    }
+    let mut out = vec![(0i64, 0i64); list.len()];
+    for k in 0..flat.len() {
+        let (n, owner) = flat[k];
+        let (s, h) = match n {
+            Node::Glyph(_) | Node::Ligature(_) => {
+                let Some((f, _, w)) = glyph_of(n) else {
+                    continue;
+                };
+                (
+                    i64::from(char_ex(fonts, f, w, true)),
+                    i64::from(char_ex(fonts, f, w, false)),
+                )
+            }
+            Node::Kern(kn) if kn.kind == KernKind::Font => {
+                let (Some(l), Some(r)) = (
+                    k.checked_sub(1).and_then(|j| glyph_of(flat[j].0)),
+                    flat.get(k + 1).and_then(|x| glyph_of(x.0)),
+                ) else {
+                    continue;
+                };
+                kern_ex(fonts, l.0, r.0, kn.width.0)
+            }
+            _ => continue,
+        };
+        out[owner].0 += s;
+        out[owner].1 += h;
+    }
+    out
+}
+
+/// `kern_stretch`/`kern_shrink` of a font kern of width `w` between characters of
+/// fonts `lf` and `rf`.
+fn kern_ex(fonts: &FontStore, lf: FontId, rf: FontId, w: i32) -> (i64, i64) {
+    if lf != rf {
+        return (0, 0);
+    }
+    let Some(m) = ex(fonts, lf) else {
+        return (0, 0);
+    };
+    // signed: a negative kern gets more negative in the stretched font
+    // (`kern_stretch` = kern in the stretched font − width, `kern_shrink`
+    // = width − kern in the shrunk font)
+    let s = if m.stretch > 0 {
+        round_xn_over_d(w, 1000 + m.stretch, 1000) - w
+    } else {
+        0
+    };
+    let h = if m.shrink > 0 {
+        w - round_xn_over_d(w, 1000 - m.shrink, 1000)
+    } else {
+        0
+    };
+    (i64::from(s), i64::from(h))
+}
+
+/// The font stretch and shrink of a whole list (a discretionary's pre-, post- or
+/// replacement text).
+pub fn list_ex(fonts: &FontStore, list: &[Node]) -> (i64, i64) {
+    (0..list.len()).fold((0, 0), |(s, h), k| {
+        let (a, b) = node_ex(fonts, list, k);
+        (s + a, h + b)
+    })
 }
 
 /// `char_pw`: the protrusion of a char-like node on `side` (0 left, 1 right), in sp.
@@ -172,34 +246,63 @@ fn skippable(n: &Node) -> bool {
         Node::Disc(d) => d.pre.is_empty() && d.post.is_empty() && d.replace.is_empty(),
         Node::Math(m) => m.width.0 == 0,
         Node::Kern(k) => k.width.0 == 0 || k.kind == KernKind::Font,
-        Node::Glue(g) => g.spec.is_zero(),
+        // TeX's `zero_glue` itself (a parameter never set, like `\leftskip`); an
+        // `\hskip0pt` is a glue of its own and stops the search
+        Node::Glue(g) => {
+            g.spec.is_zero()
+                && matches!(
+                    g.kind,
+                    GlueKind::LeftSkip | GlueKind::RightSkip | GlueKind::ParFillSkip
+                )
+        }
         Node::HList(b) => b.width.0 == 0 && b.height.0 == 0 && b.depth.0 == 0 && b.list.is_empty(),
         _ => false,
     }
 }
 
-/// `find_protchar_left` from position `l` (a line's first node), at most to `end`.
-pub fn protchar_left(list: &[Node], mut l: usize, end: usize) -> Option<&Node> {
+/// The first protrusion candidate of `nodes` from the left (`right`: from the right),
+/// descending into non-empty boxes as pdfTeX's `find_protchar_left`/`right` do (a box
+/// whose list is all skippable is passed over): `Ok(node)`, or `Err(())` when every
+/// node is skippable.
+fn scan<'a>(nodes: &'a [Node], right: bool) -> Result<&'a Node, ()> {
+    let mut it: Box<dyn Iterator<Item = &'a Node>> = if right {
+        Box::new(nodes.iter().rev())
+    } else {
+        Box::new(nodes.iter())
+    };
+    it.find_map(|n| match n {
+        Node::HList(b) if !b.list.is_empty() => scan(&b.list, right).ok(),
+        n if skippable(n) => None,
+        n => Some(n),
+    })
+    .ok_or(())
+}
+
+/// `find_protchar_left` from position `l` (a line's first node), at most to `end`:
+/// the index of the top-level node that holds the candidate, and the candidate.
+pub fn prot_left(list: &[Node], mut l: usize, end: usize) -> Option<(usize, &Node)> {
     // an empty box (the paragraph indentation) is skipped once
     if l < end && matches!(&list[l], Node::HList(b) if b.list.is_empty() && b.width.0 == 0) {
         l += 1;
     }
-    while l < end && skippable(&list[l]) {
-        l += 1;
-    }
-    list.get(l).filter(|_| l < end)
+    (l..end).find_map(|k| scan(&list[k..=k], false).ok().map(|n| (k, n)))
 }
 
 /// `find_protchar_right`: the last protrusion candidate before `end`, from `start`.
+pub fn prot_right(list: &[Node], start: usize, end: usize) -> Option<(usize, &Node)> {
+    (start..end)
+        .rev()
+        .find_map(|k| scan(&list[k..=k], true).ok().map(|n| (k, n)))
+}
+
+/// [`prot_left`]'s candidate.
+pub fn protchar_left(list: &[Node], l: usize, end: usize) -> Option<&Node> {
+    prot_left(list, l, end).map(|x| x.1)
+}
+
+/// [`prot_right`]'s candidate.
 pub fn protchar_right(list: &[Node], start: usize, end: usize) -> Option<&Node> {
-    let mut r = end;
-    while r > start {
-        r -= 1;
-        if !skippable(&list[r]) {
-            return Some(&list[r]);
-        }
-    }
-    None
+    prot_right(list, start, end).map(|x| x.1)
 }
 
 /// `do_subst_font` for one glyph: the font of `f` expanded by `ratio` thousandths of

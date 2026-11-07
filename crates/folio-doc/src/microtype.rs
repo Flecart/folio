@@ -79,17 +79,21 @@ pub struct MtConfig {
     lists: BTreeMap<String, List>,
     order: Vec<String>,
     read: Vec<String>,
+    /// `\DeclareMicrotypeAlias{family}{alias}`.
+    aliases: BTreeMap<String, String>,
+    /// `\DeclareMicrotypeVariants`: suffixes stripped to find a family's base name.
+    variants: Vec<String>,
     /// Where `microtype.cfg` was found: the per-family `mt-<family>.cfg` files are
     /// microtype's own and are looked up beside it (SPEC §8.1).
     main: Option<std::path::PathBuf>,
 }
 
 impl MtConfig {
-    fn read_file(&mut self, resolver: &dyn FileResolver, file: &str) {
+    /// Reads a configuration file once; `false` if it does not exist.
+    fn read_file(&mut self, resolver: &dyn FileResolver, file: &str) -> bool {
         if self.read.iter().any(|f| f == file) {
-            return;
+            return true;
         }
-        self.read.push(file.to_string());
         let found = match &self.main {
             Some(main) if file != "microtype.cfg" => {
                 resolver.find_beside(file, FileKind::Tex, main)
@@ -97,18 +101,22 @@ impl MtConfig {
             _ => resolver.find(file, FileKind::Tex),
         };
         let Some(p) = found else {
-            return;
+            return false;
         };
+        self.read.push(file.to_string());
         if file == "microtype.cfg" {
             self.main = Some(p.clone());
         }
-        let Ok(bytes) = resolver.read(&p) else { return };
+        let Ok(bytes) = resolver.read(&p) else {
+            return true;
+        };
         let text = String::from_utf8_lossy(&bytes);
         let text: String = text
             .lines()
             .map(strip_comment)
             .collect::<Vec<_>>()
             .join("\n");
+        self.read_declarations(&text);
         let mut rest = text.as_str();
         while let Some(i) = rest.find("\\SetProtrusion") {
             rest = &rest[i + "\\SetProtrusion".len()..];
@@ -171,38 +179,97 @@ impl MtConfig {
             self.lists.insert(name, list);
             rest = after;
         }
+        true
+    }
+
+    /// `\DeclareMicrotypeAlias{family}{alias}` and `\DeclareMicrotypeVariants[*]{..}`.
+    fn read_declarations(&mut self, text: &str) {
+        let mut rest = text;
+        while let Some(i) = rest.find("\\DeclareMicrotype") {
+            rest = &rest[i + "\\DeclareMicrotype".len()..];
+            if let Some(r) = rest.strip_prefix("Alias") {
+                let Some((fam, r)) = group(r) else { continue };
+                let Some((alias, r)) = group(r) else { continue };
+                self.aliases
+                    .insert(fam.trim().to_string(), alias.trim().to_string());
+                rest = r;
+            } else if let Some(r) = rest.strip_prefix("Variants") {
+                let (star, r) = match r.trim_start().strip_prefix('*') {
+                    Some(r) => (true, r),
+                    None => (false, r),
+                };
+                let Some((list, r)) = group(r) else { continue };
+                if !star {
+                    self.variants.clear();
+                }
+                self.variants.extend(
+                    split_top(list)
+                        .into_iter()
+                        .map(|v| v.trim().to_string())
+                        .filter(|v| !v.is_empty()),
+                );
+                rest = r;
+            }
+        }
+    }
+
+    /// `\MT@find@file`: `mt-<family>.cfg`, else the file of the family's base name
+    /// (`\MT@get@basefamily`: the shortest prefix whose remainder is a variant suffix,
+    /// `LinuxLibertineT-TLF` → `LinuxLibertineT`, `ptmx` → `ptm`).
+    fn find_file(&mut self, resolver: &dyn FileResolver, fam: &str) {
+        if self.read_file(resolver, &format!("mt-{fam}.cfg")) {
+            return;
+        }
+        if fam.chars().count() <= 3 {
+            return;
+        }
+        let base = fam
+            .char_indices()
+            .skip(1)
+            .find(|&(i, _)| self.variants.iter().any(|v| v == &fam[i..]))
+            .map_or(fam, |(i, _)| &fam[..i]);
+        if base != fam {
+            self.read_file(resolver, &format!("mt-{base}.cfg"));
+        }
     }
 
     /// The protrusion list for a font: `\MT@get@listname` (family, series, shape bits
     /// from 111 down to 000; sizes are not distinguished).
     fn find(&self, enc: &str, fam: &str, series: &str, shape: &str) -> Option<&List> {
         let has = |v: &[String], x: &str| v.iter().any(|s| s == x);
+        let alias = self.aliases.get(fam).map(String::as_str);
+        // with the family bit, the family's own key, then its alias's
+        let fams: Vec<&str> = std::iter::once(fam).chain(alias).collect();
         for bits in (0..8u8).rev() {
             let (bf, bs, bh) = (bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
-            let hit = self
-                .order
-                .iter()
-                .filter_map(|n| self.lists.get(n))
-                .find(|l| {
-                    has(&l.encoding, enc)
-                        && (if bf {
-                            has(&l.family, fam)
-                        } else {
-                            l.family.is_empty()
-                        })
-                        && (if bs {
-                            has(&l.series, series)
-                        } else {
-                            l.series.is_empty()
-                        })
-                        && (if bh {
-                            has(&l.shape, shape)
-                        } else {
-                            l.shape.is_empty()
-                        })
-                });
-            if hit.is_some() {
-                return hit;
+            for &fam in if bf { &fams[..] } else { &fams[..1] } {
+                // a later list with the same context replaces an earlier one
+                let hit = self
+                    .order
+                    .iter()
+                    .rev()
+                    .filter_map(|n| self.lists.get(n))
+                    .find(|l| {
+                        has(&l.encoding, enc)
+                            && (if bf {
+                                has(&l.family, fam)
+                            } else {
+                                l.family.is_empty()
+                            })
+                            && (if bs {
+                                has(&l.series, series)
+                            } else {
+                                l.series.is_empty()
+                            })
+                            && (if bh {
+                                has(&l.shape, shape)
+                            } else {
+                                l.shape.is_empty()
+                            })
+                    });
+                if hit.is_some() {
+                    return hit;
+                }
             }
         }
         None
@@ -251,13 +318,13 @@ impl MtConfig {
         }
         if o.protrusion {
             self.read_file(resolver, "microtype.cfg");
-            self.read_file(resolver, &format!("mt-{fam}.cfg"));
+            self.find_file(resolver, fam);
+            if let Some(alias) = self.aliases.get(fam).cloned() {
+                self.find_file(resolver, &alias);
+            }
             // the series of a list context is microtype's (`b` for `bx` too)
             let series = if series.starts_with('b') { "b" } else { "m" };
-            let shape = match shape {
-                "sl" => "it",
-                s => s,
-            };
+            // `sl` has its own lists (`cmr-sl-T1` loads `cmr-it-T1`)
             if let Some(list) = self.find(enc, fam, series, shape).cloned() {
                 let factor = list.factor;
                 let quad = font.quad().0;
@@ -265,19 +332,24 @@ impl MtConfig {
                     let Some(slot) = slot(&key, enc) else {
                         continue;
                     };
+                    // the code is relative to this character's width; the characters
+                    // that inherit from it get the same `\lpcode`/`\rpcode`
+                    let Some(wd) = font.char(u16::from(slot)).map(|c| c.width.0) else {
+                        continue;
+                    };
+                    if wd == 0 || quad == 0 {
+                        continue;
+                    }
+                    let code = |v: i32| {
+                        // \numexpr charwd * value / quad, then the factor
+                        let c = div_round(i64::from(wd) * i64::from(v), i64::from(quad));
+                        let c = div_round(c * i64::from(factor), 1000);
+                        c.clamp(-1000, 1000) as i16
+                    };
                     for s in std::iter::once(slot).chain(heirs(slot, enc).iter().copied()) {
-                        let Some(wd) = font.char(u16::from(s)).map(|c| c.width.0) else {
-                            continue;
-                        };
-                        if wd == 0 || quad == 0 {
+                        if font.char(u16::from(s)).is_none() {
                             continue;
                         }
-                        let code = |v: i32| {
-                            // \numexpr charwd * value / quad, then the factor
-                            let c = div_round(i64::from(wd) * i64::from(v), i64::from(quad));
-                            let c = div_round(c * i64::from(factor), 1000);
-                            c.clamp(-1000, 1000) as i16
-                        };
                         if let Some(v) = l {
                             mt.lp[usize::from(s)] = code(v);
                         }
@@ -396,6 +468,13 @@ fn slot(key: &str, enc: &str) -> Option<u8> {
     if k.len() > 1 && k.bytes().all(|b| b.is_ascii_digit()) {
         return k.parse::<u8>().ok();
     }
+    // `"1B` (hexadecimal) and `'033` (octal) slots
+    if let Some(h) = k.strip_prefix('"') {
+        return u8::from_str_radix(h, 16).ok();
+    }
+    if let Some(o) = k.strip_prefix('\'') {
+        return u8::from_str_radix(o, 8).ok();
+    }
     Some(match (k, t1) {
         ("\\%", _) => b'%',
         ("\\&", _) => b'&',
@@ -408,6 +487,7 @@ fn slot(key: &str, enc: &str) -> Option<u8> {
         ("\\textquotedblleft", false) => 92,
         ("\\textquotedblright", true) => 17,
         ("\\textquotedblright", false) => 34,
+        ("\\textquotedbl", true) => 34,
         ("\\textendash", true) => 21,
         ("\\textendash", false) => 123,
         ("\\textemdash", true) => 22,
@@ -442,6 +522,7 @@ fn slot(key: &str, enc: &str) -> Option<u8> {
 fn heirs(base: u8, enc: &str) -> Vec<u8> {
     if enc != "T1" {
         return match base {
+            b'f' => vec![11], // ff
             b'i' => vec![16],
             b'j' => vec![17],
             b'O' => vec![31],

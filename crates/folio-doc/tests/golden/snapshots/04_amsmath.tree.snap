@@ -53,8 +53,9 @@ Theorem "Definition 2.1":
   Space
   Group:
     Font(Emph)
+    MaybeIc
     Text "open"
-    ItalicCorr
+  MaybeIc
   Space
   Text "if"
   Space

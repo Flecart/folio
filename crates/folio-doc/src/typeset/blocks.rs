@@ -54,6 +54,7 @@ impl Engine<'_> {
                 }
             }
             Node::ItalicCorr => self.italic_corr(),
+            Node::MaybeIc => self.maybe_ic(),
             Node::Group(c) => self.group(c),
             Node::Inline(c) => self.nodes(c),
             Node::Font(d) => self.font_decl(*d),
@@ -116,7 +117,8 @@ impl Engine<'_> {
                     self.group(body);
                 }
             }
-            Node::Url(u) => self.url(u),
+            Node::Url(u) => self.url(u, None),
+            Node::UrlRm(u) => self.url(u, Some("rm")),
             Node::Anchor(a) => self.anchor(a),
             Node::Label(k) => self.anchor(&format!("L:{k}")),
             Node::Image { path, opts } => self.image_node(path, opts),
@@ -909,6 +911,9 @@ impl Engine<'_> {
             let q = self.em().xn_over_d(num_sep, 1000);
             let mut b = self.hlist_of(&[Node::Text(n.to_string())]);
             b.push(LNode::glue(Glue::fixed(q)));
+            // the box starts with `\hskip #3` (a glue even at 0pt), so the number does
+            // not protrude (microtype, SPEC §6.2)
+            b.insert(0, LNode::glue(Glue::ZERO));
             let bx = hbox_nat(b);
             numbox_w = bx.width;
             numbox = Some(bx);

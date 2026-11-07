@@ -14,8 +14,9 @@ Text "with"
 Space
 Group:
   Font(Emph)
+  MaybeIc
   Text "emphasis"
-  ItalicCorr
+MaybeIc
 Space
 Text "and"
 Space

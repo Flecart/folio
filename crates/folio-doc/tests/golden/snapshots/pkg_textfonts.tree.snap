@@ -14,19 +14,21 @@ Text "newpxtext,"
 Space
 Group:
   Font(Family(Sans))
+  MaybeIc
   Text "Biolinum"
   Space
   Text "sans"
-  ItalicCorr
+MaybeIc
 Space
 Text "and"
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "Libertine"
   Space
   Text "mono"
-  ItalicCorr
+MaybeIc
 Text ";"
 Space
 Text "math"

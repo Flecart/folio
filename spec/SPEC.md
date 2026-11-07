@@ -556,9 +556,18 @@ the counter formats and the `\let\clearpage\relax` of the group (§5.4, §5.7).
 until the end of the group; `\DeclareCaptionFont{name}{code}` makes such code a value of
 caption's `font` keys. The name strings (`\abstractname`, `\refname`, `\figurename`, ...)
 print their class's (or the document's `\renewcommand`ed) text where they are used.
-The text font commands (`\textbf{..}`, `\textit`, `\textrm`, `\emph`, ...) end with the
-italic correction of their last character (`\check@icr`), upright fonts included, except
-before `.` and `,`.
+The text font commands (`\textbf{..}`, `\textit`, `\textrm`, `\emph`, ...) run LaTeX's
+`\maybe@ic` twice (an empty or blank argument has neither): `\check@icl` in the new font,
+unless the argument starts with `.` or `,` (`\nocorrlist`), and `\check@icr` after the
+group, in the outer font, dropped before a following `.` or `,`. Each adds, when the
+font it runs in is upright (`\fontdimen1` ≤ 0), the italic correction of the last
+character of the list, put before a trailing space or tie and penalty (`\sw@slant`,
+`\fix@penalty`): `g \textbf{x}` has `g`'s correction (0.139pt in cmr10) before the
+space, `\textbf{if}` ends with `f`'s (1.09pt in cmbx10), `\textit{x} y` gets `x`'s,
+and `\textit{x}` inside italic text gets none.
+`\familydefault` (`\renewcommand\familydefault{\sfdefault}`, or `\ttdefault`, or a
+family name equal to either) is the family of the document's start and of
+`\normalfont`.
 Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
 - A shape (encoding, family, series, shape, size) is resolved by reading the font
   definition file `<enc><family>.fd` through kpathsea and interpreting its
@@ -577,7 +586,8 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   its math fonts are not modelled), `helvet` (phv; option `scaled=f` sets the `s*[f]` scale
   of `t1phv.fd`), `courier` (pcr), `palatino` (ppl/phv/pcr), `newcent`, `bookman`,
   `charter`. So do the text-font packages `libertine` (`LinuxLibertineT-TLF`,
-  `LinuxBiolinumT-TLF`, `LinuxLibertineMonoT-TLF`), `newpxtext` (`zpltlf`, with T1) and
+  `LinuxBiolinumT-TLF`, `LinuxLibertineMonoT-TLF`), `newpxtext` (`zpltlf`, with T1),
+  `newtxtext` (`ntxtlf`, `qhv` at `\qhv@scale` = `helvratio` 0.94, `ntxtt`) and
   the TeX Gyre packages `tgpagella`, `tgtermes`, `tgheros`, `tgschola`, `tgbonum` (`qpl`,
   `qtm`, `qhv`, `qcs`, `qbk`, with T1); `newpxmath` is accepted and the math stays
   Computer Modern (D-081). Size functions are read with spaces removed (`ssub * ptm/b/n`), control
@@ -1471,9 +1481,16 @@ Details (P3):
   - *Sectioning levels*: a sectioning command redefined through `\@startsection` takes
     the level given there (`\renewcommand\paragraph{\@startsection{paragraph}{5}..}`):
     the level decides `secnumdepth` numbering and which style is used.
-  - *url*: `\url` may break after url.sty's `\UrlBreaks` (`.@\/!_|;>])?,&'+=#`, penalty
-    700, `\binoppenalty`) and `\UrlBigBreaks` (`:`, and `-` with the `hyphens` option,
-    penalty 500), never after the last character. `\urldef{\cmd}\url{text}` makes `\cmd`
+  - *url*: url.sty sets the string as a formula (`\Urlmuskip` 0mu, D-170): `\UrlBreaks`
+    (`.@\/!_|;>])?,&'+=#`) are Bin atoms, `\UrlBigBreaks` (`:`, and `-` with the
+    `hyphens` option) Rel atoms, `([{<` Open, the rest Ord; TeX's rules 5 and 6 make a
+    Bin an Ord at the start, after a Bin, Rel or Open, before a Rel and at the end. A
+    break may follow a Bin (penalty 700, `\binoppenalty`) or a Rel (500, `\relpenalty`)
+    unless a Rel comes next. The characters of `\verbatim@nolig@list`
+    (`` ` `` `<>,'-`) carry an empty subscript, a box of `\scriptspace` (0.5pt) after
+    them that protrusion looks through. A `.bbl`'s `\doi` is url.sty's
+    (`\begingroup\urlstyle{rm}\Url`, breakable in the roman font) when url or hyperref
+    is loaded, else `doi: #1`. `\urldef{\cmd}\url{text}` makes `\cmd`
     a macro standing for that `\url` (ACM-Reference-Format's `.bbl`). A package loaded
     twice keeps the union of its options.
   - *tabular* (array, booktabs, tabularx; `crates/folio-doc/src/typeset/table.rs`): a
@@ -2009,16 +2026,31 @@ expansion when the `microtype` package is loaded (below). Normative details:
   - *Codes.* Protrusion applies to the text fonts of encodings T1 and OT1 (microtype's
     `alltext` set), expansion to the roman and sans families (`alltext-nott`). The
     `\SetProtrusion` lists come from `microtype.cfg` and `mt-<family>.cfg` of the TeX
-    installation: the list whose context matches encoding and, in microtype's order
-    (`\MT@try@order`), family, series and shape, with its `load`ed lists; T1 accented
-    letters inherit their base letter's codes (`\DeclareCharacterInheritance`). A value
-    `v` (thousandths of the character width) becomes the code `round(wd·v/quad)`.
+    installation (`\MT@find@file`: `mt-<family>.cfg`, else the file of the family's base
+    name with a `\DeclareMicrotypeVariants` suffix stripped, `LinuxLibertineT-TLF` →
+    `LinuxLibertineT`; then the file of its `\DeclareMicrotypeAlias`, `lmr` → `cmr`,
+    `ntxtlf` → `ptmx`): the list whose context matches encoding and, in microtype's order
+    (`\MT@try@order`), family (or its alias), series and shape (`sl` has lists of its
+    own), with its `load`ed lists; of two lists with the same context the later wins.
+    Accented letters (T1) and ligatures (`ff`, OT1 and T1) inherit their base letter's
+    codes (`\DeclareCharacterInheritance`). A value `v` (thousandths of the character
+    width) becomes the code `round(wd·v/quad)` of the base character; heirs get the same
+    code. Keys are characters, text commands, or slots (decimal, `"hex`, `'octal`).
   - *Breaking.* A character's font stretch (shrink) is its width in the font expanded
-    to the limit minus its width; font kerns between two characters of one expandable
-    font stretch the same way. They are summed like glue stretch. For a candidate line
+    to the limit minus its width; a font kern between two characters of one expandable
+    font stretches by its width in the expanded font minus its width (signed: a negative
+    kern stretches negatively). They are summed like glue stretch, in pdfTeX's list
+    order: a discretionary's replacement text counts where it stands (unless the line
+    breaks there; a post-break text counts on the next line), and a kern counts only
+    between its immediate neighbours in that order (a kern ending a replacement text
+    sees the character after the discretionary). For a candidate line
     the shortfall grows by the left protrusion of its first character and the right
     protrusion of its last one (`total_pw`; inserts, marks, penalties, whatsits, zero
-    kerns, font kerns, zero glue and empty boxes are skipped), then the font stretch
+    kerns, font kerns, empty boxes and the zero `\leftskip`/`\rightskip`/`\parfillskip`
+    are skipped, D-171; the search descends into non-empty boxes and passes over a box
+    whose list is all skippable, `find_protchar_left`/`right`, so a box starting with
+    glue, like a list item's `\@labels` or a heading's number box `\hskip #3 \@svsec`,
+    stops it), then the font stretch
     (shrink) absorbs it: if it is larger than the shortfall, the shortfall becomes
     `stretch / (limit / step) / 2`, else it is reduced by it (`try_break`).
   - *Lines.* Margin kerns of minus the protrusion are put before the first and after
@@ -2026,8 +2058,9 @@ expansion when the `microtype` package is loaded (below). Normative details:
     is packed with `cal_expand_ratio`: if it must stretch (shrink) with finite glue and
     has font stretch (shrink), the ratio `divide_scaled(excess, font stretch, 3)`
     (clamped to ±1000) expands every character to `ratio · limit / 1000` thousandths,
-    rounded to the step (`do_subst_font`, `fix_expand_value`); font kerns are re-read
-    from the expanded font; the glue takes the rest.
+    rounded to the step (`do_subst_font`, `fix_expand_value`), also in discretionaries;
+    font kerns keep their widths (pdfTeX substitutes the character before a kern first,
+    so `kern_stretch` sees two fonts); the glue takes the rest.
   - *Expanded fonts* are pdfTeX's auto-expanded fonts: the base font with every width,
     italic correction and kern scaled by `(1000 + e) / 1000` (rounded), the parameters
     kept; a virtual font's local fonts are expanded alike. The PDF writer draws them

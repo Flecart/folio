@@ -1,6 +1,5 @@
 ---
 source: crates/folio-doc/tests/golden.rs
-assertion_line: 274
 ---
 pages 102 iterations 2 converged true
 page 1 lines 34 text 99cfb693d5a9fe52
@@ -24,7 +23,7 @@ page 6 lines 39 text 69fc13c58310260f
 page 7 lines 33 text 2785676b5faa310b
   first "nulla, et consequat elit nulla hyphenation glue irure ad, velit duis. Penalties"
   last  "7"
-page 8 lines 38 text 8ec4fb77ef8d0ae0
+page 8 lines 38 text 23c0be67ab6b149c
   first "proident. Kerning quis elit lorem typesetting minim pariatur commodo esse"
   last  "8"
 page 9 lines 34 text 244b2bc6f59b8def
@@ -42,13 +41,13 @@ page 12 lines 33 text 85a00232207c84ee
 page 13 lines 38 text ccea21a18f42d4ed
   first "labore hyphenation font consequat proident metric, fugiat aliquip quis. Elit"
   last  "13"
-page 14 lines 34 text e23b025d854a531f
+page 14 lines 34 text 2f87d6965eed98e5
   first "consectetur. Eiusmod typesetting ipsum est. Ea d qui, amet ut reprehenderit"
   last  "14"
 page 15 lines 34 text 4e0f2d839649666f
   first "sed p boxes id quis magna eiusmod ea nisi dolor penalties dolor ullamco"
   last  "15"
-page 16 lines 38 text fe7166886d9e55e2
+page 16 lines 38 text b8649316d2a0c152
   first "penalties cillum qui w veniam laboris. Est ut quis. Commodo qui commodo."
   last  "16"
 page 17 lines 33 text b5b4b4b5d2523d46
@@ -72,7 +71,7 @@ page 22 lines 33 text cc9ac9ff690876f9
 page 23 lines 38 text 3a9a66d8ec9ab9a0
   first "consequat. Ea adipiscing pariatur ex culpa cupidatat do. Irure kerning est"
   last  "23"
-page 24 lines 34 text b267aacd40a03319
+page 24 lines 34 text 4e587d5e0c1d46fd
   first "ation ut ea glyph boxes est aliqua proident magna voluptate enim incididunt"
   last  "24"
 page 25 lines 34 text b2428ade98cf1448
@@ -159,11 +158,11 @@ page 51 lines 36 text 2cbcd7e1c5d17e25
 page 52 lines 35 text e015e6c7d583590c
   first "Name A B C D"
   last  "52"
-page 53 lines 36 text 3a03a061523e75f8
+page 53 lines 36 text fcb979dcef00907f
   first "penalties nostrud laboris font adipiscing aliquip. Do non excepteur laborum"
   last  "53"
-page 54 lines 39 text 21ff1e608dda4c51
-  first "proident consequat culpa s ea pariatur id elit aliquip nisi consectetur oc-"
+page 54 lines 39 text b3761b9cd93d8029
+  first "proident consequat culpa s ea pariatur id elit aliquip nisi consectetur occaecat"
   last  "54"
 page 55 lines 34 text a5b268641723eca8
   first "commodo tempor hyphenation officia z incididunt ex kerning sed occaecat"
@@ -177,7 +176,7 @@ page 57 lines 35 text 8a986eaa862633d4
 page 58 lines 36 text d45a6b7a370f2a9c
   first "ex ullamco sint consectetur, sunt cillum proident aliqua non."
   last  "58"
-page 59 lines 40 text a1c52062add306d4
+page 59 lines 40 text 9ddbe57befbb55b8
   first "12.2 Part 12.2"
   last  "59"
 page 60 lines 34 text 5b42cbaa971e1998
@@ -222,7 +221,7 @@ page 72 lines 35 text a2090c539ba52d17
 page 73 lines 36 text 69ff528d82bd63c0
   first "cillum, justification veniam quis fugiat sed minim voluptate quis qui nulla"
   last  "73"
-page 74 lines 38 text ba9d9f5ca7f319de
+page 74 lines 38 text 7bdaf89b8a1fb6ae
   first "Do adipiscing aute glue mollit. See (85) and Section 9."
   last  "74"
 page 75 lines 34 text ed89aba33818955f
@@ -246,13 +245,13 @@ page 80 lines 34 text 7317294d7b26c80e
 page 81 lines 35 text f6277d997f8cf2f3
   first "magna consequat penalties laborum. Glyph anim, deserunt excepteur magna"
   last  "81"
-page 82 lines 36 text 150a8bb60bfeda01
+page 82 lines 36 text 7ef34dfe8194a73d
   first "Name A B C D"
   last  "82"
 page 83 lines 34 text c8db7da58e3ed538
   first "aute aute, sit do et anim adipiscing ex ex, ad aute. Glyph ligature nulla"
   last  "83"
-page 84 lines 37 text cc94de700d1d54e2
+page 84 lines 37 text 48dffddf2c5402bd
   first "culpa, eiusmod. Tempor est velit nostrud. Ad ad et boxes i laboris u"
   last  "84"
 page 85 lines 39 text 5a875eb277a18019
@@ -285,7 +284,7 @@ page 93 lines 34 text 86b66696c317e087
 page 94 lines 33 text dfd0c0cddfbb5896
   first "in p mollit consectetur cillum quis cupidatat sunt ullamco magna amet"
   last  "94"
-page 95 lines 40 text 8661b4a219624ad1
+page 95 lines 40 text c2864cfcb4ce907f
   first "19.3 Part 19.3"
   last  "95"
 page 96 lines 33 text 51006ff7021ab23e
@@ -300,7 +299,7 @@ page 98 lines 35 text d136aba4964466f1
 page 99 lines 34 text 86232cb8ffdee8fe
   first "Adipiscing magna. Velit ut v veniam. Ullamco. Boxes excepteur kerning"
   last  "99"
-page 100 lines 39 text 8f586360518dad4f
+page 100 lines 39 text f417c5fa0baf4fc3
   first "20.3 Part 20.3"
   last  "100"
 page 101 lines 33 text b87de66a92f6e657

@@ -378,6 +378,27 @@ struct Breaker<'a> {
     final_pass: bool,
     active: Vec<Active>,
     passive: Vec<Passive>,
+    /// `FOLIO_DBG_PARS`: print feasible breaks like `\tracingparagraphs=1`.
+    trace: bool,
+}
+
+/// The text of `list[from..to]` for traces: characters, `-` for discretionaries, ` ` for glue.
+fn trace_text(list: &[Node], from: usize, to: usize) -> String {
+    let mut s = String::new();
+    for n in &list[from.min(list.len())..to.min(list.len())] {
+        match n {
+            Node::Glyph(g) => s.push(char::from_u32(u32::from(g.ch)).unwrap_or('?')),
+            Node::Ligature(l) => {
+                for c in &l.orig {
+                    s.push(char::from_u32(u32::from(*c)).unwrap_or('?'));
+                }
+            }
+            Node::Glue(_) => s.push(' '),
+            Node::Disc(_) => s.push('-'),
+            _ => {}
+        }
+    }
+    s
 }
 
 impl Breaker<'_> {
@@ -407,6 +428,11 @@ impl Breaker<'_> {
                     let post: i64 = d.post.iter().map(|x| i64::from(x.width().0)).sum();
                     let mut t = self.prefix[pos + 1];
                     t.width -= post;
+                    if self.mt.adjust_spacing > 1 {
+                        let (s, h) = crate::microtype::list_ex(self.fonts, &d.post);
+                        t.fstretch -= s;
+                        t.fshrink -= h;
+                    }
                     t
                 }
             }
@@ -495,6 +521,17 @@ impl Breaker<'_> {
                     for f in Fitness::ALL {
                         let fi = f as usize;
                         if minimal[fi] <= minimum {
+                            if self.trace {
+                                eprintln!(
+                                    "@@{}: line {}.{}{} t={} -> @@{}",
+                                    self.passive.len() + 1,
+                                    best_line[fi],
+                                    fi,
+                                    if hyphenated { "-" } else { "" },
+                                    minimal[fi],
+                                    best_place[fi].map_or(0, |k| k + 1)
+                                );
+                            }
                             self.passive.push(Passive {
                                 cur_break: pos,
                                 prev: best_place[fi],
@@ -550,6 +587,24 @@ impl Breaker<'_> {
                         };
                     }
                 }
+            }
+            if self.trace {
+                eprintln!(
+                    "   line @@{} ...{} w={} st={} sh={} fst={} fsh={} pw={} short={}",
+                    r.passive.map_or(0, |k| k + 1),
+                    trace_text(self.list, pos.saturating_sub(12), pos),
+                    cur.width,
+                    cur.stretch[0],
+                    cur.shrink,
+                    cur.fstretch,
+                    cur.fshrink,
+                    if self.mt.protrude_chars > 1 {
+                        self.total_pw(r.start, pos)
+                    } else {
+                        0
+                    },
+                    shortfall
+                );
             }
             let (b, fit) = if shortfall > 0 {
                 if cur.stretch[1] != 0 || cur.stretch[2] != 0 || cur.stretch[3] != 0 {
@@ -634,6 +689,22 @@ impl Breaker<'_> {
                 d
             };
             d += r.demerits;
+            if self.trace {
+                let from = pos.saturating_sub(40);
+                eprintln!(
+                    "@ via @@{} b={} p={} d={} fit={} ...{}",
+                    r.passive.map_or(0, |k| k + 1),
+                    if artificial {
+                        "*".to_string()
+                    } else {
+                        b.to_string()
+                    },
+                    pi,
+                    d - r.demerits,
+                    fit as u8,
+                    trace_text(self.list, from, pos)
+                );
+            }
             let fi = fit as usize;
             if d <= minimal[fi] {
                 minimal[fi] = d;
@@ -699,11 +770,9 @@ impl Breaker<'_> {
                     let mut b = before;
                     b.width += pre;
                     if self.mt.adjust_spacing > 1 {
-                        for k in 0..d.pre.len() {
-                            let (s, h) = crate::microtype::node_ex(self.fonts, &d.pre, k);
-                            b.fstretch += s;
-                            b.fshrink += h;
-                        }
+                        let (s, h) = crate::microtype::list_ex(self.fonts, &d.pre);
+                        b.fstretch += s;
+                        b.fshrink += h;
                     }
                     let pi = if d.pre.is_empty() {
                         self.p.ex_hyphen_penalty
@@ -858,12 +927,15 @@ fn break_impl(
         }
         let mut prefix = Vec::with_capacity(list.len() + 1);
         let mut t = Totals::default();
-        let expand = mt.adjust_spacing > 1;
+        let ex = if mt.adjust_spacing > 1 {
+            crate::microtype::flat_ex(fonts, &list)
+        } else {
+            Vec::new()
+        };
         for (i, node) in list.iter().enumerate() {
             prefix.push(t);
             node_totals(node, &mut t);
-            if expand {
-                let (s, h) = crate::microtype::node_ex(fonts, &list, i);
+            if let Some(&(s, h)) = ex.get(i) {
                 t.fstretch += s;
                 t.fshrink += h;
             }
@@ -887,7 +959,15 @@ fn break_impl(
             final_pass,
             active: Vec::new(),
             passive: Vec::new(),
+            trace: std::env::var_os("FOLIO_DBG_PARS").is_some(),
         };
+        if br.trace {
+            eprintln!(
+                "@pass{pass} hsize={} threshold={threshold} {}",
+                p.hsize,
+                trace_text(&list, 0, 60)
+            );
+        }
         if let Some(best) = br.run() {
             let mut breaks = Vec::new();
             let mut q = best.passive;
@@ -1120,39 +1200,27 @@ fn microtype_line(
         let start = usize::from(
             matches!(line.first(), Some(Node::Glue(g)) if g.kind == GlueKind::LeftSkip),
         );
-        let r = (start..end)
-            .rev()
-            .find(|&k| !matches!(&line[k], x if is_prot_skip(x)));
-        if let Some(r) = r {
-            let w = m::char_pw(fonts, line.get(r), 1);
-            if w != 0 {
-                line.insert(
-                    r + 1,
-                    Node::Kern(crate::node::Kern {
-                        width: -Scaled(w),
-                        kind: KernKind::Explicit,
-                    }),
-                );
-            }
+        // the margin kerns go beside the top-level node that holds the character
+        let right =
+            m::prot_right(&line, start, end).map(|(k, c)| (k, m::char_pw(fonts, Some(c), 1)));
+        if let Some((r, w)) = right.filter(|x| x.1 != 0) {
+            line.insert(
+                r + 1,
+                Node::Kern(crate::node::Kern {
+                    width: -Scaled(w),
+                    kind: KernKind::Explicit,
+                }),
+            );
         }
-        let mut l = start;
-        if l < end && matches!(&line[l], Node::HList(b) if b.list.is_empty() && b.width.0 == 0) {
-            l += 1;
-        }
-        while l < end && is_prot_skip(&line[l]) {
-            l += 1;
-        }
-        if l < end {
-            let w = m::char_pw(fonts, line.get(l), 0);
-            if w != 0 {
-                line.insert(
-                    l,
-                    Node::Kern(crate::node::Kern {
-                        width: -Scaled(w),
-                        kind: KernKind::Explicit,
-                    }),
-                );
-            }
+        let left = m::prot_left(&line, start, end).map(|(k, c)| (k, m::char_pw(fonts, Some(c), 0)));
+        if let Some((l, w)) = left.filter(|x| x.1 != 0) {
+            line.insert(
+                l,
+                Node::Kern(crate::node::Kern {
+                    width: -Scaled(w),
+                    kind: KernKind::Explicit,
+                }),
+            );
         }
     }
     if mt.adjust_spacing == 0 {
@@ -1163,6 +1231,7 @@ fn microtype_line(
     let mut st = [0i64; 4];
     let mut sh = [0i64; 4];
     let (mut fst, mut fsh) = (0i64, 0i64);
+    let ex = m::flat_ex(fonts, &line);
     for (i, nd) in line.iter().enumerate() {
         if let Node::Glue(g) = nd {
             x += i64::from(g.spec.width.0);
@@ -1171,7 +1240,7 @@ fn microtype_line(
         } else {
             x += i64::from(nd.width().0);
         }
-        let (s, h) = m::node_ex(fonts, &line, i);
+        let (s, h) = ex[i];
         fst += s;
         fsh += h;
     }
@@ -1189,7 +1258,15 @@ fn microtype_line(
         return line;
     }
     // subst_ex_font: every character in its expanded font, font kerns re-read
-    for node in &mut line {
+    subst_list(fonts, &mut line, ratio);
+    line
+}
+
+/// `do_subst_font` over a list: every character (also in a discretionary's pre-,
+/// post- and replacement text) in its font expanded by `ratio`.
+fn subst_list(fonts: &mut FontStore, line: &mut [Node], ratio: i32) {
+    use crate::microtype as m;
+    for node in line.iter_mut() {
         match node {
             Node::Glyph(g) => {
                 let k = m::subst_font(fonts, g.font, ratio);
@@ -1209,43 +1286,16 @@ fn microtype_line(
                     l.glyph.font = k;
                 }
             }
+            Node::Disc(d) => {
+                subst_list(fonts, &mut d.pre, ratio);
+                subst_list(fonts, &mut d.post, ratio);
+                subst_list(fonts, &mut d.replace, ratio);
+            }
             _ => {}
         }
     }
-    for i in 1..line.len().saturating_sub(1) {
-        if !matches!(&line[i], Node::Kern(k) if k.kind == KernKind::Font) {
-            continue;
-        }
-        let gl = |n: &Node| match n {
-            Node::Glyph(g) => Some((g.font, g.ch)),
-            Node::Ligature(l) => Some((l.glyph.font, l.glyph.ch)),
-            _ => None,
-        };
-        let (Some((lf, lc)), Some((rf, rc))) = (gl(&line[i - 1]), gl(&line[i + 1])) else {
-            continue;
-        };
-        if lf != rf || fonts.get(lf).expand == 0 {
-            continue;
-        }
-        if let Some(w) = fonts.get(lf).kern_between(lc, rc) {
-            if let Node::Kern(k) = &mut line[i] {
-                k.width = w;
-            }
-        }
-    }
-    line
-}
-
-fn is_prot_skip(n: &Node) -> bool {
-    match n {
-        Node::Insert(_) | Node::Mark(_) | Node::Penalty(_) | Node::Whatsit(_) => true,
-        Node::Disc(d) => d.pre.is_empty() && d.post.is_empty() && d.replace.is_empty(),
-        Node::Math(m) => m.width.0 == 0,
-        Node::Kern(k) => k.width.0 == 0 || k.kind == KernKind::Font,
-        Node::Glue(g) => g.spec.is_zero(),
-        Node::HList(b) => b.width.0 == 0 && b.height.0 == 0 && b.depth.0 == 0 && b.list.is_empty(),
-        _ => false,
-    }
+    // font kerns keep their widths: pdfTeX's `hpack` substitutes the character before
+    // a kern first, so `kern_stretch` sees two different fonts and leaves the kern
 }
 
 /// Builds vertical lists with TeX's interline glue (`append_to_vlist`, §679).

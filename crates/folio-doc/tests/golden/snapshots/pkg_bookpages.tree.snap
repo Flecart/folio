@@ -51,8 +51,9 @@ Text "backslash"
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "\u{f25c}x"
-  ItalicCorr
+MaybeIc
 Space
 Text "and"
 Space

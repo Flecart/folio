@@ -420,12 +420,13 @@ Slide 6.2 "Plain"
   Space
   Group:
     Font(Series(Bold))
+    MaybeIc
     Text "Bold"
     Space
     Text "on"
     Space
     Text "two"
-    ItalicCorr
+  MaybeIc
   Space
   Text "and"
   Space

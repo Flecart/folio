@@ -586,6 +586,38 @@ impl Engine<'_> {
         self.icr_pending = false;
     }
 
+    /// LaTeX's `\maybe@ic` (`\check@icl`, `\check@icr`): in an upright font, the
+    /// italic correction of the last character, before a trailing skip and penalty
+    /// (`\sw@slant`, `\fix@penalty`).
+    pub(crate) fn maybe_ic(&mut self) {
+        let f = self.font();
+        if self.fonts.get(f).slant() > Scaled::ZERO {
+            return;
+        }
+        let Some(p) = self.cur_par() else { return };
+        let mut held = Vec::new();
+        if matches!(
+            p.items.last(),
+            Some(HItem::Space(_) | HItem::Tie(_) | HItem::CtrlSpace(_))
+        ) {
+            held.extend(p.items.pop());
+            if matches!(p.items.last(), Some(HItem::Skips(..))) {
+                held.extend(p.items.pop());
+            }
+        }
+        if matches!(p.items.last(), Some(HItem::Node(LNode::Penalty(_)))) {
+            held.extend(p.items.pop());
+        }
+        self.italic_corr();
+        if !held.is_empty() {
+            // a correction before a space is no `\check@icr` (`.` cannot drop it)
+            self.icr_pending = false;
+        }
+        if let Some(p) = self.cur_par() {
+            p.items.extend(held.into_iter().rev());
+        }
+    }
+
     /// `\/`: italic correction of the last character.
     pub(crate) fn italic_corr(&mut self) {
         let last = self.cur_par().and_then(|p| p.last_char());
@@ -1481,7 +1513,8 @@ impl Engine<'_> {
     }
 
     /// `\url`: typewriter text with break points after `/` and `.`.
-    pub(crate) fn url(&mut self, u: &str) {
+    /// `style` overrides `\urlstyle` (`rm` for natbib's `\doi`).
+    pub(crate) fn url(&mut self, u: &str, style: Option<&str>) {
         let hyphens = self
             .doc
             .settings
@@ -1490,7 +1523,8 @@ impl Engine<'_> {
             .is_some_and(|o| o.iter().any(|x| x.trim() == "hyphens"));
         self.push_state();
         // \urlstyle (url.sty): `tt` by default, `rm`/`sf`, or `same` (the current font)
-        match self.doc.settings.names.get("@urlstyle").map(String::as_str) {
+        let style = style.or_else(|| self.doc.settings.names.get("@urlstyle").map(String::as_str));
+        match style {
             Some("same") => {}
             style => {
                 self.st_mut().family = match style {
@@ -1504,6 +1538,10 @@ impl Engine<'_> {
         }
         let f = self.font();
         let chars: Vec<char> = u.chars().collect();
+        let classes = url_atoms(&chars, hyphens);
+        // `\scriptspace` after the characters of `\verbatim@nolig@list`, which url.sty
+        // sets as `\mathchar..\sb{\/}` (an empty subscript)
+        let script_space = Scaled::pt(1).div_int(2);
         for (i, &c) in chars.iter().enumerate() {
             if c.is_ascii() && !c.is_ascii_whitespace() {
                 if self.fonts.get(f).has_char(c as u16) {
@@ -1512,32 +1550,23 @@ impl Engine<'_> {
             } else {
                 self.text(&c.to_string());
             }
-            // url.sty: \UrlBreaks are bin atoms (\binoppenalty 700), \UrlBigBreaks
-            // rel atoms (\relpenalty 500): `:`, and `-` with the `hyphens` option
-            if i + 1 < chars.len() {
-                if matches!(
-                    c,
-                    '.' | '@'
-                        | '\\'
-                        | '/'
-                        | '!'
-                        | '_'
-                        | '|'
-                        | ';'
-                        | '>'
-                        | ']'
-                        | ')'
-                        | ','
-                        | '?'
-                        | '&'
-                        | '\''
-                        | '+'
-                        | '='
-                        | '#'
-                ) {
-                    self.push_node(LNode::Penalty(700));
-                } else if c == ':' || (c == '-' && hyphens) {
-                    self.push_node(LNode::Penalty(500));
+            if matches!(c, '`' | '<' | '>' | ',' | '\'' | '-') {
+                // the subscript box: `\/` (a zero kern) widened by `\scriptspace`;
+                // protrusion looks through it to the character
+                let mut b = hbox_nat(vec![LNode::kern(Scaled::ZERO)]);
+                b.width = script_space;
+                self.push_node(b.into_hlist());
+            }
+            // url.sty sets the string as a formula: \UrlBreaks are Bin atoms
+            // (\binoppenalty 700 after them), \UrlBigBreaks Rel atoms (\relpenalty 500:
+            // `:`, and `-` with the `hyphens` option); TeX's rules 5 and 6 turn a Bin
+            // into an Ord at the start, after a Bin/Rel/Open and before a Rel, and no
+            // penalty follows the last atom or comes before a Rel (SPEC §5.8)
+            if classes.get(i + 1).is_some_and(|&n| n != UrlAtom::Rel) {
+                match classes.get(i) {
+                    Some(UrlAtom::Bin) => self.push_node(LNode::Penalty(700)),
+                    Some(UrlAtom::Rel) => self.push_node(LNode::Penalty(500)),
+                    _ => {}
                 }
             }
         }
@@ -1693,5 +1722,74 @@ pub(crate) fn float_anchor_start(items: &[HItem]) -> usize {
     match items[..n].last() {
         Some(HItem::Node(LNode::Insert(i))) if i.class == super::pages::FLOAT_ANCHOR => n - 1,
         _ => items.len(),
+    }
+}
+
+/// The math class url.sty gives a character of a URL.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UrlAtom {
+    Ord,
+    Bin,
+    Rel,
+    Open,
+}
+
+/// The atom classes of a URL's characters after TeX's rules 5 and 6 (TeX: The Program
+/// §728–§729): `\UrlBreaks` Bin, `\UrlBigBreaks` Rel, `\UrlNoBreaks` Open; a Bin that
+/// starts the list, follows a Bin, Rel or Open, comes before a Rel or ends the list
+/// is an Ord.
+fn url_atoms(chars: &[char], hyphens: bool) -> Vec<UrlAtom> {
+    let mut out: Vec<UrlAtom> = chars
+        .iter()
+        .map(|&c| match c {
+            '.' | '@' | '\\' | '/' | '!' | '_' | '|' | ';' | '>' | ']' | ')' | ',' | '?' | '&'
+            | '\'' | '+' | '=' | '#' => UrlAtom::Bin,
+            ':' => UrlAtom::Rel,
+            '-' if hyphens => UrlAtom::Rel,
+            '(' | '[' | '{' | '<' => UrlAtom::Open,
+            _ => UrlAtom::Ord,
+        })
+        .collect();
+    for i in 0..out.len() {
+        let prev = i.checked_sub(1).and_then(|j| out.get(j)).copied();
+        match out.get(i) {
+            Some(UrlAtom::Bin)
+                if prev
+                    .is_none_or(|p| matches!(p, UrlAtom::Bin | UrlAtom::Rel | UrlAtom::Open)) =>
+            {
+                out[i] = UrlAtom::Ord;
+            }
+            Some(UrlAtom::Rel) if prev == Some(UrlAtom::Bin) => out[i - 1] = UrlAtom::Ord,
+            _ => {}
+        }
+    }
+    if out.last() == Some(&UrlAtom::Bin) {
+        let n = out.len() - 1;
+        out[n] = UrlAtom::Ord;
+    }
+    out
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::{url_atoms, UrlAtom};
+
+    // SPEC §5.8 url: url.sty's atom classes after TeX's rules 5 and 6.
+    #[test]
+    fn s5_8_url_atoms_follow_the_math_rules() {
+        let c: Vec<char> = "https://a.b/c-d.".chars().collect();
+        let a = url_atoms(&c, true);
+        use UrlAtom::{Bin, Ord, Rel};
+        // `:` Rel; the first `/` after it Ord, the second a Bin; `.` before `b` Bin;
+        // `-` Rel with `hyphens`; the final `.` Ord
+        assert_eq!(a[5], Rel);
+        assert_eq!(a[6], Ord);
+        assert_eq!(a[7], Bin);
+        assert_eq!(a[9], Bin);
+        assert_eq!(a[13], Rel);
+        assert_eq!(a[15], Ord);
+        // a Bin before a Rel is an Ord: `.:`
+        let c: Vec<char> = "a.:b".chars().collect();
+        assert_eq!(url_atoms(&c, false)[1], Ord);
     }
 }

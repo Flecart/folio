@@ -1525,12 +1525,26 @@ impl Builder<'_> {
         if let Some(decl) = text_font_command(&name) {
             let mut inner = vec![Node::Font(decl)];
             let body = self.conv_arg(a(0));
+            // `\text@command`: an empty or blank argument has no corrections; otherwise
+            // `\check@icl` (in the new font, unless the argument starts with `.` or `,`,
+            // `\nocorrlist`) and `\check@icr` (after the group, in the outer font; a
+            // following `.` or `,` drops it): the italic correction of the last character
+            // when the font is upright (`a \textbf{b}`: `a`'s, before the space;
+            // `\textbf{if}`: 1.09pt)
+            let blank = body.iter().all(|n| match n {
+                Node::Space => true,
+                Node::Text(t) => t.trim().is_empty(),
+                _ => false,
+            });
+            let nocorr = matches!(body.first(), Some(Node::Text(t)) if t.starts_with(['.', ',']));
+            if !blank && !nocorr {
+                inner.push(Node::MaybeIc);
+            }
             inner.extend(body);
-            // `\check@icr`: every text font command ends with the italic correction of
-            // its last character (dropped before `.` and `,`, `\nocorrlist`), upright
-            // fonts too (`\textbf{if}`: 1.09pt)
-            inner.push(Node::ItalicCorr);
             out.push(Node::Group(inner));
+            if !blank {
+                out.push(Node::MaybeIc);
+            }
             return;
         }
         if let Some(decl) = font_declaration(&name) {

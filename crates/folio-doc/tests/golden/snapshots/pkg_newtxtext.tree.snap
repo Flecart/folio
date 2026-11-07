@@ -1,0 +1,45 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages fontenc,newtxtext
+Space
+Text "Roman"
+Space
+Text "text"
+Space
+Text "with"
+Space
+Group:
+  Font(Series(Bold))
+  MaybeIc
+  Text "bold"
+MaybeIc
+Text ","
+Space
+Group:
+  Font(Shape(Italic))
+  MaybeIc
+  Text "italic"
+MaybeIc
+Text ","
+Space
+Group:
+  Font(Family(Sans))
+  MaybeIc
+  Text "sans"
+MaybeIc
+Space
+Text "and"
+Space
+Group:
+  Font(Family(Mono))
+  MaybeIc
+  Text "typewriter"
+MaybeIc
+Text ";"
+Space
+Text "figures"
+Space
+Text "0123456789."
+Space

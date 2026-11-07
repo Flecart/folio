@@ -408,3 +408,182 @@ fn s6_3_vert_break() {
     assert_eq!(q, Some(3));
     assert_eq!(hd, Scaled::pt(22));
 }
+
+/// cmr10 with pdfTeX font expansion as microtype sets it (`stretch = shrink = 20`,
+/// `step = 1`, no protrusion), in a store of its own.
+fn expanded_env() -> Option<(FontStore, FontId, Hyphenator)> {
+    let kpse = KpseResolver::new("pdflatex");
+    let mut fonts = FontStore::new();
+    let rm = fonts.load(&kpse, "cmr10", FontSize::Design).ok()?;
+    fonts.get_mut(rm).mt = Some(Box::new(folio_layout::microtype::FontMt {
+        stretch: 20,
+        shrink: 20,
+        step: 1,
+        lp: vec![0; 256],
+        rp: vec![0; 256],
+    }));
+    let hyph = Hyphenator::english(&kpse).ok()?;
+    Some((fonts, rm, hyph))
+}
+
+const EXPANSION_PARA: &str = "The officers of the efficient office found it difficult to \
+suffer the affluent traffic of stiff effigies, so they offered coffee and waffles to everybody \
+who waited awkwardly at the entrance of the old building with its towering walls and wavy \
+flags, eventually agreeing to reschedule the afternoon conference.";
+
+// SPEC §6.2: with font expansion (`\pdfadjustspacing=2`) the line breaks are
+// pdflatex's: the characters of a discretionary's replacement text stretch with the
+// line (`effi-gies` would otherwise fit on line 2). Verified against pdflatex
+// (`\usepackage[protrusion=false]{microtype}`, `\textwidth=200pt`).
+#[test]
+fn s6_2_font_expansion_matches_pdflatex_breaks() {
+    let Some((mut fonts, rm, hyph)) = expanded_env() else {
+        folio_testkit::skip("cmr10.tfm or hyphen.tex");
+        return;
+    };
+    let list = {
+        let mut b = HListBuilder::new(&fonts, rm, TextParams::default());
+        b.indent(Scaled::pt(15));
+        b.text(EXPANSION_PARA);
+        b.finish()
+    };
+    let par = ParParams {
+        hsize: Scaled::pt(200),
+        ..ParParams::latex_article_10pt()
+    };
+    let mt = MtParams {
+        protrude_chars: 0,
+        adjust_spacing: 2,
+    };
+    let para = break_paragraph_mt(list, &par, mt, &mut fonts, Some(&hyph));
+    let firsts: Vec<String> = para
+        .lines
+        .iter()
+        .map(|l| {
+            line_text(&l.hbox, &ot1)
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        firsts,
+        [
+            "The",
+            "difficult",
+            "effigies,",
+            "erybody",
+            "of",
+            "wavy",
+            "the"
+        ]
+    );
+}
+
+// SPEC §6.2: a font kern's stretch is signed (a negative kern gets more negative in the
+// stretched font) and a kern at the end of a discretionary's replacement text sees the
+// character after the discretionary (pdfTeX's `kern_stretch` in list order).
+#[test]
+fn s6_2_font_stretch_of_kerns_and_discretionaries() {
+    let Some((fonts, rm, _)) = expanded_env() else {
+        folio_testkit::skip("cmr10.tfm");
+        return;
+    };
+    let f = fonts.get(rm);
+    let glyph = |c: u8| {
+        let m = f.char(u16::from(c)).unwrap();
+        Node::Glyph(Glyph {
+            font: rm,
+            ch: u16::from(c),
+            width: m.width,
+            height: m.height,
+            depth: m.depth,
+        })
+    };
+    // A V: a negative kern
+    let kern = f.kern_between(u16::from(b'A'), u16::from(b'V')).unwrap();
+    assert!(kern < Scaled::ZERO);
+    let k = Node::Kern(Kern {
+        width: kern,
+        kind: KernKind::Font,
+    });
+    let list = vec![glyph(b'A'), k.clone(), glyph(b'V')];
+    let ex = folio_layout::microtype::flat_ex(&fonts, &list);
+    assert!(ex[1].0 < 0 && ex[1].1 < 0, "{ex:?}");
+    // [A] disc(replace: A, kern) V: the kern counts, with the discretionary
+    let disc = Node::Disc(Box::new(Disc {
+        pre: vec![],
+        post: vec![],
+        replace: vec![glyph(b'A'), k],
+    }));
+    let list = vec![disc, glyph(b'V')];
+    let ex = folio_layout::microtype::flat_ex(&fonts, &list);
+    let a = folio_layout::microtype::char_ex(
+        &fonts,
+        rm,
+        f.char(u16::from(b'A')).unwrap().width.0,
+        true,
+    );
+    assert_eq!(ex[0].0, i64::from(a) + i64::from(round_half(kern.0)));
+}
+
+/// `round_xn_over_d(w, 1020, 1000) - w` for the kern test.
+fn round_half(w: i32) -> i32 {
+    folio_layout::microtype::round_xn_over_d(w, 1020, 1000) - w
+}
+
+// SPEC §6.2: protrusion looks through boxes (pdfTeX's `find_protchar_left` descends
+// into a non-empty hlist and passes over one whose list is all skippable).
+#[test]
+fn s6_2_protrusion_looks_into_boxes() {
+    let Some((fonts, rm, _)) = expanded_env() else {
+        folio_testkit::skip("cmr10.tfm");
+        return;
+    };
+    let f = fonts.get(rm);
+    let glyph = |c: u8| {
+        let m = f.char(u16::from(c)).unwrap();
+        Node::Glyph(Glyph {
+            font: rm,
+            ch: u16::from(c),
+            width: m.width,
+            height: m.height,
+            depth: m.depth,
+        })
+    };
+    let boxed = |l: Vec<Node>| {
+        Node::HList(Box::new(
+            hpack(l, PackSpec::Natural, &PackParams::default()).node,
+        ))
+    };
+    let zero = Node::Kern(Kern {
+        width: Scaled::ZERO,
+        kind: KernKind::Explicit,
+    });
+    // a box of only a zero kern is passed over, the character after it is found
+    let list = vec![boxed(vec![zero.clone()]), glyph(b'T'), glyph(b'x')];
+    let c = folio_layout::microtype::protchar_left(&list, 0, list.len());
+    assert!(matches!(c, Some(Node::Glyph(g)) if g.ch == u16::from(b'T')));
+    // the first character inside a box
+    let list = vec![boxed(vec![zero.clone(), glyph(b'W')]), glyph(b'x')];
+    let c = folio_layout::microtype::protchar_left(&list, 0, list.len());
+    assert!(matches!(c, Some(Node::Glyph(g)) if g.ch == u16::from(b'W')));
+    // glue with a width stops the search: no protrusion (a list item's `\@labels`)
+    let list = vec![
+        boxed(vec![
+            Node::glue(Glue::fixed(Scaled::pt(-10))),
+            Node::glue(Glue::fixed(Scaled::pt(10))),
+        ]),
+        glyph(b'T'),
+    ];
+    let c = folio_layout::microtype::protchar_left(&list, 0, list.len());
+    assert!(matches!(c, Some(Node::Glue(_))));
+    // from the right: the character before a box of a zero kern widened by
+    // \scriptspace (url.sty's empty subscripts)
+    let mut sub = hpack(vec![zero], PackSpec::Natural, &PackParams::default()).node;
+    sub.width = Scaled::pt(1).div_int(2);
+    let list = vec![glyph(b'x'), glyph(b'-'), Node::HList(Box::new(sub))];
+    let c = folio_layout::microtype::protchar_right(&list, 0, list.len());
+    assert!(matches!(c, Some(Node::Glyph(g)) if g.ch == u16::from(b'-')));
+}

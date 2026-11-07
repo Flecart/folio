@@ -1,0 +1,7 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+pages 1 iterations 2 converged true
+page 1 lines 2 text 6a9850d8c3fac60b
+  first "Roman text with bold, italic, sans and typewriter; figures 0123456789."
+  last  "1"

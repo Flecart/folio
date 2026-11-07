@@ -4,7 +4,7 @@
 //! `\thebibliography` selects (`style_bib_font`) and its skips before the heading
 //! (`Engine::style_bib_preskip`).
 
-use super::{hbox_to, Engine};
+use super::{hbox_nat, hbox_to, Engine};
 use crate::class;
 use crate::tree::{BibItem, BibLabel, FontDecl, Node};
 use folio_layout::{Glue, Node as LNode, Order, Scaled};
@@ -880,7 +880,16 @@ impl Engine<'_> {
                 c.no_indent_next = true;
             }
             self.ensure_par();
-            if !author_year {
+            if author_year {
+                // `\item`'s `\@labels` box (`\hskip\itemindent` = -`\bibhang`, ..):
+                // zero width, but it starts the line, so the first character does not
+                // protrude (microtype, SPEC §6.2)
+                let lb = hbox_nat(vec![
+                    LNode::glue(Glue::fixed(-hang)),
+                    LNode::glue(Glue::fixed(hang)),
+                ]);
+                self.push_node(lb.into_hlist());
+            } else {
                 let b = labels[i].clone();
                 let lb = hbox_to(vec![b.into_hlist(), LNode::glue(fil())], label_w);
                 self.push_node(lb.into_hlist());

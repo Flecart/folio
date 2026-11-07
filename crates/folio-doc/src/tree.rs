@@ -832,6 +832,10 @@ pub enum Node {
     SpaceFactor(i32),
     /// `\/`
     ItalicCorr,
+    /// LaTeX's `\maybe@ic` (`\check@icl` at the start of a text font command,
+    /// `\check@icr` after it): when the current font is upright, the italic correction
+    /// of the last character, put before a trailing skip and penalty (`\sw@slant`).
+    MaybeIc,
     /// A group `{..}`: declarations inside end with it.
     Group(Vec<Node>),
     /// A font declaration.
@@ -897,6 +901,9 @@ pub enum Node {
     },
     /// `\url{..}`/`\path`: typewriter text with break points after `/` and `.`.
     Url(String),
+    /// A URL in the roman font (`\begingroup\urlstyle{rm}\Url`: natbib's `.bbl` `\doi`
+    /// with url.sty loaded): the break points of `\url`, whatever `\urlstyle` says.
+    UrlRm(String),
     /// `\hypertarget` / anchors: a named destination.
     Anchor(String),
     /// A colour declaration (xcolor/colortbl, SPEC §5.9).
@@ -1561,7 +1568,7 @@ fn plain_into(nodes: &[Node], s: &mut String) {
                     plain_into(&c.body, s);
                 }
             }
-            Node::Url(u) => s.push_str(u),
+            Node::Url(u) | Node::UrlRm(u) => s.push_str(u),
             Node::Accent { base, .. } => plain_into(base, s),
             _ => {}
         }

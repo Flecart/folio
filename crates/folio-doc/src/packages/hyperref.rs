@@ -46,7 +46,15 @@ fn doi(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let u = b.arg_text(a(0)).unwrap_or_default();
     out.push(Node::Text("doi:".into()));
     out.push(Node::Space);
-    let text = Node::Group(vec![Node::Text(u.clone())]);
+    // with url.sty (or hyperref, which loads it) the `.bbl`'s `\doi` is
+    // `\begingroup\urlstyle{rm}\Url`: breakable like `\url`; else `doi: #1`
+    let text = if b.settings.packages.contains_key("url")
+        || b.settings.packages.contains_key("hyperref")
+    {
+        Node::UrlRm(u.clone())
+    } else {
+        Node::Group(vec![Node::Text(u.clone())])
+    };
     if b.settings.packages.contains_key("doi") {
         out.push(Node::Link {
             target: format!("https://doi.org/{u}"),

@@ -23,9 +23,10 @@ Text "."
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "typewriter"
   Space
   Text "`quotes'"
-  ItalicCorr
+MaybeIc
 Text "."
 Space

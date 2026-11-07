@@ -10,14 +10,16 @@ Text "text,"
 Space
 Group:
   Font(Family(Sans))
+  MaybeIc
   Text "sans"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "typewriter"
-  ItalicCorr
+MaybeIc
 Text ","
 Space
 Math display=false nodes=3

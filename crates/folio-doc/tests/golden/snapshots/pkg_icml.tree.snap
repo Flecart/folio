@@ -160,8 +160,9 @@ Float Algorithm [t]:
       Item ""
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "for"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Math display=false nodes=3
         Space
@@ -171,25 +172,29 @@ Float Algorithm [t]:
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "do"
-          ItalicCorr
+        MaybeIc
       Item ""
         Math display=false nodes=5
       Item ""
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "end"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "for"
-          ItalicCorr
+        MaybeIc
       Item ""
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "return"
-          ItalicCorr
+        MaybeIc
         Group:
         Space
         ControlSpace

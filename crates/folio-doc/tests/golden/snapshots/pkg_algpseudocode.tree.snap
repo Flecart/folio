@@ -35,13 +35,15 @@ Float Algorithm [h]:
       Item ""
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "procedure"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Group:
           Font(Shape(SmallCaps))
+          MaybeIc
           Text "Euclid"
-          ItalicCorr
+        MaybeIc
         Text "("
         Math display=false nodes=3
         Text ")"
@@ -68,15 +70,17 @@ Float Algorithm [h]:
         HSpace { len: LengthExpr("1.5em*1"), star: true }
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "while"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Math display=false nodes=4
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "do"
-          ItalicCorr
+        MaybeIc
         Space
       Item ""
         Math display=false nodes=1
@@ -95,22 +99,25 @@ Float Algorithm [h]:
         HSpace { len: LengthExpr("1.5em*1"), star: true }
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "if"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Math display=false nodes=3
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "then"
-          ItalicCorr
+        MaybeIc
         Space
       Item "6:"
         HSpace { len: LengthExpr("1.5em*2"), star: true }
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "return"
-          ItalicCorr
+        MaybeIc
         Group:
         Space
         Math display=false nodes=6
@@ -119,27 +126,31 @@ Float Algorithm [h]:
         HSpace { len: LengthExpr("1.5em*1"), star: true }
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "else"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "if"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Math display=false nodes=3
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "then"
-          ItalicCorr
+        MaybeIc
         Space
       Item "8:"
         HSpace { len: LengthExpr("1.5em*2"), star: true }
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "return"
-          ItalicCorr
+        MaybeIc
         Group:
         Space
         Math display=false nodes=1
@@ -148,14 +159,16 @@ Float Algorithm [h]:
         HSpace { len: LengthExpr("1.5em*1"), star: true }
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "else"
-          ItalicCorr
+        MaybeIc
       Item "10:"
         HSpace { len: LengthExpr("1.5em*2"), star: true }
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "return"
-          ItalicCorr
+        MaybeIc
         Group:
         Space
         Math display=false nodes=1
@@ -186,13 +199,15 @@ Group:
     Item "11:"
       Group:
         Font(Series(Bold))
+        MaybeIc
         Text "function"
-        ItalicCorr
+      MaybeIc
       ControlSpace
       Group:
         Font(Shape(SmallCaps))
+        MaybeIc
         Text "Twice"
-        ItalicCorr
+      MaybeIc
       Space
     Item "12:"
       HSpace { len: LengthExpr("1.5em*1"), star: true }
@@ -201,8 +216,9 @@ Group:
     Item "13:"
       Group:
         Font(Series(Bold))
+        MaybeIc
         Text "for"
-        ItalicCorr
+      MaybeIc
       ControlSpace
       Math display=false nodes=3
       Space
@@ -212,8 +228,9 @@ Group:
       ControlSpace
       Group:
         Font(Series(Bold))
+        MaybeIc
         Text "do"
-        ItalicCorr
+      MaybeIc
       Space
     Item "14:"
       HSpace { len: LengthExpr("1.5em*1"), star: true }

@@ -56,23 +56,26 @@ Float Algorithm [t]:
       Item "2:"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "for"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Math display=false nodes=3
         Space
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "to"
-          ItalicCorr
+        MaybeIc
         Group:
         Space
         Math display=false nodes=1
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "do"
-          ItalicCorr
+        MaybeIc
         Space
       Item "3:"
         Text "sample"
@@ -116,15 +119,17 @@ Float Algorithm [t]:
       Item "4:"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "if"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Math display=false nodes=5
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "then"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Text "\u{f07b}large\u{f07d}"
         Space
@@ -137,36 +142,42 @@ Float Algorithm [t]:
       Item "6:"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "else"
-          ItalicCorr
+        MaybeIc
       Item "7:"
         Text "nothing"
         Space
       Item "8:"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "end"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "if"
-          ItalicCorr
+        MaybeIc
       Item "9:"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "end"
-          ItalicCorr
+        MaybeIc
         ControlSpace
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "for"
-          ItalicCorr
+        MaybeIc
       Item "10:"
         Group:
           Font(Series(Bold))
+          MaybeIc
           Text "return"
-          ItalicCorr
+        MaybeIc
         Group:
         Space
         ControlSpace
@@ -201,15 +212,17 @@ Group:
     Item ""
       Group:
         Font(Series(Bold))
+        MaybeIc
         Text "while"
-        ItalicCorr
+      MaybeIc
       ControlSpace
       Math display=false nodes=1
       ControlSpace
       Group:
         Font(Series(Bold))
+        MaybeIc
         Text "do"
-        ItalicCorr
+      MaybeIc
       Space
     Item ""
       Math display=false nodes=1
@@ -217,13 +230,15 @@ Group:
     Item ""
       Group:
         Font(Series(Bold))
+        MaybeIc
         Text "end"
-        ItalicCorr
+      MaybeIc
       ControlSpace
       Group:
         Font(Series(Bold))
+        MaybeIc
         Text "while"
-        ItalicCorr
+      MaybeIc
 Space
 label alg:train = 1 (algorithm)
 label line:clip = 5 (ALG@line)

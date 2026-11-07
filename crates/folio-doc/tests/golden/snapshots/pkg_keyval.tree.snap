@@ -10,15 +10,17 @@ Text "options:"
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "xkeyval"
-  ItalicCorr
+MaybeIc
 Space
 Text "and"
 Space
 Group:
   Font(Family(Mono))
+  MaybeIc
   Text "kvoptions"
-  ItalicCorr
+MaybeIc
 Space
 Text "declare"
 Space

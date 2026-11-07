@@ -395,6 +395,7 @@ mod packages {
         pkg_makeidx => "pkg_makeidx",
         pkg_multicol => "pkg_multicol",
         pkg_natbib => "pkg_natbib",
+        pkg_newtxtext => "pkg_newtxtext",
         pkg_programming => "pkg_programming",
         pkg_psnfss_other => "pkg_psnfss_other",
         pkg_psnfss_times => "pkg_psnfss_times",

@@ -37,6 +37,8 @@ const PSNFSS: &[Psnfss] = &[
         Some("LinuxLibertineMonoT-TLF"),
     ),
     ("newpxtext", Some("zpltlf"), None, None),
+    // newtxtext: tabular lining figures, TeX Gyre Heros at 0.94, its own typewriter
+    ("newtxtext", Some("ntxtlf"), Some("qhv"), Some("ntxtt")),
     ("tgpagella", Some("qpl"), None, None),
     ("tgtermes", Some("qtm"), None, None),
     ("tgheros", None, Some("qhv"), None),
@@ -64,6 +66,7 @@ pub(crate) const MODULE: Module = Module {
         "libertine",
         "newpxtext",
         "newpxmath",
+        "newtxtext",
         "tgpagella",
         "tgtermes",
         "tgheros",
@@ -98,6 +101,15 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
                 if let Some(v) = v {
                     s.names.insert(key.to_string(), v.to_string());
                 }
+            }
+            if name == "newtxtext" {
+                // `\qhv@scale` = `\ntx@scale` × `helvratio` (0.94) for t1qhv.fd
+                let ratio = l
+                    .options
+                    .iter()
+                    .find_map(|o| o.trim().strip_prefix("helvratio="))
+                    .unwrap_or("0.94");
+                s.names.insert("qhv@scale".into(), ratio.trim().to_string());
             }
             if name == "helvet" {
                 // `scaled` (0.95) or `scaled=f` sets \Hv@scale for t1phv.fd

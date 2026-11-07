@@ -1005,6 +1005,10 @@ impl Builder<'_> {
                 self.settings
                     .names
                     .insert("@beamer@serif".into(), "1".into());
+                // the serif font theme: `\renewcommand\familydefault{\rmdefault}`
+                self.settings
+                    .names
+                    .insert("familydefault".into(), "\\rmdefault".into());
             }
             "column" => {
                 // \column[pos]{width} as a command: handled by the columns environment
