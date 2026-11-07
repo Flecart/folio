@@ -756,6 +756,7 @@ fn print_list(b: &mut Builder<'_>, ty: &str, title: Option<String>, out: &mut Ve
         mark: title,
         anchor,
         appendix: false,
+        star: false,
     })));
     let post_dot = !b.pkg.gls.no_post_dot;
     let numbers = !b.pkg.gls.no_number_list;

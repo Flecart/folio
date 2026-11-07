@@ -180,6 +180,7 @@ fn print(b: &mut Builder<'_>, out: &mut Vec<Node>) {
         mark: title,
         anchor,
         appendix: false,
+        star: false,
     })));
     // the chapter starts in the body's justified upright text (a group left open by
     // unsupported class-code macros must not reach the list)

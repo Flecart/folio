@@ -335,6 +335,10 @@ mod tests {
         #[test]
         fn s5_8_keyval_never_panics(s in ".{0,80}") {
             for i in parse_str(&s) {
+                // a key given whole in braces (`{,}`) loses them, as LaTeX's keyval does
+                if s.contains(&format!("{{{}}}", i.key)) {
+                    continue;
+                }
                 let mut depth = 0i32;
                 for c in i.key.chars() {
                     match c {

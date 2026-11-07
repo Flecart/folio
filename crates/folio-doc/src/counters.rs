@@ -13,6 +13,10 @@ pub enum FmtPart {
     Num(NumStyle, String),
     /// `\thec`: the full representation of another counter.
     The(String),
+    /// `\ifnum\c@c>\z@ \thec.\fi`: the parent's representation and a period, only
+    /// while the parent is positive (book/report `\thefigure`, `\thetable`,
+    /// `\theequation` before the first `\chapter`).
+    TheIf(String),
 }
 
 /// Number styles.
@@ -223,9 +227,17 @@ impl Counters {
         let mut c = Counters::article();
         c.new_counter("chapter", None);
         c.within("section", "chapter");
-        c.within("equation", "chapter");
-        c.within("figure", "chapter");
-        c.within("table", "chapter");
+        for n in ["equation", "figure", "table"] {
+            c.within(n, "chapter");
+            // `\ifnum \c@chapter>\z@ \thechapter.\fi \@arabic\c@figure`
+            c.set_format(
+                n,
+                vec![
+                    FmtPart::TheIf("chapter".into()),
+                    FmtPart::Num(NumStyle::Arabic, n.into()),
+                ],
+            );
+        }
         // \@addtoreset{footnote}{chapter}: reset only, \thefootnote stays arabic
         c.reset_with("footnote", "chapter");
         c.set("secnumdepth", 2);
@@ -346,6 +358,12 @@ impl Counters {
                 FmtPart::Lit(t) => s.push_str(t),
                 FmtPart::Num(st, n) => s.push_str(&st.format(self.get(n))),
                 FmtPart::The(n) => s.push_str(&self.the_depth(n, depth + 1)),
+                FmtPart::TheIf(n) => {
+                    if self.get(n) > 0 {
+                        s.push_str(&self.the_depth(n, depth + 1));
+                        s.push('.');
+                    }
+                }
             }
         }
         s
@@ -372,6 +390,17 @@ mod tests {
         assert_eq!(c.get("subsection"), 0);
         c.step("subsection");
         assert_eq!(c.the("subsection"), "2.1");
+    }
+
+    #[test]
+    fn s5_4_figure_number_before_the_first_chapter() {
+        // book/report: `\ifnum\c@chapter>\z@ \thechapter.\fi`
+        let mut c = Counters::report();
+        c.step("figure");
+        assert_eq!(c.the("figure"), "1");
+        c.step("chapter");
+        c.step("equation");
+        assert_eq!(c.the("equation"), "1.1");
     }
 
     #[test]

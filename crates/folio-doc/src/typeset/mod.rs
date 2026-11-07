@@ -657,7 +657,8 @@ impl<'a> Engine<'a> {
         self.stack[0].lengths = Lengths(Arc::new(l));
         if self.doc.class.twocolumn {
             // article.cls: \if@twocolumn \twocolumn \sloppy \flushbottom (SPEC §5.7)
-            let em = class::font_size(size, Size::Normal);
+            // (3em of the normal font: its quad, the two-column `\parindent`)
+            let em = class::par_indent(size, true);
             self.stack[0].sloppy = Some(em.mul_int(3));
         }
         // preamble \setlength values
@@ -1433,6 +1434,7 @@ impl<'a> Engine<'a> {
         let f = self.font();
         let _ = f;
         self.nodes(&doc.body);
+        self.flush_runin();
         self.par_end();
         let main = self.ctx.pop().map(|c| c.v.items).unwrap_or_default();
         let (pages, refs) = pages::paginate(&mut self, main);

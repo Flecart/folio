@@ -271,6 +271,7 @@ impl Engine<'_> {
                 &h.mark,
                 &h.anchor,
                 h.appendix,
+                h.star,
             ),
             Node::VSpace { len, star } => {
                 let g = self.glue_of(&len.0);
@@ -278,7 +279,22 @@ impl Engine<'_> {
                     // \vspace in a paragraph: `\vadjust{\vskip #1 \vskip\z@skip}`, after
                     // the line it ends up in; the zero skip keeps a following \addvspace
                     // (a heading's, a list's) from absorbing it
+                    // `\@bsphack`..`\@esphack`: after a space, `\nobreak\hskip\z@skip` and
+                    // the space after it is ignored (no second breakpoint); folio puts
+                    // the space back after the adjustment
+                    let space = self.cur_par().and_then(|p| match p.items.last() {
+                        Some(HItem::Space(f)) => Some(*f),
+                        _ => None,
+                    });
+                    if space.is_some() {
+                        if let Some(p) = self.cur_par() {
+                            p.items.pop();
+                        }
+                    }
                     self.vadjust(vec![LNode::glue(g), LNode::glue(Glue::ZERO)]);
+                    if let Some(f) = space {
+                        self.push_item(HItem::Space(f));
+                    }
                 } else if *star {
                     self.vspace_star(g);
                 } else {
@@ -328,7 +344,9 @@ impl Engine<'_> {
             Node::Bibliography(items) => self.bibliography(items),
             Node::Index => self.print_index(),
             Node::NewPage => {
+                self.flush_runin();
                 self.par_end();
+                self.newpage_ends_nobreak();
                 if self.is_main() {
                     self.newpage_depth_skip();
                     self.vskip(Glue::fil());
@@ -336,7 +354,9 @@ impl Engine<'_> {
                 }
             }
             Node::ClearPage { double } => {
+                self.flush_runin();
                 self.par_end();
+                self.newpage_ends_nobreak();
                 if self.is_main() && !self.clear_off() {
                     self.clear_page(*double && self.doc.class.twoside);
                 }
@@ -751,7 +771,7 @@ impl Engine<'_> {
 
     // ------------------------------------------------------------ headings
 
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     fn heading(
         &mut self,
         level: i32,
@@ -760,6 +780,7 @@ impl Engine<'_> {
         mark: &str,
         anchor: &str,
         appendix: bool,
+        star: bool,
     ) {
         // `\if@noskipsec \leavevmode \fi \par`: a run-in heading without text yet is a
         // line of its own (and the next heading's before-skip applies)
@@ -777,13 +798,22 @@ impl Engine<'_> {
             .section_styles
             .get(&level)
             .cloned()
-            .unwrap_or_else(|| class::section_style(level));
+            .unwrap_or_else(|| {
+                let mut s = class::section_style(level);
+                if level >= 5 {
+                    // `\subparagraph`: `\@startsection{subparagraph}{5}{\parindent}..`
+                    s.indent = class::par_indent(self.doc.class.size, self.doc.class.twocolumn);
+                }
+                s
+            });
         self.par_end();
         // \@startsection: \addpenalty\@secpenalty \addvspace{beforeskip}
         self.push_state();
         self.font_decl(FontDecl::Normal);
         self.font_decl(FontDecl::Size(Size::Normal));
         let ex = self.ex();
+        // the run-in afterskip (`-1em`) is read in the surrounding font, not the title's
+        let em_normal = self.em();
         self.pop_state();
         let unit = if style.abs { Scaled::pt(1) } else { ex };
         let exg = |t: (i32, i32, i32)| {
@@ -892,12 +922,30 @@ impl Engine<'_> {
                 Scaled::ZERO,
             ));
             self.ctx_last().par = Some(super::inline::Par::new(false));
+            // `\hskip #3`: the heading's indent (the paragraph's own indent box is
+            // removed by `\everypar`)
+            if style.indent != Scaled::ZERO {
+                self.push_node(LNode::glue(Glue::fixed(style.indent)));
+            }
             if let Some(n) = number {
                 self.text(n);
                 let q = self.em().xn_over_d(num_sep, 1000);
                 self.push_node(LNode::glue(Glue::fixed(q)));
             }
             self.nodes(title);
+            if self.doc.class.name == "IEEEtran" {
+                // `\@IEEEsectpunct`: `:\ \,` (compsoc conferences `.\ `)
+                let cc = ["compsoc", "conference"]
+                    .iter()
+                    .all(|k| self.doc.class.options.iter().any(|o| o == k));
+                self.text(if cc { "." } else { ":" });
+                let f = self.font();
+                self.push_item(HItem::CtrlSpace(f));
+                if !cc {
+                    let thin = self.em().xn_over_d(1, 6);
+                    self.push_node(LNode::kern(thin));
+                }
+            }
             if style.run_in_punct
                 && !crate::tree::plain_text(title)
                     .trim_end()
@@ -905,11 +953,16 @@ impl Engine<'_> {
             {
                 self.text(".");
             }
-            let em = self.em();
+            let em = em_normal;
             if let Some(c) = self.ctx.pop() {
                 if let Some(p) = c.par {
                     items = p.items;
                 }
+            }
+            // `\@xsect`'s `\unskip`: a space at the end of a starred title goes (an
+            // unstarred one ends with its mark and contents-line whatsits)
+            while star && matches!(items.last(), Some(HItem::Space(_))) {
+                items.pop();
             }
             let space = em.xn_over_d(style.run_in_space.unwrap_or(1000), 1000);
             items.push(HItem::Node(LNode::glue(Glue::fixed(space))));
@@ -1047,6 +1100,13 @@ impl Engine<'_> {
             let tw = self.geom.text_width;
             let b = self.top_matter(tw, |e| e.chapter_title(number, title, appendix));
             self.vitem(VItem::Columns(2, Some(b)));
+            // the first paragraph is indented (pdflatex: the `\@afterheading` after
+            // `\@topnewpage` does not take), and `\newpage` ended a pending heading's
+            // `\if@nobreak` state
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = false;
+                c.nobreak = false;
+            }
             return;
         }
         self.chapter_title(number, title, appendix);
@@ -1218,6 +1278,25 @@ impl Engine<'_> {
 
     // ------------------------------------------------------------ lists
 
+    /// `\if@noskipsec \leavevmode \fi` (`\newpage`, `\end{document}`): a run-in
+    /// heading still waiting for its text becomes a line of its own.
+    pub(crate) fn flush_runin(&mut self) {
+        if self.cur_par().is_none() && self.ctx.last().is_some_and(|c| c.runin.is_some()) {
+            self.ensure_par();
+        }
+    }
+
+    /// `\newpage`'s `\if@nobreak \@nobreakfalse \everypar{}\fi`: after a heading with
+    /// no text yet, the next paragraph is indented again.
+    fn newpage_ends_nobreak(&mut self) {
+        if let Some(c) = self.ctx.last_mut() {
+            if c.nobreak {
+                c.nobreak = false;
+                c.no_indent_next = false;
+            }
+        }
+    }
+
     /// LaTeX's `\list` + `\@trivlist` begin: returns the `\@topsepadd` for the end.
     fn trivlist_begin(&mut self, topsep: Glue, partopsep: Glue) -> Glue {
         // `\if@noskipsec \leavevmode \fi`: a run-in heading still waiting for its text
@@ -1298,8 +1377,24 @@ impl Engine<'_> {
         if let Some(s) = &opts.top_sep {
             topsep = self.glue_of(s);
         }
+        // IEEEtran's own itemize/enumerate/description (its "IED lists")
+        let ied = self.doc.class.name == "IEEEtran" && *opts == ListOpts::default();
+        let ied_compsoc = ied && self.doc.class.options.iter().any(|o| o == "compsoc");
+        if ied {
+            // \IEEEiedtopsep; \partopsep, \parsep, \itemsep 0ex
+            topsep = if ied_compsoc {
+                Glue::new(Scaled::pt(6), Scaled::pt(3), Scaled::pt(3))
+            } else {
+                Glue::new(Scaled::pt(2), Scaled::pt(1), Scaled::pt(1))
+            };
+            partopsep = Glue::ZERO;
+            parsep = Glue::ZERO;
+            itemsep = Glue::ZERO;
+        }
         let labelsep = match &opts.label_sep {
             Some(s) => self.dimen_of(s),
+            // \IEEEiednormlabelsep: 0.6em (compsoc 1.2em)
+            None if ied => em.xn_over_d(if ied_compsoc { 12 } else { 6 }, 10),
             None => em.div_int(2),
         };
         let mut leftmargin = self
@@ -1307,7 +1402,10 @@ impl Engine<'_> {
             .unwrap_or_else(|| em.xn_over_d(lp.left_margin_em, 1000));
         // label boxes (typeset first, for leftmargin=*)
         let mut label_font: Vec<Node> = Vec::new();
-        if kind == ListKind::Description {
+        if kind == ListKind::Description && ied {
+            // \@IEEEiedmakelabel: `\normalfont #1`
+            label_font.push(Node::Font(FontDecl::Normal));
+        } else if kind == ListKind::Description {
             label_font.push(Node::Font(FontDecl::Normal));
             if opts.label_font.is_empty() {
                 label_font.push(Node::Font(FontDecl::Series(Series::Bold)));
@@ -1317,15 +1415,53 @@ impl Engine<'_> {
                 }
             }
         }
+        // revtex's `\descriptionlabel`: `\bfseries #1\unskip:`
+        let colon = kind == ListKind::Description && self.doc.class.name == "revtex4-2";
         let labels: Vec<folio_layout::BoxNode> = items
             .iter()
             .map(|it| {
                 let mut v = label_font.clone();
                 v.extend(it.label.iter().cloned());
+                if colon {
+                    while matches!(v.last(), Some(Node::Space)) {
+                        v.pop();
+                    }
+                    v.push(Node::Text(":".into()));
+                }
                 self.hbox_of(&v)
             })
             .collect();
         let mut labelwidth = leftmargin - labelsep;
+        if ied {
+            // \settowidth{\labelwidth}{..}: the level's bullet, `9)`, `Hello`; then
+            // \IEEEcalcleftmargin{\IEEElabelindent}: \parindent times the level's
+            // \IEEElabelindentfactor (1, .75, then 0) + \labelwidth + \labelsep
+            labelwidth = match kind {
+                ListKind::Itemize => items
+                    .iter()
+                    .position(|it| !it.explicit)
+                    .and_then(|i| labels.get(i))
+                    .or(labels.first())
+                    .map_or(Scaled::ZERO, |b| b.width),
+                ListKind::Enumerate | ListKind::Description => {
+                    let probe = if kind == ListKind::Enumerate {
+                        "9)"
+                    } else {
+                        "Hello"
+                    };
+                    self.hbox_of(&[Node::Font(FontDecl::Normal), Node::Text(probe.into())])
+                        .width
+                }
+            };
+            // (\IEEEilabelindent.. are the class's `\parindent`, 1em, set at load)
+            let indent = em;
+            let factor = match total_depth {
+                1 => 100,
+                2 => 75,
+                _ => 0,
+            };
+            leftmargin = indent.xn_over_d(factor, 100) + labelwidth + labelsep;
+        }
         if let Some(lm) = &opts.left_margin {
             if lm.trim() == "*" {
                 let widest = labels.iter().map(|b| b.width).max().unwrap_or(Scaled::ZERO);
@@ -1337,7 +1473,7 @@ impl Engine<'_> {
             }
         }
         let mut itemindent = Scaled::ZERO;
-        if kind == ListKind::Description {
+        if kind == ListKind::Description && !ied {
             labelwidth = Scaled::ZERO;
             itemindent = -leftmargin;
         }
@@ -1393,7 +1529,22 @@ impl Engine<'_> {
             // \@labels: \hskip\itemindent \hskip-\labelwidth \hskip-\labelsep
             //           \hbox to\labelwidth{\hfil label} \hskip\labelsep
             let lb = labels[i].clone();
-            let label_box = if kind == ListKind::Description {
+            let label_box = if ied {
+                // \makebox[\labelwidth][l] (description) or [r]: a wider label sticks
+                // out of its box
+                let hss = LNode::glue(Glue {
+                    stretch: Scaled::pt(1),
+                    stretch_order: folio_layout::Order::Fil,
+                    shrink: Scaled::pt(1),
+                    shrink_order: folio_layout::Order::Fil,
+                    ..Glue::ZERO
+                });
+                if kind == ListKind::Description {
+                    hbox_to(vec![lb.into_hlist(), hss], labelwidth)
+                } else {
+                    hbox_to(vec![hss, lb.into_hlist()], labelwidth)
+                }
+            } else if kind == ListKind::Description {
                 // \descriptionlabel: \hspace\labelsep label
                 let mut l = vec![LNode::glue(Glue::fixed(labelsep))];
                 l.push(lb.into_hlist());
@@ -1448,7 +1599,14 @@ impl Engine<'_> {
 
     pub(crate) fn env(&mut self, kind: EnvKind, body: &[Node]) {
         let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
-        let mut lp = self.list_params_at(depth);
+        // quote/quotation/verse are `\list`s: `\@listi` (reset to the class's `\@listI`
+        // by `\normalsize`) sets their skips; center/flush* are trivlists with the
+        // current values
+        let mut lp = if matches!(kind, EnvKind::Quote | EnvKind::Quotation | EnvKind::Verse) {
+            self.list_params_of_list(depth)
+        } else {
+            self.list_params_at(depth)
+        };
         let trivlist = matches!(
             kind,
             EnvKind::Center | EnvKind::FlushLeft | EnvKind::FlushRight
@@ -1456,10 +1614,13 @@ impl Engine<'_> {
         if trivlist && depth == 1 && self.doc.class.name == "IEEEtran" {
             // a trivlist outside lists takes the class's own `\topsep` (IEEEtran:
             // 0.5\baselineskip, `\partopsep` 0pt); only `\@listi` sets the lists' 2pt
-            self.push_state();
-            self.font_decl(FontDecl::Size(Size::Normal));
-            let b = self.baselineskip().width;
-            self.pop_state();
+            // (the class's `\baselineskip` when it set this: no `\linespread`)
+            let b = class::sized(
+                self.doc.class.size,
+                Size::Normal,
+                &self.doc.settings.size_overrides,
+            )
+            .1;
             lp.top_sep = Glue::fixed(b.div_int(2));
             lp.par_top_sep = Glue::ZERO;
         }
@@ -1591,8 +1752,11 @@ impl Engine<'_> {
             (add(tsadd, outer_parskip), tsadd)
         };
         self.trivlist_top(pre);
+        // amsthm's proof is `\item[\hskip\labelsep\itshape Proof.]`: no indentation
+        // (amsbook's own proof indents it)
+        let proof_indent = t.style == "proof" && self.doc.class.name == "amsbook";
         if let Some(c) = self.ctx.last_mut() {
-            c.no_indent_next = t.style != "proof";
+            c.no_indent_next = !proof_indent;
         }
         self.push_state();
         let ps = self.register("parskip").unwrap_or(Glue::ZERO);
@@ -1605,12 +1769,21 @@ impl Engine<'_> {
             self.text_with_spaces(&t.head);
             self.text(".");
             self.pop_state();
-            let f = self.font();
-            self.push_item(HItem::Space(f));
-            let em = self.em();
-            self.push_node(LNode::glue(
-                Glue::fixed(em.div_int(2)).with_stretch(Scaled::ZERO),
-            ));
+            if proof_indent {
+                let f = self.font();
+                self.push_item(HItem::Space(f));
+                let em = self.em();
+                self.push_node(LNode::glue(
+                    Glue::fixed(em.div_int(2)).with_stretch(Scaled::ZERO),
+                ));
+            } else {
+                // `\hskip\labelsep` after the label (.5em of the normal size)
+                self.push_state();
+                self.font_decl(FontDecl::Size(Size::Normal));
+                let e = self.em();
+                self.pop_state();
+                self.push_node(LNode::glue(Glue::fixed(e.div_int(2))));
+            }
         } else if ieee {
             // IEEEtran: `\item[]\textit{\indent #1\ #2:} ` (compsoc: `\textit{\bfseries
             // \noindent #1\ #2.} ` and \hangindent\parindent), the body upright
@@ -1641,19 +1814,22 @@ impl Engine<'_> {
         } else if kernel {
             // `{\bfseries #1\ #2\ (#3)}` (elsarticle and llncs: with a period), then
             // \labelsep (.5em of the class's normal size)
-            self.push_state();
-            self.font_decl(FontDecl::Series(Series::Bold));
-            self.text_with_spaces(&t.head);
+            // the head is the `\item` label: a box, its spaces do not stretch
+            let mut v = vec![
+                Node::Font(FontDecl::Series(Series::Bold)),
+                Node::Text(t.head.clone()),
+            ];
             if let Some(note) = &t.note {
-                self.space();
-                self.text("(");
-                self.nodes(note);
-                self.text(")");
+                v.push(Node::Space);
+                v.push(Node::Text("(".into()));
+                v.extend(note.iter().cloned());
+                v.push(Node::Text(")".into()));
             }
             if matches!(self.doc.class.name.as_str(), "elsarticle" | "llncs") {
-                self.text(".");
+                v.push(Node::Text(".".into()));
             }
-            self.pop_state();
+            let head = self.hbox_of(&v);
+            self.push_node(head.into_hlist());
             let labelsep = {
                 self.push_state();
                 self.font_decl(FontDecl::Size(Size::Normal));
@@ -1664,6 +1840,7 @@ impl Engine<'_> {
             self.push_node(LNode::glue(Glue::fixed(labelsep)));
             self.font_decl(FontDecl::Shape(Shape::Italic));
         } else {
+            // amsthm's head is `\unhbox\@labels`: its spaces stretch with the line
             self.push_state();
             match t.style.as_str() {
                 "remark" => self.font_decl(FontDecl::Shape(Shape::Italic)),
@@ -1754,6 +1931,13 @@ impl Engine<'_> {
         self.par_end();
         self.pop_state();
         self.trivlist_end(tsadd);
+        if !kernel {
+            // amsthm's `\@endtheorem` and proof end with `\@endpefalse`: the next
+            // paragraph is indented
+            if let Some(c) = self.ctx.last_mut() {
+                c.endpe = false;
+            }
+        }
         if compsoc {
             // compsoc's \@endtheorem: \endtrivlist \vskip 0.25\baselineskip plus ..
             self.vskip(ieee_skip(25, 26, 5));
@@ -1946,7 +2130,15 @@ impl Engine<'_> {
         }
         if self.cols == 2 {
             // article in two columns: \section*{\abstractname} and the text
-            self.heading(1, None, &[Node::Text("Abstract".into())], "", "", false);
+            self.heading(
+                1,
+                None,
+                &[Node::Text("Abstract".into())],
+                "",
+                "",
+                false,
+                true,
+            );
             self.nodes(body);
             return;
         }
@@ -1989,7 +2181,7 @@ impl Engine<'_> {
         } else if is_book {
             self.chapter_head(0, None, &title_nodes, &mark, &anchor, false, false);
         } else {
-            self.heading(1, None, &title_nodes, &mark, &anchor, false);
+            self.heading(1, None, &title_nodes, &mark, &anchor, false, true);
             if matches!(doc.settings.page_style.as_str(), "headings" | "fancy") {
                 self.node(&Node::Mark {
                     left: Some(mark.clone()),
@@ -2835,7 +3027,7 @@ impl Engine<'_> {
                 if chapters {
                     e.chapter_title(None, &title, false);
                 } else {
-                    e.heading(1, None, &title, "INDEX", "@index", false);
+                    e.heading(1, None, &title, "INDEX", "@index", false, true);
                 }
             });
             self.cols = 2;
@@ -3268,6 +3460,20 @@ impl Engine<'_> {
     pub(crate) fn list_left_margin(&mut self, depth: u8) -> Option<Scaled> {
         if let Some(v) = self.preamble_left_margin(depth) {
             return Some(v);
+        }
+        if self.doc.class.name == "IEEEtran" {
+            // IEEEtran's \leftmargini.. (quote, verse and other `\list`s; its IED
+            // lists compute their own): 2em, 1em, 1.5em, 1.5em, 1em, 1em
+            let tenths = match depth {
+                1 => 20,
+                3 | 4 => 15,
+                _ => 10,
+            };
+            self.push_state();
+            self.font_decl(FontDecl::Size(Size::Normal));
+            let em = self.em();
+            self.pop_state();
+            return Some(em.xn_over_d(tenths, 10));
         }
         let standard = matches!(
             self.doc.class.name.as_str(),

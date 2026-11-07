@@ -227,7 +227,8 @@ fn ieeetran(o: &[String]) -> ClassModule {
         ("headsep", "18.56761pt"),
         ("footskip", "40.5821pt"),
         ("parindent", "10pt"),
-        ("parskip", "0pt plus 0.3pt"),
+        // `\parskip 0ex plus 0.2ex minus 0.1ex` (pdflatex probe)
+        ("parskip", "0pt plus 0.89998pt minus 0.45001pt"),
         ("topskip", "12pt"),
         ("maxdepth", "6pt"),
         ("footnotesep", "7.20003pt"),
@@ -243,7 +244,10 @@ fn ieeetran(o: &[String]) -> ClassModule {
             "dbltextfloatsep",
             "18.60004pt plus 2.39996pt minus 4.79993pt",
         ),
-        ("topsep", "2pt plus 1pt minus 1pt"),
+        // `\topsep 0.5\baselineskip` outside lists (trivlists, amsthm), its `\@listi`
+        // `2pt plus 1pt minus 1pt` (the `@listI:topsep` after it wins)
+        ("topsep", "6pt"),
+        ("@listI:topsep", "2pt plus 1pt minus 1pt"),
         ("itemsep", "0pt"),
         ("parsep", "0pt"),
         ("partopsep", "0pt"),
@@ -320,13 +324,26 @@ fn ieeetran(o: &[String]) -> ClassModule {
             ("figurename", "Fig."),
             ("tablename", "TABLE"),
             ("refname", "References"),
+            // "The IEEE uses 5) not 5.", a) and iii); its bullets
+            ("labelenumi", "\\theenumi)"),
+            ("labelenumii", "\\theenumii)"),
+            ("labelenumiii", "\\theenumiii)"),
+            ("labelitemi", "$\\scriptstyle\\bullet$"),
+            ("labelitemii", "\\textbf{--}"),
+            ("labelitemiii", "$\\ast$"),
+            ("labelitemiv", "$\\cdot$"),
         ],
         sections: vec![
             (
                 1,
                 sec(|s| {
                     s.indent_after = true;
-                    s.before = (1500, 1500, 500);
+                    // journals: 3.0ex plus 1.5ex minus 1.5ex
+                    s.before = if journal {
+                        (3000, 1500, 1500)
+                    } else {
+                        (1500, 1500, 500)
+                    };
                     s.after = (700, 1000, 0);
                     s.size = Size::Normal;
                     s.centered = true;
@@ -339,7 +356,12 @@ fn ieeetran(o: &[String]) -> ClassModule {
                 2,
                 sec(|s| {
                     s.indent_after = true;
-                    s.before = (1500, 1500, 500);
+                    // journals: 3.5ex plus 1.5ex minus 1.5ex
+                    s.before = if journal {
+                        (3500, 1500, 1500)
+                    } else {
+                        (1500, 1500, 500)
+                    };
                     s.after = (700, 500, 0);
                     s.size = Size::Normal;
                     s.italic = true;
@@ -356,6 +378,23 @@ fn ieeetran(o: &[String]) -> ClassModule {
                     s.size = Size::Normal;
                     s.italic = true;
                     s.run_in = true;
+                    // afterskip 0ex: no space after the title's `:\ \,`
+                    s.run_in_space = Some(0);
+                    s.num_suffix = ")".into();
+                    s.num_sep = 500;
+                }),
+            ),
+            (
+                // \paragraph: run in at 2\parindent, `a)`
+                4,
+                sec(|s| {
+                    s.indent_after = true;
+                    s.indent = folio_layout::Scaled::pt(20);
+                    s.before = (0, 100, 100);
+                    s.size = Size::Normal;
+                    s.italic = true;
+                    s.run_in = true;
+                    s.run_in_space = Some(0);
                     s.num_suffix = ")".into();
                     s.num_sep = 500;
                 }),
@@ -365,6 +404,7 @@ fn ieeetran(o: &[String]) -> ClassModule {
             ("section", num(NumStyle::RomanUpper, "section")),
             ("subsection", num(NumStyle::AlphUpper, "subsection")),
             ("subsubsection", num(NumStyle::Arabic, "subsubsection")),
+            ("paragraph", num(NumStyle::Alph, "paragraph")),
             ("table", num(NumStyle::RomanUpper, "table")),
         ],
         packages: &[],
@@ -1307,10 +1347,13 @@ fn revtex(o: &[String]) -> ClassModule {
         sections: vec![
             (
                 1,
+                // aps4-2.rtx: `0.8cm \@plus1ex \@minus .2ex` before, `0.5cm` after (in
+                // pt: the normal size's ex is 4.30554pt)
                 sec(|s| {
                     s.indent_after = true;
-                    s.before = (3250, 1000, 200);
-                    s.after = (2300, 200, 0);
+                    s.abs = true;
+                    s.before = (22762, 4306, 861);
+                    s.after = (14226, 0, 0);
                     s.size = Size::Small;
                     s.bold = true;
                     s.centered = true;
@@ -1323,11 +1366,51 @@ fn revtex(o: &[String]) -> ClassModule {
                 2,
                 sec(|s| {
                     s.indent_after = true;
-                    s.before = (3250, 1000, 200);
-                    s.after = (1500, 200, 0);
+                    s.abs = true;
+                    s.before = (22762, 4306, 861);
+                    s.after = (14226, 0, 0);
                     s.size = Size::Small;
                     s.bold = true;
                     s.centered = true;
+                    s.no_number = has(o, "prl");
+                    s.num_suffix = ".".into();
+                }),
+            ),
+            (
+                3,
+                sec(|s| {
+                    s.indent_after = true;
+                    s.abs = true;
+                    s.before = (22762, 4306, 861);
+                    s.after = (14226, 0, 0);
+                    s.size = Size::Small;
+                    s.italic = true;
+                    s.centered = true;
+                    s.no_number = has(o, "prl");
+                    s.num_suffix = ".".into();
+                }),
+            ),
+            (
+                // \paragraph: run in at \parindent, italic, no skip before
+                4,
+                sec(|s| {
+                    s.indent = folio_layout::Scaled::pt(10);
+                    s.before = (0, 0, 0);
+                    s.size = Size::Normal;
+                    s.italic = true;
+                    s.run_in = true;
+                    s.no_number = has(o, "prl");
+                    s.num_suffix = ".".into();
+                }),
+            ),
+            (
+                5,
+                sec(|s| {
+                    s.indent = folio_layout::Scaled::pt(10);
+                    s.before = (3250, 1000, 200);
+                    s.size = Size::Normal;
+                    s.bold = true;
+                    s.run_in = true;
                     s.no_number = has(o, "prl");
                     s.num_suffix = ".".into();
                 }),

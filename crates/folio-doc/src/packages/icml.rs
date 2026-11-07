@@ -249,7 +249,15 @@ fn icmlauthorlist(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) 
     b.list(&e.body, &mut body);
     body.push(Node::ParBreak);
     out.push(Node::ParBreak);
+    // the `center` trivlist starts and ends in vertical mode: `\addvspace` of `\topsep`
+    // (0pt) + the style's `\partopsep` (1pt plus .5pt minus .5pt) on both sides
+    let partopsep = || Node::VSkip {
+        len: LengthExpr("1pt plus 0.5pt minus 0.5pt".into()),
+        add: true,
+    };
+    out.push(partopsep());
     out.push(Node::Group(body));
+    out.push(partopsep());
     true
 }
 

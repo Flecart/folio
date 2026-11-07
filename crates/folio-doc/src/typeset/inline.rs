@@ -1060,6 +1060,12 @@ impl Engine<'_> {
             }
         } else if acm && !minipage {
             mark_box.into_hlist()
+        } else if self.doc.class.name == "IEEEtran"
+            && !minipage
+            && !self.doc.class.options.iter().any(|o| o == "compsoc")
+        {
+            // IEEEtran: `\parindent 1em\indent\hbox{\@makefnmark}`
+            super::hbox_nat(vec![LNode::glue(Glue::fixed(em)), mark_box.into_hlist()]).into_hlist()
         } else {
             hbox_to(
                 vec![

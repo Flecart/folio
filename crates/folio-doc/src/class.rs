@@ -668,14 +668,20 @@ pub fn footins_skip(size: u8) -> Glue {
     }
 }
 
-/// `\parindent`.
+/// `\parindent`: two-column classes set `1em`, the quad of the normal-size font
+/// (`cmr10` at 10/10.95pt, `cmr12` at 12pt), as pdflatex's `\the\parindent` shows.
 pub fn par_indent(size: u8, twocolumn: bool) -> Scaled {
     if twocolumn {
-        return Scaled::parse("1em").unwrap_or(Scaled::pt(10));
+        return match size {
+            11 => pt("10.95003"),
+            12 => pt("11.74988"),
+            _ => pt("10.00002"),
+        };
     }
     match size {
         11 => pt("17"),
-        12 => Scaled::pt(18),
+        // size12.clo: 1.5em of cmr12
+        12 => pt("17.62482"),
         _ => Scaled::pt(15),
     }
 }

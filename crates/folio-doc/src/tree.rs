@@ -233,6 +233,9 @@ pub struct Heading {
     pub anchor: String,
     /// `\chapter` in an appendix: "Appendix" instead of "Chapter".
     pub appendix: bool,
+    /// The starred form (`\@ssect`: no mark or contents entry after a run-in title,
+    /// so `\@xsect`'s `\unskip` removes a space at its end).
+    pub star: bool,
 }
 
 /// The kind of a list (§5.1).

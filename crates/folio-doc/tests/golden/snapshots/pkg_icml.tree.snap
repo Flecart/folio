@@ -28,6 +28,7 @@ Columns(2):
   Space
   Space
   ParBreak
+  VSkip { len: LengthExpr("1pt plus 0.5pt minus 0.5pt"), add: true }
   Group:
     Par(Centering)
     SetLength { name: "parskip", value: LengthExpr("0pt"), add: false }
@@ -45,6 +46,7 @@ Columns(2):
     Space
     Space
     ParBreak
+  VSkip { len: LengthExpr("1pt plus 0.5pt minus 0.5pt"), add: true }
   Space
   Space
   Space

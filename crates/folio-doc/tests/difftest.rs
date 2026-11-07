@@ -232,3 +232,158 @@ fn s6_1_class_lineskip() {
     assert_gap("ieeetran_lineskip.tex", "B2q", "P3q", 36.998);
     assert_gap("ieeetran_lineskip.tex", "B4q", "A5q", 37.360);
 }
+
+/// The x (bp from the page's left edge) of the first word `marker` starts.
+fn marker_x(p: &[PageBox], marker: &str) -> f64 {
+    fn words(list: &[L], x: Scaled, b: &BoxNode, out: &mut Vec<(String, Scaled)>) {
+        let mut x = x;
+        let mut cur: Option<(String, Scaled)> = None;
+        for n in list {
+            match n {
+                L::Glyph(g) => {
+                    let c = char::from(u8::try_from(g.ch).unwrap_or(b'?'));
+                    cur.get_or_insert_with(|| (String::new(), x)).0.push(c);
+                    x += g.width;
+                }
+                L::HList(h) => {
+                    out.extend(cur.take());
+                    words(&h.list, x, h, out);
+                    x += h.width;
+                }
+                L::VList(v) => {
+                    // a column of a two-column page
+                    out.extend(cur.take());
+                    walk(v, x, out);
+                    x += v.width;
+                }
+                L::Glue(g) => {
+                    out.extend(cur.take());
+                    x += b.glue_set.set_width(&g.spec);
+                }
+                other => {
+                    if !matches!(other, L::Kern(_)) {
+                        out.extend(cur.take());
+                    }
+                    x += other.width();
+                }
+            }
+        }
+        out.extend(cur.take());
+    }
+    fn walk(b: &BoxNode, x: Scaled, out: &mut Vec<(String, Scaled)>) {
+        for n in &b.list {
+            match n {
+                L::VList(v) => walk(v, x + v.shift, out),
+                L::HList(h) => words(&h.list, x + h.shift, h, out),
+                _ => {}
+            }
+        }
+    }
+    for pg in p {
+        let mut out = Vec::new();
+        walk(&pg.content, pg.x, &mut out);
+        if let Some((_, x)) = out
+            .iter()
+            .find(|(w, _)| w.trim_end_matches(['.', ':']) == marker)
+        {
+            return bp(f64::from(x.0) / 65536.0);
+        }
+    }
+    panic!("{marker} not found")
+}
+
+fn assert_x(p: &[PageBox], name: &str, m: &str, pdflatex: f64) {
+    let x = marker_x(p, m);
+    assert!(
+        (x - pdflatex).abs() < 0.05,
+        "{name}: {m} starts at {x:.3}bp, pdflatex {pdflatex:.3}bp"
+    );
+}
+
+/// SPEC §5.7, §5.8: `IEEEtran`'s own `itemize`/`enumerate`/`description` (margins from the
+/// label widths and `\IEEElabelindent`, `1)`/`a)` labels, a script-size bullet), its
+/// journal section skip, the run-in `\paragraph` (`a)`, 2`\parindent`, `:\ \,`), the
+/// `\leftmargini` of `quote` (2em) and the footnote's `\indent` before the mark.
+#[test]
+fn s5_8_ieeetran_lists_and_headings() {
+    let name = "ieeetran_ied_lists.tex";
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    for (m, x) in [
+        ("Ea6q", 73.203),
+        ("Eb8q", 94.952),
+        ("Ic10q", 105.011),
+        ("Lb12q", 80.675),
+        ("Pa14q", 82.169),
+        ("P15q", 150.171),
+        ("Q17q", 68.889),
+        ("N20q", 60.421),
+    ] {
+        assert_x(&p, name, m, x);
+    }
+    assert_gap(name, "Z2q", "P4q", 40.498);
+    assert_gap(name, "Ea6q", "Z7q", 47.821);
+    assert_gap(name, "Eb8q", "Z9q", 35.866);
+}
+
+/// SPEC §5.6, §5.8: indentation against pdflatex: a paragraph after a two-column
+/// `\chapter` (also after a heading without text before it), amsthm's *Proof.* at the
+/// margin and `\labelsep` after it, the indented paragraph after a proof
+/// (`\@endpefalse`), the kernel theorem's head as a box (its spaces do not stretch),
+/// `\subparagraph` at `\parindent`, a starred run-in title without its trailing space,
+/// the 12pt two-column `\parindent` (1em of `cmr12`).
+#[test]
+fn s5_8_indentation() {
+    let name = "indents.tex";
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    for (m, x) in [
+        ("P3q", 83.706),
+        ("Pf5q", 108.649),
+        ("P7q", 83.706),
+        ("T9q", 138.572),
+        ("Sp11q", 83.706),
+        ("P12q", 166.480),
+        ("P15q", 119.606),
+    ] {
+        assert_x(&p, name, m, x);
+    }
+}
+
+/// SPEC §5.8: `quote` is a `\list`: its skips are the class's `\@listI`, not the
+/// preamble's `\topsep`/`\parsep` (which `\normalsize` resets).
+#[test]
+fn s5_8_quote_takes_the_class_listi() {
+    assert_gap("quote_listi.tex", "Z2q", "Q3q", 25.903);
+    assert_gap("quote_listi.tex", "Z4q", "P5q", 25.903);
+}
+
+/// SPEC §5.7: two-column standard classes are `\sloppy` with `\emergencystretch` 3em of
+/// the normal font (35.25pt at 12pt) and `\parindent` 1em: the lines break as
+/// pdflatex's.
+#[test]
+fn s5_7_two_column_sloppy_12pt() {
+    assert_gap("twocol12_sloppy.tex", "P1q", "Z2q", 130.012);
+    assert_gap("twocol12_sloppy.tex", "P3q", "Z4q", 57.783);
+}
+
+/// SPEC §6.3 item 5: revtex balances the last page's columns (ltxgrid's
+/// `\balance@two`): the first column ends where the bisection splits, both columns are
+/// set to the taller part's height.
+#[test]
+fn s6_3_revtex_last_page_balanced() {
+    let name = "revtex_balance.tex";
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    assert_eq!(p.len(), 1);
+    assert_gap(name, "P1q", "P7q", 358.655);
+    assert_gap(name, "P8q", "P13q", 356.264);
+    // the second column starts with the end of P7q's paragraph, at the top
+    let (_, top) = marker(&p, "P1q");
+    let (_, z7) = marker(&p, "Z7q");
+    assert!((z7 - top).abs() < 0.01, "{z7} {top}");
+    assert_x(&p, name, "P8q", 326.976);
+}

@@ -779,6 +779,7 @@ impl Engine<'_> {
             mark: String::new(),
             anchor: String::new(),
             appendix: false,
+            star: false,
         })));
         // the first-level list parameters in effect: a class module's (acmart: \itemsep
         // and \parsep 0pt) or the preamble's, else the size's

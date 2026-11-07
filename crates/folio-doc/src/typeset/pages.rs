@@ -4,7 +4,9 @@
 //! The main vertical list is fed to the TeX page builder one item at a time. Floats are
 //! placed with the explicit algorithm of `spec/floats.md` (§F.4 when a float is read,
 //! §F.5 when a page starts, §F.6 float pages, §F.7 `\clearpage`); top and bottom floats
-//! reserve space on the current page through [`PageBuilder::reserve`].
+//! reserve space on the current page through [`PageBuilder::reserve`]. revtex's last
+//! page is balanced as ltxgrid's `\balance@two` (`balance_last_page`; multicol's
+//! balancing is `Loop::multicol`).
 
 use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, PageMarker, PageRefs, VItem};
 use crate::class::{self, Geometry};
@@ -1267,7 +1269,17 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             .any(|p| e.doc.settings.packages.contains_key(*p));
         lp.placer.reset();
         let mut next_geom = None;
+        // material since the last `\clearpage`: the end of the document ships it (an
+        // explicit `\clearpage` before shipped the rest unbalanced)
+        let mut boxes_since_clear = false;
         for it in items.by_ref() {
+            match it {
+                VItem::Clear(_) => boxes_since_clear = false,
+                VItem::N(LNode::HList(_) | LNode::VList(_)) | VItem::Float(_) => {
+                    boxes_since_clear = true;
+                }
+                _ => {}
+            }
             match it {
                 VItem::N(n) => {
                     if std::env::var_os("FOLIO_DBG_VLIST").is_some() {
@@ -1356,6 +1368,15 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
         }
         if lp.left.is_some() {
             lp.ship(Col::Empty);
+        }
+        if next_geom.is_none() && lp.twocol && e.doc.class.name == "revtex4-2" && boxes_since_clear
+        {
+            // ltxgrid balances the last page's columns at the end of the document
+            let top_skip = page_params(e, &geom).top_skip;
+            let marry = (e.baselineskip().width - top_skip.width).max(Scaled::ZERO);
+            if let Some(last) = lp.out.last_mut() {
+                balance_last_page(last, top_skip, marry);
+            }
         }
         twocol = lp.twocol;
         out_pages.extend(lp.out);
@@ -1728,6 +1749,158 @@ fn balance(
         }
         h += Scaled::pt(1);
     }
+}
+
+/// The material of a text column without what `\clearpage` left at its end (ltxgrid's
+/// `\recover@column`: trailing glue, kerns and penalties; whatsits and marks stay).
+fn recover_column(page: &Page) -> Option<NodeList> {
+    if page.inserts.values().any(|b| !b.list.is_empty()) {
+        return None;
+    }
+    let mut list = page.body.list.clone();
+    let mut tail = Vec::new();
+    while let Some(n) = list.pop() {
+        match n {
+            LNode::Glue(_) | LNode::Kern(_) | LNode::Penalty(_) => {}
+            LNode::Whatsit(_) | LNode::Mark(_) => tail.push(n),
+            other => {
+                list.push(other);
+                break;
+            }
+        }
+    }
+    list.extend(tail.into_iter().rev());
+    Some(list)
+}
+
+/// revtex's last page (ltxgrid's `\balance@two`, SPEC §6.3 item 5): the material of
+/// both columns, joined at a baseline distance (`\marry@baselines`: `\kern-\dp` of the
+/// last line, `\baselineskip − \topskip`, the second column's `\topskip` glue), is split
+/// by `\vsplit` at a height found by bisection from half its natural height (steps
+/// halved each round, until the two parts' natural heights differ by less than .5pt or
+/// the step is under .5pt); both columns are then set to the taller part's height (at
+/// most `\@colht`), so the shorter one's glue stretches. A page with floats or
+/// footnotes, or whose material fits the first column, is left as it is.
+fn balance_last_page(last: &mut OutPage, top_skip: Glue, marry: Scaled) {
+    let OutPage::Double {
+        left,
+        right,
+        dbl,
+        dbl_bot,
+        colht,
+        ..
+    } = last
+    else {
+        return;
+    };
+    if !dbl.is_empty() || !dbl_bot.is_empty() {
+        return;
+    }
+    let Col::Text {
+        page: lpage,
+        top,
+        bot,
+        ..
+    } = left
+    else {
+        return;
+    };
+    if !top.is_empty() || !bot.is_empty() {
+        return;
+    }
+    let Some(mut all) = recover_column(lpage) else {
+        return;
+    };
+    match right {
+        Col::Empty => {}
+        Col::Text { page, top, bot, .. } if top.is_empty() && bot.is_empty() => {
+            let Some(r) = recover_column(page) else {
+                return;
+            };
+            if !r.is_empty() {
+                let dp = all
+                    .iter()
+                    .rev()
+                    .find_map(|n| match n {
+                        LNode::HList(b) | LNode::VList(b) => Some(b.depth),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                all.push(LNode::kern(-dp));
+                all.push(LNode::glue(Glue::fixed(marry)));
+                all.extend(r);
+            }
+        }
+        _ => return,
+    }
+    let total = vbox_nat(all.clone()).height;
+    let mut h = Scaled(total.0 / 2);
+    let mut step = h;
+    let split = |h: Scaled| -> (NodeList, NodeList) {
+        let (brk, _) = folio_layout::page::vert_break(&all, h, Scaled::MAX_DIMEN);
+        let at = brk.unwrap_or(all.len());
+        let first = all[..at].to_vec();
+        let rest = folio_layout::page::prune_page_top(all[at..].to_vec(), top_skip);
+        (first, rest)
+    };
+    let half = Scaled::pt(1).div_int(2);
+    let (first, rest) = loop {
+        let (first, rest) = split(h);
+        let diff = vbox_nat(first.clone()).height - vbox_nat(rest.clone()).height;
+        step = Scaled(step.0 / 2);
+        if std::env::var_os("FOLIO_DBG_BALANCE").is_some() {
+            eprintln!("DBGB total={total} h={h} step={step} diff={diff}");
+        }
+        if (diff < half && diff > -half) || step < half {
+            break (first, rest);
+        }
+        if diff < Scaled::ZERO {
+            h += step;
+        } else {
+            h -= step;
+        }
+    };
+    let (h1, h2) = (
+        vbox_nat(first.clone()).height,
+        vbox_nat(rest.clone()).height,
+    );
+    if h2 == Scaled::ZERO {
+        return;
+    }
+    let d = h1.max(h2).min(*colht);
+    let width = lpage.body.width;
+    let column = |list: NodeList| -> Page {
+        let mut list = list;
+        let dp = vbox_nat(list.clone()).depth;
+        list.push(LNode::kern(-dp));
+        let mut b = vpack(
+            list,
+            folio_layout::PackSpec::Exactly(d),
+            Scaled::MAX_DIMEN,
+            &super::quiet(),
+        )
+        .node;
+        b.width = width;
+        let mut body = vbox_nat(vec![b.into_vlist(), LNode::glue(Glue::fil())]);
+        body.width = width;
+        Page {
+            body,
+            inserts: Default::default(),
+            marks: Default::default(),
+            output_penalty: 10_000,
+            cost: 0,
+            goal: d,
+        }
+    };
+    let marks = std::mem::take(&mut lpage.marks);
+    *lpage = column(first);
+    lpage.marks = marks;
+    *right = Col::Text {
+        page: column(rest),
+        top: Vec::new(),
+        bot: Vec::new(),
+        enlarge: Scaled::ZERO,
+    };
 }
 
 /// `\@makecol` for one column of a two-column page: the column's floats

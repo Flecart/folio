@@ -2584,6 +2584,13 @@ impl Builder<'_> {
         for (ctr, fmt) in m.formats {
             self.counters.set_format(ctr, fmt);
         }
+        if self.class.name == "IEEEtran"
+            && !(self.class.options.iter().any(|o| o == "compsoc")
+                && self.class.options.iter().any(|o| o == "conference"))
+        {
+            // IEEEtran numbers \paragraph (`a)`); compsoc conferences stop at 3
+            self.counters.set("secnumdepth", 4);
+        }
         if let Some(e) = m.encoding {
             self.settings.encoding = e.to_string();
         }
@@ -2732,6 +2739,7 @@ impl Builder<'_> {
             mark,
             anchor,
             appendix: self.appendix,
+            star,
         })));
     }
 
@@ -4719,10 +4727,37 @@ fn resolve_foreign_math(ast: &Ast, out: &mut [Node]) {
         match n {
             Node::Math { body, .. } => {
                 let mut syms = Vec::new();
+                let mut script = false;
                 for &id in body.iter() {
                     if let NodeKind::MathSymbol { name, .. } = ast.kind(id) {
-                        syms.push(ast.str(*name).to_string());
+                        let s = ast.str(*name);
+                        if s == "scriptstyle" {
+                            script = true;
+                        } else {
+                            syms.push(s.to_string());
+                        }
+                    } else if let NodeKind::Command(c) = ast.kind(id) {
+                        script |= ast.str(c.name) == "scriptstyle";
                     }
+                }
+                if script {
+                    // `$\scriptstyle\bullet$` (IEEEtran's \labelitemi): the symbol in the
+                    // script size
+                    let mut one = [Node::Math {
+                        body: body.clone(),
+                        display: false,
+                    }];
+                    if let Node::Math { body: b, .. } = &mut one[0] {
+                        b.retain(|&id| match ast.kind(id) {
+                            NodeKind::MathSymbol { name, .. } => ast.str(*name) != "scriptstyle",
+                            NodeKind::Command(c) => ast.str(c.name) != "scriptstyle",
+                            _ => true,
+                        });
+                    }
+                    resolve_foreign_math(ast, &mut one);
+                    let [sym] = one;
+                    *n = Node::Group(vec![Node::Font(FontDecl::Size(Size::Script)), sym]);
+                    continue;
                 }
                 if let Some((font, code)) = syms.first().and_then(|s| crate::math::text_symbol(s)) {
                     *n = Node::Symbol { font, code };

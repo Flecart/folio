@@ -12,6 +12,10 @@
 //! else the first marker that moved to another page or column (`break S→P`) or is
 //! missing (`missing N`) — whichever comes first. A spacing bug therefore shows up at
 //! the construct that causes it, not at the page where the drift exceeds the tolerance.
+//! With the horizontal check (`--x`) a marker that starts a construct (every kind but
+//! the end-of-text `Z` and before-display `B`, whose x follows line breaking) also
+//! mismatches when its `xMin` differs by more than the tolerance on the same line: class
+//! `x P` (an indentation, a label width, a list margin).
 //!
 //! Does not own: generating (`gen.rs`), running the engines (`mod.rs`).
 
@@ -120,7 +124,7 @@ pub const X_EPS: f64 = 0.3;
 /// class is the first such marker in reference order (`x Mfrac +0.83pt`: the
 /// formula before it is too wide), unless a vertical class comes first.
 pub fn compare_math(r: &[Mark], f: &[Mark], pages: (usize, usize), tol: f64) -> Outcome {
-    let mut out = compare(r, f, pages, tol);
+    let mut out = compare(r, f, pages, tol, false);
     let key = |m: &Mark| (m.name.clone(), m.occ);
     let fmap: std::collections::HashMap<_, _> = f.iter().map(|m| (key(m), m)).collect();
     let mut first_x: Option<(&Mark, &Mark)> = None;
@@ -190,7 +194,8 @@ impl Outcome {
     /// One line: the class and where.
     pub fn summary(&self) -> String {
         let class = self.class.as_deref().unwrap_or("-");
-        let dy = if class.starts_with("gap") || class.starts_with("top") {
+        let dy = if class.starts_with("gap") || class.starts_with("top") || class.starts_with("x ")
+        {
             format!(" {:+.2}pt", self.dy)
         } else {
             String::new()
@@ -206,8 +211,22 @@ impl Outcome {
     }
 }
 
-/// Compare reference and folio markers (each from [`marks`]).
-pub fn compare(r: &[Mark], f: &[Mark], pages: (usize, usize), tol: f64) -> Outcome {
+/// Marker kinds whose x is decided by line breaking, not by the construct.
+fn x_free(name: &str) -> bool {
+    matches!(kind(name), "Z" | "B")
+}
+
+/// Compare reference and folio markers (each from [`marks`]); `xcheck`: also compare
+/// the x of the markers that start a construct.
+pub fn compare(r: &[Mark], f: &[Mark], pages: (usize, usize), tol: f64, xcheck: bool) -> Outcome {
+    let x_off = |m: &Mark, g: &Mark| {
+        xcheck
+            && !x_free(&m.name)
+            && g.page == m.page
+            && g.col == m.col
+            && (g.y - m.y).abs() <= tol
+            && (g.x - m.x).abs() > tol
+    };
     let key = |m: &Mark| (m.name.clone(), m.occ);
     let fmap: std::collections::HashMap<_, _> = f.iter().map(|m| (key(m), m)).collect();
     let rkeys: std::collections::HashSet<_> = r.iter().map(key).collect();
@@ -218,7 +237,9 @@ pub fn compare(r: &[Mark], f: &[Mark], pages: (usize, usize), tol: f64) -> Outco
     };
     for m in r {
         let g = fmap.get(&key(m)).copied();
-        let off = g.is_none_or(|g| g.page != m.page || g.col != m.col || (g.y - m.y).abs() > tol);
+        let off = g.is_none_or(|g| {
+            g.page != m.page || g.col != m.col || (g.y - m.y).abs() > tol || x_off(m, g)
+        });
         if off {
             out.diffs.push(Diff {
                 reference: m.clone(),
@@ -280,6 +301,12 @@ pub fn compare(r: &[Mark], f: &[Mark], pages: (usize, usize), tol: f64) -> Outco
             out.at = format!("{} ref {} folio {}", m.name, m.pos(), g.pos());
             return out;
         }
+        if x_off(m, g) {
+            out.class = Some(format!("x {}", kind(&m.name)));
+            out.dy = g.x - m.x;
+            out.at = format!("{} ref x{:.1} folio x{:.1} ({})", m.name, m.x, g.x, m.pos());
+            return out;
+        }
         prev = Some((m, g));
     }
     if let Some(e) = out.extra.first() {
@@ -326,7 +353,7 @@ mod tests {
         ]);
         let (rm, rp) = marks(&r, 2);
         assert_eq!(rm.iter().map(|m| m.col).collect::<Vec<_>>(), [0, 0, 1]);
-        let same = compare(&rm, &rm, (rp, rp), 1.5);
+        let same = compare(&rm, &rm, (rp, rp), 1.5, true);
         assert!(!same.mismatch());
         let f = bbox(&[
             ("P1q", 50.0, 100.0),
@@ -334,7 +361,7 @@ mod tests {
             ("P3q", 350.0, 100.0),
         ]);
         let (fm, fp) = marks(&f, 2);
-        let o = compare(&rm, &fm, (rp, fp), 1.5);
+        let o = compare(&rm, &fm, (rp, fp), 1.5, true);
         assert!(o.mismatch());
         assert_eq!(o.class.as_deref(), Some("gap P→Ia"));
         assert!((o.dy - 2.5).abs() < 1e-9);
@@ -344,10 +371,20 @@ mod tests {
             ("P3q", 350.0, 112.0),
         ]);
         let (fm, _) = marks(&f, 2);
-        let o = compare(&rm, &fm, (1, 1), 1.5);
+        let o = compare(&rm, &fm, (1, 1), 1.5, true);
         assert_eq!(o.class.as_deref(), Some("break P→Ia"));
-        let o = compare(&rm, &fm[..1], (1, 1), 1.5);
+        let o = compare(&rm, &fm[..1], (1, 1), 1.5, true);
         assert_eq!(o.class.as_deref(), Some("missing Ia"));
+        // the horizontal check: an indentation differs on the same line
+        let f = bbox(&[
+            ("P1q", 50.0, 100.0),
+            ("Ia2q", 65.0, 112.0),
+            ("P3q", 350.0, 100.0),
+        ]);
+        let (fm, _) = marks(&f, 2);
+        let o = compare(&rm, &fm, (1, 1), 1.5, true);
+        assert_eq!(o.class.as_deref(), Some("x Ia"));
+        assert!(!compare(&rm, &fm, (1, 1), 1.5, false).mismatch());
     }
 }
 

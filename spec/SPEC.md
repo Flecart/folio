@@ -771,7 +771,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   footers, grade tables and point totals are accepted without output.
 - The size tables, `\textwidth`, `\textheight` (whole baselines plus `\topskip`), the
   margins (`\@settopoint`), list parameters (`\@listi`..), `\parindent`, `\footnotesep` and
-  `\skip\footins` are those of `size10/11/12.clo`. `amsart` (and `amsproc`) is laid
+  `\skip\footins` are those of `size10/11/12.clo` (two-column `\parindent` 1em is the em of
+  the class's normal-size font: 10.00002pt, 10.95003pt, 11.74988pt; one-column 15pt, 17pt and
+  1.5em = 17.62482pt). `amsart` (and `amsproc`) is laid
   out as `article` with the AMS data below (book-class families).
   With `twocolumn` the text width is at most twice the one-column maximum, the class
   sets `\sloppy` and `\flushbottom`, `\parindent` is 1em, `\maketitle` is
@@ -923,7 +925,8 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `\addvspace{beforeskip}` (in ex of `\normalsize`; skipped right after another heading),
   the number box `\thesection\quad` as hanging indentation, `\interlinepenalty` 10000,
   then `\nobreak\vskip afterskip` and LaTeX's `\@afterheading` (no indentation and
-  `\clubpenalty` 10000 for the next paragraph). Levels 4 and 5 are run-in. `report`/`book`
+  `\clubpenalty` 10000 for the next paragraph). Levels 4 and 5 are run-in (a run-in heading starts at its `\@startsection` indent, not
+  the paragraph indent: `\subparagraph` at `\parindent`). `report`/`book`
   chapters clear the page (`\cleardoublepage` with `openright`), use the `plain` page
   style and allow no top floats on their first page. `\frontmatter`/`\mainmatter`/
   `\backmatter`, `\appendix` and `\part` are as in the classes: `\part`'s page is `\null
@@ -1307,7 +1310,19 @@ Details (P3):
   heading after a run-in heading that has no text yet (`\if@noskipsec \leavevmode`)
   puts the run-in heading on a line of its own; a heading after it still adds its
   before-skip (a run-in heading sets `\@nobreakfalse`). IEEEtran's `center`/`flushleft`/`flushright` outside
-  lists take its own `\topsep` (0.5`\baselineskip`, `\partopsep` 0). The first `\item` of a list (and of a trivlist:
+  lists take its own `\topsep` (0.5`\baselineskip` as the class sets it, without `\linespread`;
+  `\partopsep` 0). IEEEtran's `itemize`,
+  `enumerate` and `description` are its "IED lists" at every level: `\topsep` 2pt plus 1pt
+  minus 1pt (compsoc 6pt plus 3pt minus 3pt), `\partopsep`, `\parsep`, `\itemsep` 0,
+  `\labelsep` 0.6em (compsoc 1.2em), `\labelwidth` the width of the level's bullet, of
+  `9)`, of `Hello` (description), `\leftmargin` `\parindent` × the level's label-indent
+  factor (1, .75, then 0) + `\labelwidth` + `\labelsep`; labels are `\normalfont` in a
+  box of `\labelwidth`, right-aligned (description: left-aligned, `\itemindent` 0), a
+  wider label sticking out of it. revtex's `description` labels end with a colon
+  (`\bfseries #1\unskip:`). IEEEtran's `journal` headings skip 3.0ex plus 1.5ex
+  minus 1.5ex (`\section`) and 3.5ex plus 1.5ex minus 1.5ex (`\subsection`) before
+  them (`conference`: 1.5ex plus 1.5ex minus .5ex); `\paragraph` is run in at
+  2`\parindent` after 0ex plus .1ex minus .1ex, numbered `a)` (`secnumdepth` 4). The first `\item` of a list (and of a trivlist:
   a theorem, `center`, `quote`, verbatim) right after a
   heading (`\if@nobreak`) is LaTeX's `\@nbitem`: `\addvspace{\@outerparskip -
   \parsep}` instead of the list's top skip, so the heading's after-skip (or, after a
@@ -1322,7 +1337,9 @@ Details (P3):
   1.*, `\topsep` 0.2 of the normal `\baselineskip` plus 0.26 minus 0.05, the same after
   it). With amsthm both skips are `\topsep` alone (`\thm@preskip`, `\thm@postskip`;
   the `remark` style: `0.5\topsep` and a .5em head separation), and `proof` is a
-  trivlist with `\topsep` = 6pt plus 6pt. folio's anchors (a `\refstepcounter` it
+  trivlist with `\topsep` = 6pt plus 6pt whose italic *Proof.* starts at the margin, followed by
+  `\labelsep` (.5em; amsbook indents it); text after an amsthm theorem or proof without a
+  blank line starts an indented paragraph (`\@endpefalse`). folio's anchors (a `\refstepcounter` it
   records in the vertical list or at the end of a paragraph) are not material: they do
   not stop an `\addvspace` or `\addpenalty` from reaching the last skip, and the space
   before an anchor that ends a paragraph is removed with the paragraph's last space. A blank line right after `\begin{thm}` (or `\begin{proof}`) is a `\par` in
@@ -2171,7 +2188,8 @@ expansion when the `microtype` package is loaded (below). Normative details:
    followed by `\vskip-\dbltextfloatsep`, and the columns of its page are shorter by its
    height and `\dbltextfloatsep`. A `\chapter` (report, book, KOMA-Script) in two columns
    is `\@topnewpage[\@makechapterhead]`: after the page is cleared the head is that
-   full-width box, without `\@afterheading` (the next paragraph is indented); a
+   full-width box, without `\@afterheading` (the next paragraph is indented, also after
+   a heading with no text before the `\chapter`, whose `\if@nobreak` `\newpage` ends); a
    `\clearpage` on its page outputs it (`\hbox{}` while `\@dbltopnum` is −1) and the next
    page has full columns. After each fired column the builder stops, so the next
    column's goal (`\@colht`) and float reservations are set before its first item, as
@@ -2195,6 +2213,16 @@ expansion when the `microtype` package is loaded (below). Normative details:
    columns. Footnotes in the region go to the foot of the page. A region that starts with
    less than `\premulticols` (50pt) left on the page starts a new page. `\columnbreak`
    ends a column (after the current line in a paragraph).
+   **revtex's last page** (ltxgrid's `\balance@two`, at the end of the document only;
+   a `\clearpage` before leaves its columns as they are): the material of the page's
+   two columns is joined (the second column's `\topskip` glue after `\kern-\dp` of the
+   first column's last box and `\baselineskip − \topskip`), split with `vert_break` at a
+   height found by bisection (start at half the natural height, step halved each round,
+   up when the first part is the shorter; stop when the parts' natural heights differ by
+   less than .5pt or the step is under .5pt; the remainder starts with `\topskip`), and
+   both columns are set to the taller part's height (at most `\@colht`) with their own
+   glue (revtex is `flushbottom`: the shorter column stretches). A last page with
+   floats or footnotes, or whose material stays in the first column, is not balanced (D-180).
 6. **Submission rulers.** When a conference style's own switch says the copy is not final
    (`\iclrfinal` false for iclr20xx_conference.sty, `\icmlshowauthors` false for ICML;
    the expander reports the final value of every `\newif` boolean), every page gets the
@@ -2808,7 +2836,10 @@ PDFs have the pair in one column (else the first marker that moved column or pag
 classes are ranked by documents. A mismatching document is reduced by delta debugging
 over its blocks, lines and preamble lines while its class (and, for a gap, about the
 same difference) persists. Reduced documents become spec tests with pdflatex's
-distances.
+distances. With the horizontal check (`--x`) a marker that starts a construct (every
+kind but the end-of-text and before-display markers, whose position follows the line
+breaks) also mismatches when its `xMin` differs by more than the tolerance on the same
+line; such a document's class is `x K` (an indentation, a label, a margin).
 The area `math` sets paragraphs of text with inline formulas (fractions, radicals,
 operators with limits, delimiters, accents, alphabets, `\boldsymbol`, AMS symbols), each
 followed by a marker `M<kind>Nq`, and displays between `B`/`A` markers, under one of

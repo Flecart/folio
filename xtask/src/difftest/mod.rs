@@ -35,11 +35,12 @@ use compare::Outcome;
 
 const USAGE: &str = "\
 cargo xtask difftest <AREA|all> [--n N] [--seed S | --seeds A,B,..] [-j J] [--reduce] [--keep DIR]
-        [--bin FOLIO] [--no-build] [--tol PT] [--doc FILE].. [-v] [--list]
+        [--bin FOLIO] [--no-build] [--tol PT] [--x] [--doc FILE].. [-v] [--list]
   differential layout test against pdflatex: generate N documents of AREA (seeds S..S+N-1,
   default --n 40 --seed 0), compile with pdflatex (cached) and folio, compare the page,
   column and baseline of their marker words (tolerance --tol, default 1.5pt), rank the
-  mismatch classes; --reduce shrinks each mismatching document to reduced.tex;
+  mismatch classes (--x: also the x of markers that start a construct, class `x K`);
+  --reduce shrinks each mismatching document to reduced.tex;
   --doc compares a given marked document instead of generating; --list prints the areas
   and marker kinds; --keep DIR keeps every work directory there (default: only the
   mismatching ones, under the target directory)";
@@ -57,6 +58,8 @@ struct Opts {
     bin: Option<PathBuf>,
     build: bool,
     tol: f64,
+    /// `--x`: compare the x of construct-starting markers too.
+    xcheck: bool,
     docs: Vec<PathBuf>,
     /// `--seeds a,b,..`: these seeds instead of a range.
     seeds: Vec<u64>,
@@ -74,6 +77,7 @@ fn parse(args: &[String]) -> Result<Option<Opts>> {
         bin: None,
         build: true,
         tol: 1.5,
+        xcheck: false,
         docs: Vec::new(),
         seeds: Vec::new(),
         verbose: false,
@@ -98,6 +102,7 @@ fn parse(args: &[String]) -> Result<Option<Opts>> {
                     .and_then(|s| s.parse().ok())
                     .ok_or("--tol needs a number")?;
             }
+            "--x" => o.xcheck = true,
             "--doc" => o.docs.push(PathBuf::from(it.next().ok_or(USAGE)?)),
             "--seeds" => {
                 for x in it.next().ok_or(USAGE)?.split(',') {
@@ -143,6 +148,7 @@ pub struct Engines {
     cache: PathBuf,
     pdflatex_id: String,
     tol: f64,
+    xcheck: bool,
     ref_time: Mutex<(Duration, usize, usize)>,
     folio_time: Mutex<Duration>,
 }
@@ -368,7 +374,7 @@ impl Engines {
             }
             return Check::Done(o);
         }
-        Check::Done(compare::compare(&rm, &fm, (rp, fp), self.tol))
+        Check::Done(compare::compare(&rm, &fm, (rp, fp), self.tol, self.xcheck))
     }
 
     /// Shrink `tex` while it keeps the mismatch `class` (for a gap, of about the same
@@ -468,6 +474,7 @@ pub fn main(args: &[String]) -> Result<()> {
         cache,
         pdflatex_id,
         tol: o.tol,
+        xcheck: o.xcheck,
         ref_time: Mutex::new((Duration::ZERO, 0, 0)),
         folio_time: Mutex::new(Duration::ZERO),
     };
@@ -669,6 +676,8 @@ pub fn area_summary(
             .and_then(|s| s.lines().next().map(str::to_string))
             .unwrap_or_default(),
         tol: 1.5,
+        // the goal's gate counts vertical mismatches (`--x` is a diagnostic)
+        xcheck: false,
         ref_time: Mutex::new((Duration::ZERO, 0, 0)),
         folio_time: Mutex::new(Duration::ZERO),
     };

@@ -2130,6 +2130,7 @@ impl Builder<'_> {
             mark: plain,
             anchor,
             appendix: false,
+            star: false,
         })));
         out.push(Node::ControlSpace);
         out.push(Node::ParBreak);
