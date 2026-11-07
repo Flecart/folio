@@ -142,13 +142,6 @@ AGENTS.md; this file is the human's queue.)
       licence-wise, and look at a few side-by-sides (`target/corpus/sbs/beamer/`): shadings
       are flat strips and navigation symbols are not drawn — acceptable?
 
-- [ ] **Rebuild one corpus reference (G4).** `arxiv/2608.07578v4`'s reference lost its
-      bibliography: the old build-ref ran BibTeX without the source's `note.bib` and wiped
-      the shipped `note.bbl` (19 pages; the correct build is 21). The shared fallback
-      driver (SPEC §9.3) no longer does that. Rebuild it on a quiet machine:
-      `cargo xtask corpus arxiv build-ref --force 2608.07578v4`, then
-      `cargo xtask corpus all run 2608.07578v4 && cargo xtask corpus all report` and
-      `cargo xtask goal --only G4 --refresh` (expected 14/14).
 
 ## Machine
 
