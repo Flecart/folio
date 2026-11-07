@@ -19,7 +19,7 @@ fn build(src: &str) -> (folio_doc::Document, folio_syntax::Ast, DiagSink) {
 
 /// The pages and diagnostics of a document, or `None` without the TeX fonts.
 fn pages(src: &str) -> Option<(Vec<PageBox>, Vec<String>)> {
-    let k = folio_layout::KpseResolver::new("pdflatex");
+    let k = folio_doc::testing::resolver();
     folio_testkit::require(k.find("cmr10.tfm", FileKind::Tfm), "cmr10.tfm")?;
     let (doc, ast, sink) = build(src);
     let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());

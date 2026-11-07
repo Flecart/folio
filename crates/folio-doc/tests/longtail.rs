@@ -11,7 +11,7 @@ use folio_layout::{FileKind, FileResolver, Node as L, Scaled};
 /// packages' TeX layers are spliced as the CLI does.
 fn build(src: &str) -> (folio_doc::Document, folio_syntax::Ast, Vec<String>) {
     let base = folio_doc::SearchDirs::single(".");
-    let k = folio_layout::KpseResolver::new("pdflatex");
+    let k = folio_doc::testing::resolver();
     let find = move |f: &str| k.find(f, FileKind::Tex);
     let (src, _) = folio_doc::packages::splice_packages(
         src,
@@ -34,7 +34,7 @@ fn build(src: &str) -> (folio_doc::Document, folio_syntax::Ast, Vec<String>) {
 }
 
 fn pages(src: &str) -> Option<Vec<folio_layout::PageBox>> {
-    let k = folio_layout::KpseResolver::new("pdflatex");
+    let k = folio_doc::testing::resolver();
     folio_testkit::require(k.find("cmr10.tfm", FileKind::Tfm), "cmr10.tfm")?;
     let (doc, ast, _) = build(src);
     let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());

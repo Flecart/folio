@@ -1,4 +1,5 @@
-//! `cargo xtask ci` (all gates) and `cargo xtask pre-commit` (fast gates on staged crates).
+//! `cargo xtask ci` (all gates) and `cargo xtask pre-commit` (fast gates on staged crates;
+//! `ci-deps` when test documents, `dist/manifest.tsv` or the workflow are staged).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -212,6 +213,18 @@ fn staged_packages(paths: &[String]) -> Option<BTreeSet<String>> {
     Some(pkgs)
 }
 
+/// Whether staged paths change the TeX inputs of the tests or CI's package list: test
+/// documents (`.tex` under `tests/` or a crate's `tests/`), the data-tree manifest, the
+/// workflow (`cargo xtask ci-deps` then runs in the pre-commit hook).
+fn touches_tex_inputs(paths: &[String]) -> bool {
+    paths.iter().any(|p| {
+        let tex = Path::new(p).extension().is_some_and(|e| e == "tex");
+        (tex && (p.starts_with("tests/") || p.contains("/tests/")))
+            || p == "dist/manifest.tsv"
+            || p == ".github/workflows/ci.yml"
+    })
+}
+
 /// Read `name = "..."` from the `[package]` table of a manifest (no TOML dependency).
 fn package_name(manifest: &Path) -> Option<String> {
     let text = std::fs::read_to_string(manifest).ok()?;
@@ -250,7 +263,7 @@ pub fn pre_commit(args: &[String]) -> Result<()> {
             vec!["--workspace".into()]
         }
         Some(set) if set.is_empty() => {
-            if !fuzz_touched {
+            if !fuzz_touched && !touches_tex_inputs(&paths) {
                 eprintln!("pre-commit: no Rust crates staged, nothing to check");
                 return Ok(());
             }
@@ -310,12 +323,32 @@ pub fn pre_commit(args: &[String]) -> Result<()> {
             cmd: test,
         });
     }
-    run_gates(gates, &[]).map_err(|e| format!("{e}\n(bypass once with `git commit --no-verify`)"))
+    // ci-deps traces ~130 documents (tens of seconds, too slow for every commit or for
+    // `ci`): run it only when a commit changes what the tests read or what CI installs
+    let deps = || crate::cideps::main(&[]);
+    let extra: Vec<(&'static str, &dyn Fn() -> Result<()>)> = if touches_tex_inputs(&paths) {
+        vec![("ci-deps", &deps)]
+    } else {
+        Vec::new()
+    };
+    run_gates(gates, &extra)
+        .map_err(|e| format!("{e}\n(bypass once with `git commit --no-verify`)"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_documents_and_the_workflow_trigger_ci_deps() {
+        assert!(touches_tex_inputs(&[
+            "crates/folio-doc/tests/golden/pkg_x.tex".into()
+        ]));
+        assert!(touches_tex_inputs(&[".github/workflows/ci.yml".into()]));
+        assert!(!touches_tex_inputs(&[
+            "crates/folio-doc/src/build.rs".into()
+        ]));
+    }
 
     #[test]
     fn workspace_files_mean_everything() {

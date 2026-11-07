@@ -14,8 +14,8 @@ fn build(src: &str) -> (folio_doc::Document, folio_syntax::Ast, DiagSink) {
     (doc, ex.ast, sink)
 }
 
-fn kpse() -> folio_layout::KpseResolver {
-    folio_layout::KpseResolver::new("pdflatex")
+fn kpse() -> folio_doc::testing::RecordingResolver {
+    folio_doc::testing::resolver()
 }
 
 #[test]

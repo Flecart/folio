@@ -270,7 +270,8 @@ Test-only helpers shared by folio's test suites (maintainability item R5). Many 
 |---|---|
 | `bench.rs` | `cargo xtask bench`: run the criterion benches and store a summary. After `cargo bench --workspace`, every `target/criterion/**/new/estimates.json` is read and its mean/median point estimates collected into `target/xtask/bench/latest.json` (the previous one … |
 | `bisect.rs` | `cargo xtask bisect-package NAME [--doc FILE]`: find the lines of a package's `.sty` that make folio drop it whole or skip part of it (`W0113`, SPEC §5.8), by deleting line ranges in a scratch copy and loading the copy in a one-line document (or in a copy of … |
-| `ci.rs` | `cargo xtask ci` (all gates) and `cargo xtask pre-commit` (fast gates on staged crates). |
+| `ci.rs` | `cargo xtask ci` (all gates) and `cargo xtask pre-commit` (fast gates on staged crates; `ci-deps` when test documents, `dist/manifest.tsv` or the workflow are staged). |
+| `cideps.rs` | `cargo xtask ci-deps`: does `.github/workflows/ci.yml` install every Debian package whose TeX files the tests and `dist check` read? |
 | `codemap.rs` | `cargo xtask codemap [--check]`: generate `docs/CODEMAP.md`, the one-page map of the code, from each source file's `//!` header. |
 | `conform/diverge.rs` | First divergence (SPEC §9.2 measurement aid): *where* folio's output first departs from the reference, so a fidelity round starts at the cause instead of re-deriving it by hand. Pure functions over `pdftotext -bbox-layout` output and source texts; `corpus … |
 | `conform/metrics.rs` | The SPEC §9.2 metrics, as pure functions over extracted text and rendered pages. Everything here is deterministic and independent of the external tools, so it is unit-tested directly (`cargo test -p xtask`). |

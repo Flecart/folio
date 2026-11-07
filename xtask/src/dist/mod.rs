@@ -24,7 +24,7 @@
 //! ```
 
 pub mod build;
-mod check;
+pub(crate) mod check;
 mod formats;
 pub mod manifest;
 pub mod packs;
@@ -42,7 +42,7 @@ const TLPDB_URL: &str =
 
 /// The texmf roots of the local TeX Live: `kpsewhich -var-value TEXMFDIST`, Debian's
 /// split trees, and upstream's default.
-fn default_roots() -> Vec<PathBuf> {
+pub(crate) fn default_roots() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(d) =
         util::capture(std::process::Command::new("kpsewhich").args(["-var-value", "TEXMFDIST"]))

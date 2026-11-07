@@ -24,6 +24,8 @@ jobs:
         # FOLIO_REQUIRE_TEXLIVE=1 a missing input fails the test instead of skipping (R5).
         # `dist check` also needs every file of dist/selection.txt (publisher .bst files:
         # texlive-publishers; hyphenation patterns: the texlive-lang-* packages).
+        # `cargo xtask ci-deps` (run locally) checks this list against the files the tests
+        # and dist check read; a test missing one fails naming the file and its package.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \

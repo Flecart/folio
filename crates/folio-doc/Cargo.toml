@@ -16,8 +16,9 @@ folio-layout.workspace = true
 folio-pdf.workspace = true
 folio-math.workspace = true
 folio-bib.workspace = true
+# for `testing` (test helpers; no dependencies of its own)
+folio-testkit.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
 proptest.workspace = true
-folio-testkit.workspace = true

@@ -33,7 +33,7 @@ pub struct Options {
 }
 
 /// Finds `rel` under the roots (or Debian's gzipped copy of a documentation file).
-fn source(roots: &[PathBuf], rel: &str) -> Option<PathBuf> {
+pub(crate) fn source(roots: &[PathBuf], rel: &str) -> Option<PathBuf> {
     roots
         .iter()
         .flat_map(|r| [r.join(rel), r.join(format!("{rel}.gz"))])

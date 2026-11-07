@@ -19,7 +19,7 @@ fn build(src: &str) -> (folio_doc::Document, folio_syntax::Ast, DiagSink) {
 
 /// The pages of `src`, or `None` when the TeX fonts are missing.
 fn pages(src: &str) -> Option<Vec<folio_layout::PageBox>> {
-    let k = folio_layout::KpseResolver::new("pdflatex");
+    let k = folio_doc::testing::resolver();
     folio_testkit::require(k.find("cmr10.tfm", FileKind::Tfm), "cmr10.tfm")?;
     let (doc, ast, _) = build(src);
     let r = folio_doc::fixpoint(&doc, &ast, &k, &folio_doc::LayoutOptions::default());

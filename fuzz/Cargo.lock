@@ -63,6 +63,7 @@ dependencies = [
  "folio-math",
  "folio-pdf",
  "folio-syntax",
+ "folio-testkit",
 ]
 
 [[package]]
@@ -112,6 +113,10 @@ version = "0.1.0-alpha.2"
 dependencies = [
  "folio-diag",
 ]
+
+[[package]]
+name = "folio-testkit"
+version = "0.1.0-alpha.2"
 
 [[package]]
 name = "getrandom"

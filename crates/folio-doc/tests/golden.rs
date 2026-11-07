@@ -9,6 +9,11 @@
 //!
 //! Documents that go to the SPEC §9.3 fallback get a one-line `fallback` snapshot instead.
 //!
+//! Under `FOLIO_REQUIRE_TEXLIVE=1` (`cargo xtask ci`) a document that misses a TeX
+//! input (a TFM, `.fd`, patterns or `.bst`; a font substitution `W0310`) fails before
+//! its snapshots are compared, naming the files and their Debian packages
+//! (`folio_doc::testing::RecordingResolver`, `folio_testkit::check_inputs`).
+//!
 //! These snapshots are **deliberately brittle**: they guard refactors of folio-doc
 //! (build and typesetting) against any change in output. Regenerate them
 //! (`INSTA_FORCE_PASS=1 cargo test -p folio-doc --test golden`, then `cargo insta review`)
@@ -36,7 +41,10 @@ fn run(path: &Path) -> (String, Option<String>) {
     for m in missing {
         pre.emit(folio_diag::Diagnostic::new(codes::DOC_INPUT, m));
     }
-    let kpse = Arc::new(folio_layout::KpseResolver::new("pdflatex"));
+    let kpse = Arc::new(folio_doc::testing::RecordingResolver::new(
+        folio_layout::KpseResolver::new("pdflatex"),
+        &path.display().to_string(),
+    ));
     let oracle = {
         let k = kpse.clone();
         let dir = base.clone();
@@ -114,6 +122,8 @@ fn run(path: &Path) -> (String, Option<String>) {
     let lopts = folio_doc::LayoutOptions { dirs: base };
     let r = folio_doc::fixpoint(&doc, &ex.ast, &*kpse, &lopts);
     sink.extend(r.laid.diags.iter().cloned());
+    // a missing TeX package fails here, by name, not as a snapshot diff
+    kpse.check(sink.diagnostics());
     let out = layout_summary(&r, &sink);
     (doc.dump(), Some(out))
 }

@@ -10,7 +10,7 @@ use folio_layout::{BoxNode, FileKind, FileResolver, Node as L, PageBox, Scaled};
 
 /// The pages of `src`, or `None` when the TeX fonts are missing.
 fn pages(src: &str) -> Option<Vec<PageBox>> {
-    let k = folio_layout::KpseResolver::new("pdflatex");
+    let k = folio_doc::testing::resolver();
     folio_testkit::require(k.find("cmr10.tfm", FileKind::Tfm), "cmr10.tfm")?;
     let mut sm = SourceMap::new();
     let f = sm.add_file("t.tex", src).unwrap();

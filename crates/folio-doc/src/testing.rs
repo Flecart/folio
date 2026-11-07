@@ -17,6 +17,14 @@
 //! (`SpliceMode::None`), so a test sees exactly what folio's own modules do. To compare
 //! a whole document with pdflatex, use `cargo xtask package-check <name>`.
 //!
+//! Tests that lay out documents take their file resolver from [`resolver`]: it records
+//! every TeX input (TFM, `.fd`, hyphenation patterns) that was looked up and not found,
+//! and when it is dropped reports them through `folio_testkit::check_inputs`: a failure
+//! naming the files and their Debian packages under `FOLIO_REQUIRE_TEXLIVE=1`, instead
+//! of a font substitution or a different hyphenation that shows up only as a changed
+//! line break or snapshot. [`Compiled`] and `tests/golden.rs` also fail on the
+//! diagnostics such a miss causes ([`degraded`]: `W0310`, missing patterns or `.bst`).
+//!
 //! This module does not own the golden snapshots (`tests/golden.rs`) or the conformance
 //! harness (`xtask/src/conform/`).
 
@@ -24,7 +32,170 @@ use crate::packages::{splice_packages, SpliceMode};
 use crate::tree::Document;
 use folio_diag::{DiagSink, Diagnostic, SourceMap};
 use folio_layout::{FileKind, FileResolver, Node as LNode};
-use std::sync::OnceLock;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+/// A [`FileResolver`] that records the TeX inputs it did not find (see the module
+/// docs). Only lookups whose miss changes the output count ([`is_required_input`]).
+pub struct RecordingResolver<R: FileResolver = folio_layout::KpseResolver> {
+    inner: R,
+    what: String,
+    misses: Mutex<BTreeSet<String>>,
+    checked: std::sync::atomic::AtomicBool,
+}
+
+impl<R: FileResolver> std::fmt::Debug for RecordingResolver<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecordingResolver")
+            .field("what", &self.what)
+            .field("misses", &self.misses())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The system TeX Live resolver of the tests (`KpseResolver::new("pdflatex")`),
+/// recording misses and reporting them when dropped (the module docs).
+#[track_caller]
+pub fn resolver() -> RecordingResolver {
+    let at = std::panic::Location::caller();
+    RecordingResolver::new(
+        folio_layout::KpseResolver::new("pdflatex"),
+        &format!("the test at {}:{}", at.file(), at.line()),
+    )
+}
+
+/// Whether a failed lookup of `name` changes the output: a font's metrics, a font
+/// definition file, hyphenation patterns. Virtual fonts are optional and `.sty`/`.tex`
+/// probes miss by design (as the CLI's `W0801`).
+pub fn is_required_input(name: &str, kind: FileKind) -> bool {
+    match kind {
+        FileKind::Tfm => true,
+        FileKind::Vf => false,
+        FileKind::Tex => {
+            let ext = Path::new(name).extension().and_then(|e| e.to_str());
+            ext.is_some_and(|e| e.eq_ignore_ascii_case("fd"))
+                || (name.starts_with("hyph") && ext == Some("tex"))
+        }
+    }
+}
+
+/// The diagnostics that mean the output degraded for a missing TeX input: a font
+/// substitution (`W0310`), hyphenation patterns or a BibTeX style not found.
+pub fn degraded(diags: &[Diagnostic]) -> Vec<String> {
+    use folio_diag::codes;
+    diags
+        .iter()
+        .filter(|d| {
+            d.code == codes::DOC_FONT_SUBST
+                || d.code == codes::DATA_MISSING
+                || (d.code == codes::BIB_NO_STYLE && d.message.starts_with("bibliography style"))
+                || (d.code == codes::DOC_UNSUPPORTED
+                    && d.message.starts_with("hyphenation patterns"))
+        })
+        .map(|d| format!("{} {}", d.code.id, d.message))
+        .collect()
+}
+
+impl<R: FileResolver> RecordingResolver<R> {
+    /// Wraps `inner`; `what` names the document or test in the report.
+    pub fn new(inner: R, what: &str) -> Self {
+        RecordingResolver {
+            inner,
+            what: what.to_string(),
+            misses: Mutex::new(BTreeSet::new()),
+            checked: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// The wrapped resolver.
+    pub fn inner(&self) -> &R {
+        &self.inner
+    }
+
+    /// The required inputs not found so far (file names).
+    pub fn misses(&self) -> Vec<String> {
+        self.misses
+            .lock()
+            .map(|m| m.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Reports the misses and the [`degraded`] ones of `diags` now (instead of at the
+    /// drop): `folio_testkit::check_inputs`.
+    ///
+    /// # Panics
+    /// Under `FOLIO_REQUIRE_TEXLIVE=1` when an input was missing.
+    #[track_caller]
+    pub fn check(&self, diags: &[Diagnostic]) {
+        self.checked
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        folio_testkit::check_inputs(&self.what, &self.misses(), &degraded(diags));
+    }
+
+    fn note(&self, name: &str, kind: FileKind, found: Option<&PathBuf>) {
+        if found.is_none() && is_required_input(name, kind) {
+            if let Ok(mut m) = self.misses.lock() {
+                m.insert(name.to_string());
+            }
+        }
+    }
+}
+
+impl<R: FileResolver> FileResolver for RecordingResolver<R> {
+    fn find(&self, name: &str, kind: FileKind) -> Option<PathBuf> {
+        let r = self.inner.find(name, kind);
+        self.note(name, kind, r.as_ref());
+        r
+    }
+
+    fn find_beside(&self, name: &str, kind: FileKind, beside: &Path) -> Option<PathBuf> {
+        let r = self.inner.find_beside(name, kind, beside);
+        self.note(name, kind, r.as_ref());
+        r
+    }
+
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        self.inner.read(path)
+    }
+}
+
+/// The PDF writer's lookups: font programs, encodings, maps and PK fonts are required
+/// inputs too (TrueType/OpenType lookups are probes).
+impl<R: FileResolver + folio_pdf::FontFiles> folio_pdf::FontFiles for RecordingResolver<R> {
+    fn find_font_file(&self, name: &str, kind: folio_pdf::FileKind) -> Option<PathBuf> {
+        use folio_pdf::FileKind as K;
+        let r = self.inner.find_font_file(name, kind);
+        let required = matches!(kind, K::FontMap | K::Enc | K::Type1 | K::Pk { .. });
+        if r.is_none() && required {
+            if let Ok(mut m) = self.misses.lock() {
+                m.insert(name.to_string());
+            }
+        }
+        r
+    }
+
+    fn find_tex(&self, name: &str) -> Option<PathBuf> {
+        self.inner.find_tex(name)
+    }
+
+    fn fallback_map_files(&self, map: &str) -> Vec<PathBuf> {
+        self.inner.fallback_map_files(map)
+    }
+
+    fn bitmap_in_data_tree(&self, tfm: &str, dpi: u32) -> bool {
+        self.inner.bitmap_in_data_tree(tfm, dpi)
+    }
+}
+
+impl<R: FileResolver> Drop for RecordingResolver<R> {
+    fn drop(&mut self) {
+        if std::thread::panicking() || *self.checked.get_mut() {
+            return;
+        }
+        folio_testkit::check_inputs(&self.what, &self.misses(), &[]);
+    }
+}
 
 /// A compiled snippet: its tree and diagnostics, and its layout on demand.
 #[allow(missing_debug_implementations)] // the tree and AST have their own dumps
@@ -100,12 +271,12 @@ impl Compiled {
             .get_or_init(|| {
                 let k = folio_layout::KpseResolver::new("pdflatex");
                 k.find("cmr10.tfm", FileKind::Tfm)?;
-                Some(crate::fixpoint(
-                    &self.doc,
-                    &self.ast,
-                    &k,
-                    &crate::LayoutOptions::default(),
-                ))
+                let k = RecordingResolver::new(k, "a `folio_doc::testing` snippet");
+                let r = crate::fixpoint(&self.doc, &self.ast, &k, &crate::LayoutOptions::default());
+                let mut diags = self.diags.clone();
+                diags.extend(r.laid.diags.iter().cloned());
+                k.check(&diags);
+                Some(r)
             })
             .as_ref()
     }
@@ -115,11 +286,7 @@ impl Compiled {
     /// ci`) a missing font is a failure, not a skip.
     pub fn lines(&self) -> Option<Vec<String>> {
         let Some(r) = self.resolved() else {
-            assert!(
-                std::env::var_os("FOLIO_REQUIRE_TEXLIVE").is_none_or(|v| v != "1"),
-                "TeX Live input missing: cmr10.tfm (FOLIO_REQUIRE_TEXLIVE=1)"
-            );
-            eprintln!("skip: TeX Live input missing: cmr10.tfm");
+            folio_testkit::skip("cmr10.tfm");
             return None;
         };
         let mut out = Vec::new();

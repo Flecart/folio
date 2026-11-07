@@ -16,6 +16,7 @@
 mod bench;
 mod bisect;
 mod ci;
+mod cideps;
 mod codemap;
 mod conform;
 mod corpus;
@@ -36,6 +37,10 @@ cargo xtask <command> [options]
 Commands:
   ci                     all quality gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1),
                          doc, spec-coverage (--fail-under), codemap --check, deny
+  ci-deps [-v]           Debian packages whose TeX files the tests and `dist check` read
+                         (traced golden/corpus/dist documents + dist/manifest.tsv core tier,
+                         `dpkg -S`) vs the apt-get list of .github/workflows/ci.yml; fails
+                         on a missing package; skipped without dpkg
   pre-commit             fast gates on the crates touched by staged files (used by the hook)
   spec-coverage          table of SPEC.md sections with/without tests
         [--fail-under N%] [-v|--verbose]
@@ -103,6 +108,7 @@ fn main() -> ExitCode {
     let result = match cmd.as_str() {
         "ci" => ci::ci(&args),
         "pre-commit" => ci::pre_commit(&args),
+        "ci-deps" => cideps::main(&args),
         "spec-coverage" => spec_coverage::main(&args),
         "codemap" => codemap::main(&args),
         "conform" => conform::main(&args),
