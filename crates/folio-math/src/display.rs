@@ -299,7 +299,10 @@ impl MathLayout<'_, '_> {
         v: &mut VListBuilder,
     ) {
         let params = self.params;
-        let l = dp.tag_side == TagSide::Left;
+        // TeX §1199: `l` is true only for a display that has a `\leqno` number; without
+        // a number (or with leqno as a class option but no tag here) it is false, so the
+        // short skips still apply after a short line (SPEC §5.6)
+        let l = dp.tag_side == TagSide::Left && a.is_some();
         let quad = self
             .fonts
             .font(crate::Fam::SY, crate::Size::Text)

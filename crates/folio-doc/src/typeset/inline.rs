@@ -728,6 +728,89 @@ impl Engine<'_> {
         self.push_item(HItem::Space(f));
     }
 
+    /// `\unskip` in a paragraph: the spaces at its end go (an anchor whatsit after
+    /// them stays).
+    fn unskip_spaces(&mut self) {
+        let Some(p) = self.cur_par() else { return };
+        let mut i = p.items.len();
+        while i > 0 && matches!(p.items[i - 1], HItem::Node(LNode::Whatsit(_))) {
+            i -= 1;
+        }
+        while i > 0
+            && matches!(
+                p.items[i - 1],
+                HItem::Space(_) | HItem::Sf(_) | HItem::Skips(..) | HItem::Node(LNode::Glue(_))
+            )
+        {
+            p.items.remove(i - 1);
+            i -= 1;
+        }
+    }
+
+    /// varioref's `\vref` (`vref`) and `\vpageref` (SPEC §5.5): keys are the label and
+    /// the anchor at the call; on the label's page `same` (`\vpageref`'s first optional
+    /// argument; `\reftextcurrent` without it, nothing for `\vref`), on the page after
+    /// or before `\reftextafter`/`\reftextfaceafter`/`\reftextbefore`/
+    /// `\reftextfacebefore` (facing pages in two-sided documents), farther `on page N`.
+    /// `\reftextvario{a}{b}` takes `a` when the call count is odd.
+    pub(crate) fn vpageref(&mut self, vref: bool, keys: &[String], same: Option<&[Node]>) {
+        let key = keys.first().cloned().unwrap_or_default();
+        let here = keys.get(1).and_then(|a| self.page_of(a));
+        let page = self.page_of(&format!("L:{key}"));
+        if vref {
+            // `\unskip\nobreakspace\ref{key}`
+            self.unskip_spaces();
+            self.node(&Node::Tie);
+            self.reference(RefKind::Ref, &[key.clone()], None);
+        }
+        // `\@@vpageref`: `\unskip`, then `\vref@maybe@space`
+        self.unskip_spaces();
+        self.vrcnt += 1;
+        let odd = self.vrcnt % 2 == 1;
+        let vario = |a: &str, b: &str| if odd { a.to_string() } else { b.to_string() };
+        if page.is_some() && page == here {
+            match same {
+                Some(t) if !t.is_empty() => {
+                    self.space();
+                    self.nodes(t);
+                }
+                Some(_) => {}
+                None if vref => {}
+                None => {
+                    self.space();
+                    self.text_with_spaces(&format!("on {} page", vario("this", "the current")));
+                }
+            }
+            return;
+        }
+        self.space();
+        let num = |s: &Option<String>| s.as_deref().and_then(|x| x.parse::<i64>().ok());
+        let twoside = self.doc.class.twoside;
+        let text = match (num(&here), num(&page)) {
+            (Some(c), Some(p)) if p == c + 1 => {
+                if p % 2 == 1 && twoside {
+                    format!("on the {} page", vario("facing", "next"))
+                } else {
+                    format!("on the {} page", vario("following", "next"))
+                }
+            }
+            (Some(c), Some(p)) if p == c - 1 => {
+                if p % 2 == 1 || !twoside {
+                    format!("on the {} page", vario("preceding", "previous"))
+                } else {
+                    format!("on the {} page", vario("facing", "preceding"))
+                }
+            }
+            _ => {
+                self.text_with_spaces("on page");
+                self.node(&Node::Tie);
+                self.reference(RefKind::PageRef, &[key], None);
+                return;
+            }
+        };
+        self.text_with_spaces(&text);
+    }
+
     /// Typesets a reference (§5.5).
     pub(crate) fn reference(&mut self, kind: RefKind, keys: &[String], text: Option<&[Node]>) {
         let doc = self.doc;
@@ -803,7 +886,11 @@ impl Engine<'_> {
             }
         };
         match kind {
-            RefKind::Ref | RefKind::LabelCref | RefKind::SubRef => {
+            RefKind::Ref
+            | RefKind::LabelCref
+            | RefKind::SubRef
+            | RefKind::VRef
+            | RefKind::VPageRef => {
                 for (i, k) in keys.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
@@ -1464,6 +1551,25 @@ impl Engine<'_> {
     /// Boxes (§5.2).
     pub(crate) fn box_node(&mut self, kind: &BoxKind, body: &[Node]) {
         match kind {
+            BoxKind::HBox { width } => {
+                let pos = if width.is_some() { 's' } else { 'c' };
+                let make = BoxKind::Make {
+                    width: width.clone(),
+                    pos,
+                };
+                if self.in_vertical() && !self.in_hbox() {
+                    // TeX's `\hbox` in vertical mode: appended with interline glue,
+                    // no `\parskip`, indentation or paragraph
+                    let b = self.hbox_of(&[Node::Box {
+                        kind: make,
+                        body: body.to_vec(),
+                    }]);
+                    let bskip = self.baselineskip();
+                    self.append_box(b, bskip);
+                } else {
+                    self.box_node(&make, body);
+                }
+            }
             BoxKind::Make { width, pos } => {
                 let list = self.hlist_of(body);
                 let b = match width {

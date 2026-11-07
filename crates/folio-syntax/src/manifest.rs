@@ -446,6 +446,8 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("hologo", sig!("logos"), &[]),
     native("mflogo", sig!("logos"), &[]),
     native("blindtext", sig!("blindtext"), &[]),
+    native("varioref", sig!("varioref"), &[]),
+    native("tasks", sig!("tasks"), &[]),
     // ---- never executed: unwanted (line numbers) or far outside the subset (§5.8)
     ignored("lineno"),
     // programming-layer libraries: loading one is silent (the code using them is

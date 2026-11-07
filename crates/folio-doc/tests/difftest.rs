@@ -540,3 +540,39 @@ fn s6_2_club_penalty_survives_a_display() {
 fn s6_3_float_point_addpenalty_before_the_skip() {
     assert_gap("float_addpenalty_skip.tex", "P22q", "W24q", 365.828);
 }
+
+/// SPEC §5.6: amsart is `leqno`, but an unnumbered `\[..\]` has no `\leqno` box, so
+/// after a short line it takes the short skips (TeX §1203's `l` is only set by a
+/// number on the left); after a long line the long ones.
+#[test]
+fn s5_6_leqno_class_unnumbered_display_takes_short_skips() {
+    assert_gap("ams_display_short.tex", "P1q", "A1q", 47.92);
+    assert_gap("ams_display_short.tex", "A1q", "A2q", 28.169);
+    assert_gap("ams_display_short.tex", "A2q", "A3q", 47.921);
+}
+
+/// SPEC §6.5: amsmath scales cmex with the size (its own `<-8>cmex7..` font shape, as
+/// amsfonts'): a `\displaystyle\sum` in a 12pt line is taller than cmex10's (the
+/// exercises of a 12pt book).
+#[test]
+fn s6_5_amsmath_scales_cmex() {
+    assert_gap("amsmath_cmex.tex", "P1q", "E1q", 32.855);
+    assert_gap("amsmath_cmex.tex", "E1q", "E2q", 57.451);
+    assert_gap("amsmath_cmex.tex", "E2q", "E3q", 34.559);
+}
+
+/// SPEC §3.2, §5.7: `\item[]\leavevmode\vskip 3pt` leaves an empty line, and an `\hbox`
+/// after the blank line is a box on the vertical list, without `\parskip` (exam's
+/// `\samplefoot`).
+#[test]
+fn s5_7_leavevmode_line_and_vertical_hbox() {
+    assert_gap("samplefoot_leavevmode.tex", "P1q", "M1q", 41.843);
+    assert_gap("samplefoot_leavevmode.tex", "M1q", "A1q", 24.409);
+}
+
+/// SPEC §5.8: a declaration between `\begin{trivlist}` and the first `\item` holds for
+/// the list (`\footnotesize`: a 9.5pt line pitch).
+#[test]
+fn s5_8_list_declaration_before_the_first_item() {
+    assert_gap("list_predecl.tex", "A1q", "A2q", 9.465);
+}

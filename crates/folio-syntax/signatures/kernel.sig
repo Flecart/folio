@@ -108,6 +108,7 @@
 \setcounter \addtocounter      m m @targ=all
 \stepcounter \refstepcounter   m @targ=all
 \newcounter                    m o @targ=all @defcmd=1:the:
+\labelformat                   m m @targ=1
 \value \arabic \roman \Roman \alph \Alph \fnsymbol  m @targ=all
 \counterwithin \counterwithout s m m @targ=all
 \the                           m

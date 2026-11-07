@@ -55,6 +55,8 @@ mod footnote;
 mod glossaries;
 mod graphicx;
 mod hyperref;
+mod tasks;
+mod varioref;
 pub(crate) use hyperref::acmart_links;
 mod biblatex;
 mod icml;
@@ -232,6 +234,8 @@ pub(crate) const MODULES: &[&Module] = &[
     &biblatex::MODULE,
     &logos::MODULE,
     &blindtext::MODULE,
+    &varioref::MODULE,
+    &tasks::MODULE,
     &titlesec::MODULE,
 ];
 

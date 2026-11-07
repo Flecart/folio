@@ -206,6 +206,9 @@ pub struct MultiColItem {
     pub list: NodeList,
     /// Balance the last columns (`multicols`, not `multicols*`).
     pub balance: bool,
+    /// The `\topskip` of the first columns when a chapter head starts the body
+    /// (amsbook's `\global\topskip 7.5pc`: multicol splits both columns with it).
+    pub first_top_skip: Option<Scaled>,
 }
 
 /// A typeset float waiting for placement.
@@ -374,6 +377,11 @@ pub struct Engine<'a> {
     pub(crate) cols: u8,
     /// Nesting depth of `multicols` bodies being set.
     pub(crate) in_multicol: u8,
+    /// varioref's `\c@vrcnt`: the `\vref`/`\vpageref` calls typeset so far
+    /// (`\reftextvario` alternates on it).
+    pub(crate) vrcnt: u32,
+    /// A chapter head at the start of a `multicols` body set `\topskip` (amsbook).
+    pub(crate) multicol_topskip: Option<Scaled>,
     /// Margin notes set so far (their anchors, `@mp<n>`).
     pub(crate) margin_notes: u32,
     /// The beamer slide being set: its section, subsection and frame (SPEC §5.10).
@@ -535,6 +543,8 @@ impl<'a> Engine<'a> {
             clear_single: false,
             cols: if doc.class.twocolumn { 2 } else { 1 },
             in_multicol: 0,
+            vrcnt: 0,
+            multicol_topskip: None,
             margin_notes: 0,
             beamer_slide: None,
             beamer_cont: None,

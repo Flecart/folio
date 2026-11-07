@@ -208,7 +208,11 @@ TeX's box specifications are part of the box primitives' syntax (`@boxspec`):
 read up to the body's `{`), and a body delimited by `\bgroup`..`\egroup` in the same list
 (`\hbox to 0pt\bgroup\hss x\hss\egroup`, as conference styles write their title boxes).
 `\hbox to w` sets its content's glue to `w`; `\vbox to h` sets its list's glue to `h`;
-`spread` is read and ignored (natural size).
+`spread` is read and ignored (natural size). An `\hbox` met in vertical mode is appended
+to the vertical list with interline glue (no paragraph, `\parskip` or indentation); in a
+paragraph it is an inline box. `\leavevmode` starts a paragraph in vertical mode (its
+indentation, or a pending item label: `\item[]\leavevmode\vskip 3pt` leaves a line) and
+does nothing in a paragraph.
 
 **§3.3 Unknown commands.** If a command has no known signature, the parser MUST:
 1. emit a warning (`unknown command \foo`);
@@ -322,7 +326,10 @@ open is an error (`E0205`). A *command* body may likewise only open environments
 mode of the innermost environment it opens (math, an alignment) and ended by the next use
 of a closer at the same brace and environment depth; the expander moves the region's
 material into the environment (D-002) and expands it in that mode (macros take their math
-version). A body that both opens and closes without balancing is token-level behaviour:
+version). Material after such an opener in a user environment's begin code
+(`{\begin{figure}\mybeginframe\centering}`) is inside the environment it opened. In a
+definition the command form of an environment (`\wrapfigure[#1]{r}{#2}` .. `\endwrapfigure`,
+an environment name with no command of that name) is its `\begin`/`\end`. A body that both opens and closes without balancing is token-level behaviour:
 §9.3 (`W0111`).
 
 **§4.2 Expansion.** A macro call is replaced by its body AST. Each `#n` is substituted
@@ -681,7 +688,16 @@ is `\penalty-\@getpen{n}` (0, −51, −151, −301, −10000; no `[n]`: −1000
 its `.toc` at that point: those not deeper than the `tocdepth` counter at the call, under
 the title macro's value then (`\contentsname`, ...), so a short contents with
 `tocdepth` 0 and a full one later list different entries; the heading-time `tocdepth`
-still decides whether an entry is recorded. `\marginpar[left]{right}` (and marginnote's
+still decides whether an entry is recorded. amsart/amsbook set their contents with
+`\@tocline{level}{skip}{indent}{hang}{font}{label title}{page}`: `\addpenalty\@secpenalty
+\addvspace{skip}` (chapters 8pt plus 1pt, parts 12pt plus 2pt bold), `\leftskip` indent
+(sections and below 1pc) + hang, the label (`Chapter 1.\quad`, `1.2.\quad`) hung by the
+hang, no hyphenation and no leaders, `\rightskip\@pnumwidth plus 4em`, the page number
+in a box of `\@pnumwidth` (1.6em) and `\nobreak` after the line; the hang of parts,
+chapters and sections is `\r@tocindentN`, the widest label of that level in the
+document in the normal font (pdflatex takes it from the previous run's `.aux`; folio
+knows every heading), subsections 5pc, subsubsections 7pc. The list ends with
+`\@starttoc`'s `\newpage`. `\marginpar[left]{right}` (and marginnote's
 `\marginnote{..}`) is a `\parbox[t]` of `\marginparwidth` whose first baseline is that
 of the line it is in (of the last line, in vertical mode), `\marginparsep` right of the
 text; left of it with `\reversemarginpar` or on an even page of a two-sided document
@@ -758,7 +774,9 @@ Normative details (implemented by `folio-math`):
 - Displays follow TeX's `after_math` (§1199–§1206): centering, the equation number on
   the same line or (if the formula is too wide, after squeezing its shrink) on its own
   line, `\abovedisplayskip`/`\belowdisplayskip` or the short skips by
-  `\predisplaysize`, `\predisplaypenalty`/`\postdisplaypenalty`, and baseline-skip
+  `\predisplaysize` (only a display with a left equation number always takes the long
+  skips, TeX's `l`; a class's `leqno` option alone does not: amsart's unnumbered `\[..\]`
+  after a short line takes the short skips), `\predisplaypenalty`/`\postdisplaypenalty`, and baseline-skip
   glue relative to the line before. A display that starts in vertical mode starts a
   paragraph first, as TeX's `$$` does: its `\parskip`, interline glue and a line holding
   the indentation box come before the display (its `\predisplaysize` is the indent plus
@@ -817,8 +835,12 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `\settowidth{\leftmargin}{..}` (in em of the 10pt fonts) and the nested lists have
   `\topsep 0pt`. `[n]` points print `(n points)` after the label. Solutions print (framed,
   after "Solution:") only with `\printanswers` or the `answers` option, `\CorrectChoice`
-  is then bold; `\fillin[ans]` is a 1in box, `\makeemptybox{h}` a `\vspace{h}`; headers,
-  footers, grade tables and point totals are accepted without output.
+  is then bold; `TheSolution` always prints its frame. Without answers a solution's
+  optional `[h]` leaves `\vspace*{h}` (`solutionorbox`: an empty box). `\fillin[ans]` is
+  a 1in box; `\makeemptybox{h}` and `solutionbox{h}` (always printed, the solution inside
+  with answers) are a frame of `\linewidth` around `h` of space hung from the line it
+  starts (`\parbox[t]`); headers, footers, grade tables and point totals are accepted
+  without output.
 - The size tables, `\textwidth`, `\textheight` (whole baselines plus `\topskip`), the
   margins (`\@settopoint`), list parameters (`\@listi`..), `\parindent`, `\footnotesep` and
   `\skip\footins` are those of `size10/11/12.clo` (two-column `\parindent` 1em is the em of
@@ -863,7 +885,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   `\footnotesep`, `\skip\footins` and the `\footnoterule` width, list, display and float
   parameters (fractions, counts, separators), the `\@startsection` styles (size, bold,
   italic, sans, small capitals, centred, uppercase, the number's suffix and space, an
-  indented first paragraph after a positive beforeskip, unnumbered), `\the<counter>`
+  indented first paragraph after a positive beforeskip, unnumbered; a `\color{name}` in a
+  redefined style colours the heading; a negative afterskip in em is the run-in
+  space), `\the<counter>`
   formats (IEEEtran's roman sections and tables), the font families and encoding and the
   page style. At `\documentclass` the builder feeds the data into the channels a
   class-author `.cls` uses (§5.8: preamble lengths, size overrides, heading styles,
@@ -1092,7 +1116,20 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   - *amsbook*: 10pt, letterpaper, `twoside`, `openright`; a centred 30pc by 50.5pc
     block (head included: `\textheight` 584pt), `\headheight` 8pt, `\headsep` 14pt,
     `\footskip` 18pt, `\parindent` 18pt; centred bold sections, run-in bold subsections
-    and italic subsubsections.
+    and italic subsubsections ending with a period and `.5em` before the text;
+    `\thesection` is `\arabic{section}` (`1.`, its subsections `1.1.`), figures and tables
+    are reset by chapters but numbered `\arabic` alone, equations run through the book;
+    four floats per page, fractions .97/.97/.03/.9, `\floatsep` 12pt plus 6pt minus 4pt,
+    `\textfloatsep` 15pt plus 8pt minus 5pt, `\intextsep` 12pt plus 6pt minus 4pt,
+    `\@fptop` 0pt and `\@fpsep` 8pt without fil (amsart the same). A class's own copy that
+    redefines `\section`.. with `\@startsection` keeps the period, number format and
+    `\linespacing`/`\normalparindent` lengths of the AMS sections. Page styles (both
+    classes): `plain` and `firstpage` the number centred in a `\scriptsize` foot;
+    `headings` the mark centred in a `\scriptsize` head, the number left on even pages
+    (`\leftmark`: `1. TITLE` of the chapter, amsart the authors) and right on odd ones
+    (`\rightmark`: the section, amsart the short title). In a `multicols` body that
+    starts with the chapter head (`\tableofcontents` in `multicols`), its `\topskip`
+    of 7.5pc holds for both columns of the first page.
   - *amsart*, *amsproc* (`packages/amsart.rs`; they load amsmath and amsthm): amsbook's
     block with `\footskip` 12pt, one-sided, `\parindent` 12pt, the AMS size table
     (`\@typesizes`: in 11pt `\normalsize` 10.95pt on 13pt, `\large` 12/14; in 10pt
@@ -1206,7 +1243,8 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
 **§5.8 Packages.** `\usepackage[opts]{name}` loads a **native package module**: Rust code
 that registers signatures, environments, counters and layout hooks. A package (or class)
 without a native module whose file is found is **executed in the class-author subset**
-(below); otherwise it produces a warning and is ignored. A file that is a renamed copy
+(below); otherwise it produces a warning and is ignored. The option list keeps a braced
+value whole (`[font={small,it}]{caption}`). A file that is a renamed copy
 of a native package, recognised by that package's defining code (wrapfig's
 `\def\wrapfigure{\wrapfloat{figure}}`: the lebl books' `mywrapfig`), loads the native
 package instead of being executed (D-086). The command-level fallback in
@@ -1452,7 +1490,10 @@ Details (P3):
   Trivlists (theorems, `center`) use the current values. natbib's `\bibsep` is the
   `\@listI` one (it is computed when natbib is loaded, before a style's assignments).
   Other classes (beamer, the book families) keep the preamble's skips.
-- **Lists and theorems** (`typeset/blocks.rs`). In a two-column standard class
+- **Lists and theorems** (`typeset/blocks.rs`). Declarations between `\begin{list}` and
+  the first `\item` (`\begin{trivlist}\footnotesize\raggedright\setlength..`) hold for
+  the whole list: its labels take the font and colour ones, its items all of them; other
+  material there is dropped (LaTeX's "missing `\item`"). In a two-column standard class
   `\leftmargini` is 2em (`\leftmarginv`, `\leftmarginvi` .5em); `\@listiii` (and the
   levels below it) has `\partopsep` 1pt minus 1pt. `\labelsep` is the class's or the
   document's (else .5em): acmart's is 4pt in the document (its `\AtBeginDocument`), with
@@ -1671,6 +1712,19 @@ Details (P3):
     ignored (a space after definitions that typeset nothing, such as
     `\newcolumntype{..}{..}`, is kept, since `\ignorespaces` stopped at them) and a
     trailing space is removed (`\unskip`).
+  - *varioref*: `\vref{key}` is `~\ref{key}` and `\vpageref[same][other]{key}` the
+    page text: on the label's own page `same` (default `\reftextcurrent`, nothing for
+    `\vref`), on the next or previous page `on the next/following page`, `on the
+    preceding/previous page` or, two-sided, `on the facing page` (`\reftextvario`
+    alternates on the call count, odd: the first form), farther `on page N`; the pages
+    are those of the label and of the call (an anchor). Its `.sty` is not executed: the
+    kernel's `\labelformat` is defined (`\refstepcounter` is the kernel's).
+  - *tasks*: `\begin{tasks}[options](n)` sets its `\task`s in n columns, row by row:
+    each item a box of the column width with its label (`\alph*)`, left in 11pt) ending
+    .3333em before the text, the text in a top-aligned box indented 2.5em; the current
+    `\topsep` above and below the rows and `\itemsep` between them; `\task*` takes the
+    rest of the row, `\task!` a whole row, `\task[l]` its own label; options `label`,
+    `label-width`, `label-offset`, `item-indent`, `column-sep`, `start`, `style`.
   - *wrapfig*: `wrapfigure`/`wraptable` `[lines]{r|l|i|o}[overhang]{width}` set the
     figure in a box of the width and narrow the following paragraphs' lines by width +
     `\columnsep` − overhang (`\parshape`): `[n]` narrows n lines (wrapfig's counter n + 1, less the line of its
@@ -1679,7 +1733,8 @@ Details (P3):
     is at the first wrapped baseline lowered by `\intextsep`. As wrapfig's
     `\WF@putfigmaybe`, the page is broken before the paragraph when the figure (plus
     1.5`\baselineskip` + 2`\intextsep`) does not fit in the room left and less than
-    2.5`\baselineskip` is left. Without `\usepackage{wrapfig}` the environments are
+    2.5`\baselineskip` is left (a page already past its goal has fired before:
+    the room is that of the next page). Without `\usepackage{wrapfig}` the environments are
     undefined (W0002) and their body is ordinary text, as in LaTeX after the error.
   - *caption*: `\captionsetup[kind]{..}` keys `font` (sizes, `it`, `bf`, `sc`, `sf`,
     ...), `labelfont` (the label and its separator, `labelsep` `colon`, `period`, ..)
@@ -2443,7 +2498,9 @@ expansion when the `microtype` package is loaded (below). Normative details:
    page. Each row of columns is an `\hbox` of `\linewidth` with `\columnsep` between the
    columns. Footnotes in the region go to the foot of the page. A region that starts with
    less than `\premulticols` (50pt) left on the page starts a new page. `\columnbreak`
-   ends a column (after the current line in a paragraph).
+   ends a column (after the current line in a paragraph). A body that ends with
+   `\newpage` (`\vfil\penalty-\@M`) is not balanced: its columns are filled at full
+   height and the page ends.
    **revtex's last page** (ltxgrid's `\balance@two`, at the end of the document only;
    a `\clearpage` before leaves its columns as they are): the material of the page's
    two columns is joined (the second column's `\topskip` glue after `\kern-\dp` of the
@@ -2531,7 +2588,7 @@ specification we adopt verbatim, because it is well defined. Normative details:
   `nx_plus_y` and `math_glue`'s mu conversion with `\mu` = `math_quad`/18.
 - Families are LaTeX's: `operators` (cmr), `letters` (cmmi, `\skewchar` 127), `symbols`
   (cmsy, `\skewchar` 48), `largesymbols` (cmex: `sfixed*cmex10`, or cmex7–10 by size when
-  amsfonts is loaded), `AMSa`/`AMSb` (msam/msbm), and the alphabets cmbx, cmti, cmss,
+  amsfonts or amsmath is loaded: amsmath declares the scaled shape too), `AMSa`/`AMSb` (msam/msbm), and the alphabets cmbx, cmti, cmss,
   cmtt, eufm, cmmib/cmbsy (bold math). Text/script/scriptscript sizes are
   `\DeclareMathSizes` (10/7/5pt for `10pt`, 10.95/8/6pt for `11pt`, 12/8/6pt for `12pt`),
   and each family's TFM per size is taken from its `.fd` file.

@@ -28,7 +28,8 @@ pub struct MathConfig {
     pub amsmath: bool,
     /// amsfonts/amssymb are loaded: the AMS symbol fonts exist, `\mathbb`
     /// and `\mathfrak` work, and cmex is loaded at the math sizes
-    /// (amsfonts' `<-7.5>cmex7 ...` font shape) instead of `sfixed*cmex10`.
+    /// (amsfonts' `<-7.5>cmex7 ...` font shape; amsmath declares the same) instead of
+    /// `sfixed*cmex10`.
     pub amssymb: bool,
     /// The math font package's setup (`newtx`, `acmart`, `mathptmx`, ...;
     /// [`crate::setup::by_name`]); `None` is Computer Modern.
@@ -302,7 +303,9 @@ impl MathFonts {
             let mut ids = [FontId(0); 3];
             let mut ok = true;
             for (i, &sz) in sizes.iter().enumerate() {
-                let (name, at) = font_for(fam, sz, config.amssymb);
+                // amsmath declares the scaled cmex shape too (`<-8>cmex7<8>cmex8<9>cmex9
+                // <10>..cmex10`, the same fonts at the standard sizes as amsfonts')
+                let (name, at) = font_for(fam, sz, config.amssymb || config.amsmath);
                 match store.load(resolver, name, FontSize::At(at)) {
                     Ok(id) => {
                         let skew = match fam {

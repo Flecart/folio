@@ -1,0 +1,131 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages tasks
+Space
+Text "Reindex"
+Space
+Text "the"
+Space
+Text "following"
+Space
+Text "series:"
+Space
+Group:
+  SetLength { name: "parskip", value: LengthExpr("0pt"), add: false }
+  ParBreak
+  VSkip { len: LengthExpr("8.00000pt plus 2.00000pt minus 4.00000pt"), add: true }
+  NoIndent
+  Box Make { width: Some(LengthExpr("0.33333\\linewidth")), pos: 'l' }:
+    HSpace { len: LengthExpr("2.5em-.3333em-11pt"), star: true }
+    Box Make { width: Some(LengthExpr("11pt")), pos: 'l' }:
+      Text "a)"
+    HSpace { len: LengthExpr(".3333em"), star: true }
+    Box Par { width: LengthExpr("0.33333\\linewidth-2.5em"), pos: 't', minipage: false }:
+      Math display=false nodes=3
+      Space
+  Box Make { width: Some(LengthExpr("0.33333\\linewidth")), pos: 'l' }:
+    HSpace { len: LengthExpr("2.5em-.3333em-11pt"), star: true }
+    Box Make { width: Some(LengthExpr("11pt")), pos: 'l' }:
+      Text "b)"
+    HSpace { len: LengthExpr(".3333em"), star: true }
+    Box Par { width: LengthExpr("0.33333\\linewidth-2.5em"), pos: 't', minipage: false }:
+      Math display=false nodes=7
+      Space
+  Box Make { width: Some(LengthExpr("0.33333\\linewidth")), pos: 'l' }:
+    HSpace { len: LengthExpr("2.5em-.3333em-11pt"), star: true }
+    Box Make { width: Some(LengthExpr("11pt")), pos: 'l' }:
+      Text "c)"
+    HSpace { len: LengthExpr(".3333em"), star: true }
+    Box Par { width: LengthExpr("0.33333\\linewidth-2.5em"), pos: 't', minipage: false }:
+      Math display=false nodes=4
+      Space
+  ParBreak
+  VSkip { len: LengthExpr("8.00000pt plus 2.00000pt minus 4.00000pt"), add: true }
+ParBreak
+Space
+Text "Then"
+Space
+Text "two"
+Space
+Text "items"
+Space
+Text "in"
+Space
+Text "one"
+Space
+Text "column:"
+Space
+Group:
+  SetLength { name: "parskip", value: LengthExpr("0pt"), add: false }
+  ParBreak
+  VSkip { len: LengthExpr("8.00000pt plus 2.00000pt minus 4.00000pt"), add: true }
+  NoIndent
+  Box Make { width: Some(LengthExpr("1.00000\\linewidth")), pos: 'l' }:
+    HSpace { len: LengthExpr("2.5em-.3333em-11pt"), star: true }
+    Box Make { width: Some(LengthExpr("11pt")), pos: 'l' }:
+      Text "a)"
+    HSpace { len: LengthExpr(".3333em"), star: true }
+    Box Par { width: LengthExpr("1.00000\\linewidth-2.5em"), pos: 't', minipage: false }:
+      Text "Solve"
+      Space
+      Text "the"
+      Space
+      Text "equation"
+      Space
+      Text "using"
+      Space
+      Text "power"
+      Space
+      Text "series"
+      Space
+      Text "methods"
+      Space
+      Text "at"
+      Space
+      Text "the"
+      Space
+      Text "origin"
+      Space
+      Text "of"
+      Space
+      Text "the"
+      Space
+      Text "plane."
+      Space
+  ParBreak
+  VSkip { len: LengthExpr("4.00000pt plus 2.00000pt minus 1.00000pt"), add: false }
+  NoIndent
+  Box Make { width: Some(LengthExpr("1.00000\\linewidth")), pos: 'l' }:
+    HSpace { len: LengthExpr("2.5em-.3333em-11pt"), star: true }
+    Box Make { width: Some(LengthExpr("11pt")), pos: 'l' }:
+      Text "b)"
+    HSpace { len: LengthExpr(".3333em"), star: true }
+    Box Par { width: LengthExpr("1.00000\\linewidth-2.5em"), pos: 't', minipage: false }:
+      Text "For"
+      Space
+      Text "what"
+      Space
+      Math display=false nodes=1
+      Space
+      Text "is"
+      Space
+      Text "there"
+      Space
+      Text "a"
+      Space
+      Text "polynomial"
+      Space
+      Text "solution?"
+      Space
+  ParBreak
+  VSkip { len: LengthExpr("8.00000pt plus 2.00000pt minus 4.00000pt"), add: true }
+ParBreak
+Space
+Text "And"
+Space
+Text "text"
+Space
+Text "after."
+Space

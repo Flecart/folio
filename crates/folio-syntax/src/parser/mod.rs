@@ -1135,6 +1135,41 @@ impl<'s> Parser<'s> {
             return self.math_delim(c, span, ctx, out);
         }
         let entry = self.table.command(name).cloned();
+        if entry.is_none() && self.in_template() {
+            // the command form of an environment in a definition (wrapfig's
+            // `\newenvironment{mywrapfig}{\wrapfigure[#1]{r}{#2}..}{..\endwrapfigure}`):
+            // `\X` is `\begin{X}` and `\endX` its `\end{X}` (D-002, SPEC §4.2)
+            if self.table.environment(name).is_some() {
+                self.bump();
+                let end = t.start + u32::try_from(name.len() + 1).unwrap_or(0);
+                self.parse_environment_named(t, name, end, ctx, out);
+                return Ok(());
+            }
+            if let Some(env) = name.strip_prefix("end") {
+                if self.table.environment(env).is_some() {
+                    if self.envs.last().is_some_and(|e| *e.name == *env) {
+                        // the end code's closer of the begin code's open environment
+                        self.bump();
+                        self.pending_end = Some(PendingEnd {
+                            name: env.into(),
+                            span,
+                        });
+                        return Err(Stop::End);
+                    }
+                    if let Some(f) = self.template.last() {
+                        if self.envs.len() <= f.env_base {
+                            self.bump();
+                            let sym = self.ast.intern(env);
+                            if let Some(f) = self.template.last_mut() {
+                                f.closers.push(env.into());
+                            }
+                            out.push(self.push(NodeKind::Closer(sym), span));
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
         let Some(entry) = entry else {
             self.bump();
             if name.len() > 2
@@ -2670,11 +2705,24 @@ impl<'s> Parser<'s> {
             out.push(self.command_node("begin", Vec::new(), true, false, bspan));
             return;
         };
+        self.parse_environment_named(begin, &name, name_end, ctx, out);
+    }
+
+    /// [`Self::parse_environment`] after the name was read (`\begin{name}`, or the
+    /// command form `\name` of a definition, which ends at `name_end`).
+    fn parse_environment_named(
+        &mut self,
+        begin: Token<'s>,
+        name: &str,
+        name_end: u32,
+        ctx: Ctx,
+        out: &mut Vec<NodeId>,
+    ) {
         let begin_span = self.sp(begin.start, name_end);
-        let sym = self.ast.intern(&name);
-        let entry = self.table.environment(&name).cloned();
+        let sym = self.ast.intern(name);
+        let entry = self.table.environment(name).cloned();
         if entry.is_none() {
-            self.record_unknown(Ns::Env, &name, begin_span);
+            self.record_unknown(Ns::Env, name, begin_span);
         }
         let known = entry.is_some();
         let args = match &entry {
@@ -2688,7 +2736,7 @@ impl<'s> Parser<'s> {
             .max()
             .unwrap_or(name_end);
         if let Some(vk) = entry.as_ref().and_then(|e| e.verbatim) {
-            self.verbatim_env(&name, sym, vk, args, begin_span, known, out);
+            self.verbatim_env(name, sym, vk, args, begin_span, known, out);
             return;
         }
         let mode = entry.as_ref().map_or(
@@ -2717,14 +2765,12 @@ impl<'s> Parser<'s> {
             ));
             return;
         }
-        self.envs.push(OpenEnv {
-            name: name.clone().into(),
-        });
+        self.envs.push(OpenEnv { name: name.into() });
         self.table.push_scope();
         let bctx = Ctx::mode(math, lenient);
         let mut body = Vec::new();
         if mode.foreign {
-            self.table.enter_body(&name);
+            self.table.enter_body(name);
         }
         self.foreign += u32::from(mode.foreign);
         let stop = if mode.align {
@@ -2738,7 +2784,7 @@ impl<'s> Parser<'s> {
         self.table.pop_scope();
         self.envs.pop();
         self.leave();
-        let (end_span, dangling) = self.finish_container(&name, begin_span, stop, math, mode.align);
+        let (end_span, dangling) = self.finish_container(name, begin_span, stop, math, mode.align);
         let end = end_span.map_or_else(
             || self.list_span(&body, begin_span).end.max(args_end),
             |s| s.end,

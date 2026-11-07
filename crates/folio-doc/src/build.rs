@@ -1644,7 +1644,13 @@ impl Builder<'_> {
             // ---- preamble
             "documentclass" => self.document_class(c, self.ast.span(id)),
             "usepackage" | "RequirePackage" => {
-                let opts = self.arg_text(a(0)).unwrap_or_default();
+                // a braced value keeps its commas (`font={small,it}`): read the source
+                let src = self.arg_src(a(0)).unwrap_or_default();
+                let opts = if src.contains('{') {
+                    src
+                } else {
+                    self.arg_text(a(0)).unwrap_or_default()
+                };
                 let names = self.arg_text(a(1)).unwrap_or_default();
                 for p in names.split(',') {
                     let p = p.trim();
@@ -2064,6 +2070,7 @@ impl Builder<'_> {
                 });
             }
             "noindent" => out.push(Node::NoIndent),
+            "leavevmode" => out.push(Node::LeaveVMode),
             "indent" => out.push(Node::Indent),
             " " => out.push(Node::ControlSpace),
             "@" => out.push(Node::SpaceFactor(3000)),
@@ -2221,10 +2228,12 @@ impl Builder<'_> {
                     .flatten()
                     .and_then(|s| s.strip_prefix("to ").map(|w| LengthExpr(w.trim().into())));
                 let pos = if width.is_some() { 's' } else { 'c' };
-                out.push(Node::Box {
-                    kind: BoxKind::Make { width, pos },
-                    body,
-                });
+                let kind = if name == "hbox" {
+                    BoxKind::HBox { width }
+                } else {
+                    BoxKind::Make { width, pos }
+                };
+                out.push(Node::Box { kind, body });
             }
             // `\rlap{..}`/`\llap{..}`: `\hbox to\z@{..\hss}`/`\hbox to\z@{\hss..}` (SPEC §5.7)
             "rlap" | "llap" => {
@@ -2429,7 +2438,6 @@ impl Builder<'_> {
             // `\bgroup`/`\egroup` outside a macro's box: no grouping effect (§3.3)
             | "bgroup"
             | "egroup"
-            | "leavevmode"
             | "ignorespaces"
             | "unskip"
             | "null"
@@ -2613,6 +2621,16 @@ impl Builder<'_> {
             self.class.openright = true;
         }
         if let Some(f) = &family {
+            if f.family == ClassFamily::Ams && self.class.has_chapters() {
+                // amsbook.cls: `\thesection` is `\arabic{section}`, figures and tables
+                // are reset by chapters but print `\arabic` alone, equations run on
+                // through the book (SPEC §5.4)
+                let arabic = |n: &str| vec![FmtPart::Num(NumStyle::Arabic, n.into())];
+                for n in ["section", "figure", "table"] {
+                    self.counters.set_format(n, arabic(n));
+                }
+                self.counters.new_counter("equation", None);
+            }
             // memoir, KOMA-Script, amsbook: their defaults, then the options below
             self.class.family = f.family;
             self.class.size = f.size;
@@ -3574,33 +3592,52 @@ impl Builder<'_> {
             bool,
         )>;
         let mut cur_label: Cur = None;
-        let flush =
-            |b: &mut Self, items: &mut Vec<Item>, cur_body: &mut Vec<NodeId>, cur: &mut Cur| {
-                if let Some((mut label, explicit, cover, alert)) = cur.take() {
-                    let mut nodes = Vec::new();
-                    let ids = std::mem::take(cur_body);
-                    b.list(&ids, &mut nodes);
-                    if alert {
-                        label = vec![b.beamer_alerted(label)];
-                        nodes = vec![b.beamer_alerted(nodes)];
-                    }
-                    if let Some(cv) = cover {
-                        // a covered item: from its label to the end of its text (SPEC §5.10.2)
-                        let mark =
-                            |c| Node::Beamer(Box::new(crate::packages::beamer::BNode::Cover(c)));
-                        label.insert(0, mark(Some(cv)));
-                        nodes.push(mark(None));
-                    }
-                    items.push(Item {
-                        label,
-                        explicit,
-                        body: nodes,
-                        indent: None,
-                    });
-                } else {
-                    cur_body.clear();
+        // declarations before the first `\item` (`\begin{trivlist}\footnotesize ..`):
+        // they hold for the whole list group (SPEC §5.3)
+        let mut pre_decls: Vec<Node> = Vec::new();
+        let flush = |b: &mut Self,
+                     items: &mut Vec<Item>,
+                     cur_body: &mut Vec<NodeId>,
+                     cur: &mut Cur,
+                     pre: &mut Vec<Node>| {
+            if let Some((mut label, explicit, cover, alert)) = cur.take() {
+                let mut nodes = Vec::new();
+                let ids = std::mem::take(cur_body);
+                b.list(&ids, &mut nodes);
+                if alert {
+                    label = vec![b.beamer_alerted(label)];
+                    nodes = vec![b.beamer_alerted(nodes)];
                 }
-            };
+                if let Some(cv) = cover {
+                    // a covered item: from its label to the end of its text (SPEC §5.10.2)
+                    let mark = |c| Node::Beamer(Box::new(crate::packages::beamer::BNode::Cover(c)));
+                    label.insert(0, mark(Some(cv)));
+                    nodes.push(mark(None));
+                }
+                items.push(Item {
+                    label,
+                    explicit,
+                    body: nodes,
+                    indent: None,
+                });
+            } else if items.is_empty() {
+                let ids = std::mem::take(cur_body);
+                let mut nodes = Vec::new();
+                b.list(&ids, &mut nodes);
+                pre.extend(nodes.into_iter().filter(|n| {
+                    matches!(
+                        n,
+                        Node::Font(_)
+                            | Node::Par(_)
+                            | Node::SetLength { .. }
+                            | Node::Color(_)
+                            | Node::Language(_)
+                    )
+                }));
+            } else {
+                cur_body.clear();
+            }
+        };
         // the body, with beamer's `\uncover<..>{\item ..}` wrappers opened in place
         let mut queue: std::collections::VecDeque<(
             NodeId,
@@ -3618,7 +3655,13 @@ impl Builder<'_> {
                 }
             }
             if self.ast.command_name(id) == Some("item") {
-                flush(self, &mut items, &mut cur_body, &mut cur_label);
+                flush(
+                    self,
+                    &mut items,
+                    &mut cur_body,
+                    &mut cur_label,
+                    &mut pre_decls,
+                );
                 let NodeKind::Command(c) = self.ast.kind(id) else {
                     continue;
                 };
@@ -3656,8 +3699,25 @@ impl Builder<'_> {
                 cur_body.push(id);
             }
         }
-        flush(self, &mut items, &mut cur_body, &mut cur_label);
+        flush(
+            self,
+            &mut items,
+            &mut cur_body,
+            &mut cur_label,
+            &mut pre_decls,
+        );
         self.beamer_list(None, false);
+        if !pre_decls.is_empty() {
+            let label_decls: Vec<Node> = pre_decls
+                .iter()
+                .filter(|n| matches!(n, Node::Font(_) | Node::Color(_)))
+                .cloned()
+                .collect();
+            for it in &mut items {
+                it.label.splice(0..0, label_decls.iter().cloned());
+                it.body.splice(0..0, pre_decls.iter().cloned());
+            }
+        }
         if let Some(f) = self.beamer_subbody_font(total) {
             // beamer's `itemize/enumerate subbody` fonts (SPEC §5.10.3)
             for it in &mut items {
@@ -5135,6 +5195,9 @@ fn is_silent_command(name: &str) -> bool {
             | "Crefformat"
             | "crefalias"
             | "creflabelformat"
+            // the kernel's `\labelformat` (2019): defined, so varioref keeps the kernel's
+            // `\refstepcounter`; the format of `\ref` itself is not modelled
+            | "labelformat"
             | "newcommand"
             | "renewcommand"
             | "providecommand"
@@ -5338,7 +5401,36 @@ impl Builder<'_> {
         let NodeKind::Command(c) = self.ast.kind(id) else {
             return;
         };
-        let a = |i: usize| self.arg_src(c.args.get(i)).unwrap_or_default();
+        // amsart/amsbook: `\linespacing` (the normal `\baselineskip`) and
+        // `\normalparindent` in the arguments are lengths in pt (SPEC §5.8)
+        let ams = self.class.family == crate::tree::ClassFamily::Ams;
+        let ams_len = |s: String| -> String {
+            if !ams {
+                return s;
+            }
+            let ls = crate::class::ams_baselineskip(self.class.size).0;
+            let pi = if self.class.name == "amsart" { 12 } else { 18 };
+            let s = s.replace("\\normalparindent", &format!("{pi}pt"));
+            let mut out = String::new();
+            let mut rest = s.as_str();
+            while let Some(i) = rest.find("\\linespacing") {
+                let head = &rest[..i];
+                let k = head
+                    .rfind(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                    .map_or(0, |k| k + 1);
+                let f = match &head[k..] {
+                    "" => 1.0,
+                    "-" => -1.0,
+                    x => x.parse::<f64>().unwrap_or(1.0),
+                };
+                out.push_str(&head[..k]);
+                out.push_str(&format!("{:.5}pt", f * f64::from(ls) / 65536.0));
+                rest = &rest[i + "\\linespacing".len()..];
+            }
+            out.push_str(rest);
+            out
+        };
+        let a = |i: usize| ams_len(self.arg_src(c.args.get(i)).unwrap_or_default());
         let Ok(level) = a(1).trim().parse::<i32>() else {
             return;
         };
@@ -5364,7 +5456,7 @@ impl Builder<'_> {
                 .split(|c: char| c == '\\' || c.is_whitespace() || c == '{' || c == '}')
                 .any(|w| k.contains(&w))
         };
-        let st = crate::class::SectionStyle {
+        let mut st = crate::class::SectionStyle {
             indent,
             before,
             after,
@@ -5378,6 +5470,27 @@ impl Builder<'_> {
             sans: has(&["sffamily", "sf", "textsf"]),
             ..crate::class::SectionStyle::default()
         };
+        // `\color{name}` in the style: coloured headings (a class's own copy)
+        st.color = style.find("\\color{").and_then(|i| {
+            let rest = &style[i + "\\color{".len()..];
+            rest.find('}').map(|j| rest[..j].trim().to_string())
+        });
+        // a run-in title's space is the negative afterskip (`-.5em`)
+        if neg_after && a(4).contains("em") {
+            st.run_in_space = Some(after.0);
+        }
+        if ams {
+            // skips given in pt (`\linespacing`), and the class's `\@sect`: its number
+            // `1.\enspace`.. and the period after a run-in title stay
+            let (b, f) = (a(3), a(4));
+            st.abs = !b.contains("ex") && !f.contains("ex");
+            if let Some(old) = self.settings.section_styles.get(&level) {
+                st.run_in_punct = old.run_in_punct;
+                st.num_suffix.clone_from(&old.num_suffix);
+                st.num_sep = old.num_sep;
+                st.indent_after = old.indent_after;
+            }
+        }
         self.settings.section_styles.insert(level, st);
         // the level decides the numbering (`secnumdepth`) and the style used
         let usual = match name {

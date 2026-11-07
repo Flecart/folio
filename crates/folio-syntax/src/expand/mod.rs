@@ -2124,6 +2124,44 @@ impl Expander<'_> {
         }
     }
 
+    /// Material after a dangling container in `list` belongs inside it: a macro that
+    /// only opens an environment (`\newcommand\mybeginframe{\begin{tcolorbox}}`) used
+    /// in a user environment's begin code leaves the container followed by the rest of
+    /// that code (`\centering`), which TeX sets inside the environment (D-002). Moved
+    /// in, at every level, so [`Self::dangling_chain`] finds the innermost container.
+    fn absorb_after_dangling(&mut self, list: &mut Vec<NodeId>) {
+        let dangling = |e: &Self, n: NodeId| match e.out.kind(n) {
+            NodeKind::Environment(x) => x.dangling,
+            NodeKind::Math(m) => m.dangling,
+            _ => false,
+        };
+        let Some(k) = list.iter().rposition(|&n| dangling(self, n)) else {
+            return;
+        };
+        let target = list[k];
+        let rest = list.split_off(k + 1);
+        self.append_into(target, rest);
+        let body = match self.out.kind(target) {
+            NodeKind::Environment(e)
+                if !e
+                    .body
+                    .iter()
+                    .any(|&b| matches!(self.out.kind(b), NodeKind::Rows(_))) =>
+            {
+                e.body.clone()
+            }
+            NodeKind::Math(m) => m.body.clone(),
+            _ => return,
+        };
+        let mut body = body;
+        self.absorb_after_dangling(&mut body);
+        match &mut self.out.node_mut(target).kind {
+            NodeKind::Environment(e) => e.body = body,
+            NodeKind::Math(m) => m.body = body,
+            _ => {}
+        }
+    }
+
     /// The chain of dangling containers at the end of `list` (outermost first).
     fn dangling_chain(&self, list: &[NodeId]) -> Vec<NodeId> {
         let mut chain = Vec::new();
@@ -2332,6 +2370,7 @@ impl Expander<'_> {
         inner: Vec<NodeId>,
         suffix: Vec<NodeId>,
     ) -> Vec<NodeId> {
+        self.absorb_after_dangling(&mut prefix);
         let chain = self.dangling_chain(&prefix);
         // split the end code at its closers
         let mut segs: Vec<Vec<NodeId>> = vec![Vec::new()];

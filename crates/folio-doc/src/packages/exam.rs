@@ -118,6 +118,7 @@ pub(crate) const MODULE: Module = Module {
             ],
             solution,
         ),
+        (&["solutionbox"], solutionbox),
     ],
     ..Module::EMPTY
 };
@@ -181,12 +182,80 @@ fn blank(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
             body: answer,
         });
     } else if let Some(h) = b.arg_src(call.cmd.args.last()) {
-        // \makeemptybox{h}, \fillwithlines{h}: the space
-        out.push(Node::VSpace {
-            len: crate::tree::LengthExpr(h),
-            star: false,
-        });
+        if call.name == "makeemptybox" {
+            empty_box(h, Vec::new(), out);
+        } else {
+            // \fillwithlines{h}: the space
+            out.push(Node::VSpace {
+                len: crate::tree::LengthExpr(h),
+                star: false,
+            });
+        }
     }
+    true
+}
+
+/// `\do@emptybox{h}`: a frame of `\hsize` around `h` of vertical space, hung from the
+/// line it starts (a `\parbox[t]`), `body` (the solution of a `solutionbox` with
+/// `\printanswers`) at its top.
+fn empty_box(h: String, body: Vec<Node>, out: &mut Vec<Node>) {
+    use crate::tree::LengthExpr;
+    let mut inner = vec![Node::VSpace {
+        len: LengthExpr(format!("{h}-6.8pt")),
+        star: true,
+    }];
+    if !body.is_empty() {
+        // the solution overlays the box: it takes no room (`\ht`/`\dp` 0)
+        inner.insert(
+            0,
+            Node::Box {
+                kind: BoxKind::Make {
+                    width: Some(LengthExpr("0pt".into())),
+                    pos: 'l',
+                },
+                body: vec![Node::Box {
+                    kind: BoxKind::Par {
+                        width: LengthExpr("\\linewidth-7.6pt".into()),
+                        pos: 't',
+                        minipage: true,
+                    },
+                    body,
+                }],
+            },
+        );
+    }
+    out.push(Node::ParBreak);
+    out.push(Node::NoIndent);
+    out.push(Node::Box {
+        kind: BoxKind::Frame,
+        body: vec![Node::Box {
+            kind: BoxKind::Par {
+                width: LengthExpr("\\linewidth-6.8pt".into()),
+                pos: 't',
+                minipage: true,
+            },
+            body: inner,
+        }],
+    });
+    out.push(Node::ParBreak);
+}
+
+/// `solutionbox{h}`: the empty box of `h` always; the solution inside it only with
+/// `\printanswers`.
+fn solutionbox(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
+    let Some(h) = b.arg_src(e.env.args.first()) else {
+        return false;
+    };
+    let mut body = Vec::new();
+    if b.pkg.exam.answers {
+        body.push(Node::Group(vec![
+            Node::Font(FontDecl::Series(Series::Bold)),
+            Node::Text("Solution:".into()),
+        ]));
+        body.push(Node::Space);
+        b.list(&e.env.body, &mut body);
+    }
+    empty_box(h, body, out);
     true
 }
 
@@ -419,9 +488,30 @@ fn choices(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
     true
 }
 
-/// A solution: framed, after "Solution:", with `\printanswers`; else nothing.
+/// A solution: framed, after "Solution:", with `\printanswers` (`TheSolution` always);
+/// else the space its optional argument asks for.
 fn solution(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
-    if !b.pkg.exam.answers {
+    // `TheSolution` is the box the others print through: always printed
+    if !b.pkg.exam.answers && e.name != "TheSolution" {
+        // the optional argument leaves its space: `\vspace*` (`solution`), an empty box
+        // (`solutionorbox`), or the room of the lines, dots or grid
+        if let Some(h) = e
+            .env
+            .args
+            .first()
+            .filter(|a| matches!(a.value, ArgValue::Nodes(_)))
+            .and_then(|a| b.arg_src(Some(a)))
+        {
+            if e.name == "solutionorbox" {
+                empty_box(h, Vec::new(), out);
+            } else {
+                out.push(Node::ParBreak);
+                out.push(Node::VSpace {
+                    len: crate::tree::LengthExpr(h),
+                    star: true,
+                });
+            }
+        }
         return true;
     }
     let mut body = vec![

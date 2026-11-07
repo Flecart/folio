@@ -147,6 +147,30 @@ impl FloatParams {
     /// the class defaults (floats.md §F.1).
     pub(crate) fn from_engine(e: &Engine<'_>) -> FloatParams {
         let mut p = FloatParams::default();
+        if e.doc.class.family == crate::tree::ClassFamily::Ams {
+            // amsart.cls/amsbook.cls: four floats of each kind, fractions .97/.03/.9,
+            // their own separators, float pages from the top (`\@fptop` 0pt, `\@fpsep`
+            // 8pt without the fil) (floats.md §F.1)
+            let pt = Scaled::pt;
+            let f = |v: &str| crate::keyval::parse_factor(v).unwrap_or(0);
+            p.top_number = 4;
+            p.bottom_number = 4;
+            p.total_number = 4;
+            p.dbl_top_number = 4;
+            p.top_fraction = f(".97");
+            p.bottom_fraction = f(".97");
+            p.text_fraction = f(".03");
+            p.float_page_fraction = f(".9");
+            p.dbl_top_fraction = f(".97");
+            p.dbl_float_page_fraction = f(".9");
+            p.float_sep = Glue::new(pt(12), pt(6), pt(4));
+            p.text_float_sep = Glue::new(pt(15), pt(8), pt(5));
+            p.in_text_sep = Glue::new(pt(12), pt(6), pt(4));
+            p.dbl_float_sep = Glue::new(pt(12), pt(6), pt(4));
+            p.dbl_text_float_sep = Glue::new(pt(15), pt(8), pt(5));
+            p.fp_top = Glue::fixed(Scaled::ZERO);
+            p.fp_sep = Glue::fixed(pt(8));
+        }
         let names = &e.doc.settings.names;
         let frac = |n: &str, d: i32| -> i32 {
             names
@@ -1212,7 +1236,7 @@ impl Loop<'_> {
                 other => rest.push(other),
             }
         }
-        let top_skip = Glue::fixed(Scaled::pt(10));
+        let mut top_skip = Glue::fixed(m.first_top_skip.unwrap_or(Scaled::pt(10)));
         let room = |lp: &Self| {
             let total = lp.pb.page_total();
             lp.pb.page_goal() - total
@@ -1224,6 +1248,18 @@ impl Loop<'_> {
             self.contribute(i);
         }
         let mut rest = folio_layout::page::prune_page_top(rest, top_skip);
+        // a `\newpage` (`\vfil\penalty-\@M`) that ends the body: multicol's output
+        // routine sets the columns at full height, unbalanced (amsbook's `\@starttoc`)
+        let mut balanced = m.balance;
+        while matches!(rest.last(), Some(LNode::Glue(g)) if g.spec.stretch_order == Order::Normal) {
+            rest.pop();
+        }
+        if matches!(rest.last(), Some(LNode::Penalty(p)) if *p <= -10_000)
+            && matches!(rest.iter().rev().nth(1), Some(LNode::Glue(g)) if g.spec.stretch_order == Order::Fil)
+        {
+            rest.truncate(rest.len() - 2);
+            balanced = false;
+        }
         if std::env::var_os("FOLIO_DBG_MC").is_some() {
             for n in &rest {
                 if let LNode::HList(b) = n {
@@ -1237,13 +1273,14 @@ impl Loop<'_> {
             }
             let h = room(self).max(Scaled::pt(12));
             let fits = hd(&rest) <= h.mul_int(i32::from(m.n));
-            let (cols, left, colh) = if fits && m.balance {
+            let (cols, left, colh) = if fits && balanced {
                 balance(&rest, m.n, h, top_skip)
             } else {
                 let (c, l) = split_columns(rest, m.n, h, top_skip);
                 (c, l, h)
             };
             rest = left;
+            top_skip = Glue::fixed(Scaled::pt(10));
             let mut row: NodeList = Vec::new();
             for (k, col) in cols.into_iter().enumerate() {
                 if k > 0 {
@@ -1263,7 +1300,7 @@ impl Loop<'_> {
             }
             let rowbox = hbox_to(row, m.width);
             self.contribute(rowbox.into_hlist());
-            if rest.is_empty() && m.balance {
+            if rest.is_empty() && balanced {
                 return;
             }
             self.contribute(LNode::Penalty(-10_000));
@@ -1369,10 +1406,16 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                     }
                     if let Some(PageMarker::WrapFigure { size, min_room }) = marker {
                         // wrapfig (SPEC §5.8): a figure that does not fit in the room
-                        // left starts the next page when that room is small
+                        // left starts the next page when that room is small; a page
+                        // already past its goal has fired in TeX before `\pagetotal`
+                        // is read (the material up to here starts the next one)
                         let total = lp.pb.page_total();
                         let room = lp.pb.page_goal() - total;
-                        if total > Scaled::ZERO && size > room && min_room > room {
+                        if total > Scaled::ZERO
+                            && room >= Scaled::ZERO
+                            && size > room
+                            && min_room > room
+                        {
                             lp.contribute(LNode::Penalty(-10_000));
                         }
                     }
@@ -2536,6 +2579,46 @@ impl Engine<'_> {
                 };
                 let foot = self.hlist_of(&outer(vec![Node::Text(num.to_string())]));
                 (head, foot)
+            }
+            "headings" | "myheadings" | "plain" | "firstpage"
+                if self.doc.class.family == crate::tree::ClassFamily::Ams =>
+            {
+                // amsart/amsbook (both `twoside`): `\ps@plain`/`\ps@firstpage` the
+                // number centred in the foot; `\ps@headings` the mark centred in the head,
+                // the number `\rlap`ped at the left (even pages, `\leftmark`) or `\llap`ped
+                // at the right (odd pages, `\rightmark`), all `\scriptsize` (SPEC §6.4)
+                let even = num.parse::<i64>().map_or(even, |n| n % 2 == 0);
+                let script = |v: Vec<Node>| {
+                    let mut r = vec![Node::Font(crate::tree::FontDecl::Size(Size::Script))];
+                    r.extend(v);
+                    Node::Group(r)
+                };
+                if matches!(style, "plain" | "firstpage") {
+                    let foot = vec![fil(), script(vec![Node::Text(num.to_string())]), fil()];
+                    (Vec::new(), self.hlist_of(&foot))
+                } else {
+                    let m = if even || right.is_empty() {
+                        left
+                    } else {
+                        right
+                    };
+                    let mark = self.hlist_of(&[script(Self::mark_nodes(m))]);
+                    let n = self.hlist_of(&[script(vec![Node::Text(num.to_string())])]);
+                    let nw: Scaled = n.iter().map(LNode::width).sum();
+                    let mut h = Vec::new();
+                    if even {
+                        h.extend(n.iter().cloned());
+                        h.push(LNode::kern(-nw));
+                    }
+                    h.push(LNode::glue(Glue::fil()));
+                    h.extend(mark);
+                    h.push(LNode::glue(Glue::fil()));
+                    if !even {
+                        h.push(LNode::kern(-nw));
+                        h.extend(n);
+                    }
+                    (h, Vec::new())
+                }
             }
             "headings" | "myheadings" => {
                 let twoside = self.doc.class.twoside;

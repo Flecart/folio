@@ -1,0 +1,22 @@
+\documentclass[12pt]{exam}
+\def\samplefoot#1#2#3#4{%
+  \begin{trivlist}
+    \item[]
+    \leavevmode
+    #1
+    \vskip 3pt
+
+    \hbox to \textwidth{%
+      \rlap{\parbox[t]{\textwidth}{\raggedright#2}}%
+      \hfil\parbox[t]{\textwidth}{\centering#3}\hfil
+      \llap{\parbox[t]{\textwidth}{\raggedleft#4}}%
+    }% hbox
+  \end{trivlist}
+}
+\begin{document}
+  P1q To have the header
+%
+  \samplefoot{}{}{}{M1q 5 of 10}
+%
+  A1q on the first page, the header
+\end{document}

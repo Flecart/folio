@@ -1,0 +1,9 @@
+\documentclass{article}
+\usepackage{varioref}
+\begin{document}
+\section{One}\label{one}
+See section~\vref{one} and the text \vpageref{one}; also \vpageref[\unskip]{one}.
+\newpage
+\section{Two}\label{two}
+Back to \vref{one}, then section \vref{two}.
+\end{document}

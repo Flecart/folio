@@ -21,7 +21,7 @@ Text "here."
 Space
 Text "Overfull:"
 Space
-Box Make { width: Some(LengthExpr("2cm")), pos: 's' }:
+Box HBox { width: Some(LengthExpr("2cm")) }:
   Text "This"
   Space
   Text "text"
@@ -48,7 +48,7 @@ Box Make { width: Some(LengthExpr("2cm")), pos: 's' }:
 Space
 Text "Underfull:"
 Space
-Box Make { width: Some(LengthExpr("10cm")), pos: 's' }:
+Box HBox { width: Some(LengthExpr("10cm")) }:
   Text "a"
 Space
 Text "Reference"

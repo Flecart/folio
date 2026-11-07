@@ -47,11 +47,11 @@ fn s3_2_box_specifications() {
     );
     let t = c.tree();
     assert!(
-        t.contains(r#"Make { width: Some(LengthExpr("2cm")), pos: 's' }"#),
+        t.contains(r#"HBox { width: Some(LengthExpr("2cm")) }"#),
         "{t}"
     );
     assert!(
-        t.contains(r#"Make { width: Some(LengthExpr("3cm")), pos: 's' }"#),
+        t.contains(r#"HBox { width: Some(LengthExpr("3cm")) }"#),
         "{t}"
     );
     assert!(

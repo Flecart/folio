@@ -680,6 +680,8 @@ pub fn section_styles(family: &ClassFamily, base: &str) -> Vec<(i32, SectionStyl
                     s.size = Size::Normal;
                     s.bold = true;
                     s.run_in = true;
+                    s.run_in_space = Some(500);
+                    s.run_in_punct = true;
                     s.num_suffix = ".".into();
                     s.num_sep = 500;
                 }),
@@ -694,6 +696,8 @@ pub fn section_styles(family: &ClassFamily, base: &str) -> Vec<(i32, SectionStyl
                     s.size = Size::Normal;
                     s.italic = true;
                     s.run_in = true;
+                    s.run_in_space = Some(500);
+                    s.run_in_punct = true;
                     s.num_suffix = ".".into();
                     s.num_sep = 500;
                 }),

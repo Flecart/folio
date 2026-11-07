@@ -1,7 +1,9 @@
 //! Spec tests of the constructs found by the G3 page-drift round (books and the exam
 //! manual): `\rlap`/`\llap` and `\makebox`'s `\hss`, `trivlist`, a list that starts an
 //! item, verbatim spaces, declarations as environments, `\medbreak` and friends, amsthm's
-//! `\newtheoremstyle`, the exam class's `\answerline` and question numbering.
+//! `\newtheoremstyle`, the exam class's `\answerline` and question numbering; round 4:
+//! opener macros and command-form environments in definitions, exam's `solutionbox`,
+//! amsbook's contents.
 #![allow(clippy::unwrap_used)]
 
 use folio_doc::testing::{compile, compile_body};
@@ -110,4 +112,88 @@ fn s5_7_exam_answerline_and_numbers() {
         "{l:?}"
     );
     assert!(l.iter().any(|x| x.trim() == "1."), "{l:?}");
+}
+
+/// SPEC §4.1: a macro that only opens an environment, used in a user environment's
+/// begin code before more of that code (`\mybeginframe\centering`), holds the rest:
+/// the figure's caption is inside the frame, not after an empty one.
+#[test]
+fn s4_1_opener_macro_in_begin_code() {
+    let c = compile(
+        r"\documentclass{article}\usepackage{tcolorbox}
+\newcommand{\mybeginframe}{\begin{tcolorbox}[colframe=lightgray]}
+\newcommand{\myendframe}{\end{tcolorbox}}
+\newenvironment{myfig}{\begin{figure}[ht]\mybeginframe\centering}{\myendframe\end{figure}}
+\begin{document}
+Text.
+\begin{myfig}
+Inside.
+\caption{Convergence.}
+\end{myfig}
+\end{document}",
+    );
+    assert!(!c.codes().contains(&"W0312"), "{:?}", c.codes());
+    let Some(l) = lines(&c) else { return };
+    let inside = l.iter().position(|x| x.contains("Inside")).unwrap();
+    let cap = l
+        .iter()
+        .position(|x| x.contains("Figure 1: Convergence"))
+        .unwrap();
+    assert!(inside < cap, "{l:?}");
+}
+
+/// SPEC §4.1: the command form of an environment in a definition
+/// (`\wrapfigure[#1]{r}{#2}` .. `\endwrapfigure`) is its `\begin`/`\end`.
+#[test]
+fn s4_1_command_form_environment_in_definition() {
+    let c = compile(
+        r"\documentclass{article}\usepackage{wrapfig}
+\newenvironment{mywrap}[2][]{\wrapfigure[#1]{r}{#2}\centering}{\endwrapfigure}
+\begin{document}
+Before.
+\begin{mywrap}{2in}
+\rule{1in}{1in}
+\end{mywrap}
+After the figure text.
+\end{document}",
+    );
+    assert!(!c.codes().contains(&"W0001"), "{:?}", c.codes());
+    assert!(!c.plain().contains("2in"), "{}", c.plain());
+}
+
+/// SPEC §5.7: exam's `solutionbox{h}` is always an empty frame (its solution only
+/// with answers), `TheSolution` always prints.
+#[test]
+fn s5_7_exam_solutionbox_and_thesolution() {
+    let c = compile(
+        r"\documentclass{exam}
+\begin{document}
+\begin{solutionbox}{1in}Hidden answer.\end{solutionbox}
+\begin{TheSolution}Shown answer.\end{TheSolution}
+\end{document}",
+    );
+    let Some(t) = c.text() else { return };
+    assert!(!t.contains("Hidden"), "{t}");
+    assert!(t.contains("Shown answer"), "{t}");
+}
+
+/// SPEC §5.4: amsbook's contents lines are `\@tocline`s: `Chapter 1.` hung by the
+/// widest chapter label, no dot leaders; its sections are `\arabic{section}`.
+#[test]
+fn s5_4_ams_contents_lines() {
+    let c = compile(
+        r"\documentclass{amsbook}
+\begin{document}
+\tableofcontents
+\chapter{Limits}
+\section{Informal}
+\end{document}",
+    );
+    let Some(l) = lines(&c) else { return };
+    assert!(
+        l.iter().any(|x| x.starts_with("Chapter 1. Limits")),
+        "{l:?}"
+    );
+    assert!(l.iter().any(|x| x.starts_with("1. Informal")), "{l:?}");
+    assert!(!l.iter().any(|x| x.contains(". . .")), "{l:?}");
 }

@@ -463,6 +463,9 @@ pub struct SectionStyle {
     /// A run-in title ends with a period unless it ends with punctuation (the AMS
     /// classes' `\@addpunct.`).
     pub run_in_punct: bool,
+    /// `\color{name}` in the style (a class's coloured headings), resolved when the
+    /// heading is set.
+    pub color: Option<String>,
 }
 
 /// Parses a `\@startsection` skip (`-2.0ex \@plus -0.5ex \@minus -0.2ex`, after the kernel

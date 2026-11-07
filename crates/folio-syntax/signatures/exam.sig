@@ -23,3 +23,4 @@
 \useslantedhalf \usehorizontalhalf \pointsdroppedatright  -
 {questions} {parts} {subparts} {subsubparts} {choices} {oneparchoices} {checkboxes} {oneparcheckboxes}  -
 {solution} {TheSolution} {solutionorbox} {solutionorlines} {solutionordottedlines} {solutionorgrid}  o
+{solutionbox}  m

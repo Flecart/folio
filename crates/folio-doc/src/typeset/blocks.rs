@@ -6,7 +6,7 @@ use super::{hbox_nat, hbox_to, vbox_nat, Engine, FloatBox, PageMarker, VItem};
 use crate::class;
 use crate::tree::{
     Caption, EnvKind, FloatKind, FontDecl, Item, ListKind, ListOf, ListOpts, MathEnv, Node,
-    ParDecl, Series, Shape, Size, Theorem, TitleData,
+    ParDecl, RefKind, Series, Shape, Size, Theorem, TitleData,
 };
 use folio_layout::{
     BoxNode, Glue, GlueKind, Node as LNode, NodeList, Order, Rule, Scaled, Whatsit,
@@ -91,6 +91,11 @@ impl Engine<'_> {
             }
             Node::Math { body, display } => self.inline_math(body, *display),
             // linked to its label(s) (each key its own link, SPEC §8)
+            Node::Ref {
+                kind: kind @ (RefKind::VRef | RefKind::VPageRef),
+                keys,
+                text,
+            } => self.vpageref(*kind == RefKind::VRef, keys, text.as_deref()),
             Node::Ref { kind, keys, text } => self.reference(*kind, keys, text.as_deref()),
             Node::Cite { cmd, keys, notes } => {
                 // each name, year or number is linked to its entry (`cite_part`)
@@ -225,6 +230,11 @@ impl Engine<'_> {
                 height,
             } => self.rule(raise.as_ref().map(|r| r.0.as_str()), &width.0, &height.0),
             Node::NoIndent => self.noindent(),
+            Node::LeaveVMode => {
+                if self.cur_par().is_none() {
+                    self.ensure_par();
+                }
+            }
             Node::Indent => {
                 if self.cur_par().is_some() {
                     let w = self.register("parindent").map_or(Scaled::ZERO, |g| g.width);
@@ -516,6 +526,7 @@ impl Engine<'_> {
             (c.no_indent_next, c.club_next, c.nobreak)
         });
         self.in_multicol += 1;
+        let outer_topskip = self.multicol_topskip.take();
         let mut c = super::Ctx::new(super::CtxKind::VBox, colw, Scaled::ZERO);
         c.no_indent_next = no_indent;
         c.club_next = club;
@@ -536,6 +547,7 @@ impl Engine<'_> {
         self.par_end();
         self.pop_state();
         self.in_multicol -= 1;
+        let first_top_skip = std::mem::replace(&mut self.multicol_topskip, outer_topskip);
         let list: NodeList = self
             .ctx
             .pop()
@@ -559,6 +571,7 @@ impl Engine<'_> {
             width: lw,
             list,
             balance: !star,
+            first_top_skip,
         })));
         self.addvspace(msep);
         if let Some(c) = self.ctx.last_mut() {
@@ -730,7 +743,7 @@ impl Engine<'_> {
 
     /// Vertical mode: no paragraph open, and not the empty paragraph TeX resumes after a
     /// display (`resume_after_display`, horizontal mode until the next `\par`).
-    fn in_vertical(&self) -> bool {
+    pub(crate) fn in_vertical(&self) -> bool {
         self.ctx.last().is_some_and(|c| c.par.is_none()) && !self.resume_after_display
     }
 
@@ -922,6 +935,9 @@ impl Engine<'_> {
                     if koma {
                         // KOMA-Script's \sectionmarkformat: `\thesection\autodot\enskip`
                         format!("{n}\u{2002}")
+                    } else if self.doc.class.family == crate::tree::ClassFamily::Ams {
+                        // `\sectionrunhead`: `#2. ` (the number already has its period)
+                        format!("{}.\u{a0}", n.trim_end_matches('.'))
                     } else if is_book {
                         format!("{n}.\u{a0}")
                     } else {
@@ -966,6 +982,13 @@ impl Engine<'_> {
         }
         if style.sans {
             self.font_decl(FontDecl::Family(crate::tree::Family::Sans));
+        }
+        if let Some(c) = style
+            .color
+            .as_deref()
+            .and_then(|n| self.doc.settings.colors.eval(n).ok())
+        {
+            self.color_decl(&crate::tree::ColorDecl::Text(c));
         }
         if style.centered && !style.run_in {
             self.node(&Node::Par(ParDecl::Centering));
@@ -1194,7 +1217,12 @@ impl Engine<'_> {
             }
         }
         if matches!(ps.as_str(), "headings" | "fancy") {
+            let ams = self.doc.class.family == crate::tree::ClassFamily::Ams;
             let num = number.map(|n| {
+                if ams {
+                    // amsbook's `\chaptermark`: `\chapterrunhead{}{n}`, no name
+                    return format!("{}.\u{a0}", n.trim_end_matches('.'));
+                }
                 let name = if appendix { "Appendix" } else { "Chapter" };
                 format!("{name} {n}.\u{a0}").to_uppercase()
             });
@@ -1350,6 +1378,9 @@ impl Engine<'_> {
         let head = Scaled::pt(90);
         let three_pc = Scaled::pt(36);
         let title_bs = Scaled::pt(18);
+        // `\normalbaselineskip` of the size in effect (every size command sets it):
+        // 12pt in the text, 10pt under a `\footnotesize` contents
+        let cur_bs = self.baselineskip().width;
         self.push_state();
         self.font_decl(FontDecl::Normal);
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
@@ -1367,6 +1398,16 @@ impl Engine<'_> {
             self.par_end();
             self.vpush(LNode::Penalty(10_000));
             self.vskip(Glue::fixed(three_pc - title_bs));
+        } else if self.in_multicol > 0
+            && self.ctx.last().is_some_and(|c| {
+                !c.v.items
+                    .iter()
+                    .any(|i| matches!(i, VItem::N(LNode::HList(_) | LNode::VList(_))))
+            })
+        {
+            // at the start of a `multicols` body (`\tableofcontents` in multicols): the
+            // `\topskip` of 7.5pc applies to the columns multicol splits off
+            self.multicol_topskip = Some(head);
         } else {
             self.vspace_star(Glue::fixed(head - top - title_bs));
         }
@@ -1385,7 +1426,7 @@ impl Engine<'_> {
         self.par_end();
         self.pop_state();
         self.vpush(LNode::Penalty(10_000));
-        self.vskip(Glue::fixed(Scaled::pt(34) - nbs));
+        self.vskip(Glue::fixed(Scaled::pt(34) - cur_bs));
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
             c.no_indent_next = true;
@@ -2680,6 +2721,10 @@ impl Engine<'_> {
             e.pop_state();
             d
         };
+        if doc.class.family == crate::tree::ClassFamily::Ams && which == ListOf::Contents {
+            self.ams_contents(call.depth);
+            return;
+        }
         let pnum = kernel_len(self, "@pnumwidth").unwrap_or_else(|| em.xn_over_d(155, 100));
         let tocrmarg = kernel_len(self, "@tocrmarg").unwrap_or_else(|| em.xn_over_d(255, 100));
         let mut dotted: std::collections::BTreeMap<String, (Scaled, Scaled)> =
@@ -2872,6 +2917,136 @@ impl Engine<'_> {
             self.pop_state();
         }
         self.par_end();
+    }
+
+    /// The contents of amsart/amsbook (SPEC §5.4): each line is the class's
+    /// `\@tocline{level}{skip}{indent}{hang}{font}{label title}{page}`: `\addpenalty
+    /// \@secpenalty\addvspace{skip}`, `\leftskip` indent + hang, the label
+    /// (`\tocsection`'s `Chapter 1.\quad`, `1.2.\quad`) hung by the hang, no hyphenation,
+    /// no leaders, `\rightskip\@pnumwidth plus4em` and the page number in a box of
+    /// `\@pnumwidth` (1.6em). Where the hang is empty (part, chapter, section) it is
+    /// `\r@tocindentN`: the widest label of that level in the document, measured in the
+    /// normal font as `\@tocwriteb` does at each heading (pdflatex reads it from the
+    /// previous run's `.aux`; folio knows every heading).
+    fn ams_contents(&mut self, depth: i64) {
+        let doc = self.doc;
+        // `\tocsection`/`\tocappendix`: `#1 #2.` (the name only for parts and chapters)
+        let label = |e: &crate::tree::TocEntry| -> Option<String> {
+            if e.number.is_empty() {
+                return None;
+            }
+            Some(match e.level {
+                -1 => format!("Part {}.", e.number),
+                0 if e.number.chars().all(|c| c.is_ascii_uppercase()) => {
+                    format!("Appendix {}.", e.number)
+                }
+                0 => format!("Chapter {}.", e.number),
+                _ => format!("{}.", e.number),
+            })
+        };
+        // `\r@tocindentN`: the widest `label\quad` of each level, in the normal font
+        let mut widest: std::collections::BTreeMap<i32, Scaled> = std::collections::BTreeMap::new();
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.font_decl(FontDecl::Size(Size::Normal));
+        let quad = self.em();
+        for e in &doc.toc {
+            if e.list != ListOf::Contents || i64::from(e.level) > depth {
+                continue;
+            }
+            if let Some(l) = label(e) {
+                let w = self.hbox_of(&[Node::Text(l)]).width + quad;
+                let m = widest.entry(e.level).or_insert(Scaled::ZERO);
+                *m = (*m).max(w);
+            }
+        }
+        self.pop_state();
+        let pc = Scaled::pt(12);
+        for e in &doc.toc {
+            if e.list != ListOf::Contents || i64::from(e.level) > depth {
+                continue;
+            }
+            // \l@part, \l@chapter, \l@section, \l@subsection, \l@subsubsection
+            let (skip, indent, hang, bold) = match e.level {
+                -1 => (
+                    Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::ZERO),
+                    Scaled::ZERO,
+                    None,
+                    true,
+                ),
+                0 => (
+                    Glue::new(Scaled::pt(8), Scaled::pt(1), Scaled::ZERO),
+                    Scaled::ZERO,
+                    None,
+                    false,
+                ),
+                1 => (Glue::ZERO, pc, None, false),
+                2 => (Glue::ZERO, pc, Some(pc.mul_int(5)), false),
+                _ => (Glue::ZERO, pc, Some(pc.mul_int(7)), false),
+            };
+            let hang =
+                hang.unwrap_or_else(|| widest.get(&e.level).copied().unwrap_or(Scaled::ZERO));
+            let page = self.page_of(&e.anchor).unwrap_or_default();
+            self.par_end();
+            self.addpenalty(-300);
+            self.addvspace(skip);
+            self.push_state();
+            let em = self.em();
+            let pnum = em.xn_over_d(16, 10);
+            let l = &mut self.st_mut().lengths;
+            l.insert("parindent".into(), Glue::ZERO);
+            l.insert("leftskip".into(), Glue::fixed(indent + hang));
+            l.insert(
+                "rightskip".into(),
+                Glue::new(pnum, em.mul_int(4), Scaled::ZERO),
+            );
+            l.insert("#hyphenpenalty".into(), Glue::fixed(Scaled(10_000)));
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+            }
+            self.ensure_par();
+            if bold {
+                self.font_decl(FontDecl::Series(Series::Bold));
+            }
+            self.push_node(LNode::glue(Glue::fixed(-hang)));
+            let (link, page_link) = self.toc_links();
+            if link {
+                self.link_open(&format!("#{}", e.anchor), super::links::LinkKind::Internal);
+            }
+            if let Some(l) = label(e) {
+                self.nodes(&[Node::Text(l)]);
+                let q = self.em();
+                self.push_node(LNode::glue(Glue::fixed(q)));
+            }
+            self.nodes(&e.title);
+            if link {
+                self.link_close(super::links::LinkKind::Internal);
+            }
+            self.push_node(LNode::Penalty(10_000));
+            self.push_node(LNode::glue(fil()));
+            // \hbox to\@pnumwidth{\hss{\mdseries #7}}
+            self.push_state();
+            self.font_decl(FontDecl::Series(Series::Medium));
+            let pb = self.toc_page_number(&page, &e.anchor, page_link);
+            self.pop_state();
+            let mut l = vec![LNode::glue(
+                Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_ss(),
+            )];
+            l.extend(pb);
+            self.push_node(hbox_to(l, pnum).into_hlist());
+            self.par_end_with_fill(-pnum);
+            self.pop_state();
+            self.vpush(LNode::Penalty(10_000));
+        }
+        // `\@starttoc` ends with `\newpage` (in `multicols` the columns end there
+        // unbalanced)
+        if self.in_multicol > 0 {
+            self.par_end();
+            self.vskip(Glue::fil());
+            self.vpush(LNode::Penalty(-10_000));
+        } else {
+            self.node(&Node::NewPage);
+        }
     }
 
     /// Which parts of a contents line link to the heading (hyperref's `linktoc`, SPEC

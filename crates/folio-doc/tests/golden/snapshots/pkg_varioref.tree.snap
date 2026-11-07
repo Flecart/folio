@@ -1,0 +1,56 @@
+---
+source: crates/folio-doc/tests/golden.rs
+---
+class article 10pt []
+packages varioref
+Space
+Heading 1 Some("1") "One"
+Label("one")
+Space
+Text "See"
+Space
+Text "section"
+Tie
+Anchor("@vr1")
+Ref { kind: VRef, keys: ["one", "@vr1"], text: None }
+Space
+Text "and"
+Space
+Text "the"
+Space
+Text "text"
+Space
+Anchor("@vr2")
+Ref { kind: VPageRef, keys: ["one", "@vr2"], text: None }
+Text ";"
+Space
+Text "also"
+Space
+Anchor("@vr3")
+Ref { kind: VPageRef, keys: ["one", "@vr3"], text: Some([]) }
+Text "."
+Space
+NewPage
+Heading 1 Some("2") "Two"
+Label("two")
+Space
+Text "Back"
+Space
+Text "to"
+Space
+Anchor("@vr4")
+Ref { kind: VRef, keys: ["one", "@vr4"], text: None }
+Text ","
+Space
+Text "then"
+Space
+Text "section"
+Space
+Anchor("@vr5")
+Ref { kind: VRef, keys: ["two", "@vr5"], text: None }
+Text "."
+Space
+label one = 1 (section)
+label two = 2 (section)
+toc Contents 1 "1" "One"
+toc Contents 1 "2" "Two"

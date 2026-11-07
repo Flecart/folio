@@ -159,6 +159,11 @@ pub enum RefKind {
     Ref,
     /// `\pageref`
     PageRef,
+    /// varioref's `\vref`: keys `[label, anchor at the call]`
+    VRef,
+    /// varioref's `\vpageref`: keys `[label, anchor at the call]`, text the `same`
+    /// argument when given
+    VPageRef,
     /// `\eqref`: `(n)`
     EqRef,
     /// `\autoref`: name + number
@@ -658,6 +663,12 @@ pub enum BoxKind {
         /// `l`, `c`, `r`, `s`
         pos: char,
     },
+    /// `\hbox` (`to <dim>`: its own glue fills the width): in vertical mode a box on
+    /// the vertical list, not a paragraph; elsewhere `Make` (SPEC §5.7).
+    HBox {
+        /// `to` width
+        width: Option<LengthExpr>,
+    },
     /// `\fbox`/`\framebox`
     Frame,
     /// `\colorbox`/`\fcolorbox` (padding like `\fbox`, frame only for `fcolorbox`)
@@ -1070,6 +1081,9 @@ pub enum Node {
     NoIndent,
     /// `\indent`
     Indent,
+    /// `\leavevmode`: starts a paragraph (with its indentation) in vertical mode,
+    /// nothing in a paragraph (SPEC §5.1).
+    LeaveVMode,
     /// A paragraph break (blank line, `\par`).
     ParBreak,
     /// Length assignment, evaluated at layout (scoped to the group, §4.5).

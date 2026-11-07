@@ -438,6 +438,8 @@ mod packages {
         pkg_wallpaper => "pkg_wallpaper",
         pkg_blindtext => "pkg_blindtext",
         pkg_accsupp_beramono => "pkg_accsupp_beramono",
+        pkg_varioref => "pkg_varioref",
+        pkg_tasks => "pkg_tasks",
     }
 }
 
