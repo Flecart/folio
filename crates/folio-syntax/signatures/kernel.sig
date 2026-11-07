@@ -165,7 +165,7 @@
 # ---- spacing -------------------------------------------------------------------
 \hspace \vspace                s m @targ=all
 \addvspace \addpenalty         m @targ=all
-\smallskip \medskip \bigskip \smallbreak \medbreak \bigbreak \goodbreak
+\smallskip \medskip \bigskip \smallbreak \medbreak \bigbreak \goodbreak \filbreak
 \quad \qquad \enspace \enskip \thinspace \negthinspace \space \nobreakspace
 \, \; \: \! \> \  \/ \- \@
 \mbox \fbox                    m @targ=all
@@ -267,6 +267,8 @@
 {comment}                      - @comment
 {lrbox}                        m
 {sloppypar}                    -
+{tiny} {scriptsize} {footnotesize} {small} {normalsize} {large} {Large} {LARGE} {huge} {Huge}  -
+{bfseries} {mdseries} {itshape} {slshape} {scshape} {upshape} {ttfamily} {sffamily} {rmfamily} {normalfont} {em}  -
 {theindex}                     -
 \verb                          s v
 \newtheorem                    s m o m o @targ=all @defenv=2:o

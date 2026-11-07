@@ -1,7 +1,7 @@
 //! The `exam` class (SPEC §5.7): `article` with exam.cls's page geometry (`\textwidth`
 //! `\paperwidth`−2in, `\textheight` `\paperheight`−2.2in, 1in margins, an empty page
 //! style) and its question lists, lowered to `enumerate` lists with exam's labels:
-//! `questions` (`1.`, numbered across environments), `parts` (`(a)`), `subparts`
+//! `questions` (`1.`, restarted by each environment), `parts` (`(a)`), `subparts`
 //! (`i.`), `subsubparts` (`α.`), `choices`/`oneparchoices` (`A.`) and
 //! `checkboxes`/`oneparcheckboxes` (`○`). `\question[10]` prints `(10 points)` after the
 //! label; `\CorrectChoice` is bold with `\printanswers`. Solutions are printed (in a
@@ -29,10 +29,12 @@ pub(crate) const MODULE: Module = Module {
                 "fillin",
                 "fillwithlines",
                 "fillwithdottedlines",
+                "fillwithgrid",
                 "makeemptybox",
             ],
             blank,
         ),
+        (&["answerline"], answerline),
         (&["fullwidth", "uplevel"], fullwidth),
         (
             &[
@@ -125,8 +127,12 @@ pub(crate) const MODULE: Module = Module {
 pub(crate) struct ExamState {
     /// `\printanswers`.
     pub(crate) answers: bool,
-    /// The `question` counter (it runs across `questions` environments).
+    /// The `question` counter (`\usecounter{question}`: each `questions` list restarts
+    /// it).
     question: u32,
+    /// The label of the item being built (`\questionlabel`, `\partlabel`, ..), for
+    /// `\answerline`.
+    label: String,
 }
 
 /// The page geometry of exam.cls for the class `paper` (SPEC §5.7).
@@ -254,7 +260,9 @@ fn exam_list(
             nodes.push(Node::Space);
         }
         let mut text = Vec::new();
+        let outer = std::mem::replace(&mut b.pkg.exam.label, lab.clone());
         b.list(&body, &mut text);
+        b.pkg.exam.label = outer;
         if name == "CorrectChoice" && b.pkg.exam.answers {
             text = vec![Node::Group(
                 std::iter::once(Node::Font(FontDecl::Series(Series::Bold)))
@@ -287,6 +295,8 @@ fn exam_list(
 }
 
 fn questions(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
+    // the list's `\usecounter{question}`
+    let outer = std::mem::take(&mut b.pkg.exam.question);
     exam_list(
         b,
         e,
@@ -303,6 +313,57 @@ fn questions(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool 
         },
         out,
     );
+    b.pkg.exam.question = outer;
+    true
+}
+
+/// `\answerline[answer]`: `\par\nobreak\vskip\answerskip \hfill label~` and a rule of
+/// `\answerlinelength` (1in) on the baseline, then `\par` (the answer above the line
+/// with `\printanswers`).
+fn answerline(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    use crate::tree::LengthExpr;
+    let answer = match call.cmd.args.first().map(|a| &a.value) {
+        Some(ArgValue::Nodes(_)) if b.pkg.exam.answers => b.conv_arg(call.cmd.args.first()),
+        _ => Vec::new(),
+    };
+    out.push(Node::ParBreak);
+    out.push(Node::PageBreak(10_000));
+    out.push(Node::VSkip {
+        len: LengthExpr("2ex".into()),
+        add: false,
+    });
+    out.push(Node::NoIndent);
+    out.push(Node::HFill(1));
+    if !b.pkg.exam.label.is_empty() {
+        out.push(Node::Text(format!("{}\u{a0}", b.pkg.exam.label)));
+    }
+    let rule = Node::Rule {
+        raise: None,
+        width: LengthExpr("1in".into()),
+        height: LengthExpr("0.4pt".into()),
+    };
+    if answer.is_empty() {
+        out.push(rule);
+    } else {
+        out.push(Node::Box {
+            kind: BoxKind::Make {
+                width: Some(LengthExpr("0pt".into())),
+                pos: 'l',
+            },
+            body: vec![rule],
+        });
+        out.push(Node::Box {
+            kind: BoxKind::Raise(LengthExpr("0.2ex".into())),
+            body: vec![Node::Box {
+                kind: BoxKind::Make {
+                    width: Some(LengthExpr("1in".into())),
+                    pos: 'c',
+                },
+                body: answer,
+            }],
+        });
+    }
+    out.push(Node::ParBreak);
     true
 }
 

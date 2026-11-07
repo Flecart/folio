@@ -625,6 +625,27 @@ pub struct Theorem {
     pub style: String,
     /// Body.
     pub body: Vec<Node>,
+    /// A style of amsthm's `\newtheoremstyle` (`style` names it).
+    pub custom: Option<Box<ThmStyle>>,
+}
+
+/// A theorem style defined by amsthm's `\newtheoremstyle` (SPEC §5.8).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ThmStyle {
+    /// Space above (`\thm@preskip`); empty: `\topsep`.
+    pub above: String,
+    /// Space below (`\thm@postskip`); empty: `\topsep`.
+    pub below: String,
+    /// Body font declarations.
+    pub body_font: Vec<FontDecl>,
+    /// Indentation of the head; empty: none.
+    pub indent: String,
+    /// Head font declarations (after the body font).
+    pub head_font: Vec<FontDecl>,
+    /// Punctuation after the head.
+    pub punct: String,
+    /// Space after the head: `\space`/` ` (an interword space), `\newline`, or a length.
+    pub head_sep: String,
 }
 
 /// Box kinds (§5.2).
@@ -941,6 +962,14 @@ pub enum Node {
     /// A page-break penalty between lines (`\pagebreak[n]` for n < 4, SPEC §6.3); in a
     /// paragraph it is dropped (LaTeX's `\vadjust`).
     PageBreak(i32),
+    /// `\smallbreak`/`\medbreak`/`\bigbreak` after its `\par`: when the last skip is
+    /// smaller than `len`, `\removelastskip \penalty p \vskip len` (SPEC §6.3).
+    SkipBreak {
+        /// The penalty (`-50`, `-100`, `-200`).
+        penalty: i32,
+        /// The skip (`\smallskipamount`, ..).
+        len: LengthExpr,
+    },
     /// A box (§5.2).
     Box {
         /// Kind.

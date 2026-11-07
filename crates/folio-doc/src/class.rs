@@ -574,6 +574,33 @@ fn g(a: &str, b: &str, c: &str) -> Glue {
     Glue::new(pt(a), pt(b), pt(c))
 }
 
+/// The normal `\baselineskip` of amsart/amsbook (their `\@typesizes`).
+pub fn ams_baselineskip(size: u8) -> Scaled {
+    crate::packages::bookclass::size_table(&crate::tree::ClassFamily::Ams, size)
+        .map_or(size_table(size)[crate::tree::Size::Normal.index()].1, |t| {
+            pt(t[crate::tree::Size::Normal.index()].1)
+        })
+}
+
+/// amsart/amsbook's `\@adjustvertspacing` at the normal size: (`\smallskipamount`,
+/// `\medskipamount`, `\bigskipamount`), from `\bigskipamount .7\baselineskip plus
+/// .7\baselineskip` halved twice (SPEC §5.7).
+pub fn ams_skips(size: u8) -> (Glue, Glue, Glue) {
+    let b = ams_baselineskip(size);
+    let seven = folio_layout::scaled::round_decimals("7");
+    let w = b.xn_over_d(seven, 65536);
+    let big = Glue::new(w, w, Scaled::ZERO);
+    let half = |g: Glue| {
+        Glue::new(
+            g.width.div_int(2),
+            g.stretch.div_int(2),
+            g.shrink.div_int(2),
+        )
+    };
+    let med = half(big);
+    (half(med), med, big)
+}
+
 /// The list parameters for `depth` (1-based) in a class of `size` pt.
 pub fn list_params(size: u8, depth: u8) -> ListParams {
     let left = match depth {

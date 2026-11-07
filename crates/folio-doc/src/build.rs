@@ -136,6 +136,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) title: TitleData,
     pub(crate) theorems: BTreeMap<String, TheoremDef>,
     pub(crate) theorem_style: String,
+    /// amsthm `\newtheoremstyle` definitions by name.
+    pub(crate) thm_styles: BTreeMap<String, crate::tree::ThmStyle>,
     /// Undo log of `\thex` redefinitions per open group (they are local, SPEC §5.4).
     pub(crate) format_undo: Vec<Vec<(String, Vec<FmtPart>)>>,
     /// Undo log of `\baselinestretch` redefinitions in open groups: the group depth
@@ -209,6 +211,7 @@ impl<'a> Builder<'a> {
             title: TitleData::default(),
             theorems: BTreeMap::new(),
             theorem_style: String::new(),
+            thm_styles: BTreeMap::new(),
             format_undo: Vec::new(),
             stretch_undo: Vec::new(),
             noclear_groups: Vec::new(),
@@ -1752,6 +1755,24 @@ impl Builder<'_> {
                 );
             }
             "theoremstyle" => self.theorem_style = self.arg_text(a(0)).unwrap_or_default(),
+            // amsthm: \newtheoremstyle{name}{above}{below}{body font}{indent}{head font}
+            // {punct}{head space}{head spec} (SPEC §5.8)
+            "newtheoremstyle" => {
+                let src = |i: usize| self.arg_src(a(i)).unwrap_or_default().trim().to_string();
+                let n = self.arg_text(a(0)).unwrap_or_default();
+                let style = crate::tree::ThmStyle {
+                    above: src(1),
+                    below: src(2),
+                    body_font: parse_font_decls(&src(3)),
+                    indent: src(4),
+                    head_font: parse_font_decls(&src(5)),
+                    punct: self.arg_text(a(6)).unwrap_or_default(),
+                    head_sep: src(7),
+                };
+                if !n.trim().is_empty() {
+                    self.thm_styles.insert(n.trim().to_string(), style);
+                }
+            }
             "numberwithin" | "counterwithin" => {
                 let (x, p) = (
                     self.arg_text(a(a_off(args))),
@@ -2080,6 +2101,35 @@ impl Builder<'_> {
                 len: LengthExpr("12pt plus 4pt minus 4pt".into()),
                 star: false,
             }),
+            "smallbreak" | "medbreak" | "bigbreak" => {
+                let (penalty, len) = match name.as_str() {
+                    "smallbreak" => (-50, "\\smallskipamount"),
+                    "medbreak" => (-100, "\\medskipamount"),
+                    _ => (-200, "\\bigskipamount"),
+                };
+                out.push(Node::ParBreak);
+                out.push(Node::SkipBreak {
+                    penalty,
+                    len: LengthExpr(len.into()),
+                });
+            }
+            // `\goodbreak`: `\par\penalty-500`; `\filbreak`: `\par\vfil\penalty-200\vfilneg`
+            "goodbreak" => {
+                out.push(Node::ParBreak);
+                out.push(Node::PageBreak(-500));
+            }
+            "filbreak" => {
+                out.push(Node::ParBreak);
+                out.push(Node::VSkip {
+                    len: LengthExpr("0pt plus 1fil".into()),
+                    add: false,
+                });
+                out.push(Node::PageBreak(-200));
+                out.push(Node::VSkip {
+                    len: LengthExpr("0pt plus -1fil".into()),
+                    add: false,
+                });
+            }
             "hfill" => out.push(Node::HFill(2)),
             "hfil" => out.push(Node::HFill(1)),
             "hss" => out.push(Node::HFill(3)),
@@ -2165,6 +2215,17 @@ impl Builder<'_> {
                 let pos = if width.is_some() { 's' } else { 'c' };
                 out.push(Node::Box {
                     kind: BoxKind::Make { width, pos },
+                    body,
+                });
+            }
+            // `\rlap{..}`/`\llap{..}`: `\hbox to\z@{..\hss}`/`\hbox to\z@{\hss..}` (SPEC §5.7)
+            "rlap" | "llap" => {
+                let body = self.conv_arg(a(0));
+                out.push(Node::Box {
+                    kind: BoxKind::Make {
+                        width: Some(LengthExpr("0pt".into())),
+                        pos: if name == "rlap" { 'l' } else { 'r' },
+                    },
                     body,
                 });
             }
@@ -3049,6 +3110,16 @@ impl Builder<'_> {
                 self.list_env(&name, ListKind::Itemize, false, e, out);
                 return;
             }
+            // `\trivlist`: a list of the current level with no margins and no labels
+            // (`\leftmargin\z@`, `\labelwidth\z@`, `\itemindent\z@`; SPEC §5.7)
+            "trivlist" => {
+                self.list_preset = Some((
+                    vec![("leftmargin".into(), "0pt".into())],
+                    Some(String::new()),
+                ));
+                self.list_env(&name, ListKind::Itemize, false, e, out);
+                return;
+            }
             _ => {}
         }
         if let Some(def) = self.theorems.get(&name).cloned() {
@@ -3183,6 +3254,7 @@ impl Builder<'_> {
                     note: None,
                     style: "proof".into(),
                     body,
+                    custom: None,
                 })));
             }
             "verbatim" | "Verbatim" | "minted" | "alltt" => {
@@ -3278,8 +3350,14 @@ impl Builder<'_> {
                 self.list(&e.body, out);
             }
             _ => {
-                // unknown environment: body in the surrounding mode (§3.3)
+                // unknown environment: body in the surrounding mode (§3.3); a declaration
+                // used as an environment (`\begin{small}`) applies to its body
                 let mut body = Vec::new();
+                if let Some(d) = font_declaration(&name)
+                    .or_else(|| Size::from_command(&name).map(FontDecl::Size))
+                {
+                    body.push(Node::Font(d));
+                }
                 self.list(&e.body, &mut body);
                 out.push(Node::Group(body));
             }
@@ -3303,12 +3381,43 @@ impl Builder<'_> {
         }
         let mut body = Vec::new();
         self.list(&e.body, &mut body);
+        let custom = self
+            .thm_styles
+            .get(&def.style)
+            .cloned()
+            .or_else(|| self.theoremfont_plain(&def.style))
+            .map(Box::new);
         out.push(Node::Theorem(Box::new(Theorem {
             head,
             note,
             style: def.style.clone(),
             body,
+            custom,
         })));
+    }
+
+    /// newpxtext's and newtxtext's `theoremfont` option redefine amsthm's `plain` style
+    /// (`\newtheoremstyle{plain}{\medskipamount}{\medskipamount}{\thfamily}{}{\bfseries}
+    /// {.}{5pt plus 1pt minus 1pt}{}`; SPEC §5.8).
+    fn theoremfont_plain(&self, style: &str) -> Option<crate::tree::ThmStyle> {
+        if !matches!(style, "plain" | "") || !self.settings.packages.contains_key("amsthm") {
+            return None;
+        }
+        let on = ["newpxtext", "newtxtext"].iter().any(|p| {
+            self.settings
+                .packages
+                .get(*p)
+                .is_some_and(|o| o.iter().any(|x| x == "theoremfont"))
+        });
+        on.then(|| crate::tree::ThmStyle {
+            above: "\\medskipamount".into(),
+            below: "\\medskipamount".into(),
+            body_font: vec![FontDecl::Shape(Shape::Italic)],
+            indent: String::new(),
+            head_font: vec![FontDecl::Series(Series::Bold)],
+            punct: ".".into(),
+            head_sep: "5pt plus 1pt minus 1pt".into(),
+        })
     }
 
     // ---------------------------------------------------------------- lists

@@ -798,6 +798,10 @@ impl Engine<'_> {
     // ------------------------------------------------------------ statements
 
     fn tikz_stmts(&mut self, stmts: &[Stmt], gs: &Gs, pic: &mut Pic) {
+        // pgf's `\pgf@relevantforpicturesizefalse` after a clip (and after `use as
+        // bounding box`) lasts to the end of the scope: later paths of the scope do
+        // not enlarge the picture
+        let fixed = pic.bb_fixed;
         for s in stmts {
             match s {
                 Stmt::Scope(opts, body) => {
@@ -812,9 +816,15 @@ impl Engine<'_> {
                         self.tikz_stmts(body, &g, pic);
                     }
                 }
-                Stmt::Path(p) => self.tikz_path(p, gs, pic),
+                Stmt::Path(p) => {
+                    self.tikz_path(p, gs, pic);
+                    if p.opts.contains(&Opt::Clip) && pic.bb.is_some() {
+                        pic.bb_fixed = true;
+                    }
+                }
             }
         }
+        pic.bb_fixed = fixed;
     }
 
     /// The canvas point of a coordinate (`cur`: the current point, for relative

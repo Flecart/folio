@@ -632,6 +632,9 @@ Normative details (P3, `crates/folio-doc/src/{nfss,encoding}.rs`):
   whole document: a `\renewcommand\baselinestretch` inside a group (a title block's
   `{\renewcommand\baselinestretch{.9}\textsc{Abstract:}}`) ends with the group instead of
   leaking into the rest of the document (D-100).
+- A size or font declaration used as an environment (`\begin{small}`..`\end{small}`,
+  `\begin{bfseries}`) applies the declaration to its body, which is a group, as LaTeX's
+  `\begin` runs `\small` (G3 drift round).
 
 **§5.4 Counters.** These are native, with LaTeX's reset hierarchy (`\newcounter{x}[parent]`,
 `\counterwithin`, `\numberwithin` with or without amsmath's optional format) and `\thex`
@@ -1132,6 +1135,21 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   package that loads the `pdftex.def` driver (graphics, graphicx, color, xcolor, colortbl,
   tikz, pgfplots, siunitx) sets it from `\paperwidth`/`\paperheight`; IEEEtran sets it
   itself (letter by default).
+- **amsart/amsbook vertical spacing** (`\@adjustvertspacing`): `\bigskipamount` is
+  `.7\baselineskip plus .7\baselineskip` of the normal size (the AMS size table),
+  `\medskipamount` and `\smallskipamount` its half and quarter; the display skips are
+  `\medskipamount` (short: 0pt above and the width of `\smallskipamount` below, both
+  with `\medskipamount`'s stretch: `\advance` by `-1\abovedisplayskip` subtracts a width), `\jot` a quarter
+  `\baselineskip`; `\@listI` has `\topsep` `\smallskipamount` and zero `\parsep`,
+  `\itemsep`, `\partopsep`, deeper levels zero skips. amsbook's chapter head
+  (`\@makechapterhead`) puts the title, centred in `\fontsize{14.4}{18}\bfseries`, on a
+  baseline 7.5pc below the top of the text block (its `\global\topskip 7.5pc`), "CHAPTER n"
+  in the normal size 3pc above that baseline, then `34pt − \normalbaselineskip`; the
+  starred head has no number line.
+- **exam**: each `questions` list restarts the question counter (`\usecounter{question}`);
+  `\fillwithgrid{h}` is the space `h` like `\fillwithlines`; `\answerline[ans]` is
+  `\par\nobreak\vskip 2ex`, a line with `\hfill`, the current item's label, a tie and a
+  1in rule (the answer above it with `\printanswers`).
 
 **§5.8 Packages.** `\usepackage[opts]{name}` loads a **native package module**: Rust code
 that registers signatures, environments, counters and layout hooks. A package (or class)
@@ -1801,6 +1819,14 @@ Details (P3):
   precedes expansion (D-038). A missing file is warning `W0311`. Diagnostics in included
   files point into the combined text.
 
+**amsthm `\newtheoremstyle{name}{above}{below}{body font}{indent}{head font}{punct}{head
+space}{head spec}`** defines a style for `\theoremstyle{name}`: the space above and below
+(empty: `\topsep`), the body font, the head indented by `indent`, set in the body font then
+the head font, the note in parentheses upright and medium, the punctuation, then the head
+space (` `/`\space`: the body font's interword space, fixed; `\newline`: a line break; else
+the length). The head spec is not read (the plain head). With newtxmath or newpxmath the
+proof's `\qedsymbol` is their `\openbox`: glyph 131 of `U/ntxsym` or `U/npxsym`.
+
 **§5.9 Colour (xcolor, colortbl).** Colours are evaluated when the document is built, in
 document order, into `ColorDecl` tree nodes holding a §6.6 `Color`; the named-colour table at
 the end of the build is kept in the settings for colour keys read at layout (tcolorbox).
@@ -2002,7 +2028,8 @@ executed. A `tikzpicture` (or `\tikz[opts]{..}`, `\tikz[opts] statement;`) is an
 box, placed like `\includegraphics`.
 - *Reading.* The builder reads the statements (SPEC §2.5 `@foreign` bodies) in order:
   `\draw`, `\fill`, `\filldraw`, `\path`, `\node`, `\coordinate`, `\clip` (its box
-  counts; nothing is clipped), `\shade`/`\shadedraw` and `\useasboundingbox`, up to `;`;
+  counts and, as pgf's `\pgf@relevantforpicturesizefalse`, later paths of its scope do not
+  enlarge the picture; nothing is clipped), `\shade`/`\shadedraw` and `\useasboundingbox`, up to `;`;
   `{..}` groups and `scope` (with options) nest; `pgfonlayer{background}` and the
   `on background layer` key paint behind what came before. `\foreach \x[/\y] [count=\i
   (from n), evaluate=\x as \v using e] in {list} body` reads its body once per item, the
@@ -2131,6 +2158,16 @@ results are deterministic across platforms. Normative details:
   codes are LaTeX's: 999 for capitals, 3000 `.?!`, 2000 `:`, 1500 `;`, 1250 `,`, 0 for
   `)'` and `]`; `\frenchspacing` sets the punctuation to 1000 (the last
   `\frenchspacing`/`\nonfrenchspacing`, or the class's, holds for the whole document).
+
+`\rlap{x}` and `\llap{x}` are `\hbox to\z@{x\hss}` and `\hbox to\z@{\hss x}`; the glue
+that `\makebox[w][pos]` adds is `\hss` (it shrinks too, so a box narrower than its content
+lets it stick out). Verbatim text (`\verb`, `verbatim`) never breaks at a space (LaTeX's
+`\@xobeysp` is `\nobreakspace`). `trivlist` is a list of the current level with zero
+`\leftmargin`, `\labelwidth` and `\itemindent`; an explicit `\leftmargin` never makes
+`\labelwidth` negative. A list that starts while an item's label is still waiting (`\item
+\begin{enumerate}`, LaTeX's `\if@inlabel`) puts that label on its first item's line
+(`\@donoparitem`: `\hskip-\leftmargin` label `\hskip\leftmargin`, the last skip grows by
+`\@outerparskip − \parskip`) and adds no skip above or below itself (`\@noparlist`).
 
 **§6.2 Line breaking.** Knuth–Plass total-fit, with TeX's badness, demerits, `\tolerance`,
 `\pretolerance`, `\emergencystretch`, looseness, and Liang hyphenation using the TeX
@@ -2347,6 +2384,13 @@ Page-break requests: `\pagebreak` and `\pagebreak[4]` end the page as `\newpage`
 `\pagebreak[n]` for n < 4 is the vertical penalty `-\@lowpenalty` (51), `-\@medpenalty`
 (151), `-\@highpenalty` (301) or 0 for n = 0, a place the page builder prefers but need not
 take; inside a paragraph it is dropped (LaTeX's `\vadjust` puts it after the line).
+`\smallbreak`, `\medbreak` and `\bigbreak` end the paragraph and then, when the last skip
+of the vertical list is smaller than `\smallskipamount`/`\medskipamount`/`\bigskipamount`,
+remove it and add the penalty −50/−100/−200 and the skip followed by `\vskip\z@skip` (the
+skip is a `\vspace`, so a second `\..break` sees no last skip and adds its own); a larger
+last skip leaves both out. `\goodbreak` is `\par\penalty-500`, `\filbreak`
+`\par\vfil\penalty-200\vfilneg`. `\addpenalty` after a skip moves the depth of the last
+line, at most `\maxdepth` (the class module's, else `.5\topskip`), below the penalty.
 
 **§6.4 Fonts.** Phase 1 uses TFM metrics with Type 1 embedding (CM, Latin Modern,
 cm-super, the standard 35 via the PSNFSS map entries), embedded as §8.2 says. Phase 2 adds OpenType via `fontspec`. TFM files are validated with the checks of

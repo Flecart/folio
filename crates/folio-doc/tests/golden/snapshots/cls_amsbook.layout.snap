@@ -2,6 +2,6 @@
 source: crates/folio-doc/tests/golden.rs
 ---
 pages 1 iterations 2 converged true
-page 1 lines 7 text ec98d5b8e944d611
-  first "Chapter 1"
+page 1 lines 7 text fd14d7ecb48aadb5
+  first "CHAPTER1"
   last  "1"

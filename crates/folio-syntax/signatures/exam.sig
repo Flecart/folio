@@ -5,7 +5,8 @@
 \choice \CorrectChoice         -
 \printanswers \noprintanswers  -
 \fillin                        o o @targ=all
-\fillwithlines \fillwithdottedlines \makeemptybox  m
+\fillwithlines \fillwithdottedlines \fillwithgrid \makeemptybox  m
+\answerline                    o @targ=all
 \fullwidth \uplevel            m @targ=all
 \pointname \pointsname \pointformat \qformat \SolutionEmphasis \CorrectChoiceEmphasis \solutiontitle  m @targ=all
 \checkboxchar \checkedchar \hqword \hpword \hsword \vqword \vpword \vsword  m @targ=all

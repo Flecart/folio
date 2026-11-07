@@ -711,6 +711,30 @@ impl<'a> Engine<'a> {
             Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)),
         );
         l.insert("extrarowheight".into(), Glue::fixed(Scaled::ZERO));
+        if self.doc.class.family == crate::tree::ClassFamily::Ams {
+            // amsart/amsbook's `\@adjustvertspacing`: the skips from `.7\baselineskip`,
+            // display skips `\medskipamount` (short: 0pt above, the width of
+            // `\smallskipamount` below, both with its stretch), `\jot` a quarter
+            // `\baselineskip` (SPEC §5.7)
+            let (small, med, big) = class::ams_skips(size);
+            l.insert("smallskipamount".into(), small);
+            l.insert("medskipamount".into(), med);
+            l.insert("bigskipamount".into(), big);
+            l.insert("abovedisplayskip".into(), med);
+            l.insert("belowdisplayskip".into(), med);
+            // `\advance\abovedisplayshortskip-1\abovedisplayskip` subtracts the width
+            // only (a skip times a factor is a dimen): the stretch stays
+            let short = Glue::new(Scaled::ZERO, med.stretch, Scaled::ZERO);
+            l.insert("abovedisplayshortskip".into(), short);
+            l.insert(
+                "belowdisplayshortskip".into(),
+                Glue::new(small.width, med.stretch, Scaled::ZERO),
+            );
+            l.insert(
+                "jot".into(),
+                Glue::fixed(class::ams_baselineskip(size).div_int(4)),
+            );
+        }
         self.stack[0].lengths = Lengths(Arc::new(l));
         if self.doc.class.twocolumn {
             // article.cls: \if@twocolumn \twocolumn \sloppy \flushbottom (SPEC §5.7)
@@ -1483,7 +1507,15 @@ impl<'a> Engine<'a> {
     /// line's depth, and a second `\addpenalty` right after it sees `d` (two list ends
     /// in a row); otherwise just the penalty.
     pub(crate) fn addpenalty(&mut self, p: i32) {
-        let maxdepth = self.register("maxdepth").map(|g| g.width);
+        // `\maxdepth`: a class module's, else size1x.clo's `.5\topskip` (as the page
+        // builder's, `pages.rs::page_params`)
+        let top = self
+            .register("topskip")
+            .map_or(Scaled::pt(i32::from(self.doc.class.size)), |x| x.width);
+        let maxdepth = Some(
+            self.register("maxdepth")
+                .map_or(top.div_int(2), |g| g.width),
+        );
         let c = self.ctx();
         if c.mp_top {
             return;

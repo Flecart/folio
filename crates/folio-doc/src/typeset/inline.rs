@@ -1464,7 +1464,9 @@ impl Engine<'_> {
                 let b = match width {
                     Some(w) => {
                         let w = self.dimen_of(&w.0);
-                        let fil = Glue::fil();
+                        // `\hss`: stretch and shrink, so a box narrower than its content
+                        // (`\makebox[0pt][r]`, `\llap`) lets it stick out
+                        let fil = Glue::ZERO.fil_both();
                         let l = match pos {
                             'l' => {
                                 let mut l = list;
@@ -1699,6 +1701,8 @@ impl Engine<'_> {
         let f = self.font();
         for c in t.chars() {
             if c == ' ' {
+                // `\@xobeysp` is `\nobreakspace`: verbatim text never breaks at a space
+                self.push_node(LNode::Penalty(10_000));
                 self.push_item(HItem::CtrlSpace(f));
             } else if c.is_ascii() {
                 if self.fonts.get(f).has_char(c as u16) {

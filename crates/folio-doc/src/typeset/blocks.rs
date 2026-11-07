@@ -176,6 +176,33 @@ impl Engine<'_> {
                     self.vpush(LNode::Penalty(*p));
                 }
             }
+            Node::SkipBreak { penalty, len } => {
+                // `\par\ifdim\lastskip<len \removelastskip\penalty p\vskip len\fi`
+                self.par_end();
+                let g = self.glue_of(&len.0);
+                let c = self.ctx();
+                if c.mp_top {
+                    return;
+                }
+                let last =
+                    super::last_non_anchor(&c.v.items).and_then(|k| match c.v.items.get(k) {
+                        Some(VItem::N(LNode::Glue(l))) => Some((k, l.spec.width)),
+                        _ => None,
+                    });
+                if last.is_some_and(|(_, w)| w >= g.width) {
+                    return;
+                }
+                if let Some((k, _)) = last {
+                    c.v.items.remove(k);
+                }
+                if self.is_main() {
+                    self.vpush(LNode::Penalty(*penalty));
+                }
+                // `\smallskip` is `\vspace\smallskipamount`: `\vskip\z@skip` after it, so
+                // a second `\..break` sees no last skip
+                self.vskip(g);
+                self.vskip(Glue::ZERO);
+            }
             Node::Box { kind, body } => self.box_node(kind, body),
             // `\hrule` (empty width, SPEC §4.5): a rule in the vertical list
             Node::Rule {
@@ -1192,6 +1219,10 @@ impl Engine<'_> {
             self.tufte_chapter_title(title);
             return;
         }
+        if self.doc.class.family == crate::tree::ClassFamily::Ams {
+            self.ams_chapter_title(number, title, appendix);
+            return;
+        }
         // \vspace*{50\p@}
         self.vspace_star(Glue::fixed(Scaled::pt(50)));
         self.push_state();
@@ -1223,6 +1254,62 @@ impl Engine<'_> {
         self.pop_state();
         self.vpush(LNode::Penalty(10_000));
         self.vskip(Glue::fixed(Scaled::pt(40)));
+        if let Some(c) = self.ctx.last_mut() {
+            c.nobreak = true;
+            c.no_indent_next = true;
+            c.club_next = true;
+        }
+    }
+
+    /// amsbook's `\@makechapterhead` (SPEC §5.7): `\global\topskip 7.5pc`, the title
+    /// centred in `\fontsize{\@xivpt}{18}\bfseries`, "CHAPTER n" (`\normalsize
+    /// \mdseries`, `\uppercase\chaptername\enspace\thechapter`) centred 3pc above the
+    /// title's baseline, then `\vskip(34pt − \normalbaselineskip)`. The chapter starts a
+    /// page, so the 7.5pc top skip is a `\vspace*` under the page's own `\topskip`.
+    fn ams_chapter_title(&mut self, number: Option<&str>, title: &[Node], appendix: bool) {
+        let top = self
+            .register("topskip")
+            .map_or(Scaled::pt(i32::from(self.doc.class.size)), |x| x.width);
+        let nbs = class::size_table(self.doc.class.size)[Size::Normal.index()].1;
+        let head = Scaled::pt(90);
+        let three_pc = Scaled::pt(36);
+        let title_bs = Scaled::pt(18);
+        self.push_state();
+        self.font_decl(FontDecl::Normal);
+        self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
+        self.st_mut().align = ParDecl::Centering;
+        if let Some(n) = number {
+            // the empty box at `\topskip`, then the "CHAPTER n" line (baseline 3pc above
+            // the title's) and the title (baseline at 7.5pc)
+            self.vspace_star(Glue::fixed(head - three_pc - top - nbs));
+            self.noindent();
+            let name = if appendix { "APPENDIX" } else { "CHAPTER" };
+            self.text(name);
+            let en = self.em().div_int(2);
+            self.push_node(LNode::kern(en));
+            self.text(n);
+            self.par_end();
+            self.vpush(LNode::Penalty(10_000));
+            self.vskip(Glue::fixed(three_pc - title_bs));
+        } else {
+            self.vspace_star(Glue::fixed(head - top - title_bs));
+        }
+        self.font_decl(FontDecl::Exact {
+            size: Scaled::from_decimal(14, "4").0,
+            skip: title_bs.0,
+        });
+        self.font_decl(FontDecl::Series(Series::Bold));
+        self.noindent();
+        self.nodes(title);
+        self.par_override = Some(ParOverride {
+            inter_line: 10_000,
+            raggedright: false,
+            hang: None,
+        });
+        self.par_end();
+        self.pop_state();
+        self.vpush(LNode::Penalty(10_000));
+        self.vskip(Glue::fixed(Scaled::pt(34) - nbs));
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
             c.no_indent_next = true;
@@ -1535,7 +1622,9 @@ impl Engine<'_> {
                 leftmargin = widest + labelsep;
             } else if let Some(v) = Some(self.dimen_of(lm)) {
                 leftmargin = v;
-                labelwidth = leftmargin - labelsep;
+                // never negative: a `trivlist` (`\leftmargin\z@`) has `\labelwidth\z@`,
+                // so an empty `\item[]` label takes no room
+                labelwidth = (leftmargin - labelsep).max(Scaled::ZERO);
             }
         }
         let mut itemindent = Scaled::ZERO;
@@ -1543,6 +1632,14 @@ impl Engine<'_> {
             labelwidth = Scaled::ZERO;
             itemindent = -leftmargin;
         }
+        // `\if@inlabel`: the list starts an item whose label is still waiting (`\item
+        // \begin{enumerate}`): `\@noparitem` puts that label on the first item's line
+        // and `\@noparlist` adds no skip above or below the list (SPEC §5.3)
+        let outer_label = if self.cur_par().is_none() {
+            self.ctx.last_mut().and_then(|c| c.label.take())
+        } else {
+            None
+        };
         let tsadd = self.trivlist_begin(topsep, partopsep);
         let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
         let first_topsep = add(tsadd, outer_parskip);
@@ -1577,7 +1674,11 @@ impl Engine<'_> {
             }
             extra = indent;
             let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
-            if i == 0 {
+            if i == 0 && outer_label.is_some() {
+                // \@donoparitem: `\vskip-\lastskip \vskip(\lastskip + \@outerparskip
+                // - \parskip)`
+                self.adjust_lastskip(add(outer_parskip, neg(parsep)));
+            } else if i == 0 {
                 if nobreak {
                     // \@nbitem: \addvspace{\@outerparskip - \parskip}
                     self.addvspace(add(outer_parskip, neg(parsep)));
@@ -1620,13 +1721,22 @@ impl Engine<'_> {
             } else {
                 hbox_to(vec![LNode::glue(fil()), lb.into_hlist()], labelwidth)
             };
-            let row = vec![
+            let mut row = Vec::new();
+            if i == 0 {
+                if let Some(outer) = outer_label.clone() {
+                    // `\hbox{\hskip-\leftmargin \unhbox\@labels \hskip\leftmargin}`
+                    row.push(LNode::glue(Glue::fixed(-leftmargin)));
+                    row.push(outer);
+                    row.push(LNode::glue(Glue::fixed(leftmargin)));
+                }
+            }
+            row.extend([
                 LNode::glue(Glue::fixed(itemindent - extra)),
                 LNode::glue(Glue::fixed(-labelwidth)),
                 LNode::glue(Glue::fixed(-labelsep)),
                 label_box.into_hlist(),
                 LNode::glue(Glue::fixed(labelsep + extra)),
-            ];
+            ]);
             let lbox = hbox_nat(row);
             if let Some(c) = self.ctx.last_mut() {
                 c.label = Some(lbox.into_hlist());
@@ -1657,9 +1767,34 @@ impl Engine<'_> {
             c.left = old_l;
             c.list_depth -= 1;
         }
+        if outer_label.is_some() {
+            // `\if@noparlist`: no `\parskip` correction and no `\@endparenv`
+            self.pop_state();
+            self.par_end();
+            return;
+        }
         self.endtrivlist_parskip(parsep, outer_parskip);
         self.pop_state();
         self.trivlist_end(tsadd);
+    }
+
+    /// `\@tempskipa\lastskip \vskip-\lastskip \advance\@tempskipa d \vskip\@tempskipa`:
+    /// the last skip of the vertical list grows by `d` (a new skip `d` when the list does
+    /// not end with one).
+    fn adjust_lastskip(&mut self, d: Glue) {
+        if d == Glue::ZERO {
+            return;
+        }
+        let c = self.ctx();
+        if c.mp_top {
+            return;
+        }
+        let k = super::last_non_anchor(&c.v.items);
+        if let Some(VItem::N(LNode::Glue(last))) = k.and_then(|k| c.v.items.get_mut(k)) {
+            last.spec = add(last.spec, d);
+            return;
+        }
+        c.v.items.push(VItem::N(LNode::glue(d)));
     }
 
     // ------------------------------------------------------------ environments
@@ -1830,6 +1965,17 @@ impl Engine<'_> {
             let ts = Glue::new(Scaled::pt(6), Scaled::pt(6), Scaled::ZERO);
             let tsadd = self.trivlist_begin(ts, lp.par_top_sep);
             (add(tsadd, outer_parskip), tsadd)
+        } else if let (true, Some(cs)) = (ams, &t.custom) {
+            // `\newtheoremstyle`: its space above and below, empty for `\topsep`
+            let _ = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
+            let skip = |s: &str, b: &mut Self| {
+                if s.trim().is_empty() {
+                    lp.top_sep
+                } else {
+                    b.glue_of(s)
+                }
+            };
+            (skip(&cs.above, self), skip(&cs.below, self))
         } else if ams {
             let _ = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
             // the remark style's \thm@preskip and \thm@postskip are 0.5\topsep
@@ -1941,6 +2087,47 @@ impl Engine<'_> {
             };
             self.push_node(LNode::glue(Glue::fixed(labelsep)));
             self.font_decl(FontDecl::Shape(Shape::Italic));
+        } else if let Some(cs) = &t.custom {
+            // a `\newtheoremstyle` head: `\thm@indent`, the body font, then
+            // `{\the\thm@headfont #1 #2 (#3)}\thm@headpunct \hskip\thm@headsep`
+            for d in &cs.body_font {
+                self.font_decl(*d);
+            }
+            if !cs.indent.trim().is_empty() {
+                let w = self.dimen_of(&cs.indent);
+                self.push_node(LNode::empty_hbox(w));
+            }
+            self.push_state();
+            for d in &cs.head_font {
+                self.font_decl(*d);
+            }
+            self.text_with_spaces(&t.head);
+            if let Some(note) = &t.note {
+                self.space();
+                self.push_state();
+                self.font_decl(FontDecl::Series(Series::Medium));
+                self.font_decl(FontDecl::Shape(Shape::Upright));
+                self.text("(");
+                self.nodes(note);
+                self.text(")");
+                self.pop_state();
+            }
+            if !cs.punct.is_empty() {
+                self.text(&cs.punct);
+            }
+            self.pop_state();
+            let sep = cs.head_sep.trim();
+            if sep == "\\newline" {
+                self.line_break(None, false);
+            } else if sep.is_empty() || sep == "\\space" || sep == "\\ " {
+                // `\fontdimen2\font` of the body font: its interword space, fixed
+                let f = self.font();
+                let w = self.fonts.get(f).space();
+                self.push_node(LNode::glue(Glue::fixed(w)));
+            } else {
+                let g = self.glue_of(sep);
+                self.push_node(LNode::glue(g));
+            }
         } else {
             // amsthm's head is `\unhbox\@labels`: its spaces stretch with the line
             self.push_state();
@@ -2004,6 +2191,42 @@ impl Engine<'_> {
             }));
             let em = self.em();
             self.push_node(LNode::glue(Glue::fixed(em)));
+            // newtxmath and newpxmath make `\openbox` their `\textsquare`: glyph 131 of
+            // U/ntxsym or U/npxsym at the current size
+            let sym = match crate::math::math_setup(self.doc).map(|s| s.name) {
+                Some(n) if n.starts_with("newpx") => Some("npxsym"),
+                Some(n) if n.starts_with("newtx") => Some("ntxsym"),
+                _ => None,
+            };
+            let size = self.size_sp();
+            let sym_font = sym.and_then(|fam| self.nfss_font("U", fam, "m", "n", size));
+            self.qed_symbol(sym_font, em);
+        }
+        self.par_end();
+        self.pop_state();
+        self.trivlist_end(tsadd);
+        if !kernel {
+            // amsthm's `\@endtheorem` and proof end with `\@endpefalse`: the next
+            // paragraph is indented
+            if let Some(c) = self.ctx.last_mut() {
+                c.endpe = false;
+            }
+        }
+        if compsoc {
+            // compsoc's \@endtheorem: \endtrivlist \vskip 0.25\baselineskip plus ..
+            self.vskip(ieee_skip(25, 26, 5));
+        }
+    }
+
+    /// amsthm's `\qedsymbol`: the glyph `sym` (newtxmath/newpxmath's `\openbox`) or
+    /// `\openbox`, `\hbox to.77778em{\hfil\vrule\vbox to.675em{\hrule width.6em\vfil
+    /// \hrule}\vrule\hfil}`.
+    fn qed_symbol(&mut self, sym: Option<folio_layout::FontId>, em: Scaled) {
+        if let Some(f) = sym {
+            self.push_item(HItem::Char(f, 131));
+            return;
+        }
+        {
             let side = em.xn_over_d(6, 10);
             let ht = em.xn_over_d(675, 1000);
             let r = class::pt("0.4");
@@ -2039,20 +2262,6 @@ impl Engine<'_> {
                 em.xn_over_d(77778, 100_000),
             );
             self.push_node(b.into_hlist());
-        }
-        self.par_end();
-        self.pop_state();
-        self.trivlist_end(tsadd);
-        if !kernel {
-            // amsthm's `\@endtheorem` and proof end with `\@endpefalse`: the next
-            // paragraph is indented
-            if let Some(c) = self.ctx.last_mut() {
-                c.endpe = false;
-            }
-        }
-        if compsoc {
-            // compsoc's \@endtheorem: \endtrivlist \vskip 0.25\baselineskip plus ..
-            self.vskip(ieee_skip(25, 26, 5));
         }
     }
 
@@ -3564,6 +3773,7 @@ impl Engine<'_> {
         }
         let saved = self.doc.settings.parskip;
         let mut lp = class::list_params(self.doc.class.size, 1);
+        self.ams_list_params(&mut lp, 1);
         self.apply_list_def(&mut lp, "@listI");
         if saved {
             let ps = self.parskip_pkg();
@@ -3611,6 +3821,23 @@ impl Engine<'_> {
                 _ => lp.par_top_sep = g,
             }
         }
+    }
+
+    /// amsart/amsbook's lists (SPEC §5.7): `\@listI` has `\topsep\listisep`
+    /// (`\smallskipamount`, a quarter of `.7\baselineskip plus .7\baselineskip`) and
+    /// zero `\parsep`/`\itemsep`, `\@listii` and deeper zero skips; `\partopsep` is 0pt.
+    fn ams_list_params(&self, lp: &mut class::ListParams, depth: u8) {
+        if self.doc.class.family != crate::tree::ClassFamily::Ams {
+            return;
+        }
+        lp.par_sep = Glue::ZERO;
+        lp.item_sep = Glue::ZERO;
+        lp.par_top_sep = Glue::ZERO;
+        lp.top_sep = if depth == 1 {
+            class::ams_skips(self.doc.class.size).0
+        } else {
+            Glue::ZERO
+        };
     }
 
     pub(crate) fn list_params_at(&mut self, depth: u8) -> class::ListParams {
@@ -3667,6 +3894,7 @@ impl Engine<'_> {
             return lp;
         }
         let mut lp = class::list_params(self.doc.class.size, depth);
+        self.ams_list_params(&mut lp, depth);
         if self.doc.settings.parskip && depth <= 3 {
             // parskip.sty (v2, a non-zero \parskip): \@listi..\@listiii set \topsep and
             // \itemsep to 0pt, \parsep to \parskip; \partopsep is 0pt
