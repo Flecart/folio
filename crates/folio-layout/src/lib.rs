@@ -65,7 +65,7 @@ pub use node::{
     NodeList, PathSeg, Rule, StrokePath, Whatsit,
 };
 pub use output::{compose_page, PageBox, PageLayout};
-pub use pack::{hpack, vpack, BoxProblem, PackParams, PackSpec, Packed};
+pub use pack::{hpack, vnatural, vpack, BoxProblem, PackParams, PackSpec, Packed};
 pub use page::{
     build_pages, make_insert, Page, PageBuilder, PageMarks, PageParams, FOOTINS, FOOTINS_B,
 };

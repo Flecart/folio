@@ -1397,12 +1397,11 @@ impl Loop<'_> {
             }
             if self.twocol {
                 let (first, rest) = balance_split(&all, top_skip);
-                let d = vbox_nat(first.clone())
-                    .height
-                    .max(vbox_nat(rest.clone()).height)
+                let d = nat_height(&first)
+                    .max(nat_height(&rest))
                     .min(self.placer.colht);
                 let column = |mut list: NodeList| {
-                    let dp = vbox_nat(list.clone()).depth;
+                    let dp = folio_layout::vnatural(&list).2;
                     list.push(LNode::kern(-dp));
                     let mut b = vpack(
                         list,
@@ -1432,7 +1431,7 @@ impl Loop<'_> {
                 // box ends with `\vskip-\dbltextfloatsep`, which the page adds back)
                 let sep = self.placer.p.dbl_text_float_sep;
                 let mut list = list;
-                let h = vbox_nat(list.clone()).height;
+                let h = nat_height(&list);
                 list.push(LNode::glue(neg_glue(sep)));
                 let mut b = vbox_nat(list);
                 b.width = self.geom.text_width;
@@ -2071,8 +2070,13 @@ fn split_columns(list: NodeList, n: u8, h: Scaled, top_skip: Glue) -> (Vec<NodeL
 }
 
 fn hd(list: &[LNode]) -> Scaled {
-    let b = vbox_nat(list.to_vec());
-    b.height + b.depth
+    let (_, h, d) = folio_layout::vnatural(list);
+    h + d
+}
+
+/// The natural height of a vertical list ([`vbox_nat`]'s, without building the box).
+fn nat_height<'a>(list: impl IntoIterator<Item = &'a LNode>) -> Scaled {
+    folio_layout::vnatural(list).1
 }
 
 /// multicol's `\balance@columns`: the least column height (from the even share, in
@@ -2188,10 +2192,7 @@ fn balance_last_page(last: &mut OutPage, top_skip: Glue, marry: Scaled) {
         _ => return,
     }
     let (first, rest) = balance_split(&all, top_skip);
-    let (h1, h2) = (
-        vbox_nat(first.clone()).height,
-        vbox_nat(rest.clone()).height,
-    );
+    let (h1, h2) = (nat_height(&first), nat_height(&rest));
     if h2 == Scaled::ZERO {
         return;
     }
@@ -2199,7 +2200,7 @@ fn balance_last_page(last: &mut OutPage, top_skip: Glue, marry: Scaled) {
     let width = lpage.body.width;
     let column = |list: NodeList| -> Page {
         let mut list = list;
-        let dp = vbox_nat(list.clone()).depth;
+        let dp = folio_layout::vnatural(&list).2;
         list.push(LNode::kern(-dp));
         let mut b = vpack(
             list,
@@ -2236,7 +2237,7 @@ fn balance_last_page(last: &mut OutPage, top_skip: Glue, marry: Scaled) {
 /// until the two parts' natural heights differ by less than .5pt or the step is under
 /// .5pt); the second part starts with `\topskip`.
 fn balance_split(all: &[LNode], top_skip: Glue) -> (NodeList, NodeList) {
-    let total = vbox_nat(all.to_vec()).height;
+    let total = nat_height(all);
     if std::env::var_os("FOLIO_DBG_BALANCE").is_some() {
         for n in all.iter().rev().take(3) {
             eprintln!(
@@ -2247,35 +2248,53 @@ fn balance_split(all: &[LNode], top_skip: Glue) -> (NodeList, NodeList) {
     }
     let mut h = Scaled(total.0 / 2);
     let mut step = h;
-    let split = |h: Scaled| -> (NodeList, NodeList) {
+    // the break at height `h` and the natural heights of the two parts (the second
+    // as `prune_page_top` leaves it), measured without building them
+    let split = |h: Scaled| -> (usize, Scaled, Scaled) {
         let (brk, _) = folio_layout::page::vert_break(all, h, Scaled::MAX_DIMEN);
         let at = brk.unwrap_or(all.len());
-        let first = all[..at].to_vec();
-        let rest = folio_layout::page::prune_page_top(all[at..].to_vec(), top_skip);
-        (first, rest)
+        let rest = &all[at..];
+        let first_box = rest.iter().position(|n| {
+            matches!(
+                n,
+                LNode::HList(_) | LNode::VList(_) | LNode::Rule(_) | LNode::Image(_)
+            )
+        });
+        let rest_h = first_box.map_or(Scaled::ZERO, |j| {
+            let (bh, _) = folio_layout::page::box_hd(&rest[j]);
+            let mut g = top_skip;
+            g.width = if g.width > bh {
+                g.width - bh
+            } else {
+                Scaled::ZERO
+            };
+            let skip = LNode::glue(g);
+            nat_height(std::iter::once(&skip).chain(&rest[j..]))
+        });
+        (at, nat_height(&all[..at]), rest_h)
     };
     let half = Scaled::pt(1).div_int(2);
-    loop {
-        let (first, rest) = split(h);
-        let diff = vbox_nat(first.clone()).height - vbox_nat(rest.clone()).height;
+    let at = loop {
+        let (at, h1, h2) = split(h);
+        let diff = h1 - h2;
         step = Scaled(step.0 / 2);
         if std::env::var_os("FOLIO_DBG_BALANCE").is_some() {
             eprintln!(
-                "DBGB total={total} h={h} step={step} diff={diff} first={} rest={} at={}",
-                vbox_nat(first.clone()).height,
-                vbox_nat(rest.clone()).height,
-                first.len()
+                "DBGB total={total} h={h} step={step} diff={diff} first={h1} rest={h2} at={at}"
             );
         }
         if (diff < half && diff > -half) || step < half {
-            break (first, rest);
+            break at;
         }
         if diff < Scaled::ZERO {
             h += step;
         } else {
             h -= step;
         }
-    }
+    };
+    let first = all[..at].to_vec();
+    let rest = folio_layout::page::prune_page_top(all[at..].to_vec(), top_skip);
+    (first, rest)
 }
 
 /// `\@makecol` for one column of a two-column page: the column's floats

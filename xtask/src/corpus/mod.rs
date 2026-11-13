@@ -769,7 +769,7 @@ fn folio_bin(o: &Opts, cache: &Path) -> Result<PathBuf> {
 }
 
 fn run_all(s: &Set, o: &Opts, bin: &Path) {
-    let meter = perf::Meter::probe(&s.cache.join("perf"));
+    let meter = perf::Meter::probe(&s.cache.join("perf")).pinned();
     for p in &s.papers {
         match run_one(p, &s.cache, o, bin, &meter) {
             Ok(r) => eprintln!(

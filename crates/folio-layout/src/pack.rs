@@ -256,12 +256,20 @@ pub fn hpack(mut list: NodeList, spec: PackSpec, params: &PackParams) -> Packed 
     }
 }
 
-/// Packs a vertical list into a vbox with depth at most `max_depth`
-/// (TeX's `vpackage`, §668).
-pub fn vpack(list: NodeList, spec: PackSpec, max_depth: Scaled, params: &PackParams) -> Packed {
+/// The natural width, height and depth of a vertical list: those of
+/// [`vpack`]`(list, PackSpec::Natural, Scaled::MAX_DIMEN, ..)`, without building the box
+/// (so without owning or copying the list).
+pub fn vnatural<'a>(list: impl IntoIterator<Item = &'a Node>) -> (Scaled, Scaled, Scaled) {
+    vmeasure(list, &mut Totals::default())
+}
+
+/// [`vpack`]'s measurement: (width, height, depth) of `list`, its glue in `t`.
+fn vmeasure<'a>(
+    list: impl IntoIterator<Item = &'a Node>,
+    t: &mut Totals,
+) -> (Scaled, Scaled, Scaled) {
     let (mut x, mut w, mut d) = (Scaled::ZERO, Scaled::ZERO, Scaled::ZERO);
-    let mut t = Totals::default();
-    for node in &list {
+    for node in list {
         match node {
             Node::HList(b) | Node::VList(b) => {
                 x += d + b.height;
@@ -295,6 +303,14 @@ pub fn vpack(list: NodeList, spec: PackSpec, max_depth: Scaled, params: &PackPar
             _ => {}
         }
     }
+    (w, x, d)
+}
+
+/// Packs a vertical list into a vbox with depth at most `max_depth`
+/// (TeX's `vpackage`, §668).
+pub fn vpack(list: NodeList, spec: PackSpec, max_depth: Scaled, params: &PackParams) -> Packed {
+    let mut t = Totals::default();
+    let (w, mut x, mut d) = vmeasure(&list, &mut t);
     if d > max_depth {
         x += d - max_depth;
         d = max_depth;

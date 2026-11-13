@@ -29,6 +29,21 @@ pub struct Meter {
     time_bin: Option<PathBuf>,
     /// Peak RSS (KiB) reported for `/bin/true`: the measurement floor.
     pub floor_kb: Option<u64>,
+    /// The CPUs the runs are pinned to (`taskset -c`), see [`Meter::pinned`].
+    pin: Option<String>,
+}
+
+/// The performance cores of a hybrid CPU (Linux's `/sys/devices/cpu_core/cpus`, e.g.
+/// `0-11`) when `taskset` can pin a process to them; `None` on other machines.
+pub fn performance_cores() -> Option<String> {
+    let cpus = std::fs::read_to_string("/sys/devices/cpu_core/cpus").ok()?;
+    let cpus = cpus.trim();
+    let ok = !cpus.is_empty()
+        && Command::new("taskset")
+            .args(["-c", cpus, "true"])
+            .status()
+            .is_ok_and(|s| s.success());
+    ok.then(|| cpus.to_string())
 }
 
 fn parse_rss(file: &Path) -> Option<u64> {
@@ -42,6 +57,7 @@ impl Meter {
         Meter {
             time_bin: None,
             floor_kb: None,
+            pin: None,
         }
     }
 
@@ -60,6 +76,7 @@ impl Meter {
             Meter {
                 time_bin: Some(bin),
                 floor_kb: Some(floor),
+                pin: None,
             }
         } else {
             eprintln!(
@@ -70,6 +87,15 @@ impl Meter {
         }
     }
 
+    /// This meter, its runs pinned to the performance cores of a hybrid CPU
+    /// ([`performance_cores`]): a run the scheduler puts on an efficiency core takes
+    /// about 1.6 times as long (docs/GOAL.md, G6).
+    #[must_use]
+    pub fn pinned(mut self) -> Meter {
+        self.pin = performance_cores();
+        self
+    }
+
     /// Run `cmd` (stdout+stderr to `log`); returns exit, wall seconds and peak RSS (KiB).
     pub fn run(
         &self,
@@ -77,18 +103,21 @@ impl Meter {
         log: &Path,
         timeout: Duration,
     ) -> (Exit, f64, Option<u64>) {
-        let Some(time_bin) = &self.time_bin else {
-            let t = Instant::now();
-            let exit = util::run_with_timeout(cmd, log, timeout);
-            return (exit, t.elapsed().as_secs_f64(), None);
-        };
         let rss_file = log.with_extension("rss");
         let _ = std::fs::remove_file(&rss_file);
-        let mut w = Command::new(time_bin);
-        w.args(["-f", "%M", "-o"])
-            .arg(&rss_file)
-            .arg(cmd.get_program())
-            .args(cmd.get_args());
+        // [taskset -c CPUS] [/usr/bin/time -f %M -o RSS] program args
+        let mut argv: Vec<std::ffi::OsString> = Vec::new();
+        if let Some(cpus) = &self.pin {
+            argv.extend(["taskset".into(), "-c".into(), cpus.into()]);
+        }
+        if let Some(time_bin) = &self.time_bin {
+            argv.extend([time_bin.into(), "-f".into(), "%M".into(), "-o".into()]);
+            argv.push(rss_file.clone().into());
+        }
+        argv.push(cmd.get_program().into());
+        argv.extend(cmd.get_args().map(Into::into));
+        let mut w = Command::new(&argv[0]);
+        w.args(&argv[1..]);
         if let Some(d) = cmd.get_current_dir() {
             w.current_dir(d);
         }

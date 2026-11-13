@@ -142,8 +142,11 @@ pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
         .collect()
 }
 
+/// The most object data in one object stream (unless it holds a single object).
+const OBJSTM_BYTES: usize = 64 << 10;
+
 /// A stream at least this long is compressed in strips on worker threads.
-const STRIPS_MIN_BYTES: usize = 4 << 20;
+const STRIPS_MIN_BYTES: usize = 512 << 10;
 /// The bytes of one strip (as the images', `images.rs`).
 const STRIP_BYTES: usize = 256 << 10;
 
@@ -356,9 +359,23 @@ impl Objects {
                 out.extend_from_slice(b"endobj\n");
             }
         }
-        // object streams of up to 100 objects each, as pdfTeX does
+        // object streams of up to 100 objects each, as pdfTeX does, and of up to
+        // `OBJSTM_BYTES`, so that a document's many link annotations are compressed in
+        // parallel rather than in one long stream
+        let mut chunks: Vec<&[(i32, &[u8])]> = Vec::new();
+        let (mut start, mut bytes) = (0, 0);
+        for (k, (_, body)) in packed.iter().enumerate() {
+            if k > start && (k - start == 100 || bytes + body.len() > OBJSTM_BYTES) {
+                chunks.push(&packed[start..k]);
+                (start, bytes) = (k, 0);
+            }
+            bytes += body.len() + 1;
+        }
+        if start < packed.len() {
+            chunks.push(&packed[start..]);
+        }
         let mut stms = Vec::new();
-        for chunk in packed.chunks(100) {
+        for chunk in chunks {
             let stm = self.alloc();
             let mut index = String::new();
             let mut data = Vec::new();
@@ -403,15 +420,25 @@ impl Objects {
         let xref_off = out.len() as u64;
         xref.insert(xref_num, (1, xref_off, 0));
         let size = xref_num + 1;
-        let mut rows = Vec::with_capacity(size as usize * 7);
+        let mut rows = Vec::with_capacity(size as usize * 8);
+        let mut prev = [0u8; 7];
         for n in 0..size {
             let (t, a, b) = match xref.get(&n) {
                 Some(&e) => e,
                 None => (0, 0, if n == 0 { 65535 } else { 0 }),
             };
-            rows.push(t);
-            rows.extend_from_slice(&(a as u32).to_be_bytes());
-            rows.extend_from_slice(&(b as u16).to_be_bytes());
+            let mut row = [0u8; 7];
+            row[0] = t;
+            row[1..5].copy_from_slice(&(a as u32).to_be_bytes());
+            row[5..].copy_from_slice(&(b as u16).to_be_bytes());
+            if self.compress_level > 0 {
+                // PNG predictor 2 (Up) on each row (`/Predictor 12`): mostly zeros
+                rows.push(2);
+                rows.extend(row.iter().zip(prev).map(|(x, p)| x.wrapping_sub(p)));
+                prev = row;
+            } else {
+                rows.extend_from_slice(&row);
+            }
         }
         let hex = id.iter().fold(String::new(), |mut s, b| {
             let _ = write!(s, "{b:02X}");
@@ -420,7 +447,7 @@ impl Objects {
         let (data, filter) = if self.compress_level > 0 {
             (
                 zlib_compress(&rows, self.compress_level),
-                "/Filter /FlateDecode ",
+                "/Filter /FlateDecode /DecodeParms << /Columns 7 /Predictor 12 >> ",
             )
         } else {
             (rows, "")
@@ -442,12 +469,35 @@ impl Objects {
 /// Cross-reference entries: (type, field 2, field 3) per object number.
 type Xref = BTreeMap<i32, (u8, u64, u32)>;
 
-/// The MD5 of all objects in number order, for a deterministic `/ID`.
+/// Bodies longer than this are digested in pieces of this size on worker threads.
+const DIGEST_PIECE: usize = 64 << 10;
+
+/// The MD5 of all objects in number order, for a deterministic `/ID` (SPEC §8): each
+/// object's number and body, a body longer than [`DIGEST_PIECE`] by the MD5s of its
+/// pieces, which are computed in parallel (a file of images would otherwise spend tens
+/// of milliseconds in one MD5).
 fn digest(objs: &BTreeMap<i32, Obj>) -> [u8; 16] {
+    let pieces: Vec<&[u8]> = objs
+        .values()
+        .filter(|o| o.body.len() > DIGEST_PIECE)
+        .flat_map(|o| o.body.chunks(DIGEST_PIECE))
+        .collect();
+    let mut sums = par_map(&pieces, |p| {
+        let mut m = crate::md5::Md5::new();
+        m.update(p);
+        m.finish()
+    })
+    .into_iter();
     let mut m = crate::md5::Md5::new();
     for (n, o) in objs {
         m.update(&n.to_be_bytes());
-        m.update(&o.body);
+        if o.body.len() > DIGEST_PIECE {
+            for _ in o.body.chunks(DIGEST_PIECE) {
+                m.update(&sums.next().unwrap_or_default());
+            }
+        } else {
+            m.update(&o.body);
+        }
     }
     m.finish()
 }

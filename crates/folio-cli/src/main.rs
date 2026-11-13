@@ -723,6 +723,14 @@ fn trace_hook(
     }))
 }
 
+/// The last `.bbl` computed for a speculation and its request (keys, style, databases).
+type BblMemo = (
+    Vec<String>,
+    Option<String>,
+    Vec<String>,
+    folio_doc::bib::BblSplice,
+);
+
 struct Timer {
     stages: Vec<(&'static str, Duration)>,
     t: Instant,
@@ -819,184 +827,289 @@ fn run(args: &Args) -> u8 {
         })))
     };
     let pre = sink.clone();
-    let modes = [
-        folio_doc::packages::SpliceMode::All,
-        folio_doc::packages::SpliceMode::LocalOnly,
-        folio_doc::packages::SpliceMode::None,
-    ];
-    let mut attempt = None;
-    for (mi, mode) in modes.iter().enumerate() {
-        let mut s2 = pre.clone();
-        let mut sm2 = SourceMap::new();
-        let text = match std::str::from_utf8(&bytes) {
-            Ok(t) => {
-                let k = kpse.clone();
-                let find = move |f: &str| {
-                    use folio_layout::FileResolver;
-                    k.find(f, folio_layout::FileKind::Tex)
-                };
-                // the distributed file a local copy of a native class is compared with
-                // (SPEC §5.8 "Local copies of native classes")
-                let installed = |f: &str| search.find_installed(f, folio_data::FileFormat::Tex);
-                let (t, spliced, map) = folio_doc::packages::splice_packages_installed(
-                    t, &base_dir, &find, &installed, *mode,
-                );
-                (t.into_bytes(), spliced, map)
-            }
-            Err(_) => (bytes.clone(), Vec::new(), folio_diag::SpliceMap::default()),
-        };
-        let (file, d) = folio_syntax::load_source(&mut sm2, &name, &text.0);
-        s2.extend(d);
-        let Some(file) = file else {
-            eprint!("{}", renderer.render_all(s2.diagnostics(), &sm2));
-            return 2;
-        };
-        // diagnostics in package text name the package file and line (A2)
-        if !text.1.is_empty() {
-            if let Ok(parent) = std::str::from_utf8(&bytes) {
-                text.2.install(&mut sm2, file, (&name, parent));
-            }
-        }
-        let (ast, d) = folio_syntax::parse(&sm2, file);
-        s2.extend(d);
-        let ex = folio_syntax::expand_with(
-            &ast,
-            folio_syntax::ExpandOptions {
-                file_exists: oracle.clone(),
-                ..Default::default()
-            },
-            &mut s2,
-        );
-        let blown = s2
-            .diagnostics()
-            .iter()
-            .any(|d| d.code == codes::RECURSION_LIMIT || d.code == codes::EXPANSION_BUDGET);
-        if blown && !text.1.is_empty() && mi + 1 < modes.len() {
-            let names: Vec<&str> = text.1.iter().map(|p| p.name.as_str()).collect();
-            pre_note(&mut sink, &names);
-            continue;
-        }
-        attempt = Some((sm2, file, ex, s2, text.2));
-        break;
-    }
-    let Some((sm2, file, ex, s2, pkg_map)) = attempt else {
-        return 2;
-    };
-    let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
-    let sm = sm2;
-    sink = s2;
-    sink.extend(notes.iter().cloned());
-    tm.lap("load+expand");
-    // plain TeX: the main file names no class (an executed class's `\LoadClass` is not
-    // a `\documentclass` of the spliced text)
-    let main_class = folio_doc::support::named_class(&String::from_utf8_lossy(&bytes));
-    let plain = main_class.is_none();
-    // SPEC §9.3: a class folio can neither lay out natively nor execute whole
-    let class_gap = match folio_doc::support::class_support(&ex, main_class.as_deref()) {
-        folio_doc::support::ClassSupport::Unsupported(u) => Some(u.describe()),
-        _ => None,
-    };
-    let wants = match args.fallback {
-        Fallback::Never => false,
-        Fallback::Auto => ex.needs_fallback || plain || class_gap.is_some(),
-        Fallback::Pdflatex => true,
-    };
-    let engine = if wants {
-        match fallback_engine(plain) {
-            Ok(e) => Some(e),
-            Err(why) if args.fallback == Fallback::Pdflatex => {
-                eprintln!("fatal: --fallback=pdflatex: {why}");
-                return 2;
-            }
-            Err(why) => {
-                let d = Diagnostic::new(
-                    codes::FALLBACK_UNAVAILABLE,
-                    format!(
-                        "`{name}` needs the fallback engine (SPEC §9.3), which is \
-                         unavailable: {why}"
-                    ),
-                );
-                // as --fallback=never: the native compile, with this warning
-                sink.emit(d.with_note(if plain {
-                    "compiling natively as with --fallback=never (plain TeX is outside \
-                     folio's language, SPEC §0)"
-                } else {
-                    "compiling natively as with --fallback=never; the unsupported \
-                     constructs are skipped"
-                }));
-                None
-            }
-        }
-    } else {
-        None
-    };
-    if let Some(engine) = engine {
-        let why = if args.fallback == Fallback::Pdflatex {
-            "of --fallback=pdflatex".to_string()
-        } else if plain {
-            "it has no \\documentclass (plain TeX, SPEC §0)".to_string()
-        } else if let (Some(gap), false) = (&class_gap, ex.needs_fallback) {
-            format!("its {gap} (SPEC §9.3)")
-        } else {
-            let names: Vec<String> = ex
-                .unsupported
-                .iter()
-                .filter(|u| u.package.is_none())
-                .take(3)
-                .map(|u| format!("`\\{}`", ex.ast.str(u.name)))
-                .collect();
-            format!(
-                "it uses constructs outside folio's language (SPEC §9.3: {})",
-                names.join(", ")
-            )
-        };
-        if !args.quiet {
-            eprintln!(
-                "note: compiling `{name}` with {} (SPEC §9.3) because {why}",
-                engine.display()
-            );
-        }
-        let r = run_fallback(&engine, &args.input, &output, args.synctex);
-        tm.lap("fallback");
-        if args.timings {
-            print_timings(&tm, start);
-        }
-        return fallback_done(r, &engine, args.quiet, renderer, &sm);
-    }
-    // compiled natively anyway (--fallback=never, or no engine): say so (SPEC §9.3)
-    let class_note = class_gap.map(|gap| {
-        Diagnostic::new(codes::UNSUPPORTED_CLASS, gap).with_note(
-            "the native output approximates the class; `--fallback=auto` with pdflatex \
-             installed compiles it with the class's own layout",
-        )
-    });
-    sink.extend(class_note.iter().cloned());
-    // the index entries' special characters: the document's `<jobname>.ist`, as its
-    // makeindex run would read it (SPEC §7, D-084)
-    let index_style = args
-        .input
-        .file_stem()
-        .and_then(|s| base_dir.find(&[&format!("{}.ist", s.to_string_lossy())]))
-        .and_then(|p| std::fs::read(p).ok())
-        .map(|b| folio_doc::IndexStyle::parse(&String::from_utf8_lossy(&b)))
-        .unwrap_or_default();
-    let doc = folio_doc::build(
-        &ex.ast,
-        folio_doc::BuildOptions {
-            today: today(),
-            index_style,
-        },
-        &mut sink,
-    );
-    tm.lap("build");
-    // SPEC §7.1: the bibliography stage runs in process, and the document is built
-    // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there)
+    // SPEC §7.1 "Speculation": the `.bbl` of the request the source text shows is spliced
+    // in before the first build, which confirms it; when it does not, the document is
+    // read again without it and built twice as usual
     let locator = folio_bib::Locator::from_search(search.for_program("bibtex"));
     let job = std::path::Path::new(&name)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let (sm, doc, ex) = match folio_doc::bib::prepare_job(&doc, &base_dir, &locator, &job) {
+    let mut speculate = std::env::var_os("FOLIO_DBG_NO_BIB_GUESS").is_none();
+    // the keys a first speculative build cited, for a second one
+    let mut cites_hint: Option<Vec<String>> = None;
+    // the last `.bbl` computed and its request (keys, style, databases): the attempts
+    // with fewer packages executed make the same request
+    let mut memo: Option<BblMemo> = None;
+    let (sm, file, ex, doc, pkg_map, notes, class_note, index_style, guessed_bbl) = loop {
+        sink = pre.clone();
+        let modes = [
+            folio_doc::packages::SpliceMode::All,
+            folio_doc::packages::SpliceMode::LocalOnly,
+            folio_doc::packages::SpliceMode::None,
+        ];
+        let mut attempt = None;
+        for (mi, mode) in modes.iter().enumerate() {
+            let mut s2 = pre.clone();
+            let mut sm2 = SourceMap::new();
+            let text = match std::str::from_utf8(&bytes) {
+                Ok(t) => {
+                    let k = kpse.clone();
+                    let find = move |f: &str| {
+                        use folio_layout::FileResolver;
+                        k.find(f, folio_layout::FileKind::Tex)
+                    };
+                    // the distributed file a local copy of a native class is compared with
+                    // (SPEC §5.8 "Local copies of native classes")
+                    let installed = |f: &str| search.find_installed(f, folio_data::FileFormat::Tex);
+                    let (t, spliced, map) = folio_doc::packages::splice_packages_installed(
+                        t, &base_dir, &find, &installed, *mode,
+                    );
+                    (t.into_bytes(), spliced, map)
+                }
+                Err(_) => (bytes.clone(), Vec::new(), folio_diag::SpliceMap::default()),
+            };
+            let mut text = text;
+            let mut guessed = None;
+            let mut install = None;
+            if let Some((g, bbl)) = speculate
+                .then(|| {
+                    std::str::from_utf8(&text.0)
+                        .ok()
+                        .and_then(folio_doc::bib::guess)
+                })
+                .flatten()
+                .and_then(|mut g| {
+                    if let Some(c) = &cites_hint {
+                        g.request.cites.clone_from(c);
+                    }
+                    let r = &g.request;
+                    let bbl = match &memo {
+                        Some((c, st, f, b)) if *c == r.cites && *st == g.style && *f == r.files => {
+                            b.clone()
+                        }
+                        _ => {
+                            let b = folio_doc::bib::prepare_guess(&g, &base_dir, &locator, &job)?;
+                            memo = Some((
+                                r.cites.clone(),
+                                g.style.clone(),
+                                r.files.clone(),
+                                b.clone(),
+                            ));
+                            b
+                        }
+                    };
+                    Some((g, bbl))
+                })
+            {
+                // the `.bbl` right after its `\bibliography`, which stays (it records the
+                // request the build confirms)
+                let at = g.request.span.map_or(0, |s| s.1 as usize);
+                let region = folio_doc::bib::contain(&bbl.text);
+                let mut bmap = folio_diag::SpliceMap::default();
+                bmap.copy(0, at, 0);
+                let f = bmap.add_file(
+                    format!("{}.bbl", name.trim_end_matches(".tex")),
+                    region.clone(),
+                );
+                let mut inner = folio_diag::SpliceMap::default();
+                inner.copy(0, region.len(), 0);
+                bmap.nested(at, f, inner);
+                bmap.copy(at + region.len(), text.0.len() - at, at);
+                text.0.splice(at..at, region.bytes());
+                install = Some(bmap.compose(&text.2));
+                guessed = Some((g, bbl));
+                tm.lap("bib");
+            }
+            let (file, d) = folio_syntax::load_source(&mut sm2, &name, &text.0);
+            s2.extend(d);
+            let Some(file) = file else {
+                eprint!("{}", renderer.render_all(s2.diagnostics(), &sm2));
+                return 2;
+            };
+            // diagnostics in package text name the package file and line (A2)
+            if !text.1.is_empty() || install.is_some() {
+                if let Ok(parent) = std::str::from_utf8(&bytes) {
+                    install
+                        .as_ref()
+                        .unwrap_or(&text.2)
+                        .install(&mut sm2, file, (&name, parent));
+                }
+            }
+            let (ast, d) = folio_syntax::parse(&sm2, file);
+            s2.extend(d);
+            let ex = folio_syntax::expand_with(
+                &ast,
+                folio_syntax::ExpandOptions {
+                    file_exists: oracle.clone(),
+                    // an attempt that a limit error discards stops there
+                    stop_at_limit: !text.1.is_empty() && mi + 1 < modes.len(),
+                    ..Default::default()
+                },
+                &mut s2,
+            );
+            // the parse tree is not needed any more: freed while the work goes on
+            let _ = std::thread::Builder::new().spawn(move || drop(ast));
+            let blown = s2
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == codes::RECURSION_LIMIT || d.code == codes::EXPANSION_BUDGET);
+            if blown && !text.1.is_empty() && mi + 1 < modes.len() {
+                let names: Vec<&str> = text.1.iter().map(|p| p.name.as_str()).collect();
+                pre_note(&mut sink, &names);
+                continue;
+            }
+            attempt = Some((sm2, file, ex, s2, text.2, guessed));
+            break;
+        }
+        let Some((sm2, file, ex, s2, pkg_map, guessed)) = attempt else {
+            return 2;
+        };
+        let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
+        let sm = sm2;
+        sink = s2;
+        sink.extend(notes.iter().cloned());
+        tm.lap("load+expand");
+        // constructs outside folio's language in the `.bbl` must not decide the fallback
+        if guessed.is_some() && ex.needs_fallback && args.fallback == Fallback::Auto {
+            speculate = false;
+            continue;
+        }
+        // plain TeX: the main file names no class (an executed class's `\LoadClass` is not
+        // a `\documentclass` of the spliced text)
+        let main_class = folio_doc::support::named_class(&String::from_utf8_lossy(&bytes));
+        let plain = main_class.is_none();
+        // SPEC §9.3: a class folio can neither lay out natively nor execute whole
+        let class_gap = match folio_doc::support::class_support(&ex, main_class.as_deref()) {
+            folio_doc::support::ClassSupport::Unsupported(u) => Some(u.describe()),
+            _ => None,
+        };
+        let wants = match args.fallback {
+            Fallback::Never => false,
+            Fallback::Auto => ex.needs_fallback || plain || class_gap.is_some(),
+            Fallback::Pdflatex => true,
+        };
+        let engine = if wants {
+            match fallback_engine(plain) {
+                Ok(e) => Some(e),
+                Err(why) if args.fallback == Fallback::Pdflatex => {
+                    eprintln!("fatal: --fallback=pdflatex: {why}");
+                    return 2;
+                }
+                Err(why) => {
+                    let d = Diagnostic::new(
+                        codes::FALLBACK_UNAVAILABLE,
+                        format!(
+                            "`{name}` needs the fallback engine (SPEC §9.3), which is \
+                         unavailable: {why}"
+                        ),
+                    );
+                    // as --fallback=never: the native compile, with this warning
+                    sink.emit(d.with_note(if plain {
+                        "compiling natively as with --fallback=never (plain TeX is outside \
+                     folio's language, SPEC §0)"
+                    } else {
+                        "compiling natively as with --fallback=never; the unsupported \
+                     constructs are skipped"
+                    }));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(engine) = engine {
+            let why = if args.fallback == Fallback::Pdflatex {
+                "of --fallback=pdflatex".to_string()
+            } else if plain {
+                "it has no \\documentclass (plain TeX, SPEC §0)".to_string()
+            } else if let (Some(gap), false) = (&class_gap, ex.needs_fallback) {
+                format!("its {gap} (SPEC §9.3)")
+            } else {
+                let names: Vec<String> = ex
+                    .unsupported
+                    .iter()
+                    .filter(|u| u.package.is_none())
+                    .take(3)
+                    .map(|u| format!("`\\{}`", ex.ast.str(u.name)))
+                    .collect();
+                format!(
+                    "it uses constructs outside folio's language (SPEC §9.3: {})",
+                    names.join(", ")
+                )
+            };
+            if !args.quiet {
+                eprintln!(
+                    "note: compiling `{name}` with {} (SPEC §9.3) because {why}",
+                    engine.display()
+                );
+            }
+            let r = run_fallback(&engine, &args.input, &output, args.synctex);
+            tm.lap("fallback");
+            if args.timings {
+                print_timings(&tm, start);
+            }
+            return fallback_done(r, &engine, args.quiet, renderer, &sm);
+        }
+        // compiled natively anyway (--fallback=never, or no engine): say so (SPEC §9.3)
+        let class_note = class_gap.map(|gap| {
+            Diagnostic::new(codes::UNSUPPORTED_CLASS, gap).with_note(
+                "the native output approximates the class; `--fallback=auto` with pdflatex \
+             installed compiles it with the class's own layout",
+            )
+        });
+        sink.extend(class_note.iter().cloned());
+        // the index entries' special characters: the document's `<jobname>.ist`, as its
+        // makeindex run would read it (SPEC §7, D-084)
+        let index_style = args
+            .input
+            .file_stem()
+            .and_then(|s| base_dir.find(&[&format!("{}.ist", s.to_string_lossy())]))
+            .and_then(|p| std::fs::read(p).ok())
+            .map(|b| folio_doc::IndexStyle::parse(&String::from_utf8_lossy(&b)))
+            .unwrap_or_default();
+        let doc = folio_doc::build(
+            &ex.ast,
+            folio_doc::BuildOptions {
+                today: today(),
+                index_style,
+                bbl_after: guessed.as_ref().and_then(|(g, _)| g.request.span),
+            },
+            &mut sink,
+        );
+        tm.lap("build");
+        if let Some((g, _)) = &guessed {
+            if !folio_doc::bib::confirms(g, &doc) {
+                // once more with the keys this build cited, if the rest of the request is
+                // the guessed one; else the usual two builds
+                speculate = cites_hint.is_none() && folio_doc::bib::confirms_but_keys(g, &doc);
+                cites_hint = Some(doc.settings.bib.cites.clone());
+                continue;
+            }
+        }
+        break (
+            sm,
+            file,
+            ex,
+            doc,
+            pkg_map,
+            notes,
+            class_note,
+            index_style,
+            guessed.map(|(_, b)| b),
+        );
+    };
+    // SPEC §7.1: the bibliography stage runs in process, and the document is built
+    // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there),
+    // unless the speculative `.bbl` is in place already
+    let bib = match guessed_bbl {
+        Some(bbl) => {
+            sink.extend(bbl.diags);
+            None
+        }
+        None => folio_doc::bib::prepare_job(&doc, &base_dir, &locator, &job),
+    };
+    let (sm, doc, ex) = match bib {
         Some(bbl) => {
             let mut text = sm.file(file).text().to_string();
             // the first build only located the bibliography: free it (and its AST)
@@ -1050,6 +1163,7 @@ fn run(args: &Args) -> u8 {
                 folio_doc::BuildOptions {
                     today: today(),
                     index_style,
+                    bbl_after: None,
                 },
                 &mut s3,
             );

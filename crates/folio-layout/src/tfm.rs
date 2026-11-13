@@ -49,7 +49,7 @@ impl fmt::Display for TfmError {
 impl std::error::Error for TfmError {}
 
 /// The size at which to load a font.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FontSize {
     /// The design size from the TFM file.
     Design,

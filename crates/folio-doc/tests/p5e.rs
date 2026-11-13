@@ -254,3 +254,107 @@ fn s7_1_shipped_bbl_when_the_database_is_missing() {
     assert!(!s.text.contains("Shipped."));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn s7_1_speculation_reads_the_request_from_the_source() {
+    let src = r"\documentclass[%
+ aip,% the journal
+ reprint]{revtex4-2}
+\newcommand{\citeme}{\cite{inmacro}}
+\begin{document}
+\cite{a,b} % \cite{commented}
+\verb+\cite{verb}+ \citep[see][p.~2]{c}
+\begin{verbatim}
+\cite{verbatim}
+\end{verbatim}
+\nocite{*}
+\bibliography{refs, more}
+\end{document}";
+    let g = folio_doc::bib::guess(src).unwrap();
+    assert_eq!(g.request.cites, vec!["a", "b", "c", "*"]);
+    assert_eq!(g.request.files, vec!["refs", "more"]);
+    assert_eq!(g.request.style, None);
+    // the class's default style, its options read past comments
+    assert_eq!(g.style.as_deref(), Some("aipnum4-2"));
+    let (a, b) = g.request.span.unwrap();
+    assert_eq!(&src[a as usize..b as usize], r"\bibliography{refs, more}");
+    // what cannot be read literally gives no guess
+    assert!(folio_doc::bib::guess(r"\cite{\k}\bibliography{r}").is_none());
+    assert!(folio_doc::bib::guess(r"\bibliography{\jobname}").is_none());
+    assert!(folio_doc::bib::guess(r"\cite{a}\printbibliography\bibliography{r}").is_none());
+    assert!(folio_doc::bib::guess(r"\cite{a}").is_none());
+}
+
+#[test]
+fn s7_1_speculation_is_confirmed_and_equals_two_builds() {
+    let dir = std::env::temp_dir().join(format!("folio-s7-1-spec-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bbl = "\\begin{thebibliography}{2}\n\\bibitem{k} A. Author. Shipped.\n\
+               \\bibitem{m} B. Author. Other.\n\\end{thebibliography}\n";
+    std::fs::write(dir.join("paper.bbl"), bbl).unwrap();
+    let dirs = folio_doc::SearchDirs::single(&dir);
+    let loc = folio_bib::Locator::new();
+    let build = |src: &str, bbl_after| {
+        let mut sm = SourceMap::new();
+        let f = sm.add_file("t.tex", src).unwrap();
+        let (ast, _) = folio_syntax::parse(&sm, f);
+        let mut sink = DiagSink::new();
+        let ex = folio_syntax::expand(&ast, &mut sink);
+        let opts = folio_doc::BuildOptions {
+            bbl_after,
+            ..Default::default()
+        };
+        folio_doc::build(&ex.ast, opts, &mut sink)
+    };
+    let check = |src: &str, confirmed: bool| {
+        // two builds: the request, then the `.bbl` in place of `\bibliography`
+        let first = build(src, None);
+        let s = folio_doc::bib::prepare_job(&first, &dirs, &loc, "paper").unwrap();
+        let (a, b) = (s.span.0 as usize, s.span.1 as usize);
+        let two = format!(
+            "{}{}{}",
+            &src[..a],
+            folio_doc::bib::contain(&s.text),
+            &src[b..]
+        );
+        let two = build(&two, None);
+        // one build: the guessed `.bbl` after `\bibliography`
+        let g = folio_doc::bib::guess(src).unwrap();
+        let s = folio_doc::bib::prepare_guess(&g, &dirs, &loc, "paper").unwrap();
+        let at = g.request.span.unwrap().1 as usize;
+        let one = format!(
+            "{}{}{}",
+            &src[..at],
+            folio_doc::bib::contain(&s.text),
+            &src[at..]
+        );
+        let one = build(&one, g.request.span);
+        assert_eq!(folio_doc::bib::confirms(&g, &one), confirmed);
+        assert!(folio_doc::bib::confirms_but_keys(&g, &one));
+        if confirmed {
+            assert_eq!(format!("{:?}", one.body), format!("{:?}", two.body));
+        }
+    };
+    check(
+        r"\documentclass{article}
+\begin{document}
+Text \cite{k}.
+\bibliographystyle{plain}
+\bibliography{nowhere}
+More \cite{m}.
+\end{document}",
+        true,
+    );
+    // a citation made by a macro: the guess misses its key
+    check(
+        r"\documentclass{article}
+\newcommand{\both}{\cite{k,m}}
+\begin{document}
+Text \both.
+\bibliographystyle{plain}
+\bibliography{nowhere}
+\end{document}",
+        false,
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

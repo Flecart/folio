@@ -1477,7 +1477,8 @@ Details (P3):
   folio abort. If expanding
   the spliced packages exceeds the recursion or node limits (§4.2), the document is
   re-read without the kpathsea packages, then without any, with a `W0113` note: a package
-  the subset cannot run never makes a document worse than ignoring it.
+  the subset cannot run never makes a document worse than ignoring it. A reading that
+  will be retried stops at its first such error (nothing of it is kept).
   A region is *contained* when it is parsed (§10): the parser stops at its
   `\FolioEndPackage`, so a construct the package leaves open (an unclosed `{`, a
   conditional without `\fi`, an environment without `\end`) ends there, and terminators
@@ -2823,11 +2824,30 @@ the bibliography is left out (W0712). Style customisation (`\DeclareFieldFormat`
   citation is typeset (a key inside a `\nocite` in a float counts once, where it
   appears). `\nocite{*}` includes every database entry. Repeated keys are recorded once;
   keys that differ only in case are an error (`E0704`), as in BibTeX.
+  Citations inside the `.bbl` text itself are not collected.
 - **When.** The cite-key list does not depend on layout, so the `.bbl` text is computed
   once, after the first expansion and before the first layout pass of the fixpoint, and
   is not recomputed by later iterations. Its `\bibitem` labels then take part in the
   fixpoint like `\label`s (citations resolve to the labels; page-dependent content in
   entries iterates normally).
+- **Speculation.** So that a document is usually read and built once, the request is
+  first read from the source text (after package splicing) as written: the literal keys
+  of the citation commands in order (not in the bodies of `\def`/`\newcommand`-like
+  definitions, comments or verbatim text), the first literal `\bibliographystyle` of the
+  document text (else of executed package code; else the class's default style), and
+  the last literal `\bibliography{..}` outside package code. Its `.bbl` is computed and
+  spliced in right after that `\bibliography`, which then records the request and adds
+  nothing to the document. The build *confirms* the guess when its request has that
+  `\bibliography`, the same databases and style in effect, and names the same keys in
+  the same order of first use, no two of them equal but for case (so BibTeX's output is
+  the same). When only the keys differ, the build is repeated once with the keys it
+  cited; when anything else differs, or the text cannot be read so (a key, style or
+  database given by a macro, biblatex's `\printbibliography`, a `\bibliography` in
+  package code), the document is read again without the guess and handled as below. A
+  confirmed bibliography is the one computed from the keys the document cites outside
+  it, as without speculation; only the number of builds differs. A speculative reading
+  whose `.bbl` holds a construct outside folio's language (§9.3) is discarded under
+  `--fallback=auto`, so the `.bbl` never decides the fallback.
 - **Semantics.** The style is interpreted exactly as BibTeX does: `.bib` parsing (white
   space compression, `#` concatenation, `@string` macros including the style's `MACRO`s,
   `crossref` inheritance with `min_crossrefs` = 2, error recovery that resumes at the
@@ -2849,7 +2869,8 @@ the bibliography is left out (W0712). Style customisation (`\DeclareFieldFormat`
   document is built once to collect the request (keys, style, databases and the byte
   range of `\bibliography`); `folio_doc::bib::prepare` runs the style and the source is
   built again with the `.bbl` text in place of the `\bibliography` command (style and
-  databases are looked up in the document directories of §5.8, then through kpathsea). Before
+  databases are looked up in the document directories of §5.8, then through kpathsea;
+  a confirmed speculation, above, makes the second build unnecessary). Before
   parsing, the styles' `\expandafter\ifx\csname urlstyle\endcsname ..\fi` setup (§9.3)
   is dropped and `\penalty0` becomes `\allowbreak`. `\doi{id}` is built in, with a
   verbatim argument like `\url`'s: natbib's `doi: \Url` in roman, linked to
@@ -2911,8 +2932,16 @@ timestamps unless requested. Normative details:
 - Structure: header `%PDF-1.5`, indirect objects, non-stream objects packed into object
   streams of at most 100 objects, a cross-reference stream (`/W [1 4 2]`), zlib-format
   Flate compression (`miniz_oxide`, level 9 by default; level 0 disables compression and
-  object streams). The compressed bytes differ from pdfTeX's zlib; the content does not.
-- `/ID` is the MD5 of the objects' content, so identical input gives identical bytes.
+  object streams). An object stream holds at most 100 objects (as pdfTeX's) and at most
+  64 KiB of object data (unless it holds one object), so that they are compressed in
+  parallel; the cross-reference stream's rows are PNG-Up-predicted (`/Predictor 12`,
+  `/Columns 7`), which makes them mostly zeros (smaller, and ten times faster to
+  compress). A stream of at least 512 KiB is compressed in strips of 256 KiB on worker
+  threads, joined as an image's strips are (below). The compressed bytes differ from
+  pdfTeX's zlib; the content does not.
+- `/ID` is an MD5 digest of the objects' content (numbers and bodies in number order; a
+  body over 64 KiB enters as the MD5s of its 64 KiB pieces, computed in parallel), so
+  identical input gives identical bytes.
   `/CreationDate`/`/ModDate` are written only when a date is given; `SOURCE_DATE_EPOCH`
   (seconds, UTC) supplies it. The writer itself reads no environment.
 - Pages are traversed as TeX's `hlist_out`/`vlist_out` (§619–§640); glue is positioned by

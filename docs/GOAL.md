@@ -120,6 +120,16 @@ alike. Both engines are measured warm: pdflatex in its finished reference direct
 `.aux` and format in the page cache), folio with its derived-data cache (SPEC §8.1) filled
 by the first run, as pdflatex's format is built once.
 
+*Pinning.* On a hybrid CPU (Linux's `/sys/devices/cpu_core/cpus` exists) every timed run
+of both engines is pinned to the performance cores with `taskset -c` (`perf::Meter::
+pinned`): unpinned, the scheduler sometimes starts a run on an efficiency core, which
+on the maintainer machine (i7-1280P: P-cores 0–11, E-cores 12–19) is about 1.6× slower.
+Pinning does not make single runs reproducible there: with turbo off and the
+energy-performance preference at `power`, a short run spends much of its time while
+the core's frequency ramps up, so equal binaries still differ by up to 2× between single
+runs (folio 0.36–0.77 s on one paper); the minimum of the runs is what is compared, and
+two binaries are compared interleaved (A, B, A, B, ...), minimum of N each.
+
 ## Thresholds
 
 <!-- goal:thresholds -->

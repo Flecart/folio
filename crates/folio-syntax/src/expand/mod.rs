@@ -64,6 +64,9 @@ pub struct ExpandOptions {
     pub node_budget: usize,
     /// File lookup for `\IfFileExists`; without one every file is missing.
     pub file_exists: FileOracle,
+    /// Stop expanding at the first recursion-limit or budget error (`E0203`, `E0204`):
+    /// for an attempt the caller discards when one occurs (SPEC §5.8, executed packages).
+    pub stop_at_limit: bool,
 }
 
 impl Default for ExpandOptions {
@@ -72,6 +75,7 @@ impl Default for ExpandOptions {
             recursion_limit: 1000,
             node_budget: 4_000_000,
             file_exists: FileOracle::default(),
+            stop_at_limit: false,
         }
     }
 }
@@ -156,6 +160,7 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
         begingroups: Vec::new(),
         budget_used: 0,
         budget_reported: false,
+        stopped: false,
         recursion_reported: false,
         nesting: 0,
         nesting_reported: false,
@@ -377,6 +382,8 @@ struct Expander<'a> {
     begingroups: Vec<usize>,
     budget_used: usize,
     budget_reported: bool,
+    /// A limit error ended the expansion ([`ExpandOptions::stop_at_limit`]).
+    stopped: bool,
     recursion_reported: bool,
     nesting: u32,
     nesting_reported: bool,
@@ -589,6 +596,7 @@ impl Expander<'_> {
         }
         if !self.budget_reported {
             self.budget_reported = true;
+            self.stopped = self.opts.stop_at_limit;
             self.diags.push(
                 Diagnostic::new(codes::EXPANSION_BUDGET, "expansion budget exceeded").with_primary(
                     span,
@@ -787,6 +795,9 @@ impl Expander<'_> {
     fn run_stack(&mut self, mut stack: Vec<Item>, math: bool, out: &mut Vec<NodeId>) {
         let mut region: Option<bool> = None;
         while let Some(item) = stack.pop() {
+            if self.stopped {
+                return;
+            }
             let m = region.unwrap_or(math);
             match item {
                 Item::Leftover(arg, env, cx) => {
@@ -1307,6 +1318,7 @@ impl Expander<'_> {
             return;
         }
         self.recursion_reported = true;
+        self.stopped = self.opts.stop_at_limit;
         let mut names = Vec::new();
         let mut c = cx.chain.as_ref();
         while let Some(call) = c {

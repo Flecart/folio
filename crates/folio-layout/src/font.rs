@@ -338,6 +338,9 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
+/// A metric file found and read: its path and bytes.
+type MetricFile = (PathBuf, std::sync::Arc<[u8]>);
+
 /// All fonts of a document. Fonts are identified by [`FontId`].
 #[derive(Clone, Debug, Default)]
 pub struct FontStore {
@@ -348,6 +351,13 @@ pub struct FontStore {
     /// The first font of each name and size (an expanded font shares its base's):
     /// [`FontStore::add`]'s reuse without a scan of all fonts.
     by_name: std::collections::HashMap<(String, Scaled), FontId>,
+    /// The font each [`FontStore::load`] of a name and size gave: a font is looked up,
+    /// read and parsed once, however often it is asked for (a book asks thousands of
+    /// times for its few dozen fonts).
+    loaded: std::collections::HashMap<(String, FontSize), FontId>,
+    /// The TFM and VF files found and read so far, by file name (`None`: not found): a
+    /// font used at many sizes is looked up and read once.
+    files: std::collections::HashMap<String, Option<MetricFile>>,
 }
 
 impl FontStore {
@@ -387,13 +397,29 @@ impl FontStore {
         size: FontSize,
         depth: u32,
     ) -> Result<FontId, LoadError> {
+        let key = (name.to_string(), size);
+        if let Some(&id) = self.loaded.get(&key) {
+            return Ok(id);
+        }
+        let id = self.load_new(resolver, name, size, depth)?;
+        self.loaded.insert(key, id);
+        Ok(id)
+    }
+
+    /// [`FontStore::load_depth`] of a name and size not loaded before.
+    fn load_new(
+        &mut self,
+        resolver: &dyn FileResolver,
+        name: &str,
+        size: FontSize,
+        depth: u32,
+    ) -> Result<FontId, LoadError> {
         let file = format!("{name}.tfm");
-        let path = resolver
-            .find(&file, FileKind::Tfm)
-            .ok_or_else(|| LoadError::NotFound(file.clone()))?;
-        let data = resolver
-            .read(&path)
-            .map_err(|e| LoadError::Io(file.clone(), e))?;
+        let (path, data) = match self.file(resolver, &file, FileKind::Tfm, None) {
+            Ok(Some(f)) => f,
+            Ok(None) => return Err(LoadError::NotFound(file)),
+            Err(e) => return Err(LoadError::Io(file, e)),
+        };
         let mut font =
             Font::from_tfm(name, &data, size).map_err(|e| LoadError::Tfm(name.to_string(), e))?;
         if let Some(&id) = self.by_name.get(&(font.name.clone(), font.size)) {
@@ -402,17 +428,44 @@ impl FontStore {
         if depth < 10 {
             let vf_file = format!("{name}.vf");
             // the VF of a data-tree font is in the data tree too (SPEC §8.1)
-            if let Some(p) = resolver.find_beside(&vf_file, FileKind::Vf, &path) {
-                match resolver.read(&p) {
-                    Ok(bytes) => match self.load_vf(resolver, &bytes, font.size, depth) {
-                        Ok(v) => font.vf = Some(Box::new(v)),
-                        Err(e) => self.vf_warnings.push(format!("{vf_file}: {e}")),
-                    },
+            match self.file(resolver, &vf_file, FileKind::Vf, Some(&path)) {
+                Ok(Some((_, bytes))) => match self.load_vf(resolver, &bytes, font.size, depth) {
+                    Ok(v) => font.vf = Some(Box::new(v)),
                     Err(e) => self.vf_warnings.push(format!("{vf_file}: {e}")),
-                }
+                },
+                Ok(None) => {}
+                Err(e) => self.vf_warnings.push(format!("{vf_file}: {e}")),
             }
         }
         self.add(font)
+    }
+
+    /// The path and bytes of metric file `file` (`beside`: found as
+    /// [`FileResolver::find_beside`] does), from [`FontStore::files`] after the first
+    /// time; `None` if it is not found. A read error is not remembered.
+    fn file(
+        &mut self,
+        resolver: &dyn FileResolver,
+        file: &str,
+        kind: FileKind,
+        beside: Option<&Path>,
+    ) -> std::io::Result<Option<MetricFile>> {
+        if let Some(f) = self.files.get(file) {
+            return Ok(f.clone());
+        }
+        let path = match beside {
+            Some(b) => resolver.find_beside(file, kind, b),
+            None => resolver.find(file, kind),
+        };
+        let f = match path {
+            Some(p) => {
+                let data = resolver.read(&p)?;
+                Some((p, std::sync::Arc::from(data)))
+            }
+            None => None,
+        };
+        self.files.insert(file.to_string(), f.clone());
+        Ok(f)
     }
 
     fn load_vf(

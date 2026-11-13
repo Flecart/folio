@@ -4,14 +4,16 @@
 //! LaTeX reads the `.bbl` written by an earlier BibTeX run in place of
 //! `\bibliography{..}`. Folio does the same in one invocation (D-005): the document is
 //! built once to collect the request ([`crate::tree::BibRequest`]), the style is run in
-//! process, and the source is built again with the `.bbl` text spliced in.
+//! process, and the source is built again with the `.bbl` text spliced in. Usually the
+//! request is read from the source text first ([`guess`], SPEC §7.1 "Speculation"), its
+//! `.bbl` spliced in before the only build, which confirms it ([`confirms`]).
 
 use crate::tree::Document;
 use folio_diag::{codes, Diagnostic, Severity};
 use std::path::{Path, PathBuf};
 
 /// The `.bbl` to splice into the source.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct BblSplice {
     /// Byte range of the `\bibliography` command it replaces.
     pub span: (u32, u32),
@@ -62,9 +64,17 @@ pub fn prepare_job(
     if doc.settings.bib.biblatex {
         return Some(biblatex_splice(doc, dirs, jobname));
     }
-    let mut s = prepare_run(doc, dirs, loc)?;
+    let req = &doc.settings.bib;
+    let style = req.style.clone().or_else(|| class_default_style(doc));
+    let s = prepare_run(req, style, dirs, loc)?;
+    Some(job_bbl(s, dirs, jobname))
+}
+
+/// The splice of run `s`, or the document's own `<jobname>.bbl` when the style or every
+/// database was missing.
+fn job_bbl(mut s: Run, dirs: &crate::SearchDirs, jobname: &str) -> BblSplice {
     if s.complete || jobname.is_empty() {
-        return Some(s.splice);
+        return s.splice;
     }
     let name = format!("{jobname}.bbl");
     if let Some(text) = dirs.find(&[&name]).and_then(|p| std::fs::read(p).ok()) {
@@ -74,7 +84,7 @@ pub fn prepare_job(
         ));
         s.splice.text = sanitize(&String::from_utf8_lossy(&text));
     }
-    Some(s.splice)
+    s.splice
 }
 
 /// biblatex's `\printbibliography` (SPEC §7.1, D-211): the entries of the document's
@@ -115,10 +125,16 @@ fn biblatex_splice(doc: &Document, dirs: &crate::SearchDirs, jobname: &str) -> B
 /// The style a class uses when the document gives no `\bibliographystyle` (SPEC §7.1):
 /// revtex4-2 writes `\bibstyle{apsrev4-2}` (`aipnum4-2` with the `aip` option).
 fn class_default_style(doc: &Document) -> Option<String> {
-    if doc.settings.class_style.module != Some("revtex4-2") {
+    let m = doc.settings.class_style.module?;
+    default_style(m, &doc.class.options)
+}
+
+/// [`class_default_style`] of class module `module` with `options`.
+fn default_style(module: &str, options: &[String]) -> Option<String> {
+    if module != "revtex4-2" {
         return None;
     }
-    let aip = doc.class.options.iter().any(|o| o == "aip");
+    let aip = options.iter().any(|o| o == "aip");
     Some(if aip { "aipnum4-2" } else { "apsrev4-2" }.into())
 }
 
@@ -128,11 +144,15 @@ struct Run {
     complete: bool,
 }
 
-fn prepare_run(doc: &Document, dirs: &crate::SearchDirs, loc: &folio_bib::Locator) -> Option<Run> {
-    let req = &doc.settings.bib;
+fn prepare_run(
+    req: &crate::tree::BibRequest,
+    style: Option<String>,
+    dirs: &crate::SearchDirs,
+    loc: &folio_bib::Locator,
+) -> Option<Run> {
     let span = req.span?;
     let mut diags = Vec::new();
-    let Some(style) = req.style.clone().or_else(|| class_default_style(doc)) else {
+    let Some(style) = style else {
         diags.push(Diagnostic::new(
             codes::BIB_NO_STYLE,
             "no \\bibliographystyle; the bibliography is left out",
@@ -206,6 +226,316 @@ fn prepare_run(doc: &Document, dirs: &crate::SearchDirs, loc: &folio_bib::Locato
         },
         complete: missing == 0 || missing < req.files.len(),
     })
+}
+
+/// A bibliography request read from the source text before the document is built
+/// (SPEC §7.1 "Speculation"): the `.bbl` is computed from it and spliced in at once,
+/// and the build confirms it ([`confirms`]) or the document is built twice as usual.
+#[derive(Debug, Default)]
+pub struct Guess {
+    /// The keys of the citation commands in order, the first `\bibliographystyle`, and
+    /// the databases and byte range of the last `\bibliography{..}`.
+    pub request: crate::tree::BibRequest,
+    /// The style in effect: the request's, else the class's default.
+    pub style: Option<String>,
+}
+
+/// Verbatim environments, skipped by [`guess`].
+const VERBATIM_ENVS: &[&str] = &[
+    "verbatim",
+    "verbatim*",
+    "Verbatim",
+    "lstlisting",
+    "minted",
+    "comment",
+];
+
+/// Reads the bibliography request from `text` (after package splicing) as LaTeX source,
+/// without expanding it. `None` when the text has no `\bibliography{..}` outside
+/// executed package code, has a `\\printbibliography` (biblatex), or gives a citation, style or database by
+/// anything but literal text (a macro or parameter). Package code is read for the
+/// style only.
+#[must_use]
+pub fn guess(text: &str) -> Option<Guess> {
+    let b = text.as_bytes();
+    let mut g = Guess::default();
+    let mut class: Option<(String, Vec<String>)> = None;
+    // the first style of the document text, else of package code (acl.sty sets one)
+    let (mut style, mut pkg_style) = (None, None);
+    let mut pkg = 0usize;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'\\' => {
+                let start = i;
+                i += 1;
+                let n0 = i;
+                while i < b.len() && b[i].is_ascii_alphabetic() {
+                    i += 1;
+                }
+                if i == n0 {
+                    i += 1; // a control symbol
+                    continue;
+                }
+                let name = &text[n0..i];
+                match name {
+                    "FolioPackage" => pkg += 1,
+                    "FolioEndPackage" => pkg = pkg.saturating_sub(1),
+                    "printbibliography" if pkg == 0 => return None,
+                    "verb" => {
+                        if b.get(i) == Some(&b'*') {
+                            i += 1;
+                        }
+                        let d = *b.get(i)?;
+                        i += 1;
+                        while i < b.len() && b[i] != d && b[i] != b'\n' {
+                            i += 1;
+                        }
+                        i += 1;
+                    }
+                    "begin" => {
+                        if let Some((env, end)) = literal_arg(text, i, false) {
+                            if VERBATIM_ENVS.contains(&env) {
+                                let close = format!("\\end{{{env}}}");
+                                i = end + text[end..].find(&close)? + close.len();
+                            }
+                        }
+                    }
+                    "documentclass" if pkg == 0 && class.is_none() => {
+                        let o = text[i..].trim_start();
+                        let opts: String = o
+                            .strip_prefix('[')
+                            .and_then(|o| o.find(']').map(|e| &o[..e]))
+                            .unwrap_or("")
+                            .lines()
+                            .map(|l| l.split('%').next().unwrap_or(""))
+                            .collect();
+                        let opts = opts.split(',').map(|o| o.trim().to_string()).collect();
+                        let (n, end) = literal_arg(text, i, true)?;
+                        class = Some((n.trim().to_string(), opts));
+                        i = end;
+                    }
+                    "bibliographystyle" => match literal_arg(text, i, false) {
+                        Some((v, end)) => {
+                            i = end;
+                            let v = Some(v.trim().to_string());
+                            if pkg == 0 && style.is_none() {
+                                style = v;
+                            } else if pkg_style.is_none() {
+                                pkg_style = v;
+                            }
+                        }
+                        None if pkg == 0 => return None,
+                        None => {}
+                    },
+                    // a citation in a definition is made where the macro is used
+                    "def"
+                    | "gdef"
+                    | "edef"
+                    | "xdef"
+                    | "newcommand"
+                    | "renewcommand"
+                    | "providecommand"
+                    | "DeclareRobustCommand"
+                    | "newenvironment"
+                    | "renewenvironment"
+                        if pkg == 0 =>
+                    {
+                        i = skip_definition(b, i, name.ends_with("environment"));
+                    }
+                    "bibliography" if pkg == 0 => {
+                        let (v, end) = literal_arg(text, i, false)?;
+                        g.request.files = v
+                            .split(',')
+                            .map(|f| f.trim().to_string())
+                            .filter(|f| !f.is_empty())
+                            .collect();
+                        g.request.span = Some((start as u32, end as u32));
+                        i = end;
+                    }
+                    n if pkg == 0 && crate::build::bib::is_cite_command(n) => {
+                        let (v, end) = literal_arg(text, i, true)?;
+                        i = end;
+                        g.request.cites.extend(
+                            v.split(',')
+                                .map(str::trim)
+                                .filter(|k| !k.is_empty())
+                                .map(str::to_string),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    g.request.span?;
+    g.request.style = style.or(pkg_style);
+    g.style = g.request.style.clone().or_else(|| {
+        let (name, opts) = class.as_ref()?;
+        default_style(name, opts)
+    });
+    Some(g)
+}
+
+/// The offset after the definition at `i` (after `\\def` or `\\newcommand`): its
+/// name, then everything up to and including its first balanced group (two for an
+/// environment).
+fn skip_definition(b: &[u8], mut i: usize, env: bool) -> usize {
+    // the name: a control sequence, or a braced one
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if b.get(i) == Some(&b'*') {
+        i += 1;
+    }
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    match b.get(i) {
+        Some(b'\\') => {
+            i += 1;
+            let n0 = i;
+            while i < b.len() && b[i].is_ascii_alphabetic() {
+                i += 1;
+            }
+            if i == n0 {
+                i += 1;
+            }
+        }
+        Some(b'{') => i = skip_group(b, i),
+        _ => {}
+    }
+    for _ in 0..if env { 2 } else { 1 } {
+        // parameters and options up to the body
+        while i < b.len() && b[i] != b'{' {
+            if b[i] == b'\\' {
+                i += 1;
+            }
+            i += 1;
+        }
+        i = skip_group(b, i);
+    }
+    i
+}
+
+/// The offset after the balanced group that opens at `i` (escaped braces and comments
+/// skipped).
+fn skip_group(b: &[u8], mut i: usize) -> usize {
+    let mut depth = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 1,
+            b'%' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return i + 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    i
+}
+
+/// The first braced argument at `i` (after spaces; with `opts`, a `*` and bracketed
+/// options first), as literal text and the offset after it: `None` if it holds a
+/// control sequence, parameter, group or tie.
+fn literal_arg(text: &str, mut i: usize, opts: bool) -> Option<(&str, usize)> {
+    let b = text.as_bytes();
+    let skip_ws = |i: &mut usize| {
+        while *i < b.len() && b[*i].is_ascii_whitespace() {
+            *i += 1;
+        }
+    };
+    skip_ws(&mut i);
+    if opts {
+        if b.get(i) == Some(&b'*') {
+            i += 1;
+        }
+        loop {
+            skip_ws(&mut i);
+            if b.get(i) != Some(&b'[') {
+                break;
+            }
+            let mut depth = 0i32;
+            while i < b.len() && !(b[i] == b']' && depth == 0) {
+                match b[i] {
+                    b'{' => depth += 1,
+                    b'}' => depth -= 1,
+                    _ => {}
+                }
+                i += 1;
+            }
+            i += 1;
+        }
+    }
+    if b.get(i) != Some(&b'{') {
+        return None;
+    }
+    let s = i + 1;
+    let e = s + text.get(s..)?.find('}')?;
+    let v = &text[s..e];
+    if v.contains(['\\', '{', '#', '%', '~']) {
+        return None;
+    }
+    Some((v, e + 1))
+}
+
+/// The `.bbl` of a guessed request ([`guess`]), spliced after its `\bibliography`.
+#[must_use]
+pub fn prepare_guess(
+    g: &Guess,
+    dirs: &crate::SearchDirs,
+    loc: &folio_bib::Locator,
+    jobname: &str,
+) -> Option<BblSplice> {
+    let s = prepare_run(&g.request, g.style.clone(), dirs, loc)?;
+    Some(job_bbl(s, dirs, jobname))
+}
+
+/// Whether the document built with the `.bbl` of `g` in place makes the same request
+/// (SPEC §7.1 "Speculation"): its `\bibliography` is the guessed one, with the same
+/// databases and style in effect, and its citations outside the `.bbl` name the same keys
+/// in the same order of first use (no two of them equal but for case, which BibTeX
+/// reports per use). The `.bbl` is then the one the request gives.
+#[must_use]
+pub fn confirms(g: &Guess, doc: &Document) -> bool {
+    let firsts = |keys: &[String]| {
+        let mut seen = std::collections::HashSet::new();
+        keys.iter()
+            .filter(|k| seen.insert(k.as_str()))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let keys = firsts(&doc.settings.bib.cites);
+    let mut folded = std::collections::HashSet::new();
+    confirms_but_keys(g, doc)
+        && keys == firsts(&g.request.cites)
+        && keys.iter().all(|k| folded.insert(k.to_lowercase()))
+}
+
+/// [`confirms`] but for the keys: the `\bibliography`, databases and style are the
+/// guessed ones.
+#[must_use]
+pub fn confirms_but_keys(g: &Guess, doc: &Document) -> bool {
+    let req = &doc.settings.bib;
+    !req.biblatex
+        && req.span == g.request.span
+        && req.files == g.request.files
+        && req.style.clone().or_else(|| class_default_style(doc)) == g.style
 }
 
 /// The `.bbl` text as a contained region of the document (SPEC §10): between

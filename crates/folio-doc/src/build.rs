@@ -21,7 +21,7 @@ use folio_syntax::ast::{Arg, ArgShape, ArgValue, AssignOp, Command, Environment,
 use folio_syntax::{Ast, NodeId, NodeKind};
 use std::collections::BTreeMap;
 
-mod bib;
+pub(crate) mod bib;
 mod boxreg;
 pub(crate) mod redefs;
 
@@ -88,6 +88,9 @@ pub struct BuildOptions {
     pub today: (i32, u32, u32),
     /// The makeindex style the index entries are read with (SPEC §7, D-084).
     pub index_style: IndexStyle,
+    /// The byte range of the `\bibliography` whose `.bbl` text the source has right
+    /// after it (SPEC §7.1 "Speculation"): it records the request and adds no node.
+    pub bbl_after: Option<(u32, u32)>,
 }
 
 impl Default for BuildOptions {
@@ -95,6 +98,7 @@ impl Default for BuildOptions {
         BuildOptions {
             today: (1970, 1, 1),
             index_style: IndexStyle::default(),
+            bbl_after: None,
         }
     }
 }
@@ -133,6 +137,8 @@ pub(crate) struct Builder<'a> {
     pub(crate) toc: Vec<TocEntry>,
     pub(crate) cur: Option<CurLabel>,
     pub(crate) anchors: u32,
+    /// Inside the spliced `.bbl` text (`\FolioRegion{bbl}`, SPEC §7.1).
+    pub(crate) in_bbl: bool,
     pub(crate) title: TitleData,
     pub(crate) theorems: BTreeMap<String, TheoremDef>,
     pub(crate) theorem_style: String,
@@ -191,11 +197,22 @@ pub(crate) struct Builder<'a> {
 impl<'a> Builder<'a> {
     /// A builder in its initial state (an `article`, default settings).
     fn new(ast: &'a Ast, sink: &'a mut DiagSink, opts: BuildOptions) -> Builder<'a> {
+        Builder::with_counters(ast, sink, opts, Counters::article())
+    }
+
+    /// [`Builder::new`] with `counters` in place of the `article` ones.
+    fn with_counters(
+        ast: &'a Ast,
+        sink: &'a mut DiagSink,
+        opts: BuildOptions,
+        counters: Counters,
+    ) -> Builder<'a> {
         Builder {
             ast,
             sink,
             opts,
-            counters: Counters::article(),
+            in_bbl: false,
+            counters,
             class: ClassInfo {
                 name: "article".into(),
                 size: 10,
@@ -3940,8 +3957,8 @@ impl Builder<'_> {
             a
         };
         let mut sink = DiagSink::new();
-        let mut sub = Builder::new(&ast, &mut sink, self.opts.clone());
-        sub.counters = self.counters.clone();
+        let mut sub =
+            Builder::with_counters(&ast, &mut sink, self.opts.clone(), self.counters.clone());
         sub.class = self.class.clone();
         sub.language.clone_from(&self.language);
         let mut out = Vec::new();

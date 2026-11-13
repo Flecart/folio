@@ -37,8 +37,12 @@ pub(crate) fn is_cite_command(name: &str) -> bool {
 }
 
 impl Builder<'_> {
-    /// Records the keys of a citation command in source order (`\citation`).
+    /// Records the keys of a citation command in source order (`\citation`); not those
+    /// in the `.bbl` text, which the bibliography is computed without (SPEC §7.1).
     pub(crate) fn record_cites(&mut self, c: &Command) {
+        if self.in_bbl {
+            return;
+        }
         for arg in &c.args {
             if arg.shape == ArgShape::Brace {
                 if let Some(t) = self.arg_text(Some(arg)) {
@@ -75,7 +79,16 @@ impl Builder<'_> {
                     .collect();
                 let sp = self.ast.span(id);
                 self.settings.bib.span = Some((sp.start, sp.end));
-                out.push(Node::Bibliography(Vec::new()));
+                // a `\bibliography` whose `.bbl` follows it (speculation) adds nothing
+                if self.opts.bbl_after != self.settings.bib.span {
+                    out.push(Node::Bibliography(Vec::new()));
+                }
+            }
+            // the spliced `.bbl` text (SPEC §7.1)
+            "FolioRegion" | "FolioEndRegion"
+                if self.arg_text(c.args.first()).as_deref() == Some("bbl") =>
+            {
+                self.in_bbl = name == "FolioRegion";
             }
             // biblatex (SPEC §7.1, D-211): the first `\printbibliography` is where the
             // entries of the document's `.bbl` go; the others print nothing

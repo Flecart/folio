@@ -46,7 +46,7 @@ cargo xtask goal [--refresh] [--corpus] [--json] [--only G1,G3..] [--results FIL
 /// Part of every cache key: bump it when a measurement here (or in the tools it
 /// calls: `compare_metrics`, `area_summary`, `fallback_run`, the difftest generators)
 /// changes, so cached results are recomputed.
-const MEASURE_VERSION: u32 = 2;
+const MEASURE_VERSION: u32 = 3;
 
 /// Where the thresholds table starts and ends in docs/GOAL.md.
 const T_BEGIN: &str = "<!-- goal:thresholds -->";
@@ -698,7 +698,7 @@ fn g1_papers(
             }
         },
     };
-    let meter = perf::Meter::probe(&goal_dir());
+    let meter = perf::Meter::probe(&goal_dir()).pinned();
     let mut rows = Vec::new();
     let mut pass = 0;
     for p in &papers {

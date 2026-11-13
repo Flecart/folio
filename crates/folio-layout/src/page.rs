@@ -845,7 +845,8 @@ fn quiet() -> PackParams {
     }
 }
 
-fn box_hd(n: &Node) -> (Scaled, Scaled) {
+/// The height and depth of a box, rule or image in a vertical list (zero otherwise).
+pub fn box_hd(n: &Node) -> (Scaled, Scaled) {
     match n {
         Node::HList(b) | Node::VList(b) => (b.height, b.depth),
         Node::Rule(r) => (r.height.unwrap_or_default(), r.depth.unwrap_or_default()),
