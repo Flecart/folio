@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod cnf;
+pub mod derived;
 mod format;
 mod lsr;
 pub mod packs;

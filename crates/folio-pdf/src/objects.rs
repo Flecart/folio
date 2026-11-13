@@ -142,9 +142,73 @@ pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
         .collect()
 }
 
-/// zlib-format Flate compression of `data` at `level` (1–9).
+/// A stream at least this long is compressed in strips on worker threads.
+const STRIPS_MIN_BYTES: usize = 4 << 20;
+/// The bytes of one strip (as the images', `images.rs`).
+const STRIP_BYTES: usize = 256 << 10;
+
+/// Deflates `data` into `out` in `format` at `level`, ending with `flush`, with this
+/// thread's compressor (its tables are large: one per thread, reset for every stream;
+/// the bytes are those of a fresh compressor).
+pub(crate) fn deflate(
+    data: &[u8],
+    format: miniz_oxide::DataFormat,
+    level: u8,
+    flush: miniz_oxide::deflate::core::TDEFLFlush,
+    out: &mut Vec<u8>,
+) {
+    use miniz_oxide::deflate::core::{compress_to_output, CompressorOxide};
+    thread_local! {
+        static COMPRESSOR: std::cell::RefCell<Option<Box<CompressorOxide>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    COMPRESSOR.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let c = slot.get_or_insert_with(Box::default);
+        c.reset();
+        c.set_format_and_level(format, level.clamp(0, 10));
+        compress_to_output(c, data, flush, |b| {
+            out.extend_from_slice(b);
+            true
+        });
+    });
+}
+
+/// zlib-format Flate compression of `data` at `level` (1–9). A stream of at least
+/// [`STRIPS_MIN_BYTES`] is compressed in strips of [`STRIP_BYTES`] on worker threads:
+/// raw deflate blocks ended by a sync flush, joined into one zlib stream with the
+/// combined Adler-32 (SPEC §8), so the bytes do not depend on the number of threads.
 pub(crate) fn zlib_compress(data: &[u8], level: i32) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(data, level.clamp(1, 9) as u8)
+    use miniz_oxide::deflate::core::TDEFLFlush;
+    use miniz_oxide::DataFormat;
+    let level = level.clamp(1, 9) as u8;
+    if data.len() < STRIPS_MIN_BYTES {
+        let mut out = Vec::with_capacity(data.len() / 4 + 64);
+        deflate(data, DataFormat::Zlib, level, TDEFLFlush::Finish, &mut out);
+        return out;
+    }
+    let strips: Vec<&[u8]> = data.chunks(STRIP_BYTES).collect();
+    let last = strips.len() - 1;
+    let indexed: Vec<(usize, &[u8])> = strips.into_iter().enumerate().collect();
+    let parts = par_map(&indexed, |&(i, s)| {
+        let flush = if i == last {
+            TDEFLFlush::Finish
+        } else {
+            TDEFLFlush::Sync
+        };
+        let mut z = Vec::with_capacity(s.len() / 4 + 64);
+        deflate(s, DataFormat::Raw, level, flush, &mut z);
+        (z, crate::images::adler32(s), s.len())
+    });
+    let mut out = Vec::with_capacity(parts.iter().map(|p| p.0.len()).sum::<usize>() + 6);
+    out.extend_from_slice(&[0x78, 0xDA]);
+    let mut adler = 1;
+    for (z, a, n) in parts {
+        out.extend_from_slice(&z);
+        adler = crate::images::adler32_combine(adler, a, n);
+    }
+    out.extend_from_slice(&adler.to_be_bytes());
+    out
 }
 
 /// One finished object: its body without `N 0 obj`/`endobj`.

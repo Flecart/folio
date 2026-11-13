@@ -147,6 +147,11 @@ pub enum PageMarker {
     Wallpaper(Box<Wallpaper>),
     /// `\ClearWallPaper`: no persistent wallpaper from the page this lands on.
     ClearWallpaper,
+    /// Deferred content (ADR-0018; index into `Engine::deferred`): material that
+    /// depends on a page value but changes no geometry, set after pagination with the
+    /// page values the layout itself found (`Engine::fill_deferred`), so it is no
+    /// page-value read (SPEC §7).
+    Deferred(usize),
 }
 
 /// A wallpaper image (wallpaper.sty, SPEC §5.8): drawn behind the page's material at a
@@ -163,6 +168,29 @@ pub struct Wallpaper {
     pub corner: String,
     /// Every page until `\ClearWallPaper` (else only the page it lands on).
     pub persistent: bool,
+}
+
+/// Material set after pagination (ADR-0018): its marker is in an hlist whose geometry
+/// it does not change.
+#[derive(Clone, Debug)]
+pub(crate) enum Deferred {
+    /// The page number of `anchor` (a contents line's, in its `\@pnumwidth` box),
+    /// typeset in `state`, a link to the anchor when `link`. The marker is replaced by
+    /// the number and the box packed again to its width.
+    Page {
+        anchor: String,
+        link: bool,
+        state: State,
+    },
+    /// The side of a margin note whose text is the same on both sides (SPEC §5.4): the
+    /// kern after the marker becomes `left` on the page side that puts the note in the
+    /// left margin (`reverse` xor an even page of `anchor`), else `right`.
+    MarginSide {
+        anchor: String,
+        reverse: bool,
+        left: Scaled,
+        right: Scaled,
+    },
 }
 
 /// An item of a vertical list: a layout node, or (main list only) a float or a page
@@ -374,6 +402,8 @@ pub struct Engine<'a> {
     /// `overlay` TikZ pictures waiting for their page position (SPEC §5.11): the picture
     /// and the state it was read in; a [`PageMarker::TikzOverlay`] marks the place.
     pub(crate) tikz_overlays: Vec<(crate::packages::tikz::Picture, State)>,
+    /// The deferred material (ADR-0018); a [`PageMarker::Deferred`] marks its place.
+    pub(crate) deferred: Vec<Deferred>,
     pub(crate) pending_parfill: Option<Glue>,
     pub(crate) pending_floats: Vec<usize>,
     /// An active `wrapfigure` (SPEC §5.8).
@@ -553,6 +583,7 @@ impl<'a> Engine<'a> {
             leader_box: None,
             markers: Vec::new(),
             tikz_overlays: Vec::new(),
+            deferred: Vec::new(),
             pending_parfill: None,
             pending_floats: Vec::new(),
             wrap: None,
@@ -1614,7 +1645,8 @@ impl<'a> Engine<'a> {
         self.flush_runin();
         self.par_end();
         let main = self.ctx.pop().map(|c| c.v.items).unwrap_or_default();
-        let (pages, refs) = pages::paginate(&mut self, main);
+        let (mut pages, refs) = pages::paginate(&mut self, main);
+        self.fill_deferred(&mut pages, &refs);
         let outlines = crate::resolve::outlines(doc, &refs);
         Laid {
             pages,
@@ -1625,6 +1657,94 @@ impl<'a> Engine<'a> {
             images: self.images,
             outlines,
             diags: self.diags,
+        }
+    }
+
+    /// Sets the deferred material (ADR-0018) into the boxes that hold its markers,
+    /// with the page values `refs` of this layout, and packs each box again.
+    fn fill_deferred(&mut self, pages: &mut [folio_layout::PageBox], refs: &PageRefs) {
+        if self.deferred.is_empty() {
+            return;
+        }
+        for p in pages {
+            self.fill_list(&mut p.content.list, refs);
+        }
+    }
+
+    fn fill_list(&mut self, list: &mut NodeList, refs: &PageRefs) {
+        for n in list.iter_mut() {
+            // a contents line or a margin note is an hlist, in vlists and inserts
+            if let LNode::VList(v) = n {
+                self.fill_list(&mut v.list, refs);
+                continue;
+            }
+            if let LNode::Insert(ins) = n {
+                self.fill_list(&mut ins.list, refs);
+                continue;
+            }
+            let LNode::HList(b) = n else { continue };
+            let found = b
+                .list
+                .iter()
+                .enumerate()
+                .find_map(|(i, x)| Some((i, self.deferred_at(x)?)));
+            let Some((i, k)) = found else {
+                self.fill_list(&mut b.list, refs);
+                continue;
+            };
+            let mut l = std::mem::take(&mut b.list);
+            let shift = b.shift;
+            match self.deferred[k].clone() {
+                Deferred::Page {
+                    anchor,
+                    link,
+                    state,
+                } => {
+                    let page = refs.get(&anchor).cloned().unwrap_or_default();
+                    let text = vec![Node::Text(page)];
+                    let body = if link {
+                        vec![Node::Link {
+                            target: format!("#{anchor}"),
+                            body: text,
+                        }]
+                    } else {
+                        text
+                    };
+                    let content = self.with_state(state, |e| e.hlist_of(&body));
+                    l.splice(i..=i, content);
+                    **b = hbox_to(l, b.width);
+                }
+                Deferred::MarginSide {
+                    anchor,
+                    reverse,
+                    left,
+                    right,
+                } => {
+                    let even = refs
+                        .get(&anchor)
+                        .and_then(|p| p.parse::<i64>().ok())
+                        .is_some_and(|p| p % 2 == 0);
+                    l.remove(i);
+                    if let Some(k @ LNode::Kern(_)) = l.get_mut(i) {
+                        *k = LNode::kern(if reverse == even { right } else { left });
+                    }
+                    **b = hbox_nat(l);
+                }
+            }
+            b.shift = shift;
+        }
+    }
+
+    /// The [`PageMarker::Deferred`] index of `n`, if it is one's marker.
+    fn deferred_at(&self, n: &LNode) -> Option<usize> {
+        let LNode::Whatsit(w) = n else { return None };
+        let Whatsit::Marker(id) = **w else {
+            return None;
+        };
+        if let Some(PageMarker::Deferred(k)) = self.markers.get(id.0 as usize) {
+            Some(*k)
+        } else {
+            None
         }
     }
 

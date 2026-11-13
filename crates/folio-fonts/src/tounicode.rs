@@ -5,13 +5,24 @@
 //! code points). The `CMap` is written as Adobe Technical Note #5014 describes it, with
 //! `bfrange` runs where codes and code points both increase by one.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-/// The glyph-name table (`glyphtounicode.tex`).
+/// The glyph-name table (`glyphtounicode.tex`), as one byte image (little-endian),
+/// which is also the form kept in a cache of it (SPEC §8.1 "Derived-data cache"):
+///
+/// ```text
+/// u32 names, u32 × (names + 1) record starts (relative to the records)
+/// records sorted by name: u16 name length, the name, its UTF-16 units (u16 each)
+/// ```
+///
+/// A lookup is a binary search; every read is bounds-checked.
 #[derive(Clone, Debug, Default)]
 pub struct GlyphList {
-    map: HashMap<String, Vec<u16>>,
+    img: Vec<u8>,
+    /// Where the image starts in `img`.
+    base: usize,
+    names: usize,
 }
 
 fn utf16(cp: u32) -> Option<Vec<u16>> {
@@ -20,10 +31,15 @@ fn utf16(cp: u32) -> Option<Vec<u16>> {
     Some(c.encode_utf16(&mut b).to_vec())
 }
 
+fn rd(b: &[u8], at: usize, n: usize) -> Option<usize> {
+    let s = b.get(at..at + n)?;
+    Some(s.iter().rev().fold(0, |v, &x| v << 8 | usize::from(x)))
+}
+
 impl GlyphList {
     /// Reads the `\pdfglyphtounicode{name}{0041 0042}` lines of `text`.
     pub fn parse(text: &str) -> GlyphList {
-        let mut map = HashMap::new();
+        let mut map: BTreeMap<&str, Vec<u16>> = BTreeMap::new();
         for line in text.lines() {
             let Some(rest) = line.trim_start().strip_prefix("\\pdfglyphtounicode{") else {
                 continue;
@@ -42,36 +58,104 @@ impl GlyphList {
                 };
                 units.extend(u);
             }
-            if !units.is_empty() {
-                map.entry(name.to_string()).or_insert(units);
+            if !units.is_empty() && u16::try_from(name.len()).is_ok() {
+                map.entry(name).or_insert(units);
             }
         }
-        GlyphList { map }
+        let mut img = Vec::with_capacity(4 + map.len() * 24);
+        img.extend_from_slice(&(map.len() as u32).to_le_bytes());
+        let mut records = Vec::new();
+        let mut starts = Vec::with_capacity(map.len() + 1);
+        for (name, units) in &map {
+            starts.push(records.len() as u32);
+            records.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            records.extend_from_slice(name.as_bytes());
+            units
+                .iter()
+                .for_each(|u| records.extend_from_slice(&u.to_le_bytes()));
+        }
+        starts.push(records.len() as u32);
+        starts
+            .iter()
+            .for_each(|s| img.extend_from_slice(&s.to_le_bytes()));
+        img.extend_from_slice(&records);
+        GlyphList {
+            img,
+            base: 0,
+            names: map.len(),
+        }
+    }
+
+    /// The table's image (for a cache of it).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.img.get(self.base..).unwrap_or_default().to_vec()
+    }
+
+    /// The table of the image [`GlyphList::to_bytes`] gave, which starts at `base` in
+    /// `img`; `None` if its header does not fit.
+    pub fn from_image(img: Vec<u8>, base: usize) -> Option<GlyphList> {
+        let names = rd(&img, base, 4)?;
+        let records = base + 4 + names.checked_add(1)?.checked_mul(4)?;
+        let end = rd(&img, records - 4, 4)?;
+        (img.len() == records + end).then_some(GlyphList { img, base, names })
     }
 
     /// The number of names.
     pub fn len(&self) -> usize {
-        self.map.len()
+        self.names
     }
 
     /// Is the table empty?
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.names == 0
+    }
+
+    /// The record of name `i`: (name, UTF-16 units as bytes).
+    fn record(&self, i: usize) -> Option<(&[u8], &[u8])> {
+        let starts = self.base + 4;
+        let records = starts + (self.names + 1) * 4;
+        let s = records + rd(&self.img, starts + i * 4, 4)?;
+        let e = records + rd(&self.img, starts + i * 4 + 4, 4)?;
+        let n = rd(&self.img, s, 2)?;
+        let name = self.img.get(s + 2..s + 2 + n)?;
+        Some((name, self.img.get(s + 2 + n..e)?))
+    }
+
+    /// The units of `name` in the table.
+    fn get(&self, name: &str) -> Option<Vec<u16>> {
+        let (mut lo, mut hi) = (0, self.names);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let (n, units) = self.record(mid)?;
+            match n.cmp(name.as_bytes()) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => {
+                    return Some(
+                        units
+                            .chunks_exact(2)
+                            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                            .collect(),
+                    )
+                }
+            }
+        }
+        None
     }
 
     /// The UTF-16 text of glyph `name` in the font of TFM `tfm`: pdfTeX's
     /// font-specific `tfm:<tfm>/<glyph>` entries first, then [`GlyphList::unicode`].
     pub fn unicode_in(&self, tfm: &str, name: &str) -> Option<Vec<u16>> {
-        if let Some(u) = self.map.get(&format!("tfm:{tfm}/{name}")) {
-            return Some(u.clone());
+        if let Some(u) = self.get(&format!("tfm:{tfm}/{name}")) {
+            return Some(u);
         }
         self.unicode(name)
     }
 
     /// The UTF-16 text of glyph `name`, if it has one.
     pub fn unicode(&self, name: &str) -> Option<Vec<u16>> {
-        if let Some(u) = self.map.get(name) {
-            return Some(u.clone());
+        if let Some(u) = self.get(name) {
+            return Some(u);
         }
         let base = name.split('.').next().unwrap_or("");
         if base.is_empty() {
@@ -85,8 +169,8 @@ impl GlyphList {
     }
 
     fn component(&self, c: &str) -> Option<Vec<u16>> {
-        if let Some(u) = self.map.get(c) {
-            return Some(u.clone());
+        if let Some(u) = self.get(c) {
+            return Some(u);
         }
         let is_hex = |s: &str| {
             s.bytes()

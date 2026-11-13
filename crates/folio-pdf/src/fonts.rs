@@ -12,6 +12,7 @@ use folio_fonts::type1::Type1Font;
 use folio_layout::{Font, FontId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -135,21 +136,48 @@ pub(crate) struct UsedFonts<'a> {
     fallback_done: bool,
 }
 
+/// The map file at `p`, its index from the derived-data cache when it is there (SPEC
+/// §8.1).
+fn open_map(p: &Path) -> Option<MapFile> {
+    folio_data::derived::get_or_build(
+        "map2",
+        p,
+        |b| {
+            let (img, base) = b.into_parts();
+            MapFile::from_index_bytes(p, img, base)
+        },
+        |m| m.index_bytes().unwrap_or_default(),
+        || MapFile::open(p).ok(),
+    )
+}
+
 impl<'a> UsedFonts<'a> {
     pub fn new(files: &'a dyn FontFiles, opts: &crate::PdfOptions) -> UsedFonts<'a> {
         let mut err = None;
         let mut glyphs = None;
         if opts.tounicode {
             if let Some(p) = files.find_tex("glyphtounicode.tex") {
-                match std::fs::read(&p) {
-                    Ok(s) => glyphs = Some(GlyphList::parse(&String::from_utf8_lossy(&s))),
-                    Err(e) => err = Some(PdfError::Font(format!("glyphtounicode.tex: {e}"))),
-                }
+                glyphs = folio_data::derived::get_or_build(
+                    "glyphs2",
+                    &p,
+                    |b| {
+                        let (img, base) = b.into_parts();
+                        GlyphList::from_image(img, base)
+                    },
+                    GlyphList::to_bytes,
+                    || match std::fs::read(&p) {
+                        Ok(s) => Some(GlyphList::parse(&String::from_utf8_lossy(&s))),
+                        Err(e) => {
+                            err = Some(PdfError::Font(format!("glyphtounicode.tex: {e}")));
+                            None
+                        }
+                    },
+                );
             }
         }
         let map = files
             .find_font_file(&opts.font_map, FileKind::FontMap)
-            .and_then(|p| MapFile::open(&p).ok())
+            .and_then(|p| open_map(&p))
             .unwrap_or_default();
         UsedFonts {
             fonts: BTreeMap::new(),
@@ -177,7 +205,7 @@ impl<'a> UsedFonts<'a> {
             self.fallback_done = true;
             let mut added = false;
             for p in self.files.fallback_map_files(&self.map_name) {
-                if let Ok(m) = MapFile::open(&p) {
+                if let Some(m) = open_map(&p) {
                     self.map.add(m);
                     added = true;
                 }

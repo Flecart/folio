@@ -246,33 +246,41 @@ fn scan_name(text: &[u8], pos: usize) -> (Option<u32>, usize) {
     (Some(h), i)
 }
 
-/// The line starts of a map file by the hash of their TFM name: a chained hash table.
+/// The line starts of a map file by the hash of their TFM name: a hash table in one
+/// byte image (little-endian), which is also the form kept in a cache of it (SPEC §8.1
+/// "Derived-data cache"):
+///
+/// ```text
+/// u32 buckets (a power of two), u32 entries
+/// u32 × (buckets + 1)  bucket b's entries are entries[start[b]..start[b + 1]]
+/// u64 × entries        hash(name) << 32 | line start; file order per bucket
+/// ```
 #[derive(Debug)]
 struct Index {
-    /// `hash(name) << 32 | line start`, in file order.
-    entries: Vec<u64>,
-    /// The previous entry in the same bucket (`NONE` ends a chain).
-    next: Vec<u32>,
-    /// Bucket → the last entry inserted.
-    heads: Vec<u32>,
+    /// While indexing: `hash(name) << 32 | line start`, in file order.
+    lines: Vec<u64>,
+    img: Vec<u8>,
+    /// Where the image starts in `img`.
+    base: usize,
+    buckets: usize,
+    entries: usize,
 }
 
-const NONE: u32 = u32::MAX;
+fn rd32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
 
 impl Index {
     /// An index for a file of about `size` bytes.
     fn new(size: usize) -> Index {
         // about 120 bytes per line in TeX Live's map
-        let lines = size / 100 + 16;
         Index {
-            entries: Vec::with_capacity(lines),
-            next: Vec::with_capacity(lines),
-            heads: vec![NONE; lines.next_power_of_two()],
+            lines: Vec::with_capacity(size / 100 + 16),
+            img: Vec::new(),
+            base: 0,
+            buckets: 0,
+            entries: 0,
         }
-    }
-
-    fn slot(&self, h: u32) -> usize {
-        h as usize & (self.heads.len() - 1)
     }
 
     /// Indexes the lines of `text`, which start at file offset `base`. The name is
@@ -287,41 +295,86 @@ impl Index {
                 next_newline(text, stop)
             };
             if let Some(h) = h {
-                self.push(h, base + pos as u64);
+                let start = base + pos as u64;
+                if u32::try_from(start).is_ok() && self.lines.len() < u32::MAX as usize {
+                    self.lines.push(u64::from(h) << 32 | start);
+                }
             }
             pos = end + 1;
         }
     }
 
-    fn push(&mut self, h: u32, start: u64) {
-        if start > u64::from(u32::MAX) || self.entries.len() >= NONE as usize {
-            return;
+    /// The image of the lines indexed: sorted by bucket, stably.
+    fn finish(self) -> Index {
+        let lines = self.lines;
+        let buckets = lines.len().max(16).next_power_of_two();
+        let slot = |e: u64| (e >> 32) as usize & (buckets - 1);
+        let mut start = vec![0u32; buckets + 1];
+        for &e in &lines {
+            start[slot(e) + 1] += 1;
         }
-        let s = self.slot(h);
-        self.next.push(self.heads[s]);
-        self.heads[s] = self.entries.len() as u32;
-        self.entries.push(u64::from(h) << 32 | start);
+        for b in 0..buckets {
+            start[b + 1] += start[b];
+        }
+        let mut sorted = vec![0u64; lines.len()];
+        let mut fill = start.clone();
+        for &e in &lines {
+            let s = slot(e);
+            sorted[fill[s] as usize] = e;
+            fill[s] += 1;
+        }
+        let mut img = Vec::with_capacity(8 + start.len() * 4 + sorted.len() * 8);
+        img.extend_from_slice(&(buckets as u32).to_le_bytes());
+        img.extend_from_slice(&(sorted.len() as u32).to_le_bytes());
+        start
+            .iter()
+            .for_each(|x| img.extend_from_slice(&x.to_le_bytes()));
+        sorted
+            .iter()
+            .for_each(|x| img.extend_from_slice(&x.to_le_bytes()));
+        Index::from_image(img, 0).unwrap_or_else(|| Index::new(0))
     }
 
-    fn finish(mut self) -> Index {
-        self.entries.shrink_to_fit();
-        self.next.shrink_to_fit();
-        self
+    /// The index of an image that starts at `base` in `img`; `None` if its header does
+    /// not fit its size.
+    fn from_image(img: Vec<u8>, base: usize) -> Option<Index> {
+        let buckets = rd32(&img, base)? as usize;
+        let entries = rd32(&img, base + 4)? as usize;
+        let size = 8 + (buckets + 1) * 4 + entries * 8;
+        (buckets.is_power_of_two() && img.len() == base + size).then_some(Index {
+            lines: Vec::new(),
+            img,
+            base,
+            buckets,
+            entries,
+        })
     }
 
     /// The starts of the lines whose name hashes to `hash(name)`, in file order.
     fn candidates(&self, name: &[u8]) -> Vec<usize> {
         let h = hash(name);
         let mut out = Vec::new();
-        let mut cur = self.heads[self.slot(h)];
-        while cur != NONE {
-            let e = self.entries[cur as usize];
+        if self.buckets == 0 {
+            return out;
+        }
+        let at = self.base + 8 + (h as usize & (self.buckets - 1)) * 4;
+        let (Some(from), Some(to)) = (rd32(&self.img, at), rd32(&self.img, at + 4)) else {
+            return out;
+        };
+        let entries = self.base + 8 + (self.buckets + 1) * 4;
+        for k in from as usize..(to as usize).min(self.entries) {
+            let Some(e) = self
+                .img
+                .get(entries + k * 8..entries + k * 8 + 8)
+                .and_then(|b| b.try_into().ok())
+                .map(u64::from_le_bytes)
+            else {
+                break;
+            };
             if (e >> 32) as u32 == h {
                 out.push((e & 0xffff_ffff) as usize);
             }
-            cur = self.next[cur as usize];
         }
-        out.reverse();
         out
     }
 }
@@ -434,6 +487,30 @@ impl MapFile {
         })
     }
 
+    /// The index of a map read with [`MapFile::open`], as bytes for a cache of it
+    /// (SPEC §8.1 "Derived-data cache"); `None` for any other map.
+    pub fn index_bytes(&self) -> Option<Vec<u8>> {
+        let [Part {
+            src: Source::File(_),
+            index,
+        }] = self.parts.as_slice()
+        else {
+            return None;
+        };
+        index.img.get(index.base..).map(<[u8]>::to_vec)
+    }
+
+    /// The map file at `path` with the index [`MapFile::index_bytes`] gave for it,
+    /// which starts at `base` in `img`; `None` if it is not an index.
+    pub fn from_index_bytes(path: &Path, img: Vec<u8>, base: usize) -> Option<MapFile> {
+        Some(MapFile {
+            parts: vec![Part {
+                index: Index::from_image(img, base)?,
+                src: Source::File(path.to_path_buf()),
+            }],
+        })
+    }
+
     /// The entry of `tfm`, if the file has one.
     pub fn get(&self, tfm: &str) -> Option<MapEntry> {
         let line = self.parts.iter().find_map(|p| p.find(tfm.as_bytes()))?;
@@ -456,7 +533,7 @@ impl MapFile {
 
     /// Has the file no entries?
     pub fn is_empty(&self) -> bool {
-        self.parts.iter().all(|p| p.index.entries.is_empty())
+        self.parts.iter().all(|p| p.index.entries == 0)
     }
 }
 

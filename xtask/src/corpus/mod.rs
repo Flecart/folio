@@ -86,6 +86,9 @@ cargo xtask corpus <SET|all> <fetch|build-ref|run|report|all> [IDS..] [options]
   run         folio vs the reference              [--timeout SECS] [--no-build] [--force]
                                                   [--bin FILE (default: snapshot of target/release/folio)]
                                                   [--reuse-pdflatex (keep the last run's pdflatex timing)]
+                                                  [--timing-runs N (default 3: the minimum of N
+                                                  runs each of folio and pdflatex, timed one at a
+                                                  time across the -j workers)]
   report      target/corpus/report.md + results.json + sbs/ (always over every set)
   all         fetch, build-ref, run, report
 cargo xtask corpus compare REF.pdf FOLIO.pdf [--sbs DIR] [--json FILE] [--src DIR]
@@ -112,6 +115,46 @@ struct Opts {
     /// `--reuse-pdflatex`: keep the pdflatex timing of the document's previous run
     /// instead of timing pdflatex again (faster iteration on folio changes).
     reuse_pdflatex: bool,
+    /// `--timing-runs N`: folio and pdflatex are each timed N times, the minimum kept.
+    timing_runs: usize,
+}
+
+/// The default number of timed runs of each engine (`--timing-runs`).
+pub(crate) const TIMING_RUNS: usize = 3;
+
+/// Timed runs hold this lock, so that no two of them overlap whatever `-j` is (folio is
+/// multithreaded: a concurrent compile takes its cores and its turbo headroom). The
+/// untimed work of the workers (references, comparisons) still runs alongside.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Runs `run` `n` times (at least once) under [`TIMING`]; the first run's exit and the
+/// minimum seconds and maximum peak RSS over the runs. A run that times out, cannot
+/// start or is killed by a signal ends the repetition (its time is not a compile's); an
+/// exit with errors is a compile (folio's exit 1 still writes the PDF).
+pub(crate) fn timed_min(
+    n: usize,
+    mut run: impl FnMut() -> (Exit, f64, Option<u64>),
+) -> (Exit, f64, Option<u64>) {
+    let once = |run: &mut dyn FnMut() -> (Exit, f64, Option<u64>)| {
+        let _g = TIMING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        run()
+    };
+    let (exit, mut secs, mut rss) = once(&mut run);
+    let finished = |e: &Exit| matches!(e, Exit::Status(s) if s.code().is_some());
+    if !finished(&exit) {
+        return (exit, secs, rss);
+    }
+    for _ in 1..n {
+        let (e, t, r) = once(&mut run);
+        if !finished(&e) {
+            break;
+        }
+        secs = secs.min(t);
+        rss = rss.max(r);
+    }
+    (exit, secs, rss)
 }
 
 /// One loaded set.
@@ -161,6 +204,7 @@ pub fn main(args: &[String]) -> Result<()> {
         force: false,
         bin: None,
         reuse_pdflatex: false,
+        timing_runs: TIMING_RUNS,
     };
     let mut it = rest.iter();
     while let Some(a) = it.next() {
@@ -186,6 +230,13 @@ pub fn main(args: &[String]) -> Result<()> {
             }
             "--force" => o.force = true,
             "--reuse-pdflatex" => o.reuse_pdflatex = true,
+            "--timing-runs" => {
+                o.timing_runs = it
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("--timing-runs needs a number")?;
+                o.timing_runs = o.timing_runs.max(1);
+            }
             s if s.starts_with('-') => {
                 return Err(format!("corpus: unknown option `{s}`\n{USAGE}"))
             }
@@ -1357,7 +1408,9 @@ fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -
     // timed compile.
     cmd.env("FOLIO_PACKS", "never").env("FOLIO_OFFLINE", "1");
     let log_path = dir.join("folio.out");
-    let (exit, secs, rss) = meter.run(&mut cmd, &log_path, folio_timeout);
+    let (exit, secs, rss) = timed_min(o.timing_runs, || {
+        meter.run(&mut cmd, &log_path, folio_timeout)
+    });
     let log = file_text(&log_path);
     let diags = diagnostics(&log);
     let panicked = diags.iter().any(|d| d.0 == "PANIC");
@@ -1397,11 +1450,14 @@ fn run_one(p: &Paper, cache: &Path, o: &Opts, bin: &Path, meter: &perf::Meter) -
         let rwd = rdir.join("work");
         let rmain = rwd.join(&main);
         let rmain_dir = rmain.parent().unwrap_or(&rwd).to_path_buf();
-        let (e, s, r) = meter.run(
-            &mut pdflatex_cmd(&rmain_dir, &rwd, &main_file, p),
-            &dir.join("pdflatex-run.out"),
-            o.timeout.unwrap_or(REF_TIMEOUT),
-        );
+        let mut cmd = pdflatex_cmd(&rmain_dir, &rwd, &main_file, p);
+        let (e, s, r) = timed_min(o.timing_runs, || {
+            meter.run(
+                &mut cmd,
+                &dir.join("pdflatex-run.out"),
+                o.timeout.unwrap_or(REF_TIMEOUT),
+            )
+        });
         if matches!(e, Exit::Timeout) {
             (None, None)
         } else {

@@ -677,8 +677,9 @@ impl Engine<'_> {
     /// `\marginpar` / `\marginnote` (SPEC §5.4): the note is a `\parbox[t]` of
     /// `\marginparwidth` whose first baseline is the baseline of the line it is in (or
     /// the last line before it), `\marginparsep` right of the text (left of it with
-    /// `\reversemarginpar`, or on even pages of a two-sided document, decided from the
-    /// page of the previous pass). It is set in the vertical list after that line as a
+    /// `\reversemarginpar`, or on even pages of a two-sided document: decided from the
+    /// page of the previous pass for a note with a `left` text, after pagination
+    /// otherwise, ADR-0018). It is set in the vertical list after that line as a
     /// box of no height, so it takes no room; notes that would overlap are not moved.
     fn margin_note(&mut self, left: Option<&[Node]>, body: &[Node]) {
         // in two columns the side depends on the column, known only when it is shipped
@@ -688,14 +689,20 @@ impl Engine<'_> {
         }
         let anchor = format!("@mp{}", self.margin_notes);
         self.margin_notes += 1;
-        let page_even = self
-            .page_of(&anchor)
-            .and_then(|p| p.parse::<i64>().ok())
-            .is_some_and(|p| p % 2 == 0);
         let reverse = self.doc.settings.names.contains_key("@reversemarginpar");
         // the tufte classes' `asymmetric` layout: the margin is on the right of every page
         let switch = self.doc.class.family != crate::tree::ClassFamily::Tufte;
-        let on_left = reverse != (self.doc.class.twoside && page_even && switch);
+        // the page decides the side only in a two-sided layout; when the text is the
+        // same on both sides the side changes no geometry and is set after pagination
+        // (ADR-0018), else the page of the previous pass is read (SPEC §7)
+        let by_page = self.doc.class.twoside && switch;
+        let defer = by_page && left.is_none();
+        let page_even = || {
+            self.page_of(&anchor)
+                .and_then(|p| p.parse::<i64>().ok())
+                .is_some_and(|p| p % 2 == 0)
+        };
+        let on_left = reverse != (by_page && !defer && page_even());
         let width = self
             .register("marginparwidth")
             .map_or(Scaled::pt(57), |g| g.width);
@@ -725,7 +732,19 @@ impl Engine<'_> {
         note.width = width;
         let tw = self.line_width();
         let dx = if on_left { -(width + sep) } else { tw + sep };
-        let row = super::hbox_nat(vec![LNode::kern(dx), note.into_vlist()]);
+        let row = if defer {
+            let k = self.deferred.len();
+            self.deferred.push(super::Deferred::MarginSide {
+                anchor: anchor.clone(),
+                reverse,
+                left: -(width + sep),
+                right: tw + sep,
+            });
+            let m = self.marker(PageMarker::Deferred(k));
+            super::hbox_nat(vec![m, LNode::kern(dx), note.into_vlist()])
+        } else {
+            super::hbox_nat(vec![LNode::kern(dx), note.into_vlist()])
+        };
         let ins = folio_layout::Insert {
             class: super::pages::MARGIN,
             list: vec![row.into_hlist()],
@@ -2885,7 +2904,6 @@ impl Engine<'_> {
             if i64::from(e.level) > call.depth {
                 continue;
             }
-            let page = self.page_of(&e.anchor).unwrap_or_default();
             self.par_end();
             let top_level = if is_book { 0 } else { 1 };
             let entry = match which {
@@ -2959,7 +2977,7 @@ impl Engine<'_> {
                 self.push_node(LNode::Penalty(10_000));
                 self.push_node(LNode::glue(fil()));
                 self.push_node(LNode::Penalty(10_000));
-                let pb = self.toc_page_number(&page, &e.anchor, page_link);
+                let pb = self.toc_page_number(&e.anchor, page_link);
                 let mut l = vec![LNode::glue(
                     Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_ss(),
                 )];
@@ -3031,7 +3049,7 @@ impl Engine<'_> {
             // dot leaders: \leaders\hbox{$\m@th\mkern4.5mu\hbox{.}\mkern4.5mu$}\hfill
             self.leaders_marker();
             self.push_node(LNode::Penalty(10_000));
-            let pb = self.toc_page_number(&page, &e.anchor, page_link);
+            let pb = self.toc_page_number(&e.anchor, page_link);
             let mut l = vec![LNode::glue(fil())];
             l.extend(pb);
             self.push_node(hbox_to(l, pnum).into_hlist());
@@ -3113,7 +3131,6 @@ impl Engine<'_> {
             };
             let hang =
                 hang.unwrap_or_else(|| widest.get(&e.level).copied().unwrap_or(Scaled::ZERO));
-            let page = self.page_of(&e.anchor).unwrap_or_default();
             self.par_end();
             self.addpenalty(-300);
             self.addvspace(skip);
@@ -3154,7 +3171,7 @@ impl Engine<'_> {
             // \hbox to\@pnumwidth{\hss{\mdseries #7}}
             self.push_state();
             self.font_decl(FontDecl::Series(Series::Medium));
-            let pb = self.toc_page_number(&page, &e.anchor, page_link);
+            let pb = self.toc_page_number(&e.anchor, page_link);
             self.pop_state();
             let mut l = vec![LNode::glue(
                 Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::pt(1)).fil_ss(),
@@ -3201,14 +3218,16 @@ impl Engine<'_> {
     }
 
     /// A contents line's page number, a link to the heading when `link`.
-    fn toc_page_number(&mut self, page: &str, anchor: &str, link: bool) -> NodeList {
-        if !link {
-            return self.hlist_of(&[Node::Text(page.to_string())]);
-        }
-        self.hlist_of(&[Node::Link {
-            target: format!("#{anchor}"),
-            body: vec![Node::Text(page.to_string())],
-        }])
+    fn toc_page_number(&mut self, anchor: &str, link: bool) -> NodeList {
+        // the number sits in a box of `\@pnumwidth`: it is typeset after pagination
+        // (ADR-0018), so the contents read no page value (SPEC §7)
+        let k = self.deferred.len();
+        self.deferred.push(super::Deferred::Page {
+            anchor: anchor.to_string(),
+            link,
+            state: self.st().clone(),
+        });
+        vec![self.marker(PageMarker::Deferred(k))]
     }
 
     /// A leaders placeholder: glue that the line post-processing fills with dots.

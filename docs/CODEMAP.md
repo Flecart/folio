@@ -36,6 +36,7 @@ Where folio finds its data files (SPEC §8.1, ADR-0010). Folio reads TeX data fi
 | file | owns |
 |---|---|
 | `cnf.rs` | `texmf.cnf`-style configuration: variables, `$VAR` expansion, brace expansion and path elements (SPEC §8.1). Written from the kpathsea manual's description of the file format ("Config files", "Path expansion"). |
+| `derived.rs` | The derived-data cache (SPEC §8.1 "Derived-data cache"): indexes that folio computes from large, rarely changing data files (the `ls-R` databases, the font map, the `ToUnicode` glyph list, the hyphenation patterns) are kept on disk between runs, as pdfTeX … |
 | `format.rs` | File formats and their search parameters (SPEC §8.1). The path variables, suffixes and default paths are those documented for kpathsea's file formats (kpathsea manual, "Supported file formats"); the defaults are only used when no configuration defines any of … |
 | `lib.rs` | Where folio finds its data files (SPEC §8.1, ADR-0010). Folio reads TeX data files (TFM and VF metrics, Type 1 fonts, `.enc` and `.map` files, `.fd` font definitions, hyphenation patterns, BibTeX styles, and the `.sty` files it executes) by kpathsea's … |
 | `lsr.rs` | `ls-R` filename databases (SPEC §8.1): the documented format is a list of directory headers (`./sub/dir:` or an absolute path, followed by `:`) each followed by the names it contains, separated by blank lines. The first line is a comment. |

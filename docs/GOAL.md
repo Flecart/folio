@@ -102,9 +102,23 @@ with every check passing the gate is BLOCKED, not FAIL, until they are done.
 **G6: engineering.** The latest completed GitHub Actions `ci.yml` run on `main` succeeded
 (`gh run list`; skipped without `gh`), and folio is at least `g6_speedup_min` times faster
 than *one* pdflatex run (the corpus's steady-state `pdflatex.run_secs`; for papers the
-config's `pdflatex_secs` or one measured run) on every compared corpus document and
+config's `pdflatex_secs` or a measured run) on every compared corpus document and
 paper. Peak RSS is reported (geometric mean of folio/pdflatex and the largest), not
 gated. Lists the documents under the speed bar, slowest first.
+
+*How the times are measured.* Each time is the **minimum of 3 runs** (`corpus run
+--timing-runs N`; the papers use the same count) of folio and of pdflatex, and **no two
+timed runs overlap**: the corpus's `-j` workers take a lock around every timed run, so
+the parallel jobs only overlap the untimed work (references, page comparisons). folio
+is multithreaded (ls-R preloading, Type 1 parsing, stream compression), and a
+concurrent compile takes its cores and the package's turbo headroom: on the
+20-thread maintainer machine, `-j 4` with unserialised single runs measured small
+documents up to 1.6× slower than a quiet run (2608.07578v4 0.85 s vs 0.35 s, pdflatex
+moving far less), which made the ratio depend on the scheduler, not on folio. The
+minimum filters the remaining noise (page cache, frequency ramp-up) in both directions
+alike. Both engines are measured warm: pdflatex in its finished reference directory (its
+`.aux` and format in the page cache), folio with its derived-data cache (SPEC §8.1) filled
+by the first run, as pdflatex's format is built once.
 
 ## Thresholds
 

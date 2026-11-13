@@ -46,7 +46,7 @@ cargo xtask goal [--refresh] [--corpus] [--json] [--only G1,G3..] [--results FIL
 /// Part of every cache key: bump it when a measurement here (or in the tools it
 /// calls: `compare_metrics`, `area_summary`, `fallback_run`, the difftest generators)
 /// changes, so cached results are recomputed.
-const MEASURE_VERSION: u32 = 1;
+const MEASURE_VERSION: u32 = 2;
 
 /// Where the thresholds table starts and ends in docs/GOAL.md.
 const T_BEGIN: &str = "<!-- goal:thresholds -->";
@@ -608,7 +608,10 @@ fn measure_paper(p: &PaperCfg, folio: &Path, meter: &perf::Meter) -> Result<Valu
     for k in ["TEXINPUTS", "BIBINPUTS", "BSTINPUTS"] {
         cmd.env(k, tex_path(p));
     }
-    let (exit, secs, rss) = meter.run(&mut cmd, &out.join("folio.out"), Duration::from_secs(300));
+    // the minimum of `corpus::TIMING_RUNS` runs, as the corpus times (docs/GOAL.md G6)
+    let (exit, secs, rss) = corpus::timed_min(corpus::TIMING_RUNS, || {
+        meter.run(&mut cmd, &out.join("folio.out"), Duration::from_secs(300))
+    });
     if !pdf.is_file() {
         return Ok(
             json!({ "name": p.name, "error": format!("folio wrote no PDF (exit {})", exit.describe()) }),
@@ -632,7 +635,7 @@ fn measure_paper(p: &PaperCfg, folio: &Path, meter: &perf::Meter) -> Result<Valu
     }))
 }
 
-/// One pdflatex run of a paper, in a scratch copy of its reference directory (so the
+/// pdflatex on a paper (the fastest of `corpus::TIMING_RUNS` runs), in a scratch copy of its reference directory (so the
 /// `.aux`/`.bbl` are the finished ones).
 fn pdflatex_once(p: &PaperCfg, meter: &perf::Meter) -> Result<Value> {
     let refdir = p.reference.parent().ok_or("reference has no directory")?;
@@ -650,7 +653,9 @@ fn pdflatex_once(p: &PaperCfg, meter: &perf::Meter) -> Result<Value> {
     for k in ["TEXINPUTS", "BIBINPUTS", "BSTINPUTS"] {
         cmd.env(k, tex_path(p));
     }
-    let (_, secs, rss) = meter.run(&mut cmd, &work.join("run.out"), Duration::from_secs(600));
+    let (_, secs, rss) = corpus::timed_min(corpus::TIMING_RUNS, || {
+        meter.run(&mut cmd, &work.join("run.out"), Duration::from_secs(600))
+    });
     let _ = std::fs::remove_dir_all(&work);
     Ok(json!({ "secs": secs, "rss_kb": rss }))
 }
@@ -723,10 +728,14 @@ fn g1_papers(
         };
         let pdl = match p.pdflatex_secs {
             Some(s) => Ok(json!({ "secs": s })),
-            None => cache.get(&format!("g1/{}/pdflatex", p.name), &rkey, || {
-                eprintln!("goal: G1 {} (one pdflatex run)..", p.name);
-                pdflatex_once(p, &meter)
-            }),
+            None => cache.get(
+                &format!("g1/{}/pdflatex", p.name),
+                &format!("{rkey} v{MEASURE_VERSION}"),
+                || {
+                    eprintln!("goal: G1 {} (one pdflatex run)..", p.name);
+                    pdflatex_once(p, &meter)
+                },
+            ),
         };
         if let Ok(v) = pdl {
             r["pdflatex_secs"] = v["secs"].clone();

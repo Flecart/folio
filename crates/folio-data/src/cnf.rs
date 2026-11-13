@@ -215,7 +215,7 @@ pub(crate) fn brace_expand(s: &str) -> Vec<String> {
 }
 
 /// One element of a search path.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Element {
     /// The directory (absolute, or relative to the current directory).
     pub dir: PathBuf,
@@ -229,6 +229,8 @@ pub(crate) struct Element {
 /// replaced by `home`).
 pub(crate) fn parse_path(path: &str, home: Option<&Path>) -> Vec<Element> {
     let mut out: Vec<Element> = Vec::new();
+    // the elements so far (a path can expand to hundreds: no quadratic search)
+    let mut seen = std::collections::HashSet::new();
     for top in split_top(path) {
         for e in brace_expand(&top) {
             for part in e.split([':', ';']) {
@@ -261,7 +263,7 @@ pub(crate) fn parse_path(path: &str, home: Option<&Path>) -> Vec<Element> {
                     subdirs,
                     db_only,
                 };
-                if !out.contains(&el) {
+                if seen.insert(el.clone()) {
                     out.push(el);
                 }
             }

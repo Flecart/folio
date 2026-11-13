@@ -468,9 +468,7 @@ struct Deflate {
 /// PNG-filters a strip in place (last row first, so every row is filtered
 /// against its unfiltered predecessor) and compresses it as raw deflate.
 fn compress_strip(s: &mut Strip) -> Done {
-    use miniz_oxide::deflate::core::{
-        compress_to_output, create_comp_flags_from_zip_params, CompressorOxide, TDEFLFlush,
-    };
+    use miniz_oxide::deflate::core::TDEFLFlush;
     let rb = s.prev.len();
     let n = if s.prefiltered {
         0
@@ -489,31 +487,19 @@ fn compress_strip(s: &mut Strip) -> Done {
         filter(ft, &this[1..=rb], prev, s.bpp, &mut tmp);
         this[1..=rb].copy_from_slice(&tmp);
     }
-    // one compressor per thread, reset for every strip (its tables are large)
-    thread_local! {
-        static COMPRESSOR: std::cell::RefCell<Option<Box<CompressorOxide>>> =
-            const { std::cell::RefCell::new(None) };
-    }
     let mut z = Vec::with_capacity(s.rows.len() / 8 + 64);
     let flush = if s.last {
         TDEFLFlush::Finish
     } else {
         TDEFLFlush::Sync
     };
-    COMPRESSOR.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let c = slot.get_or_insert_with(|| {
-            Box::new(CompressorOxide::new(create_comp_flags_from_zip_params(
-                s.level, -15, 0,
-            )))
-        });
-        c.reset();
-        c.set_format_and_level(miniz_oxide::DataFormat::Raw, s.level.clamp(0, 10) as u8);
-        compress_to_output(c, &s.rows, flush, |b| {
-            z.extend_from_slice(b);
-            true
-        });
-    });
+    crate::objects::deflate(
+        &s.rows,
+        miniz_oxide::DataFormat::Raw,
+        s.level.clamp(0, 10) as u8,
+        flush,
+        &mut z,
+    );
     Done {
         z,
         adler: adler32(&s.rows),
@@ -658,7 +644,7 @@ const ADLER_MOD: u32 = 65521;
 /// compiler vectorises (about twice the speed of a byte loop; wider lanes
 /// spill registers on baseline x86-64).
 #[allow(clippy::cast_possible_truncation)] // sums are reduced mod 65521
-fn adler32(data: &[u8]) -> u32 {
+pub(crate) fn adler32(data: &[u8]) -> u32 {
     // the largest block whose sums fit in u32 lanes
     const BLOCK: usize = 5552;
     let m = u64::from(ADLER_MOD);
@@ -697,7 +683,7 @@ fn adler32(data: &[u8]) -> u32 {
 /// The Adler-32 of two byte sequences joined, from their checksums and the
 /// second one's length (RFC 1950's sums are linear in the bytes).
 #[allow(clippy::cast_possible_truncation)] // reduced mod 65521 first
-fn adler32_combine(a1: u32, a2: u32, len2: usize) -> u32 {
+pub(crate) fn adler32_combine(a1: u32, a2: u32, len2: usize) -> u32 {
     let m = ADLER_MOD;
     let rem = (len2 % m as usize) as u32;
     let (first_a, first_b) = (a1 & 0xFFFF, a1 >> 16);

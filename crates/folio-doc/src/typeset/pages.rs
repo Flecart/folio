@@ -1840,7 +1840,8 @@ fn compose(
                     | PageMarker::WrapFigure { .. }
                     | PageMarker::Leaders
                     | PageMarker::Cover(_)
-                    | PageMarker::TikzOverlay(_),
+                    | PageMarker::TikzOverlay(_)
+                    | PageMarker::Deferred(_),
                 )
                 | None => {}
             }

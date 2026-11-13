@@ -715,8 +715,10 @@ knows every heading), subsections 5pc, subsubsections 7pc. The list ends with
 `\@starttoc`'s `\newpage`. `\marginpar[left]{right}` (and marginnote's
 `\marginnote{..}`) is a `\parbox[t]` of `\marginparwidth` whose first baseline is that
 of the line it is in (of the last line, in vertical mode), `\marginparsep` right of the
-text; left of it with `\reversemarginpar` or on an even page of a two-sided document
-(from the page of the previous pass), with `left` as its text. It is set as a box of no
+text; left of it with `\reversemarginpar` or on an even page of a two-sided document,
+with `left` as its text (the page of the previous pass decides when there is a `left`
+text; without one the side changes no geometry and is set after pagination from the
+note's own page, ADR-0018). It is set as a box of no
 size after the line, so it takes no room (in two-column output it is left out, D-030). The classes' `\marginparwidth` is size1x.clo's:
 `.5` (two-sided `.6`) of `\paperwidth − \textwidth`, less `\marginparsep` and `.8in`
 (`.4in`), at most 2in, in whole points; `\marginparsep` is 11pt (10pt class), 10pt (11pt,
@@ -2765,7 +2767,11 @@ iterations, documents whose TOC changes the page count in 3. An iteration record
 previous page values it read; when its own values agree with them on every key it read,
 the next iteration would read the same values and repeat it exactly, so it is counted but
 not run (a document that prints no page value, or whose last change is to a page nothing
-prints, is laid out once less; the output is the same). pdflatex's output after a
+prints, is laid out once less; the output is the same). The page numbers of the contents
+lists (TOC/LOF/LOT) are no such reads: they sit in boxes of `\@pnumwidth`, which no
+number changes, so they are typeset after pagination with the page values of the same
+layout (ADR-0018); a document whose only page values are its contents lists is laid out
+once. pdflatex's output after a
 fixed number of runs may be unconverged (e.g. a TOC filled with the previous run's page
 numbers); folio prints the converged values (D-005). A native index replaces makeindex:
 `\index{sort@display!sub|encap}` entries are sorted case-insensitively, grouped by initial
@@ -3093,6 +3099,16 @@ names, only a 40-bit hash of each name and its interned directory (a hash collis
 only adds a candidate directory, which the existence check drops); a `.map` file is
 indexed by the hash of its TFM names and its lines are read back from the file when
 their font is used.
+
+*Derived-data cache.* The indexes computed from large data files (an `ls-R` index, a
+`.map` index, the `glyphtounicode.tex` table and compiled hyphenation patterns, as pdfTeX
+keeps its patterns in its format) are kept between runs in `<cache root>/derived/` (the
+cache root of the data packs: `$FOLIO_CACHE`, else `$XDG_CACHE_HOME/folio`, else
+`~/.cache/folio`). An entry holds the index and the identity of the file it was computed
+from (path, size, modification time, device and inode); a run uses it only while the
+file has that identity and computes the index from the file otherwise, so the cache never
+changes a result. Files under 16 KB are not cached; `FOLIO_DERIVED_CACHE=off` turns the
+cache off; a cache that cannot be read or written is ignored.
 
 The
 process environment (`TEXINPUTS`, `TFMFONTS`, ...) overrides the paths of every tree, as

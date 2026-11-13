@@ -99,17 +99,105 @@ impl Patterns {
         self.exceptions.len()
     }
 
-    /// Loads a pattern file through `resolver` (e.g. `hyphen.tex`).
+    /// Loads a pattern file through `resolver` (e.g. `hyphen.tex`). The compiled
+    /// patterns of a file are kept in the derived-data cache (SPEC §8.1), as pdfTeX
+    /// keeps them in its format.
     pub fn load(resolver: &dyn FileResolver, file: &str) -> Result<Patterns, LoadError> {
+        const KIND: &str = "hyph1";
         let path = resolver
             .find(file, FileKind::Tex)
             .ok_or_else(|| LoadError::NotFound(file.to_string()))?;
+        if let Some(p) = folio_data::derived::load(KIND, &path).and_then(|b| Patterns::decode(&b)) {
+            return Ok(p);
+        }
         let data = resolver
             .read(&path)
             .map_err(|e| LoadError::Io(file.to_string(), e))?;
         let text = String::from_utf8_lossy(&data);
-        Patterns::from_tex(&text)
-            .map_err(|e| LoadError::Io(file.to_string(), std::io::Error::other(e.to_string())))
+        let p = Patterns::from_tex(&text)
+            .map_err(|e| LoadError::Io(file.to_string(), std::io::Error::other(e.to_string())))?;
+        folio_data::derived::store(KIND, &path, &p.encode());
+        Ok(p)
+    }
+
+    /// The patterns as derived-data cache bytes.
+    fn encode(&self) -> Vec<u8> {
+        let mut w = folio_data::derived::Writer::default();
+        w.u64(self.count as u64);
+        w.u64(self.nodes.len() as u64);
+        for n in &self.nodes {
+            w.u32(n.output.unwrap_or(u32::MAX));
+            w.u32(n.children.len() as u32);
+            for &(sym, to) in &n.children {
+                w.u32(sym);
+                w.u32(to);
+            }
+        }
+        w.u64(self.outputs.len() as u64);
+        for o in &self.outputs {
+            w.blob(o);
+        }
+        w.u64(self.exceptions.len() as u64);
+        for (word, hyphens) in &self.exceptions {
+            w.u32s(word);
+            let h: Vec<u64> = hyphens.iter().map(|&h| h as u64).collect();
+            w.u64s(&h);
+        }
+        w.0
+    }
+
+    /// [`Patterns::encode`]'s bytes back; `None` if they are not consistent patterns.
+    fn decode(b: &[u8]) -> Option<Patterns> {
+        let mut r = folio_data::derived::Reader::new(b);
+        let small = |v: u64| usize::try_from(v).ok().filter(|&n| n <= b.len());
+        let count = small(r.u64()?)?;
+        let n_nodes = small(r.u64()?)?;
+        let mut nodes = Vec::with_capacity(n_nodes);
+        for _ in 0..n_nodes {
+            let out = r.u32()?;
+            let k = small(u64::from(r.u32()?))?;
+            let mut children = Vec::with_capacity(k);
+            for _ in 0..k {
+                children.push((r.u32()?, r.u32()?));
+            }
+            nodes.push(TrieNode {
+                children,
+                output: (out != u32::MAX).then_some(out),
+            });
+        }
+        let n_out = small(r.u64()?)?;
+        let mut outputs = Vec::with_capacity(n_out);
+        for _ in 0..n_out {
+            outputs.push(r.blob()?.to_vec());
+        }
+        let n_exc = small(r.u64()?)?;
+        let mut exceptions = HashMap::with_capacity(n_exc);
+        for _ in 0..n_exc {
+            let word = r.u32s()?;
+            let h = r.u64s()?;
+            let h = h
+                .into_iter()
+                .map(usize::try_from)
+                .collect::<Result<_, _>>()
+                .ok()?;
+            exceptions.insert(word, h);
+        }
+        // every child and output index in range
+        let ok = r.is_empty()
+            && !nodes.is_empty()
+            && nodes.iter().all(|n| {
+                n.children
+                    .iter()
+                    .all(|&(_, to)| (to as usize) < nodes.len())
+                    && n.output.is_none_or(|o| (o as usize) < outputs.len())
+            });
+        ok.then(|| Patterns {
+            nodes,
+            outputs,
+            exceptions,
+            count,
+            memo: Memo::default(),
+        })
     }
 
     /// Parses the `\patterns{}` and `\hyphenation{}` groups of a TeX file.

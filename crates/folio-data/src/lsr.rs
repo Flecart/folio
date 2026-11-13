@@ -5,8 +5,10 @@
 //! The file is read once, in one pass through a fixed-size read buffer (TeX Live's is
 //! 5 MB; it is never held in memory whole). Directory names are interned once, and each
 //! entry is one `u64`, the top 40 bits of the hash of its name and the index of its
-//! directory, chained into a hash table (about 15 bytes per entry in all). A lookup
-//! returns the directories in `ls-R` order. Names are not stored: two names whose
+//! directory, sorted by hash bucket into one byte image (about 11 bytes per entry in
+//! all), which is also the form kept in the derived-data cache (`derived.rs`): a
+//! cached index is used as read, without decoding. A lookup returns the directories in
+//! `ls-R` order. Names are not stored: two names whose
 //! hashes agree in 40 bits give each other's directories as candidates, which the
 //! caller's check that the file exists (`Tree::db`) filters out. Directories under `doc/`, `source/`,
 //! `tex4ht/` and `fonts/source/` are skipped, as kpathsea does: no format searches them.
@@ -84,21 +86,44 @@ pub(crate) struct Db {
     seg: Segment,
 }
 
-/// The index of the directories of an `ls-R` file.
+/// The index of the directories of an `ls-R` file: one byte image, little-endian,
+///
+/// ```text
+/// u32 buckets (a power of two), u32 entries, u32 dirs, u32 dir bytes
+/// u32 × (buckets + 1)  bucket b's entries are entries[start[b]..start[b + 1]]
+/// u64 × entries        (name hash & HASH_MASK) | directory index; file order per bucket
+/// u32 × dirs           directory i ends at dir_ends[i] in the directory bytes
+/// the directory paths relative to the root (no leading `./`, no trailing `/`)
+/// ```
+///
+/// Every read is bounds-checked, so a damaged image gives wrong candidates (which the
+/// caller's existence check drops), never a panic.
 struct Segment {
-    /// The directory paths relative to the root (no leading `./`, no trailing `/`),
-    /// concatenated; directory `i` ends at `dir_ends[i]`.
+    img: crate::derived::Payload,
+    buckets: usize,
+    entries: usize,
+    dirs: usize,
+}
+
+/// The size of the image's header.
+const HEAD: usize = 16;
+
+/// The directories and entries collected by the one pass over an `ls-R` file.
+#[derive(Default)]
+struct Parts {
     dir_bytes: Vec<u8>,
     dir_ends: Vec<u32>,
     /// `(name hash & HASH_MASK) | directory index`, in file order.
     entries: Vec<u64>,
-    /// The previous entry in the same bucket (`NONE` ends a chain).
-    next: Vec<u32>,
-    /// Bucket → the last entry inserted.
-    heads: Vec<u32>,
 }
 
-const NONE: u32 = u32::MAX;
+fn rd32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn rd64(b: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
+}
 
 /// The bucket of an entry or key.
 fn slot(e: u64, buckets: usize) -> usize {
@@ -109,8 +134,8 @@ impl std::fmt::Debug for Db {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Db")
             .field("root", &self.root)
-            .field("dirs", &self.seg.dir_ends.len())
-            .field("entries", &self.seg.entries.len())
+            .field("dirs", &self.seg.dirs)
+            .field("entries", &self.seg.entries)
             .finish_non_exhaustive()
     }
 }
@@ -118,7 +143,7 @@ impl std::fmt::Debug for Db {
 /// The state of the one pass over a segment.
 struct Builder<'a> {
     root: &'a [u8],
-    seg: Segment,
+    seg: Parts,
     /// The directory the current names belong to (`None`: skipped).
     cur: Option<u64>,
     /// The next line is the file's first (a comment).
@@ -145,14 +170,10 @@ impl Builder<'_> {
             return;
         }
         let Some(d) = self.cur else { return };
-        if line == b"." || line == b".." || self.seg.entries.len() >= NONE as usize {
+        if line == b"." || line == b".." || self.seg.entries.len() >= u32::MAX as usize {
             return;
         }
-        let e = (hash(line) & HASH_MASK) | d;
-        let s = slot(e, self.seg.heads.len());
-        self.seg.next.push(self.seg.heads[s]);
-        self.seg.heads[s] = self.seg.entries.len() as u32;
-        self.seg.entries.push(e);
+        self.seg.entries.push((hash(line) & HASH_MASK) | d);
     }
 
     /// A directory header: relative to the root (`./a/b`, `.`) or an absolute path
@@ -230,53 +251,120 @@ fn for_each_line(mut r: impl Read, mut f: impl FnMut(&[u8])) {
 impl Segment {
     /// Indexes the lines of `r`, an `ls-R` file of about `size` bytes.
     fn read(root: &Path, r: impl Read, size: usize) -> Segment {
-        // about 30 bytes per entry in TeX Live's: short chains
-        let buckets = (size / 64).max(64).next_power_of_two();
         let mut b = Builder {
             root: root.as_os_str().as_encoded_bytes(),
-            seg: Segment {
-                dir_bytes: Vec::new(),
-                dir_ends: Vec::new(),
+            seg: Parts {
                 // more than enough: pages of the capacity that are never written cost
                 // no memory
                 entries: Vec::with_capacity(size / 16),
-                next: Vec::with_capacity(size / 16),
-                heads: vec![NONE; buckets],
+                ..Parts::default()
             },
             cur: None,
             first: true,
         };
         for_each_line(r, |l| b.line(l));
-        let mut seg = b.seg;
-        seg.entries.shrink_to_fit();
-        seg.next.shrink_to_fit();
-        seg.dir_bytes.shrink_to_fit();
-        seg.dir_ends.shrink_to_fit();
-        seg
+        Segment::from_parts(&b.seg)
     }
 
-    fn dir(&self, i: usize) -> &[u8] {
+    /// The image of `p`: its entries sorted by bucket (stably, so each bucket keeps
+    /// file order).
+    fn from_parts(p: &Parts) -> Segment {
+        let buckets = (p.entries.len() / 2).max(64).next_power_of_two();
+        let mut start = vec![0u32; buckets + 1];
+        for &e in &p.entries {
+            start[slot(e, buckets) + 1] += 1;
+        }
+        for b in 0..buckets {
+            start[b + 1] += start[b];
+        }
+        let mut sorted = vec![0u64; p.entries.len()];
+        let mut fill = start.clone();
+        for &e in &p.entries {
+            let s = slot(e, buckets);
+            sorted[fill[s] as usize] = e;
+            fill[s] += 1;
+        }
+        let mut img = Vec::with_capacity(
+            HEAD + start.len() * 4 + sorted.len() * 8 + p.dir_ends.len() * 4 + p.dir_bytes.len(),
+        );
+        for n in [buckets, sorted.len(), p.dir_ends.len(), p.dir_bytes.len()] {
+            img.extend_from_slice(&(n as u32).to_le_bytes());
+        }
+        start
+            .iter()
+            .for_each(|x| img.extend_from_slice(&x.to_le_bytes()));
+        sorted
+            .iter()
+            .for_each(|x| img.extend_from_slice(&x.to_le_bytes()));
+        p.dir_ends
+            .iter()
+            .for_each(|x| img.extend_from_slice(&x.to_le_bytes()));
+        img.extend_from_slice(&p.dir_bytes);
+        Segment::decode(crate::derived::Payload::from(img)).unwrap_or_else(|| Segment {
+            img: crate::derived::Payload::from(Vec::new()),
+            buckets: 1,
+            entries: 0,
+            dirs: 0,
+        })
+    }
+
+    /// The segment as derived-data cache bytes ([`crate::derived`]): its image.
+    fn encode(&self) -> Vec<u8> {
+        self.img.to_vec()
+    }
+
+    /// The segment of an image; `None` if its header does not fit its size.
+    fn decode(img: crate::derived::Payload) -> Option<Segment> {
+        let n = |i: usize| rd32(&img, 4 * i).map(|v| v as usize);
+        let (buckets, entries, dirs, dir_bytes) = (n(0)?, n(1)?, n(2)?, n(3)?);
+        let size = HEAD + (buckets + 1) * 4 + entries * 8 + dirs * 4 + dir_bytes;
+        (buckets.is_power_of_two() && img.len() == size).then_some(Segment {
+            img,
+            buckets,
+            entries,
+            dirs,
+        })
+    }
+
+    fn entries_at(&self) -> usize {
+        HEAD + (self.buckets + 1) * 4
+    }
+
+    fn dirs_at(&self) -> usize {
+        self.entries_at() + self.entries * 8
+    }
+
+    fn dir(&self, i: usize) -> Option<&[u8]> {
+        let ends = self.dirs_at();
+        let names = ends + self.dirs * 4;
         let start = if i == 0 {
             0
         } else {
-            self.dir_ends[i - 1] as usize
+            rd32(&self.img, ends + (i - 1) * 4)? as usize
         };
-        &self.dir_bytes[start..self.dir_ends[i] as usize]
+        let end = rd32(&self.img, ends + i * 4)? as usize;
+        self.img.get(names + start..names + end)
     }
 
     /// Appends the directories listing a name of hash `key` to `out`, in file order.
     fn lookup<'a>(&'a self, key: u64, out: &mut Vec<&'a [u8]>) {
-        let from = out.len();
-        let mut cur = self.heads[slot(key, self.heads.len())];
-        while cur != NONE {
-            let e = self.entries[cur as usize];
-            if e & HASH_MASK == key {
-                out.push(self.dir((e & DIR_MASK) as usize));
+        let s = slot(key, self.buckets);
+        let (Some(from), Some(to)) = (
+            rd32(&self.img, HEAD + s * 4),
+            rd32(&self.img, HEAD + s * 4 + 4),
+        ) else {
+            return;
+        };
+        let at = self.entries_at();
+        for k in from as usize..(to as usize).min(self.entries) {
+            let Some(e) = rd64(&self.img, at + k * 8) else {
+                return;
+            };
+            let d = (e & DIR_MASK) as usize;
+            if e & HASH_MASK == key && d < self.dirs {
+                out.extend(self.dir(d));
             }
-            cur = self.next[cur as usize];
         }
-        // the chain runs from the last entry back
-        out[from..].reverse();
     }
 }
 
@@ -287,11 +375,14 @@ impl Db {
     /// process slower (the C allocator leaves its single-threaded fast path for good),
     /// which costs a long document more than a parallel index saves.
     pub fn open(root: &Path) -> Option<Db> {
-        let f = std::fs::File::open(root.join("ls-R"))
-            .or_else(|_| std::fs::File::open(root.join("ls-r")))
-            .ok()?;
-        let size = f.metadata().map_or(0, |m| m.len());
-        let seg = Segment::read(root, f, usize::try_from(size).unwrap_or(0));
+        let (path, f) = [root.join("ls-R"), root.join("ls-r")]
+            .into_iter()
+            .find_map(|p| std::fs::File::open(&p).ok().map(|f| (p, f)))?;
+        let seg =
+            crate::derived::get_or_build("lsr2", &path, Segment::decode, Segment::encode, || {
+                let size = f.metadata().map_or(0, |m| m.len());
+                Some(Segment::read(root, f, usize::try_from(size).unwrap_or(0)))
+            })?;
         Some(Db {
             root: root.to_path_buf(),
             seg,
