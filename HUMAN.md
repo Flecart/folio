@@ -18,9 +18,6 @@ AGENTS.md; this file is the human's queue.)
      `cargo xtask dist packs --tlpdb … --tlnet … --minisign-key … --pin`; review
      `summary.txt` and the pin diff.
   5. Upload with `gh release create` per directory of `target/packs/tl2023.1/site/`.
-- [ ] **Decide: fetching on by default?** Today: on (like tlmgr/MiKTeX on-the-fly). A fetch
-      tells the mirror the TeX Live package name, never the document. `--offline` and
-      `FOLIO_PACKS=never` turn it off. Keep or switch to opt-in.
 - [ ] **Release 0.1.0-alpha.2.** When the tree is green: cache the gpg passphrase in a real
       terminal (`export GPG_TTY=$(tty); echo test | gpg --clearsign -u B894610BF670F51C24A645CB5480C67127C874E8`),
       then the signed tag `v0.1.0-alpha.2` and `~/folio-apt/publish.sh '0.1.0~alpha2' <dir>`.
@@ -28,6 +25,14 @@ AGENTS.md; this file is the human's queue.)
       can delete it from the GitHub repository secrets.
 
 ## Decisions
+
+> **Decided 2026-11-14 (maintainer), not yet implemented:**
+> - Fetching from data packs stays **on by default** (item removed).
+> - **biber:** the CLI runs biber by default when it is on `PATH` and the document has no
+>   `.bbl` (folio writes the `.bcf`; the library stays hermetic).
+> - **pgfplots and forest:** route documents with an `axis` or `forest` environment to the
+>   §9.3 fallback now (support.rs); native subsets later, in maintenance mode.
+> - classicthesis and D-038: no decision yet (development paused).
 
 - [ ] **D-043: `\renewcommand` of an unknown `\the..`/`@` name is no error.** Counter
       representations (`\thetheorem`, hyperref's `\theHsection`) and class internals
