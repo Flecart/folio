@@ -106,6 +106,13 @@ config's `pdflatex_secs` or a measured run) on every compared corpus document an
 paper. Peak RSS is reported (geometric mean of folio/pdflatex and the largest), not
 gated. Lists the documents under the speed bar, slowest first.
 
+*Maintainer decision (2026-11-14):* speed work is paused with G6 at 92/99 documents ≥ 5×
+(geomean 11.7×). The remaining documents sit at 3.8–4.97×, inside this machine's
+run-to-run noise (CPU turbo off, ±20–50%), and are accepted as met within noise; the
+gate keeps reporting them. Levers left, for when speed work resumes: macro bodies parsed
+twice (text and math), verbatim lines through the full line breaker, copies of large
+figure streams (ROADMAP "Next").
+
 *How the times are measured.* Each time is the **minimum of 3 runs** (`corpus run
 --timing-runs N`; the papers use the same count) of folio and of pdflatex, and **no two
 timed runs overlap**: the corpus's `-j` workers take a lock around every timed run, so
