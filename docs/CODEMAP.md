@@ -157,6 +157,7 @@ The document stage of folio (SPEC §5 and §7) and the driver of layout (§6): 1
 | `typeset/links.rs` | hyperref links (SPEC §8): `\ref`-like references and citations become links to their anchors when hyperref is loaded, and `colorlinks` colours the link text. |
 | `typeset/mod.rs` **(large)** | Layout of the document tree (SPEC §6): fonts, paragraphs, vertical material, lists, tables, floats and pages. |
 | `typeset/pages.rs` **(large)** | Page building with float placement (SPEC §6.3, `spec/floats.md`) and page composition (head, foot, page numbers, marks). |
+| `typeset/relayout.rs` | Incremental re-layout (SPEC §7 "Incremental re-layout", ADR-0019). A §7 iteration differs from the previous one only through the page values it reads (`Engine::page_of`), and those print text in a few places (`\pageref`, page lists, the index). The engine is … |
 | `typeset/table.rs` | `tabular`, `tabular*`, `tabularx`, `longtable` and booktabs rules (SPEC §5.8, *tabular*). A table is array.sty's `\halign`: every column has a template (left material, the cell, right material: `\tabcolsep`s, `@{..}` and `\|` rules), a `\multicolumn` replaces … |
 | `typeset/titles.rs` | The title blocks and abstracts of the native class modules (SPEC §5.7, `crate::classes`): `IEEEtran`, acmart, llncs, elsarticle and revtex4-2. |
 

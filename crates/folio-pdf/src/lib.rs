@@ -23,7 +23,6 @@ mod pdfread;
 pub use fonts::{FileKind, FontFiles};
 pub use pdfread::PdfBox;
 
-use content::PageWriter;
 use folio_layout::{FontStore, ImageId, LinkTarget, PageBox, Scaled};
 use fonts::UsedFonts;
 use objects::Objects;
@@ -153,14 +152,18 @@ struct Entry {
     kind: ImageKind,
 }
 
+/// (canonical path, page, box) → index and size.
+type Seen = std::collections::HashMap<(PathBuf, u32, PdfBox), (ImageId, ImageInfo)>;
+
 /// Images referenced by `Node::Image` (by [`ImageId`]).
 #[derive(Clone, Debug, Default)]
 pub struct ImageStore {
-    entries: Vec<Entry>,
+    /// (The tables are shared with the store's clones until one of them adds an image.)
+    entries: std::sync::Arc<Vec<Entry>>,
     /// (canonical path, page, box) → index and size, so that a file referenced
     /// under several names is included once.
-    seen: std::collections::HashMap<(PathBuf, u32, PdfBox), (ImageId, ImageInfo)>,
-    infos: Vec<ImageInfo>,
+    seen: std::sync::Arc<Seen>,
+    infos: std::sync::Arc<Vec<ImageInfo>>,
 }
 
 /// Natural size of an image: pixels and resolution (0 = unknown, 72 dpi
@@ -303,10 +306,10 @@ impl ImageStore {
             return Ok(r);
         }
         let (kind, info) = probe(&path, page, pbox)?;
-        self.entries.push(Entry { path, kind });
+        std::sync::Arc::make_mut(&mut self.entries).push(Entry { path, kind });
         let r = (ImageId(self.entries.len() - 1), info);
-        self.infos.push(info);
-        self.seen.insert(key, r);
+        std::sync::Arc::make_mut(&mut self.infos).push(info);
+        std::sync::Arc::make_mut(&mut self.seen).insert(key, r);
         Ok(r)
     }
 }
@@ -506,34 +509,38 @@ pub fn write_pdf(
     let mut colors = color::ColorStack::default();
     let mut dests: std::collections::HashMap<String, (usize, i64, i64)> =
         std::collections::HashMap::new();
+    // the fonts are marked in page order first (their object numbers are allocated at
+    // their first use) and the colour stack is carried through the pages; then the
+    // pages are written on several threads (SPEC §8)
+    let mut starts = Vec::with_capacity(pages.len());
     for page in pages {
         let page_obj = objs.alloc();
         let content_obj = objs.alloc();
-        let mut w = PageWriter::new(fonts, &mut used, &mut objs, page.height);
-        // the colour stack lives across pages (SPEC §6.6)
+        page_objs.push((page_obj, content_obj));
         colors.begin_page();
-        w.colors = std::mem::take(&mut colors);
-        w.forms = images
-            .infos
-            .iter()
-            .map(|i| i.form.then(|| (i64::from(i.width), i64::from(i.height))))
-            .collect();
-        w.vlist(&page.content, i64::from(page.x.0), i64::from(page.y.0));
-        colors = std::mem::take(&mut w.colors);
+        starts.push(colors.clone());
+        content::mark_page(&page.content, fonts, &mut used, &mut objs, &mut colors);
+    }
+    let programs = fonts::start_programs(&used);
+    let table = used.table();
+    let forms: Vec<Option<(i64, i64)>> = images
+        .infos
+        .iter()
+        .map(|i| i.form.then(|| (i64::from(i.width), i64::from(i.height))))
+        .collect();
+    let written = content::write_pages(pages, starts, fonts, &table, &forms);
+    for (k, w) in written.into_iter().enumerate() {
         let imgs: Vec<usize> = w
             .images
             .iter()
             .map(|i| i.0)
             .filter(|&i| i < image_objs.len())
             .collect();
-        let links = std::mem::take(&mut w.links);
-        for (name, h, v) in std::mem::take(&mut w.dests) {
-            dests.entry(name).or_insert((page_objs.len(), h, v));
+        for (name, h, v) in w.dests {
+            dests.entry(name).or_insert((k, h, v));
         }
-        let text = w.finish();
-        objs.add_stream(content_obj, "", text.as_bytes());
-        page_objs.push((page_obj, content_obj));
-        page_annots.push(links);
+        objs.add_stream(page_objs[k].1, "", w.text.as_bytes());
+        page_annots.push(w.links);
         page_res.push((Vec::new(), imgs));
     }
     // which fonts each page uses: scan again cheaply via the used table
@@ -590,7 +597,7 @@ pub fn write_pdf(
             kids.join(" ")
         ),
     );
-    fonts::write_fonts(&mut objs, &mut used, fonts)?;
+    fonts::write_fonts(&mut objs, &mut used, fonts, programs)?;
     // outlines
     let mut cat = format!("<< /Type /Catalog /Pages {pages_obj} 0 R");
     // named destinations (SPEC §8): a one-node name tree, keys sorted by their bytes

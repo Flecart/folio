@@ -2772,7 +2772,39 @@ prints, is laid out once less; the output is the same). The page numbers of the 
 lists (TOC/LOF/LOT) are no such reads: they sit in boxes of `\@pnumwidth`, which no
 number changes, so they are typeset after pagination with the page values of the same
 layout (ADR-0018); a document whose only page values are its contents lists is laid out
-once. pdflatex's output after a
+once.
+
+*Incremental re-layout* (ADR-0019). An iteration lays out the same document tree as the
+previous one with other page values, and it reads them in few places (`\pageref`, page
+lists, the index, the side of a `\marginpar[left]{right}`). The layout is a function of
+the tree and of the values it reads, so it repeats the previous iteration up to the first
+node of the body (`Document::body`) whose reads changed, and where its state after such
+a node equals the previous iteration's at the same node, up to the next such node. An
+iteration therefore records, at boundaries between body nodes (the first iteration about
+every 1/64 of the body, then right before each node that read a page value and at the
+three paragraph ends after it), a *checkpoint*: a copy of the typesetting state (the
+group stack, the contexts, fonts and images, counters and the other fields of the
+engine), the main vertical list's tail from its last line, the lengths of the tables
+that grow as the body is set (diagnostics, markers, floats, links, reads) and a 128-bit
+hash of everything that the following nodes can read. The next iteration starts from the
+last checkpoint before the first changed node, with the previous list and tables up to
+it; after a changed node, at each boundary with a previous checkpoint, it compares the
+hashes and, when they agree, takes the previous material up to the last checkpoint before
+the next changed node and goes on from there. The pages are built again from the whole
+list. The main vertical list changes only at its end (`\addvspace`, `\addpenalty`, the
+leaders of a contents line reach back at most to its last line, which stays), so the list
+before a checkpoint's last line is final. The output is the same as when every iteration
+is laid out from the start (`FOLIO_DBG_NO_RELAYOUT=1` does that,
+`FOLIO_DBG_RELAYOUT_CHECK=1` lays each incremental iteration out a second time and reports
+whether they agree). A document whose body prints no page value records nothing. An
+incremental iteration keeps no copy of its list for a next one when it can tell that its
+pages give the values it read: the parts it set itself are, item by item, as tall as the
+previous iteration's (same box heights, depths and shifts, same anchors, page markers and
+inserts in them) up to a first difference, and no anchor whose page it read, no float
+holding one and no `LastPage` read comes at or after it. (A wrong guess would only cost
+the next iteration a layout from the start.)
+
+pdflatex's output after a
 fixed number of runs may be unconverged (e.g. a TOC filled with the previous run's page
 numbers); folio prints the converged values (D-005). A native index replaces makeindex:
 `\index{sort@display!sub|encap}` entries are sorted case-insensitively, grouped by initial
@@ -2948,7 +2980,12 @@ timestamps unless requested. Normative details:
   cumulative totals. Text is written with `Tm` per line and `TJ` arrays whose numbers are
   the difference, in 1/1000 em with one decimal, between TeX's position and the PDF pen
   (computed from the `/Widths` values actually written), so no drift accumulates.
-  Coordinates are in bp with at most 4 decimals.
+  Coordinates are in bp with at most 4 decimals. The content streams of the pages are
+  written on worker threads: a first pass goes through the pages in order and marks the
+  characters of every font (a PDF font gets its object number at its first use, so the
+  numbers follow the pages) and carries the colour stack from page to page; then each
+  page is written alone from its colour stack. The output does not depend on the
+  threads.
 - Fonts are embedded as §8.2 says (map file `pdftex.map`, Type 1 subsets with subset
   tags, `/Widths`, font descriptors, and `ToUnicode` maps from `glyphtounicode.tex`).
   Virtual fonts are expanded at ship-out and fonts without a map entry are Type 3 fonts

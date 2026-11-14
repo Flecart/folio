@@ -43,7 +43,7 @@ use crate::scaled::Scaled;
 pub type NodeList = Vec<Node>;
 
 /// One item of a horizontal or vertical list.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Node {
     /// A character of a font (TeX's char node).
     Glyph(Glyph),
@@ -77,7 +77,7 @@ pub enum Node {
 
 /// A character of a font, with its metrics copied in so that packing never
 /// needs the font tables.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Glyph {
     /// The font.
     pub font: FontId,
@@ -92,7 +92,7 @@ pub struct Glyph {
 }
 
 /// A ligature node: the glyph `glyph` replaces the characters `orig`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Ligature {
     /// The ligature character.
     pub glyph: Glyph,
@@ -105,7 +105,7 @@ pub struct Ligature {
 }
 
 /// A box: an hlist or vlist with its dimensions and glue setting.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, Hash)]
 pub struct BoxNode {
     /// Width.
     pub width: Scaled,
@@ -122,7 +122,7 @@ pub struct BoxNode {
 }
 
 /// A rule. `None` dimensions are "running": they extend to the enclosing box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub struct Rule {
     /// Width (running in vlists by default).
     pub width: Option<Scaled>,
@@ -134,7 +134,7 @@ pub struct Rule {
 
 /// Where a glue item came from. Only used for display and for the
 /// "is this the `\rightskip`" checks of the line breaker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum GlueKind {
     /// Ordinary glue (`\hskip`, `\vskip`, interword space, ...).
     #[default]
@@ -174,7 +174,7 @@ pub enum GlueKind {
 }
 
 /// A glue item.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlueNode {
     /// The specification.
     pub spec: Glue,
@@ -183,7 +183,7 @@ pub struct GlueNode {
 }
 
 /// The kind of a kern; only explicit kerns disappear at line breaks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum KernKind {
     /// A kern from the font's kerning program (TeX subtype `normal`).
     #[default]
@@ -195,7 +195,7 @@ pub enum KernKind {
 }
 
 /// A kern item.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Kern {
     /// The kern width (or height in vlists).
     pub width: Scaled,
@@ -208,7 +208,7 @@ pub struct Kern {
 ///
 /// Unlike TeX, which keeps the replacement text in the main list after the
 /// disc node, Folio stores it inside the node. The two forms are equivalent.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, Hash)]
 pub struct Disc {
     /// Material at the end of the line if broken here.
     pub pre: NodeList,
@@ -219,7 +219,7 @@ pub struct Disc {
 }
 
 /// Inline math boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MathNode {
     /// `\mathsurround` width.
     pub width: Scaled,
@@ -228,7 +228,7 @@ pub struct MathNode {
 }
 
 /// A mark: text for running heads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Mark {
     /// Mark class (0 for `\mark`).
     pub class: u16,
@@ -237,7 +237,7 @@ pub struct Mark {
 }
 
 /// An insertion (TeX's `\insert n`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Insert {
     /// Insertion class (e.g. the footnote class).
     pub class: u8,
@@ -254,7 +254,7 @@ pub struct Insert {
 }
 
 /// An external image, sized like a rule.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ImageNode {
     /// The image in the document's image table (see `folio-pdf`).
     pub image: ImageId,
@@ -292,7 +292,7 @@ pub enum LinkTarget {
 }
 
 /// Non-typesetting items.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Whatsit {
     /// Change of hyphenation language within a paragraph (`\setlanguage`).
     Language {
@@ -354,7 +354,7 @@ pub enum Whatsit {
 /// A stroked path (`Whatsit::Stroke`): PDF's path operators and `S`, with the line
 /// state set between `q` and `Q`. Coordinates are relative to the current point, x to
 /// the right and y upwards, as in [`FillPath`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct StrokePath {
     /// The stroke colour; the colour stack is not changed.
     pub color: Color,
@@ -373,7 +373,7 @@ pub struct StrokePath {
 }
 
 /// The shape at the open ends of a stroked path (PDF `J`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LineCap {
     /// The stroke ends at the end point (`0 J`, pgf's default).
     #[default]
@@ -385,7 +385,7 @@ pub enum LineCap {
 }
 
 /// The shape at the corners of a stroked path (PDF `j`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LineJoin {
     /// Mitred corners, miter limit 10 (`0 j`, pgf's default).
     #[default]
@@ -398,7 +398,7 @@ pub enum LineJoin {
 
 /// A filled path (`Whatsit::Fill`): PDF's `m`, `l`, `c`, `h` and `f`/`f*` operators.
 /// Coordinates are relative to the current point, x to the right and y upwards.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FillPath {
     /// The fill colour; the colour stack is not changed.
     pub color: Color,
@@ -409,7 +409,7 @@ pub struct FillPath {
 }
 
 /// One segment of a [`FillPath`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PathSeg {
     /// `x y m`: start a subpath.
     MoveTo(Scaled, Scaled),
@@ -442,7 +442,7 @@ impl Color {
 /// A colour stack operation (SPEC §6.6). The colour applies to both fill
 /// and stroke (text, rules, images masks); it lasts until the matching
 /// `Pop`, across line and page breaks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorOp {
     /// Push a colour (xcolor's `\set@color`).
     Push(Color),

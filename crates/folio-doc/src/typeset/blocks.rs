@@ -13,7 +13,7 @@ use folio_layout::{
 };
 
 /// Paragraph parameters a block overrides for one paragraph (headings).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct ParOverride {
     /// `\interlinepenalty`
     pub inter_line: i32,

@@ -7,7 +7,7 @@ use crate::tree::{ColorDecl, Column, Node};
 use folio_layout::{BoxNode, Color, ColorOp, Node as LNode, NodeList, Rule, Scaled, Whatsit};
 
 /// Group-scoped colour state (part of the typesetter's `State`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub(crate) struct ColorState {
     /// Colour pushes made in this group, popped when it ends.
     pub(crate) pushes: u16,

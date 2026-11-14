@@ -2042,6 +2042,7 @@ impl Builder<'_> {
                     "nameref" => RefKind::NameRef,
                     _ => RefKind::Ref,
                 };
+                self.settings.page_reads |= kind == RefKind::PageRef;
                 let mut keys = Vec::new();
                 for arg in args {
                     if matches!(arg.shape, ArgShape::Brace) {
@@ -2639,6 +2640,7 @@ impl Builder<'_> {
                     _ => None,
                 };
                 let body = self.conv_arg(args.last());
+                self.settings.page_reads |= left.is_some();
                 out.push(Node::MarginNote { left, body });
             }
             "pagebreak*" => out.push(Node::NewPage),

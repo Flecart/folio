@@ -79,7 +79,7 @@ pub fn font_size(base: u8, s: Size) -> Scaled {
 }
 
 /// Page geometry (LaTeX's lengths).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Geometry {
     /// `\paperwidth`
     pub paper_width: Scaled,

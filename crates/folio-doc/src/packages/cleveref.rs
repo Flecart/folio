@@ -47,6 +47,7 @@ fn cref(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         "namecref" | "nameCref" => RefKind::NameCref,
         _ => RefKind::LabelCref,
     };
+    b.settings.page_reads |= kind == RefKind::CPageRef;
     let mut keys = Vec::new();
     for (i, a) in call.args().iter().enumerate() {
         if a.shape == ArgShape::Brace {

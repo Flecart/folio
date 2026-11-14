@@ -38,6 +38,7 @@ struct VarioState {
 }
 
 fn here_anchor(b: &mut Builder<'_>) -> String {
+    b.settings.page_reads = true;
     let st = state::<VarioState>(b);
     st.calls += 1;
     format!("@vr{}", st.calls)
@@ -65,6 +66,7 @@ fn vpageref(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
 
 /// `\vrefrange{a}{b}`, `\vpagerefrange`, `\fullref`: the references with their pages.
 fn range(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    b.settings.page_reads = true;
     let keys: Vec<String> = if call.name == "fullref" {
         vec![call.text(b, 0).unwrap_or_default()]
     } else {

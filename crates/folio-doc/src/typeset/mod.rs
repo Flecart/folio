@@ -24,6 +24,7 @@ mod listings;
 pub mod pages;
 #[path = "../packages/picture/typeset.rs"]
 mod picture;
+mod relayout;
 mod table;
 #[path = "../packages/tikz/typeset.rs"]
 mod tikz;
@@ -48,6 +49,7 @@ use std::sync::Arc;
 
 pub use inline::HItem;
 pub(crate) use links::{dest_names, link_borders, LINK_DEST};
+pub use relayout::History;
 
 /// Page-dependent values from the previous iteration (§7): anchor/label → page string.
 pub type PageRefs = BTreeMap<String, String>;
@@ -61,7 +63,7 @@ pub struct LayoutOptions {
 }
 
 /// The group-scoped typesetting state.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct State {
     pub(crate) family: Family,
     pub(crate) series: Series,
@@ -83,24 +85,46 @@ pub struct State {
 /// The length registers of a [`State`], shared copy-on-write between a group and the
 /// groups it opens: every group clones its state, and most groups set no length, so
 /// a clone shares the map and the first write in a group copies it (`DerefMut`).
+/// The map's hash is kept with it until it changes (a layout's checkpoints hash the
+/// state often, SPEC §7).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Lengths(Arc<BTreeMap<String, Glue>>);
+pub(crate) struct Lengths(Arc<(BTreeMap<String, Glue>, std::sync::OnceLock<u64>)>);
+
+impl Lengths {
+    fn new(map: BTreeMap<String, Glue>) -> Lengths {
+        Lengths(Arc::new((map, std::sync::OnceLock::new())))
+    }
+}
 
 impl std::ops::Deref for Lengths {
     type Target = BTreeMap<String, Glue>;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.0 .0
     }
 }
 
 impl std::ops::DerefMut for Lengths {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(&mut self.0)
+        let inner = Arc::make_mut(&mut self.0);
+        inner.1 = std::sync::OnceLock::new();
+        &mut inner.0
+    }
+}
+
+impl std::hash::Hash for Lengths {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let h = self.0 .1.get_or_init(|| {
+            use std::hash::Hasher as _;
+            let mut d = std::collections::hash_map::DefaultHasher::new();
+            self.0 .0.hash(&mut d);
+            d.finish()
+        });
+        state.write_u64(*h);
     }
 }
 
 /// A vertical list under construction (with `\prevdepth`).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct VList {
     pub(crate) items: Vec<VItem>,
     pub(crate) prev_depth: Option<Scaled>,
@@ -195,7 +219,7 @@ pub(crate) enum Deferred {
 
 /// An item of a vertical list: a layout node, or (main list only) a float or a page
 /// control marker.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum VItem {
     /// A layout node.
     N(LNode),
@@ -225,7 +249,7 @@ pub enum VItem {
 }
 
 /// The material of a `multicols` environment (SPEC §6.3 item 5).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct MultiColItem {
     /// Number of columns.
     pub n: u8,
@@ -267,14 +291,14 @@ pub struct FloatBox {
     pub in_par: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub(crate) enum CtxKind {
     Main,
     VBox,
     HBox,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Ctx {
     kind: CtxKind,
     v: VList,
@@ -327,6 +351,10 @@ impl Ctx {
     }
 }
 
+/// [`Engine::image`]'s results by name: the image (`None`: not drawn) and its size.
+pub(crate) type ImageCache =
+    BTreeMap<String, Option<(Option<folio_layout::ImageId>, Scaled, Scaled)>>;
+
 /// The result of one layout iteration.
 #[derive(Debug)]
 pub struct Laid {
@@ -349,6 +377,9 @@ pub struct Laid {
     pub outlines: Vec<folio_pdf::Outline>,
     /// Diagnostics of the layout stage.
     pub diags: Vec<Diagnostic>,
+    /// What the next iteration needs to start where this one's page reads changed
+    /// (SPEC §7 "Incremental re-layout"); `None` when nothing read a page value.
+    pub history: Option<Box<relayout::History>>,
 }
 
 /// The layout engine.
@@ -360,6 +391,10 @@ pub struct Engine<'a> {
     /// Read only through [`Engine::page_of`], which records the key in `ref_reads`.
     refs: &'a PageRefs,
     ref_reads: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The body node being set (`Document::body` index; its length while the pages are
+    /// built) and every page value read with the node that read it (SPEC §7).
+    top: std::cell::Cell<usize>,
+    read_log: std::cell::RefCell<Vec<(usize, String)>>,
     /// [`Laid::link_dests`] so far.
     link_dests: std::cell::RefCell<Vec<(String, String)>>,
     pub(crate) fonts: FontStore,
@@ -378,7 +413,8 @@ pub struct Engine<'a> {
     pub(crate) hyph: Hyphenator,
     langs: BTreeMap<String, u8>,
     pub(crate) images: folio_pdf::ImageStore,
-    image_cache: BTreeMap<String, Option<(Option<folio_layout::ImageId>, Scaled, Scaled)>>,
+    /// Shared with the layout's checkpoints until it grows (SPEC §7).
+    image_cache: Arc<ImageCache>,
     /// Footnotes typeset so far (hyperref's `Hfootnote.<n>` destinations).
     pub(crate) footnotes: u32,
     pub(crate) diags: Vec<Diagnostic>,
@@ -516,6 +552,8 @@ impl<'a> Engine<'a> {
             opts,
             refs,
             ref_reads: Default::default(),
+            top: std::cell::Cell::new(0),
+            read_log: Default::default(),
             link_dests: Default::default(),
             fonts: FontStore::new(),
             nfss: Nfss::with_size_macros(
@@ -553,7 +591,7 @@ impl<'a> Engine<'a> {
             hyph: Hyphenator::new(LcCodes::ascii()),
             langs: BTreeMap::new(),
             images: folio_pdf::ImageStore::new(),
-            image_cache: BTreeMap::new(),
+            image_cache: Arc::default(),
             footnotes: 0,
             diags: Vec::new(),
             warned: std::collections::BTreeSet::new(),
@@ -805,7 +843,7 @@ impl<'a> Engine<'a> {
                 Glue::fixed(class::ams_baselineskip(size).div_int(4)),
             );
         }
-        self.stack[0].lengths = Lengths(Arc::new(l));
+        self.stack[0].lengths = Lengths::new(l);
         if self.doc.class.twocolumn {
             // article.cls: \if@twocolumn \twocolumn \sloppy \flushbottom (SPEC §5.7)
             // (3em of the normal font: its quad, the two-column `\parindent`)
@@ -1624,7 +1662,15 @@ impl<'a> Engine<'a> {
     // ------------------------------------------------------------ driver
 
     /// Runs one layout iteration.
-    pub fn run(mut self) -> Laid {
+    pub fn run(self) -> Laid {
+        self.run_after(None)
+    }
+
+    /// Runs one layout iteration after `prev`, the previous iteration's history: the
+    /// body is set again only from the last checkpoint before the first node whose page
+    /// reads changed, and where the state meets the previous iteration's again the
+    /// previous material is taken over (SPEC §7 "Incremental re-layout").
+    pub fn run_after(mut self, prev: Option<Box<relayout::History>>) -> Laid {
         let doc = self.doc;
         let w = self.column_width();
         let mut main = Ctx::new(CtxKind::Main, w, Scaled::ZERO);
@@ -1641,10 +1687,27 @@ impl<'a> Engine<'a> {
         self.ctx.push(main);
         let f = self.font();
         let _ = f;
-        self.nodes(&doc.body);
+        let n = doc.body.len();
+        let mut plan = relayout::Plan::new(&self, prev, n);
+        let mut i = plan.restart(&mut self);
+        loop {
+            if let Some(to) = plan.land(&mut self, i) {
+                i = to;
+            }
+            plan.checkpoint(&mut self, i);
+            if i >= n {
+                break;
+            }
+            self.top.set(i);
+            self.node(&doc.body[i]);
+            plan.after_node(&self, i);
+            i += 1;
+        }
+        self.top.set(n);
         self.flush_runin();
         self.par_end();
         let main = self.ctx.pop().map(|c| c.v.items).unwrap_or_default();
+        let history = plan.finish(&self, &main);
         let (mut pages, refs) = pages::paginate(&mut self, main);
         self.fill_deferred(&mut pages, &refs);
         let outlines = crate::resolve::outlines(doc, &refs);
@@ -1657,6 +1720,7 @@ impl<'a> Engine<'a> {
             images: self.images,
             outlines,
             diags: self.diags,
+            history,
         }
     }
 
@@ -1953,6 +2017,11 @@ impl<'a> Engine<'a> {
         if !reads.contains(anchor) {
             reads.insert(anchor.to_string());
         }
+        let mut log = self.read_log.borrow_mut();
+        let top = self.top.get();
+        if log.last().is_none_or(|(t, k)| *t != top || k != anchor) {
+            log.push((top, anchor.to_string()));
+        }
         self.refs.get(anchor).cloned()
     }
 }
@@ -2055,7 +2124,7 @@ impl Engine<'_> {
                 ),
             );
             let r = Some((None, w, h));
-            self.image_cache.insert(key, r);
+            Arc::make_mut(&mut self.image_cache).insert(key, r);
             return r;
         }
         let r = found.and_then(|p| match self.images.add_page(p, page, pbox) {
@@ -2075,7 +2144,7 @@ impl Engine<'_> {
                 format!("image file `{path}` not found"),
             ));
         }
-        self.image_cache.insert(key, r);
+        Arc::make_mut(&mut self.image_cache).insert(key, r);
         r
     }
 }

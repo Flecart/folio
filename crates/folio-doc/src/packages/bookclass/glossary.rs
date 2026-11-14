@@ -213,6 +213,7 @@ fn print(b: &mut Builder<'_>, out: &mut Vec<Node>) {
             });
         }
         last = Some(grp);
+        b.settings.page_reads = true;
         let pages = Node::Ref {
             kind: RefKind::PageRef,
             keys: it.labels,

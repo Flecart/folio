@@ -107,6 +107,49 @@ pub(crate) struct PdfFont {
     kind: Kind,
 }
 
+/// A font as the content writer sees it: the font carrying its PDF font object, a
+/// mapped font's `ExtendFont` and `SlantFont`, a bitmap font's pixel size.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TableFont {
+    pub base: FontId,
+    pub extend: f64,
+    pub slant: f64,
+    pub pixel: Option<f64>,
+}
+
+/// [`UsedFonts`] read-only, by font id, for writing pages on several threads: every
+/// font of the pages is marked first, in page order, so that the PDF fonts get their
+/// object numbers in the order of first use.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FontTable {
+    fonts: Vec<Option<TableFont>>,
+}
+
+impl FontTable {
+    /// Font `f` (marked before).
+    pub fn get(&self, f: FontId) -> TableFont {
+        self.fonts
+            .get(usize::from(f.0))
+            .copied()
+            .flatten()
+            .unwrap_or(TableFont {
+                base: f,
+                extend: 1.0,
+                slant: 0.0,
+                pixel: None,
+            })
+    }
+
+    /// The advance of a bitmap font's character of TFM width `w` (sp): the width its
+    /// Type 3 `/Widths` entry gives (pixels with two decimals).
+    pub fn pk_char_width(f: &TableFont, w: i32) -> i32 {
+        match f.pixel {
+            Some(px) => (type3_width(w, px) * px).round() as i32,
+            None => w,
+        }
+    }
+}
+
 /// The fonts used by a document and their PDF object numbers. The content writer asks
 /// it which fonts are bitmap fonts (their text advances by the Type 3 widths) and how a
 /// mapped font is slanted or extended.
@@ -305,18 +348,23 @@ impl<'a> UsedFonts<'a> {
         }
     }
 
-    /// Is the PDF font `base` a bitmap font?
-    pub fn is_bitmap(&self, base: FontId) -> bool {
-        self.pixel(base).is_some()
-    }
-
-    /// The advance of a bitmap font's character of TFM width `w` (sp): the width its
-    /// Type 3 `/Widths` entry gives (pixels with two decimals).
-    pub fn pk_char_width(&self, base: FontId, w: i32) -> i32 {
-        match self.pixel(base) {
-            Some(px) => (type3_width(w, px) * px).round() as i32,
-            None => w,
+    /// What the content writer needs of each font marked so far ([`FontTable`]).
+    pub fn table(&self) -> FontTable {
+        let mut t = FontTable::default();
+        for (&f, &base) in &self.owner {
+            let i = usize::from(f.0);
+            if t.fonts.len() <= i {
+                t.fonts.resize(i + 1, None);
+            }
+            let (extend, slant) = self.transform(base);
+            t.fonts[i] = Some(TableFont {
+                base,
+                extend,
+                slant,
+                pixel: self.pixel(base),
+            });
         }
+        t
     }
 
     /// `ExtendFont` and `SlantFont` of a mapped font (`(1, 0)` otherwise).
@@ -413,12 +461,60 @@ fn code_names(enc: Option<&Encoding>, t1: Option<&Type1Font>) -> Vec<Option<Stri
         .collect()
 }
 
+/// The Type 1 programs of the fonts marked so far, in file-name order, being read and
+/// parsed on worker threads while the pages are written (parsing is most of a font's
+/// cost).
+pub(crate) struct Programs {
+    names: Vec<String>,
+    /// The first program in name order that was not found.
+    missing: Option<PdfError>,
+    job: Option<std::thread::JoinHandle<Vec<Result<Type1Font, PdfError>>>>,
+}
+
+/// Starts reading and parsing the programs of the fonts `used` has marked.
+pub(crate) fn start_programs(used: &UsedFonts<'_>) -> Programs {
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    for pf in used.fonts.values() {
+        if let Kind::Mapped(e) = &pf.kind {
+            if let Some(f) = e.font_file.as_ref().filter(|_| e.is_type1()) {
+                names.insert(f.clone());
+            }
+        }
+    }
+    // (the first error in name order is the one reported, as when done one by one)
+    let mut paths = Vec::with_capacity(names.len());
+    let mut missing = None;
+    for name in &names {
+        let Some(path) = used.files.find_font_file(name, FileKind::Type1) else {
+            missing = Some(PdfError::Font(format!("font file `{name}` not found")));
+            break;
+        };
+        paths.push(path);
+    }
+    let job = (!paths.is_empty()).then(|| {
+        std::thread::spawn(move || {
+            crate::objects::par_map(&paths, |path| {
+                let data = std::fs::read(path)
+                    .map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))?;
+                Type1Font::parse(&data)
+                    .map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))
+            })
+        })
+    });
+    Programs {
+        names: names.into_iter().collect(),
+        missing,
+        job,
+    }
+}
+
 /// Writes all font objects.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn write_fonts(
     objs: &mut Objects,
     used: &mut UsedFonts<'_>,
     fonts: &folio_layout::FontStore,
+    programs: Programs,
 ) -> Result<(), PdfError> {
     if let Some(e) = used.err.take() {
         return Err(e);
@@ -443,33 +539,17 @@ pub(crate) fn write_fonts(
             }
         }
     }
-    // font programs, in file-name order
+    let Programs {
+        names,
+        missing,
+        job,
+    } = programs;
+    let parsed = job
+        .map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+        .unwrap_or_default();
     let mut programs: BTreeMap<String, Option<Rc<Type1Font>>> = BTreeMap::new();
-    for pf in used.fonts.values() {
-        if let Kind::Mapped(e) = &pf.kind {
-            if let Some(f) = e.font_file.as_ref().filter(|_| e.is_type1()) {
-                programs.entry(f.clone()).or_insert(None);
-            }
-        }
-    }
-    // found here, read and parsed on worker threads (parsing is most of a font's cost)
-    // (the first error in name order is the one reported, as when done one by one)
-    let mut paths = Vec::with_capacity(programs.len());
-    let mut missing = None;
-    for name in programs.keys() {
-        let Some(path) = used.files.find_font_file(name, FileKind::Type1) else {
-            missing = Some(PdfError::Font(format!("font file `{name}` not found")));
-            break;
-        };
-        paths.push(path);
-    }
-    let parsed = crate::objects::par_map(&paths, |path| {
-        let data =
-            std::fs::read(path).map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))?;
-        Type1Font::parse(&data).map_err(|e| PdfError::Font(format!("{}: {e}", path.display())))
-    });
-    for (slot, t) in programs.values_mut().zip(parsed) {
-        *slot = Some(Rc::new(t?));
+    for (name, t) in names.into_iter().zip(parsed) {
+        programs.insert(name, Some(Rc::new(t?)));
     }
     if let Some(e) = missing {
         return Err(e);

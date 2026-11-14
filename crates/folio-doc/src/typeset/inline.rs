@@ -13,7 +13,7 @@ use folio_layout::{
 
 /// One horizontal item, recorded with its font so that the hlist can be built once
 /// all fonts are loaded.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum HItem {
     /// A character of a font.
     Char(FontId, u16),
@@ -32,7 +32,7 @@ pub enum HItem {
 }
 
 /// A paragraph (or LR box) under construction.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct Par {
     /// Items.
     pub items: Vec<HItem>,

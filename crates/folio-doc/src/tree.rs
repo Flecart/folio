@@ -1505,6 +1505,10 @@ pub struct Settings {
     pub pdf_info: BTreeMap<String, String>,
     /// hyperref is loaded.
     pub hyperref: bool,
+    /// The body prints a page value of the layout (`\pageref`, a page list, the
+    /// index, a `\marginpar` with a left text): the layout records checkpoints for an
+    /// incremental re-layout (SPEC §7).
+    pub page_reads: bool,
     /// `\frenchspacing`.
     pub french_spacing: bool,
     /// The class's interword glue for its roman fonts (`ClassModule::interword`).

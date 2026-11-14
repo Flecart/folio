@@ -14,7 +14,7 @@ use folio_layout::{
 pub(crate) type WrapShape = (Vec<(Scaled, Scaled)>, Option<(BoxNode, Scaled, Scaled)>);
 
 /// A `wrapfigure` waiting for or shaping the following paragraphs.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub(crate) struct WrapState {
     /// The figure, not yet placed (it goes before the first line of the next paragraph).
     pub figure: Option<BoxNode>,

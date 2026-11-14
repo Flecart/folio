@@ -344,20 +344,23 @@ type MetricFile = (PathBuf, std::sync::Arc<[u8]>);
 /// All fonts of a document. Fonts are identified by [`FontId`].
 #[derive(Clone, Debug, Default)]
 pub struct FontStore {
-    fonts: Vec<Font>,
+    /// Shared with the store's clones (a layout's checkpoints, SPEC §7): a font is
+    /// copied only when a clone changes it ([`FontStore::get_mut`]).
+    fonts: Vec<std::sync::Arc<Font>>,
     vf_warnings: Vec<String>,
     /// Expanded fonts made so far: (base, expansion) → font.
-    expanded: std::collections::BTreeMap<(FontId, i32), FontId>,
+    expanded: std::sync::Arc<std::collections::BTreeMap<(FontId, i32), FontId>>,
     /// The first font of each name and size (an expanded font shares its base's):
     /// [`FontStore::add`]'s reuse without a scan of all fonts.
-    by_name: std::collections::HashMap<(String, Scaled), FontId>,
+    by_name: std::sync::Arc<std::collections::HashMap<(String, Scaled), FontId>>,
     /// The font each [`FontStore::load`] of a name and size gave: a font is looked up,
     /// read and parsed once, however often it is asked for (a book asks thousands of
     /// times for its few dozen fonts).
-    loaded: std::collections::HashMap<(String, FontSize), FontId>,
+    loaded: std::sync::Arc<std::collections::HashMap<(String, FontSize), FontId>>,
+    /// (These maps are shared with the store's clones until one of them adds to them.)
     /// The TFM and VF files found and read so far, by file name (`None`: not found): a
     /// font used at many sizes is looked up and read once.
-    files: std::collections::HashMap<String, Option<MetricFile>>,
+    files: std::sync::Arc<std::collections::HashMap<String, Option<MetricFile>>>,
 }
 
 impl FontStore {
@@ -372,8 +375,8 @@ impl FontStore {
             return Ok(id);
         }
         let id = FontId(u16::try_from(self.fonts.len()).map_err(|_| LoadError::TooManyFonts)?);
-        self.by_name.insert((font.name.clone(), font.size), id);
-        self.fonts.push(font);
+        std::sync::Arc::make_mut(&mut self.by_name).insert((font.name.clone(), font.size), id);
+        self.fonts.push(std::sync::Arc::new(font));
         Ok(id)
     }
 
@@ -402,7 +405,7 @@ impl FontStore {
             return Ok(id);
         }
         let id = self.load_new(resolver, name, size, depth)?;
-        self.loaded.insert(key, id);
+        std::sync::Arc::make_mut(&mut self.loaded).insert(key, id);
         Ok(id)
     }
 
@@ -464,7 +467,7 @@ impl FontStore {
             }
             None => None,
         };
-        self.files.insert(file.to_string(), f.clone());
+        std::sync::Arc::make_mut(&mut self.files).insert(file.to_string(), f.clone());
         Ok(f)
     }
 
@@ -519,8 +522,8 @@ impl FontStore {
         f.expand_of = Some(base);
         let id = FontId(u16::try_from(self.fonts.len()).unwrap_or(u16::MAX));
         if self.fonts.len() < usize::from(u16::MAX) {
-            self.fonts.push(f);
-            self.expanded.insert((base, e), id);
+            self.fonts.push(std::sync::Arc::new(f));
+            std::sync::Arc::make_mut(&mut self.expanded).insert((base, e), id);
             id
         } else {
             base
@@ -542,7 +545,7 @@ impl FontStore {
 
     /// Mutable access (e.g. to set `\hyphenchar`).
     pub fn get_mut(&mut self, id: FontId) -> &mut Font {
-        &mut self.fonts[usize::from(id.0)]
+        std::sync::Arc::make_mut(&mut self.fonts[usize::from(id.0)])
     }
 
     /// All fonts with their ids.
@@ -550,7 +553,7 @@ impl FontStore {
         self.fonts
             .iter()
             .enumerate()
-            .map(|(i, f)| (FontId(i as u16), f))
+            .map(|(i, f)| (FontId(i as u16), &**f))
     }
 
     /// Number of fonts.

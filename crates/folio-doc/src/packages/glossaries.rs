@@ -773,6 +773,7 @@ fn print_list(b: &mut Builder<'_>, ty: &str, title: Option<String>, out: &mut Ve
         }
         let keys = b.pkg.gls.uses.get(&l).cloned().unwrap_or_default();
         if numbers && !keys.is_empty() {
+            b.settings.page_reads = true;
             body.push(Node::Space);
             body.push(Node::Ref {
                 kind: RefKind::PageRef,

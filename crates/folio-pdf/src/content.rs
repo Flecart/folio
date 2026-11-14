@@ -1,7 +1,7 @@
 //! Page content streams: TeX's `hlist_out`/`vlist_out` (§619–§640) writing
 //! PDF text (`TJ` with kerning compression) and rules.
 
-use crate::fonts::{width_units, UsedFonts};
+use crate::fonts::{width_units, FontTable, UsedFonts};
 use crate::objects::Objects;
 use folio_layout::{
     BoxNode, FillPath, FontId, FontStore, GlueSet, ImageId, LineCap, LineJoin, LinkTarget, Node,
@@ -76,10 +76,9 @@ struct OpenLink {
 }
 
 /// State of one page's content stream.
-pub(crate) struct PageWriter<'a, 'f> {
+pub(crate) struct PageWriter<'a> {
     fonts: &'a FontStore,
-    used: &'a mut UsedFonts<'f>,
-    objs: &'a mut Objects,
+    table: &'a FontTable,
     page_height: i64,
     out: String,
     // text state
@@ -107,17 +106,11 @@ pub(crate) struct PageWriter<'a, 'f> {
     pub dests: Vec<(String, i64, i64)>,
 }
 
-impl<'a, 'f> PageWriter<'a, 'f> {
-    pub fn new(
-        fonts: &'a FontStore,
-        used: &'a mut UsedFonts<'f>,
-        objs: &'a mut Objects,
-        page_height: Scaled,
-    ) -> Self {
+impl<'a> PageWriter<'a> {
+    pub fn new(fonts: &'a FontStore, table: &'a FontTable, page_height: Scaled) -> Self {
         PageWriter {
             fonts,
-            used,
-            objs,
+            table,
             page_height: i64::from(page_height.0),
             out: String::new(),
             in_text: false,
@@ -239,7 +232,8 @@ impl<'a, 'f> PageWriter<'a, 'f> {
     fn real_glyph(&mut self, font: FontId, ch: u16, h: i64, v: i64) {
         let f = self.fonts.get(font);
         let size = i64::from(f.size.0);
-        let base = self.used.mark(self.objs, self.fonts, font, ch);
+        let tf = self.table.get(font);
+        let base = tf.base;
         if !self.in_text {
             self.out.push_str("BT\n");
             self.in_text = true;
@@ -254,7 +248,7 @@ impl<'a, 'f> PageWriter<'a, 'f> {
         // pdfTeX's expanded fonts: the text matrix scales x by (1000 + e) / 1000, so
         // positions in text space are divided by it; a map entry's `ExtendFont` scales it
         // too and its `SlantFont` shears it (SPEC §8.2)
-        let (extend, slant) = self.used.transform(base);
+        let (extend, slant) = (tf.extend, tf.slant);
         let ex = if (extend - 1.0).abs() > 1e-9 {
             (f64::from(1000 + f.expand) * extend).round() as i64
         } else {
@@ -334,11 +328,7 @@ impl<'a, 'f> PageWriter<'a, 'f> {
         let bf = self.fonts.get(base);
         let w = bf.char(ch).map_or(0, |m| m.width.0);
         // a bitmap (Type 3) font advances by its Type 3 width
-        let w = if self.used.is_bitmap(base) {
-            self.used.pk_char_width(base, w)
-        } else {
-            w
-        };
+        let w = FontTable::pk_char_width(&tf, w);
         let u = width_units(w, bf.size.0);
         #[allow(clippy::cast_precision_loss)] // widths are far below 2^52
         let adv = if (extend - 1.0).abs() > 1e-9 {
@@ -682,6 +672,146 @@ impl<'a, 'f> PageWriter<'a, 'f> {
             id.0 + 1
         );
     }
+}
+
+/// A page's content stream and what it refers to.
+pub(crate) struct Written {
+    pub text: String,
+    pub images: BTreeSet<ImageId>,
+    pub links: Vec<LinkRect>,
+    pub dests: Vec<(String, i64, i64)>,
+}
+
+/// Writes the pages' content streams on several threads, each page from its colour
+/// stack `starts[k]` ([`mark_page`] marked the fonts before).
+pub(crate) fn write_pages(
+    pages: &[folio_layout::PageBox],
+    starts: Vec<crate::color::ColorStack>,
+    fonts: &FontStore,
+    table: &FontTable,
+    forms: &[Option<(i64, i64)>],
+) -> Vec<Written> {
+    let write = |page: &folio_layout::PageBox, colors: crate::color::ColorStack| {
+        let mut w = PageWriter::new(fonts, table, page.height);
+        w.colors = colors;
+        w.forms = forms.to_vec();
+        w.vlist(&page.content, i64::from(page.x.0), i64::from(page.y.0));
+        let images = std::mem::take(&mut w.images);
+        let links = std::mem::take(&mut w.links);
+        let dests = std::mem::take(&mut w.dests);
+        Written {
+            text: w.finish(),
+            images,
+            links,
+            dests,
+        }
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(pages.len() / 4);
+    if threads <= 1 {
+        return pages.iter().zip(starts).map(|(p, c)| write(p, c)).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let slots: Vec<std::sync::Mutex<Option<Written>>> =
+        pages.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    let starts: Vec<std::sync::Mutex<Option<crate::color::ColorStack>>> = starts
+        .into_iter()
+        .map(|c| std::sync::Mutex::new(Some(c)))
+        .collect();
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(page) = pages.get(k) else { break };
+                let c = starts[k]
+                    .lock()
+                    .ok()
+                    .and_then(|mut c| c.take())
+                    .unwrap_or_default();
+                let w = write(page, c);
+                if let Ok(mut slot) = slots[k].lock() {
+                    *slot = Some(w);
+                }
+            });
+        }
+    });
+    slots
+        .into_iter()
+        .map(|m| {
+            m.into_inner().ok().flatten().unwrap_or(Written {
+                text: String::new(),
+                images: BTreeSet::new(),
+                links: Vec::new(),
+                dests: Vec::new(),
+            })
+        })
+        .collect()
+}
+
+/// Marks the fonts and characters of a page's content in the order the writer meets
+/// them ([`UsedFonts::mark`]: a PDF font's object number is allocated at its first
+/// use) and applies its colour operators to `colors`, which is carried from page to
+/// page: what the pages then need to be written independently.
+pub(crate) fn mark_page(
+    b: &BoxNode,
+    fonts: &FontStore,
+    used: &mut UsedFonts<'_>,
+    objs: &mut Objects,
+    colors: &mut crate::color::ColorStack,
+) {
+    struct M<'a, 'b, 'f> {
+        fonts: &'a FontStore,
+        used: &'b mut UsedFonts<'f>,
+        objs: &'b mut Objects,
+        colors: &'b mut crate::color::ColorStack,
+    }
+    impl M<'_, '_, '_> {
+        fn list(&mut self, list: &[Node]) {
+            for n in list {
+                match n {
+                    Node::Glyph(g) => self.glyph(g.font, g.ch, 0),
+                    Node::Ligature(l) => self.glyph(l.glyph.font, l.glyph.ch, 0),
+                    Node::HList(c) | Node::VList(c) => self.list(&c.list),
+                    Node::Disc(d) => self.list(&d.replace),
+                    Node::Whatsit(w) => {
+                        if let Whatsit::Color(op) = &**w {
+                            self.colors.apply(*op);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        /// As [`PageWriter::glyph_vf`].
+        fn glyph(&mut self, font: FontId, ch: u16, depth: u32) {
+            let fonts = self.fonts;
+            let Some(vf) = fonts.get(font).vf.as_deref() else {
+                self.used.mark(self.objs, fonts, font, ch);
+                return;
+            };
+            if depth >= 10 {
+                return;
+            }
+            for op in vf.packet(ch).into_iter().flatten() {
+                if let VfOp::Char { font, ch, .. } = op {
+                    let Some(&fid) = vf.fonts.get(usize::from(*font)) else {
+                        continue;
+                    };
+                    if fonts.get(fid).char(*ch).is_some() {
+                        self.glyph(fid, *ch, depth + 1);
+                    }
+                }
+            }
+        }
+    }
+    M {
+        fonts,
+        used,
+        objs,
+        colors,
+    }
+    .list(&b.list);
 }
 
 /// `a / b` with at most six decimals (pdfTeX's `pdf_print_real(.., 6)`).

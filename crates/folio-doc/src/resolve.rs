@@ -84,9 +84,31 @@ pub fn fixpoint(
     resolver: &dyn FileResolver,
     opts: &LayoutOptions,
 ) -> Resolved {
-    fixpoint_with(MAX_ITERATIONS, |refs| {
-        Engine::new(doc, ast, resolver, opts.clone(), refs).run()
-    })
+    let check = folio_layout::debug_var("FOLIO_DBG_RELAYOUT_CHECK");
+    let mut prev: Option<Box<crate::typeset::History>> = None;
+    let r = fixpoint_with(MAX_ITERATIONS, |refs| {
+        let incremental = prev.is_some();
+        let mut laid = Engine::new(doc, ast, resolver, opts.clone(), refs).run_after(prev.take());
+        prev = laid.history.take();
+        if check && incremental {
+            // the incremental iteration must equal one set from the start
+            let full = Engine::new(doc, ast, resolver, opts.clone(), refs).run();
+            let same = format!("{:?}", laid.pages) == format!("{:?}", full.pages)
+                && laid.refs == full.refs
+                && laid.ref_reads == full.ref_reads
+                && laid.link_dests == full.link_dests
+                && laid.diags == full.diags
+                && laid.fonts.len() == full.fonts.len();
+            eprintln!(
+                "relayout check: {}",
+                if same { "same" } else { "DIFFERENT" }
+            );
+        }
+        laid
+    });
+    // the last history is freed on another thread
+    let _ = std::thread::Builder::new().spawn(move || drop(prev));
+    r
 }
 
 /// The fixpoint loop over any layout function (for tests).
@@ -215,6 +237,7 @@ mod tests {
             images: folio_pdf::ImageStore::new(),
             outlines: Vec::new(),
             diags: Vec::new(),
+            history: None,
         }
     }
 

@@ -166,7 +166,8 @@ fn index(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     true
 }
 
-fn printindex(_b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+fn printindex(b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    b.settings.page_reads = true;
     out.push(Node::Index);
     true
 }
