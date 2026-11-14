@@ -3130,7 +3130,7 @@ mod tests {
     #[test]
     fn s6_3_multicol_balance_finds_the_least_height() {
         let line = |h: i32| {
-            LNode::HList(Box::new(BoxNode {
+            LNode::HList(std::sync::Arc::new(BoxNode {
                 height: Scaled::pt(h),
                 ..BoxNode::default()
             }))

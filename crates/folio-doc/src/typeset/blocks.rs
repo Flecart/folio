@@ -11,6 +11,7 @@ use crate::tree::{
 use folio_layout::{
     BoxNode, Glue, GlueKind, Node as LNode, NodeList, Order, Rule, Scaled, Whatsit,
 };
+use std::sync::Arc;
 
 /// Paragraph parameters a block overrides for one paragraph (headings).
 #[derive(Clone, Copy, Debug, Hash)]
@@ -3260,7 +3261,7 @@ impl Engine<'_> {
             let fonts = &self.fonts;
             for it in self.ctx[n].v.items.iter_mut().rev() {
                 if let VItem::N(LNode::HList(b)) = it {
-                    fill_leaders(b, f, w, id, fonts);
+                    fill_leaders(Arc::make_mut(b), f, w, id, fonts);
                     break;
                 }
             }

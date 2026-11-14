@@ -143,6 +143,23 @@ impl GlyphList {
         None
     }
 
+    /// Whether the table has font-specific entries (`tfm:<tfm>/<glyph>`) for TFM `tfm`;
+    /// without them [`GlyphList::unicode_in`] is [`GlyphList::unicode`].
+    pub fn has_font_entries(&self, tfm: &str) -> bool {
+        let prefix = format!("tfm:{tfm}/");
+        let (mut lo, mut hi) = (0, self.names);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            match self.record(mid) {
+                Some((n, _)) if n < prefix.as_bytes() => lo = mid + 1,
+                Some(_) => hi = mid,
+                None => return true,
+            }
+        }
+        self.record(lo)
+            .is_some_and(|(n, _)| n.starts_with(prefix.as_bytes()))
+    }
+
     /// The UTF-16 text of glyph `name` in the font of TFM `tfm`: pdfTeX's
     /// font-specific `tfm:<tfm>/<glyph>` entries first, then [`GlyphList::unicode`].
     pub fn unicode_in(&self, tfm: &str, name: &str) -> Option<Vec<u16>> {
@@ -292,6 +309,12 @@ mod tests {
         let g = GlyphList::parse("\\pdfglyphtounicode{tfm:pzdr/a20}{2714}\n");
         assert_eq!(g.unicode_in("pzdr", "a20"), Some(vec![0x2714]));
         assert_eq!(g.unicode_in("other", "a20"), None);
+        // font-specific entries are known per TFM
+        let g = GlyphList::parse(
+            "\\pdfglyphtounicode{A}{0041}\n\\pdfglyphtounicode{tfm:pzdr/a20}{2714}\n\\pdfglyphtounicode{z}{007A}\n",
+        );
+        assert!(g.has_font_entries("pzdr"));
+        assert!(!g.has_font_entries("pzd") && !g.has_font_entries("cmr10"));
     }
 
     // SPEC §8.2: CMap ranges and single characters.

@@ -23,6 +23,7 @@ use folio_layout::{
 };
 use std::collections::HashMap;
 use std::f64::consts::FRAC_1_SQRT_2;
+use std::sync::Arc;
 
 /// Bézier circle constant: 4(√2−1)/3.
 const KAPPA: f64 = 0.552_284_75;
@@ -2454,7 +2455,7 @@ fn replace_marks(list: &mut [LNode], boxes: &mut Vec<(folio_layout::MarkerId, Bo
     }
     for n in list.iter_mut() {
         match n {
-            LNode::HList(c) | LNode::VList(c) => replace_marks(&mut c.list, boxes),
+            LNode::HList(c) | LNode::VList(c) => replace_marks(&mut Arc::make_mut(c).list, boxes),
             LNode::Whatsit(w) => {
                 let Whatsit::Marker(id) = &**w else { continue };
                 if let Some(i) = boxes.iter().position(|(m, _)| m == id) {

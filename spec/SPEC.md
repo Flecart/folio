@@ -1478,7 +1478,10 @@ Details (P3):
   the spliced packages exceeds the recursion or node limits (§4.2), the document is
   re-read without the kpathsea packages, then without any, with a `W0113` note: a package
   the subset cannot run never makes a document worse than ignoring it. A reading that
-  will be retried stops at its first such error (nothing of it is kept).
+  will be retried stops at its first such error (nothing of it is kept), and a retry whose
+  text equals the stopped reading's up to where that one stopped (the end of the
+  top-level node after the first one it did not take) is not read: it would stop at the
+  same error (a class whose own code loops fails before any kpathsea package is reached).
   A region is *contained* when it is parsed (§10): the parser stops at its
   `\FolioEndPackage`, so a construct the package leaves open (an unclosed `{`, a
   conditional without `\fi`, an environment without `\end`) ends there, and terminators
@@ -3029,14 +3032,20 @@ timestamps unless requested. Normative details:
   A **PDF page** becomes a Form `XObject` (ISO 32000-1 §8.10): `/BBox` is the chosen page
   box (`/CropBox` by default, clipped to the `/MediaBox`; bleed, trim and art boxes default
   to the crop box) and `/Matrix` moves its lower-left corner to the origin and applies the
-  page's `/Rotate`; its natural size is the box's (rotated) size. The page's content stream
-  is copied with its filters (several streams are decoded and joined), and its
+  page's `/Rotate`; its natural size is the box's (rotated) size, which the layout reads
+  without the page's content. The page's content stream
+  is copied with its filters (several streams are decoded and joined; joined or unfiltered
+  content is deflated at level 4, which compresses plotting programs' path operators
+  within a few per cent of level 9 several times faster), and its
   `/Resources` (fonts, images, patterns, graphics states, ...) and `/Group` are copied deep
   with new object numbers, once per included file; references to pages are dropped. The
   reader handles cross-reference tables and streams, object streams, the Flate, LZW,
   ASCIIHex, ASCII85 and RunLength filters and PNG/TIFF predictors, and rebuilds a damaged
   cross-reference by scanning for objects; encrypted files are rejected. JBIG2 files are
-  rejected with a diagnostic (convert them to PNG or PDF). A form is placed with
+  rejected with a diagnostic (convert them to PNG or PDF). The included files are read
+  once (the layout keeps the bytes it read the size from), and parsed, and their pages'
+  contents deflated, one file per worker thread when the PDF is written; their errors are
+  reported in image order. A form is placed with
   `w/width 0 0 h/height x y cm` (six decimals), other images as the unit square.
 - `Save`/`Restore` whatsits are `q`/`Q`; `SetMatrix{a,b,c,d}` at the current point
   (x, y) is `1 0 0 1 x y cm a b c d 0 0 cm 1 0 0 1 −x −y cm` (pdfTeX's

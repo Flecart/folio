@@ -4,6 +4,7 @@
 
 use folio_layout::dump::{dump_box, dump_list, line_text};
 use folio_layout::*;
+use std::sync::Arc;
 use std::sync::OnceLock;
 
 struct Env {
@@ -553,7 +554,7 @@ fn s6_2_protrusion_looks_into_boxes() {
         })
     };
     let boxed = |l: Vec<Node>| {
-        Node::HList(Box::new(
+        Node::HList(Arc::new(
             hpack(l, PackSpec::Natural, &PackParams::default()).node,
         ))
     };
@@ -583,7 +584,7 @@ fn s6_2_protrusion_looks_into_boxes() {
     // \scriptspace (url.sty's empty subscripts)
     let mut sub = hpack(vec![zero], PackSpec::Natural, &PackParams::default()).node;
     sub.width = Scaled::pt(1).div_int(2);
-    let list = vec![glyph(b'x'), glyph(b'-'), Node::HList(Box::new(sub))];
+    let list = vec![glyph(b'x'), glyph(b'-'), Node::HList(Arc::new(sub))];
     let c = folio_layout::microtype::protchar_right(&list, 0, list.len());
     assert!(matches!(c, Some(Node::Glyph(g)) if g.ch == u16::from(b'-')));
 }

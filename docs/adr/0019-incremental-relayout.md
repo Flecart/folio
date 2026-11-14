@@ -63,6 +63,14 @@ caches are not copied at all (a miss finds the same font in the restored store).
 RSS still grows by about one copy of the main list (hott 228 → 289 MB) and, for a
 document with hundreds of page reads, by its checkpoints (diffyqs 155 → 236 MB).
 
+**Amendment (g6e).** The layout IR's boxes are shared copy-on-write (`Node::HList` and
+`Node::VList` hold an `Arc<BoxNode>`, changed through `Arc::make_mut`), so the history's
+copy of the main list, the checkpoint tails and the restored lists copy no box: the
+history and the pages share one list. Code that walks pages mutably makes unique only
+the boxes it changes (`fill_deferred` first looks for a deferred marker). hott: the two
+list copies 57 + 50 ms → 5 + 13 ms, peak RSS 277 → 241 MB (230 MB with the incremental
+re-layout off).
+
 **Rejected.** Memoising line breaking per paragraph across iterations: it would save
 the line breaking but not the walk, the hlist building and the rest of the state, and a
 paragraph's inputs (state, fonts loaded so far) are hard to key. Restarting only from

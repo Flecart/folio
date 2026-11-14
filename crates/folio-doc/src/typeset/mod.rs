@@ -524,7 +524,7 @@ pub(crate) fn vbox_nat(list: NodeList) -> BoxNode {
 pub(crate) fn margin_box(ins: folio_layout::Insert, depth: Scaled) -> LNode {
     let mut list = vec![LNode::kern(-(depth + ins.height))];
     list.extend(ins.list);
-    LNode::VList(Box::new(BoxNode {
+    LNode::VList(Arc::new(BoxNode {
         list,
         ..BoxNode::default()
     }))
@@ -1737,9 +1737,14 @@ impl<'a> Engine<'a> {
 
     fn fill_list(&mut self, list: &mut NodeList, refs: &PageRefs) {
         for n in list.iter_mut() {
+            // boxes may be shared with the fixpoint's history: only those that hold a
+            // marker are made unique
+            if !self.has_deferred(n) {
+                continue;
+            }
             // a contents line or a margin note is an hlist, in vlists and inserts
             if let LNode::VList(v) = n {
-                self.fill_list(&mut v.list, refs);
+                self.fill_list(&mut Arc::make_mut(v).list, refs);
                 continue;
             }
             if let LNode::Insert(ins) = n {
@@ -1747,6 +1752,7 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let LNode::HList(b) = n else { continue };
+            let b = Arc::make_mut(b);
             let found = b
                 .list
                 .iter()
@@ -1776,7 +1782,7 @@ impl<'a> Engine<'a> {
                     };
                     let content = self.with_state(state, |e| e.hlist_of(&body));
                     l.splice(i..=i, content);
-                    **b = hbox_to(l, b.width);
+                    *b = hbox_to(l, b.width);
                 }
                 Deferred::MarginSide {
                     anchor,
@@ -1792,10 +1798,19 @@ impl<'a> Engine<'a> {
                     if let Some(k @ LNode::Kern(_)) = l.get_mut(i) {
                         *k = LNode::kern(if reverse == even { right } else { left });
                     }
-                    **b = hbox_nat(l);
+                    *b = hbox_nat(l);
                 }
             }
             b.shift = shift;
+        }
+    }
+
+    /// Whether `n` is or holds a deferred marker.
+    fn has_deferred(&self, n: &LNode) -> bool {
+        match n {
+            LNode::HList(b) | LNode::VList(b) => b.list.iter().any(|x| self.has_deferred(x)),
+            LNode::Insert(ins) => ins.list.iter().any(|x| self.has_deferred(x)),
+            _ => self.deferred_at(n).is_some(),
         }
     }
 

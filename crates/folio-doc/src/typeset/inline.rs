@@ -10,6 +10,7 @@ use folio_layout::{
     Kern, KernKind, Node as LNode, NodeList, Order, ParParams, Rule, Scaled, TextParams, Whatsit,
     FOOTINS, FOOTINS_B,
 };
+use std::sync::Arc;
 
 /// One horizontal item, recorded with its font so that the hlist can be built once
 /// all fonts are loaded.
@@ -578,7 +579,7 @@ impl Engine<'_> {
         } else {
             let mut bx = hbox_nat(vec![LNode::Glyph(a)]);
             bx.shift = x - h;
-            LNode::HList(Box::new(bx))
+            LNode::HList(Arc::new(bx))
         };
         let delta = ((f64::from((w - aw).0) / 2.0) + f64::from(h.0) * t - f64::from(x.0) * s)
             .round() as i32;
@@ -632,7 +633,7 @@ impl Engine<'_> {
             {
                 let mut b = hbox_nat(vec![LNode::Glyph(a)]);
                 b.shift = -(tg.height - a.height);
-                self.push_node(LNode::HList(Box::new(b)));
+                self.push_node(LNode::HList(Arc::new(b)));
             }
             self.push_node(LNode::kern(-em.xn_over_d(15, 100)));
         }
@@ -641,7 +642,7 @@ impl Engine<'_> {
         if let Some(e) = glyph(&self.fonts, font, 69) {
             let mut b = hbox_nat(vec![LNode::Glyph(e)]);
             b.shift = ex.div_int(2);
-            self.push_node(LNode::HList(Box::new(b)));
+            self.push_node(LNode::HList(Arc::new(b)));
         }
         self.push_node(LNode::kern(-em.xn_over_d(125, 1000)));
         push(self, b'X');
@@ -1324,7 +1325,7 @@ impl Engine<'_> {
         ]);
         let raise = self.sup_shift(size);
         if let Some(LNode::HList(inner)) = outer.list.first_mut() {
-            inner.shift = -raise;
+            Arc::make_mut(inner).shift = -raise;
         }
         outer.height += raise;
         outer
@@ -1654,7 +1655,7 @@ impl Engine<'_> {
                 ]);
                 let raise = self.sup_shift(size);
                 if let Some(LNode::HList(inner)) = outer.list.first_mut() {
-                    inner.shift = -raise;
+                    Arc::make_mut(inner).shift = -raise;
                 }
                 outer.height += raise;
                 outer.depth = (outer.depth - raise).max(Scaled::ZERO);

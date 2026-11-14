@@ -849,6 +849,8 @@ fn run(args: &Args) -> u8 {
             folio_doc::packages::SpliceMode::None,
         ];
         let mut attempt = None;
+        // the text of a discarded attempt and where its limit error stopped it
+        let mut doomed: Option<(Vec<u8>, usize)> = None;
         for (mi, mode) in modes.iter().enumerate() {
             let mut s2 = pre.clone();
             let mut sm2 = SourceMap::new();
@@ -921,6 +923,16 @@ fn run(args: &Args) -> u8 {
                 guessed = Some((g, bbl));
                 tm.lap("bib");
             }
+            // an attempt with the text of the previous one up to where that one's limit
+            // error stopped it stops there too: it is not run again
+            let discard = !text.1.is_empty() && mi + 1 < modes.len();
+            if let Some((prev, at)) = &doomed {
+                if discard && text.0.get(..*at) == prev.get(..*at) {
+                    let names: Vec<&str> = text.1.iter().map(|p| p.name.as_str()).collect();
+                    pre_note(&mut sink, &names);
+                    continue;
+                }
+            }
             let (file, d) = folio_syntax::load_source(&mut sm2, &name, &text.0);
             s2.extend(d);
             let Some(file) = file else {
@@ -943,7 +955,7 @@ fn run(args: &Args) -> u8 {
                 folio_syntax::ExpandOptions {
                     file_exists: oracle.clone(),
                     // an attempt that a limit error discards stops there
-                    stop_at_limit: !text.1.is_empty() && mi + 1 < modes.len(),
+                    stop_at_limit: discard,
                     ..Default::default()
                 },
                 &mut s2,
@@ -954,9 +966,10 @@ fn run(args: &Args) -> u8 {
                 .diagnostics()
                 .iter()
                 .any(|d| d.code == codes::RECURSION_LIMIT || d.code == codes::EXPANSION_BUDGET);
-            if blown && !text.1.is_empty() && mi + 1 < modes.len() {
+            if blown && discard {
                 let names: Vec<&str> = text.1.iter().map(|p| p.name.as_str()).collect();
                 pre_note(&mut sink, &names);
+                doomed = ex.stopped_at.map(|at| (text.0, at as usize));
                 continue;
             }
             attempt = Some((sm2, file, ex, s2, text.2, guessed));

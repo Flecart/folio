@@ -325,10 +325,10 @@ enum Loc {
 
 /// A PDF file opened for reading.
 pub(crate) struct PdfDoc {
-    data: Vec<u8>,
+    data: std::sync::Arc<Vec<u8>>,
     xref: HashMap<u32, Loc>,
     trailer: Dict,
-    objstm: std::cell::RefCell<HashMap<u32, std::rc::Rc<Vec<(u32, Obj)>>>>,
+    objstm: std::cell::RefCell<HashMap<u32, std::sync::Arc<Vec<(u32, Obj)>>>>,
 }
 
 impl std::fmt::Debug for PdfDoc {
@@ -419,7 +419,8 @@ fn find_from_end(b: &[u8], key: &[u8]) -> Option<usize> {
 
 impl PdfDoc {
     /// Opens the bytes of a PDF file.
-    pub fn parse(data: Vec<u8>) -> Result<PdfDoc, String> {
+    pub fn parse(data: impl Into<std::sync::Arc<Vec<u8>>>) -> Result<PdfDoc, String> {
+        let data = data.into();
         if !data.starts_with(b"%PDF")
             && !data[..data.len().min(1024)]
                 .windows(4)
@@ -686,7 +687,7 @@ impl PdfDoc {
         }
     }
 
-    fn objstm(&self, s: u32) -> Option<std::rc::Rc<Vec<(u32, Obj)>>> {
+    fn objstm(&self, s: u32) -> Option<std::sync::Arc<Vec<(u32, Obj)>>> {
         if let Some(v) = self.objstm.borrow().get(&s) {
             return Some(v.clone());
         }
@@ -714,7 +715,7 @@ impl PdfDoc {
             };
             out.push((num, l.obj(0).unwrap_or(Obj::Null)));
         }
-        let rc = std::rc::Rc::new(out);
+        let rc = std::sync::Arc::new(out);
         self.objstm.borrow_mut().insert(s, rc.clone());
         Some(rc)
     }
@@ -802,15 +803,20 @@ impl PdfDoc {
         })
     }
 
-    /// Page `n` (1-based) with box `which`.
-    pub fn page(&self, n: usize, which: PdfBox) -> Result<Page, String> {
+    /// Page `n` (1-based): its dictionary and the inherited attributes in force.
+    fn page_dict(&self, n: usize) -> Result<(Dict, Dict), String> {
         let pages = self.pages();
         let count = pages.len();
-        let (d, inh) = pages
+        pages
             .into_iter()
             .nth(n.saturating_sub(1))
-            .ok_or_else(|| format!("page {n} does not exist (the file has {count})"))?;
-        let attr = |k: &str| get(&d, k).or_else(|| get(&inh, k));
+            .ok_or_else(|| format!("page {n} does not exist (the file has {count})"))
+    }
+
+    /// The box `which` (llx, lly, urx, ury) and the `/Rotate` of a page dictionary `d`
+    /// with inherited attributes `inh`.
+    fn page_geometry(&self, d: &Dict, inh: &Dict, which: PdfBox) -> ([f64; 4], i64) {
+        let attr = |k: &str| get(d, k).or_else(|| get(inh, k));
         let media = self
             .rect(attr("MediaBox"))
             .unwrap_or([0.0, 0.0, 612.0, 792.0]);
@@ -826,15 +832,38 @@ impl PdfDoc {
         let bbox = match which {
             PdfBox::Media => media,
             PdfBox::Crop => crop,
-            PdfBox::Bleed => self.rect(get(&d, "BleedBox")).map_or(crop, clip),
-            PdfBox::Trim => self.rect(get(&d, "TrimBox")).map_or(crop, clip),
-            PdfBox::Art => self.rect(get(&d, "ArtBox")).map_or(crop, clip),
+            PdfBox::Bleed => self.rect(get(d, "BleedBox")).map_or(crop, clip),
+            PdfBox::Trim => self.rect(get(d, "TrimBox")).map_or(crop, clip),
+            PdfBox::Art => self.rect(get(d, "ArtBox")).map_or(crop, clip),
         };
         let rotate = attr("Rotate")
             .and_then(|r| self.resolve(r).int())
             .unwrap_or(0)
             .rem_euclid(360);
-        let rotate = rotate - rotate % 90;
+        (bbox, rotate - rotate % 90)
+    }
+
+    /// The size in bp of page `n` (1-based) with box `which`, as [`Page::size`], without
+    /// reading its content.
+    pub fn page_size(&self, n: usize, which: PdfBox) -> Result<(f64, f64), String> {
+        let (d, inh) = self.page_dict(n)?;
+        let (bbox, rotate) = self.page_geometry(&d, &inh, which);
+        let p = Page {
+            bbox,
+            rotate,
+            resources: Obj::Null,
+            group: None,
+            content: Vec::new(),
+            filter: None,
+        };
+        Ok(p.size())
+    }
+
+    /// Page `n` (1-based) with box `which`.
+    pub fn page(&self, n: usize, which: PdfBox) -> Result<Page, String> {
+        let (d, inh) = self.page_dict(n)?;
+        let attr = |k: &str| get(&d, k).or_else(|| get(&inh, k));
+        let (bbox, rotate) = self.page_geometry(&d, &inh, which);
         let resources = attr("Resources").cloned().unwrap_or(Obj::Dict(Dict::new()));
         let group = get(&d, "Group").cloned();
         let contents = get(&d, "Contents").map(|c| self.resolve(c));
@@ -1276,7 +1305,7 @@ impl<'d> Copier<'d> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A one-page PDF with a classic xref table.
@@ -1333,6 +1362,9 @@ mod tests {
         assert_eq!(p.bbox, [0.0, 0.0, 200.0, 100.0]);
         assert_eq!(p.matrix(), None);
         assert!(d.page(2, PdfBox::Crop).is_err());
+        // the natural size is read without the content
+        assert_eq!(d.page_size(1, PdfBox::Crop), Ok((100.0, 80.0)));
+        assert!(d.page_size(2, PdfBox::Crop).is_err());
     }
 
     // SPEC §8: resources are copied with fresh object numbers.

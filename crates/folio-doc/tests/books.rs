@@ -456,3 +456,32 @@ fn s4_5_endlinechar_assignment_prints_nothing() {
     let d = doc.dump();
     assert!(!d.contains("=-1") && d.contains('x'), "{d}");
 }
+
+// SPEC §7: index display texts are parsed and expanded ahead (on worker threads) and a
+// text's nodes are reused only while building it reads no counter
+#[test]
+fn s7_index_entries_built_ahead_keep_counter_values() {
+    let mut src =
+        String::from("\\documentclass{article}\\usepackage{makeidx}\\makeindex\\begin{document}");
+    for i in 0..40 {
+        write!(
+            src,
+            "\\index{{k{i}@\\texttt{{w{i}}}}}\\index{{k{i}@\\texttt{{w{i}}}}}"
+        )
+        .unwrap();
+    }
+    src.push_str(
+        "\\section{A}\\index{s@\\thesection}\\section{B}\\index{s@\\thesection}\\end{document}",
+    );
+    let (doc, _, _) = build(&src);
+    assert_eq!(doc.index.len(), 82);
+    let shown = |e: &folio_doc::tree::IndexEntry| format!("{:?}", e.levels[0].1);
+    assert_eq!(shown(&doc.index[0]), shown(&doc.index[1]));
+    assert!(
+        shown(&doc.index[0]).contains("w0"),
+        "{}",
+        shown(&doc.index[0])
+    );
+    let (a, b) = (shown(&doc.index[80]), shown(&doc.index[81]));
+    assert!(a.contains("\"1\"") && b.contains("\"2\""), "{a} {b}");
+}

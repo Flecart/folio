@@ -18,6 +18,7 @@ use folio_layout::{
     hpack, vpack, BoxNode, Color, ColorOp, FillPath, Glue, Node as LNode, NodeList, Order,
     PackSpec, PathSeg, Scaled, Whatsit,
 };
+use std::sync::Arc;
 
 fn fill_glue(order: Order, amount: i32) -> Glue {
     Glue {
@@ -345,7 +346,7 @@ impl Engine<'_> {
         };
         for n in &mut body_list {
             if let LNode::HList(b) | LNode::VList(b) = n {
-                b.shift += g.left;
+                Arc::make_mut(b).shift += g.left;
             }
         }
         let (top, bottom) = match s.valign {
@@ -426,7 +427,7 @@ impl Engine<'_> {
                 if l.len() > 1 {
                     let mut o = overlay(l, w);
                     if let LNode::VList(b) = &mut o {
-                        b.shift = x;
+                        Arc::make_mut(b).shift = x;
                     }
                     page.push(o);
                 }
@@ -1278,7 +1279,7 @@ fn hide_covered(list: &mut NodeList, e: &Engine<'_>, st: &mut CoverState) {
         }
         let cur = st.current();
         match &mut list[i] {
-            LNode::HList(b) | LNode::VList(b) => hide_covered(&mut b.list, e, st),
+            LNode::HList(b) | LNode::VList(b) => hide_covered(&mut Arc::make_mut(b).list, e, st),
             LNode::Glyph(g) if cur == Some(Cover::Invisible) => {
                 list[i] = LNode::kern(g.width);
             }
@@ -1297,7 +1298,7 @@ fn hide_covered(list: &mut NodeList, e: &Engine<'_>, st: &mut CoverState) {
                     LNode::Image(im) => (im.width, im.height, im.depth),
                     _ => (Scaled::ZERO, Scaled::ZERO, Scaled::ZERO),
                 };
-                list[i] = LNode::HList(Box::new(BoxNode {
+                list[i] = LNode::HList(Arc::new(BoxNode {
                     width: w,
                     height: h,
                     depth: d,

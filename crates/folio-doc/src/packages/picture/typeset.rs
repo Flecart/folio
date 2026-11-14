@@ -5,6 +5,7 @@
 use super::{hbox_nat, hbox_to, Engine, HItem};
 use crate::packages::picture::{PicObj, Picture};
 use folio_layout::{BoxNode, Color, FillPath, Glue, Node as LNode, PathSeg, Scaled, Whatsit};
+use std::sync::Arc;
 
 /// `x` units of `ul`, rounded to scaled points.
 fn sp(x: f64, ul: Scaled) -> Scaled {
@@ -61,20 +62,20 @@ fn circle(r: f64) -> Vec<PathSeg> {
 fn at(n: LNode, x: Scaled, y: Scaled) -> LNode {
     let n = match n {
         LNode::HList(mut b) => {
-            b.shift = -y;
+            Arc::make_mut(&mut b).shift = -y;
             LNode::HList(b)
         }
         LNode::VList(mut b) => {
-            b.shift = -y;
+            Arc::make_mut(&mut b).shift = -y;
             LNode::VList(b)
         }
         other => {
             let mut b = hbox_nat(vec![other]);
             b.shift = -y;
-            LNode::HList(Box::new(b))
+            LNode::HList(Arc::new(b))
         }
     };
-    LNode::HList(Box::new(BoxNode {
+    LNode::HList(Arc::new(BoxNode {
         list: vec![LNode::kern(x), n],
         ..BoxNode::default()
     }))

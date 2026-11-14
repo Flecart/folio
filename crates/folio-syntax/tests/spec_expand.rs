@@ -377,6 +377,28 @@ fn s4_2_expansion_budget() {
     assert_eq!(codes(sink.diagnostics()), vec!["E0204"]);
 }
 
+// SPEC §5.8: an expansion that stops at its first limit error says how much of the text
+// decided it: the end of the top-level node after the first one it did not take
+#[test]
+fn s5_8_stopped_expansion_reports_the_text_read() {
+    let src = r"\newcommand\recA{\recA}\recA x\relax y\relax z";
+    let p = common::parse(src);
+    let mut sink = folio_diag::DiagSink::new();
+    let opts = folio_syntax::ExpandOptions {
+        stop_at_limit: true,
+        ..Default::default()
+    };
+    let e = folio_syntax::expand_with(&p.ast, opts, &mut sink);
+    assert_eq!(codes(sink.diagnostics()), vec!["E0203"]);
+    let at = e.stopped_at.expect("stopped") as usize;
+    assert!(at > src.find("\\recA x").unwrap_or(0), "{at}");
+    assert!(at < src.len(), "{at}");
+    // without the option nothing stops
+    let mut sink = folio_diag::DiagSink::new();
+    let e = folio_syntax::expand_with(&p.ast, folio_syntax::ExpandOptions::default(), &mut sink);
+    assert_eq!(e.stopped_at, None);
+}
+
 #[test]
 fn s4_2_greedy_args_remapped_for_later_definition() {
     // \b is unknown when \a's body is parsed (greedy), but defined before \a is used

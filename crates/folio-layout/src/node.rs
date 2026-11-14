@@ -1,7 +1,11 @@
 //! The layout IR: boxes, glue, kerns, penalties and friends (SPEC §6.1).
 //!
-//! Lists are plain `Vec<Node>`; a box owns its list. There are no shared or
-//! cyclic references, so trees can be moved, sliced and compared freely.
+//! Lists are plain `Vec<Node>`; a box owns its list. A box is held in an `Arc` and
+//! changed copy-on-write (`Arc::make_mut`), so cloning a list copies no box: the §7
+//! fixpoint's history and the pages share one main vertical list (ADR-0019). There
+//! are no cyclic references and boxes have value semantics, so trees can be moved,
+//! sliced and compared freely. Code that walks a list mutably makes a box unique only
+//! where it changes it.
 //!
 //! # IR contract
 //!
@@ -38,6 +42,7 @@
 use crate::font::FontId;
 use crate::glue::{Glue, GlueSet};
 use crate::scaled::Scaled;
+use std::sync::Arc;
 
 /// A horizontal or vertical list.
 pub type NodeList = Vec<Node>;
@@ -50,9 +55,9 @@ pub enum Node {
     /// A ligature: one glyph that stands for several input characters.
     Ligature(Box<Ligature>),
     /// A box whose list is horizontal.
-    HList(Box<BoxNode>),
+    HList(Arc<BoxNode>),
     /// A box whose list is vertical.
-    VList(Box<BoxNode>),
+    VList(Arc<BoxNode>),
     /// A rule (filled rectangle).
     Rule(Rule),
     /// Glue.
@@ -476,7 +481,7 @@ impl Node {
 
     /// An empty hbox of the given width (e.g. the paragraph indent).
     pub fn empty_hbox(width: Scaled) -> Node {
-        Node::HList(Box::new(BoxNode {
+        Node::HList(Arc::new(BoxNode {
             width,
             ..BoxNode::default()
         }))
@@ -517,11 +522,11 @@ impl Node {
 impl BoxNode {
     /// Wraps the box as an hlist node.
     pub fn into_hlist(self) -> Node {
-        Node::HList(Box::new(self))
+        Node::HList(Arc::new(self))
     }
 
     /// Wraps the box as a vlist node.
     pub fn into_vlist(self) -> Node {
-        Node::VList(Box::new(self))
+        Node::VList(Arc::new(self))
     }
 }

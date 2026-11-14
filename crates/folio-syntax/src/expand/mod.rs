@@ -95,6 +95,12 @@ pub struct Expansion {
     /// The document class that takes effect (SPEC §9.3): the first `\documentclass`
     /// (or `\LoadClass`) expanded, with the executed class files it was reached from.
     pub document_class: Option<DocumentClass>,
+    /// When a limit error stopped the expansion ([`ExpandOptions::stop_at_limit`]): the
+    /// byte offset in the source up to which its text decided the expansion, the end of
+    /// the top-level node after the first one not taken (a command may have looked at
+    /// that one, whose parse may look at the next). A text equal up to there expands to
+    /// the same error.
+    pub stopped_at: Option<u32>,
 }
 
 /// The document class that takes effect, as the expander met it (SPEC §5.8, §9.3).
@@ -161,6 +167,8 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
         budget_used: 0,
         budget_reported: false,
         stopped: false,
+        root_stack: false,
+        root_left: None,
         recursion_reported: false,
         nesting: 0,
         nesting_reported: false,
@@ -169,7 +177,7 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
         unknown_seen: ast.stats.unknown_commands.iter().map(|u| u.name).collect(),
         diags: Vec::new(),
         sigs: crate::sigtable::SignatureTable::kernel(),
-        declared: article_counters(),
+        declared: std::collections::HashSet::new(),
         loaded: Vec::new(),
         load_options: FxHashMap::default(),
         at_begin: Vec::new(),
@@ -204,7 +212,24 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
     ex.seed_constants();
     let mut root = Vec::new();
     let children = ast.root_children().to_vec();
-    ex.expand_list(&children, &None, false, &mut root, &Ctxt::top());
+    let stack: Vec<Item> = children
+        .iter()
+        .rev()
+        .map(|&i| Item::Node(i, None, Ctxt::top()))
+        .collect();
+    ex.root_stack = true;
+    ex.run_stack(stack, false, &mut root);
+    let stopped_at = ex.stopped.then(|| {
+        // the top-level nodes the expansion took are those before the first one left;
+        // the text up to the end of the one after it decides how that one parses
+        let first = ex.root_left.as_ref().and_then(|l| {
+            let ids: std::collections::HashSet<NodeId> = l.iter().copied().collect();
+            children.iter().position(|i| ids.contains(i))
+        });
+        first
+            .and_then(|k| children.get(k + 1))
+            .map_or(ast.span(ast.root).end, |&i| ast.span(i).end)
+    });
     let root_id = ex.out.root;
     ex.out.node_mut(root_id).kind = NodeKind::Root(root);
     ex.out.node_mut(root_id).span = ast.span(ast.root);
@@ -230,6 +255,7 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
         unsupported,
         unknown_commands: ex.out.stats.unknown_commands.clone(),
         document_class: ex.document_class,
+        stopped_at,
         ast: ex.out,
     }
 }
@@ -334,31 +360,25 @@ enum Item {
 type Hook = (Vec<NodeId>, EnvRef, Ctxt, Option<Sym>);
 
 /// Counter names (`c@x`, `\thex`) LaTeX's `article` defines.
-fn article_counters() -> std::collections::HashSet<String> {
-    let mut s = std::collections::HashSet::new();
-    for c in [
-        "part",
-        "section",
-        "subsection",
-        "subsubsection",
-        "paragraph",
-        "subparagraph",
-        "page",
-        "equation",
-        "figure",
-        "table",
-        "footnote",
-        "mpfootnote",
-        "enumi",
-        "enumii",
-        "enumiii",
-        "enumiv",
-    ] {
-        s.insert(format!("c@{c}"));
-        s.insert(format!("the{c}"));
-    }
-    s
-}
+/// The counters of the kernel and `article`, declared in every expansion.
+const ARTICLE_COUNTERS: &[&str] = &[
+    "part",
+    "section",
+    "subsection",
+    "subsubsection",
+    "paragraph",
+    "subparagraph",
+    "page",
+    "equation",
+    "figure",
+    "table",
+    "footnote",
+    "mpfootnote",
+    "enumi",
+    "enumii",
+    "enumiii",
+    "enumiv",
+];
 
 const MAX_NESTING: u32 = 300;
 /// Recursion limit inside executed package code (§5.8).
@@ -384,6 +404,10 @@ struct Expander<'a> {
     budget_reported: bool,
     /// A limit error ended the expansion ([`ExpandOptions::stop_at_limit`]).
     stopped: bool,
+    /// The next [`Self::run_stack`] is the top level's ([`Expansion::stopped_at`]).
+    root_stack: bool,
+    /// The nodes left on the top level's stack when the expansion stopped.
+    root_left: Option<Vec<NodeId>>,
     recursion_reported: bool,
     nesting: u32,
     nesting_reported: bool,
@@ -394,7 +418,8 @@ struct Expander<'a> {
     diags: Vec<Diagnostic>,
     /// Built-in signatures: the kernel plus the files of the loaded packages (§4.4).
     sigs: crate::sigtable::SignatureTable,
-    /// Counters (`c@x`, `thex`) and lengths declared so far.
+    /// Counters (`c@x`, `thex`) and lengths declared so far, besides
+    /// [`ARTICLE_COUNTERS`] ([`Expander::is_declared`]).
     declared: std::collections::HashSet<String>,
     /// Classes and packages loaded so far (`\@ifpackageloaded`).
     loaded: Vec<String>,
@@ -504,6 +529,15 @@ impl Expander<'_> {
             .iter()
             .rev()
             .find_map(|f| f.bools.get(&name).copied())
+    }
+
+    /// Whether counter or length `name` (`c@x`, `thex`, a length) is declared.
+    fn is_declared(&self, name: &str) -> bool {
+        self.declared.contains(name)
+            || name
+                .strip_prefix("c@")
+                .or_else(|| name.strip_prefix("the"))
+                .is_some_and(|c| ARTICLE_COUNTERS.contains(&c))
     }
 
     fn define(&mut self, name: Sym, m: Meaning, global: bool) {
@@ -794,8 +828,22 @@ impl Expander<'_> {
     /// math mode (the macros' math variants, §4.2).
     fn run_stack(&mut self, mut stack: Vec<Item>, math: bool, out: &mut Vec<NodeId>) {
         let mut region: Option<bool> = None;
+        let root = std::mem::take(&mut self.root_stack);
         while let Some(item) = stack.pop() {
             if self.stopped {
+                if root {
+                    // the item just taken was not expanded either
+                    stack.push(item);
+                    self.root_left = Some(
+                        stack
+                            .iter()
+                            .filter_map(|it| match it {
+                                Item::Node(id, ..) => Some(*id),
+                                _ => None,
+                            })
+                            .collect(),
+                    );
+                }
                 return;
             }
             let m = region.unwrap_or(math);

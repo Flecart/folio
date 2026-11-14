@@ -8,13 +8,14 @@ use folio_fonts::enc::Encoding;
 use folio_fonts::mapfile::{MapEntry, MapFile};
 use folio_fonts::pk::PkFont;
 use folio_fonts::tounicode::GlyphList;
-use folio_fonts::type1::Type1Font;
+use folio_fonts::type1::{FontProgram, Type1Font};
 use folio_layout::{Font, FontId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The kinds of font-related files the writer looks up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -547,9 +548,9 @@ pub(crate) fn write_fonts(
     let parsed = job
         .map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
         .unwrap_or_default();
-    let mut programs: BTreeMap<String, Option<Rc<Type1Font>>> = BTreeMap::new();
+    let mut programs: BTreeMap<String, Option<Arc<Type1Font>>> = BTreeMap::new();
     for (name, t) in names.into_iter().zip(parsed) {
-        programs.insert(name, Some(Rc::new(t?)));
+        programs.insert(name, Some(Arc::new(t?)));
     }
     if let Some(e) = missing {
         return Err(e);
@@ -622,10 +623,33 @@ pub(crate) fn write_fonts(
             }
         }
     }
-    for g in groups.values_mut() {
-        write_program(objs, g, fonts.get(g.first));
+    // the subsets are cut on worker threads, then written in group order
+    let jobs: Vec<_> = groups
+        .values()
+        .map(|g| {
+            (
+                &*g.t1,
+                g.entry.include_whole,
+                &g.glyphs,
+                &g.codes,
+                g.builtin,
+            )
+        })
+        .collect();
+    let progs = crate::objects::par_map(&jobs, |&(t1, whole, glyphs, codes, builtin)| {
+        if whole {
+            t1.whole()
+        } else {
+            t1.subset(glyphs, codes, builtin)
+        }
+    });
+    for (g, prog) in groups.values_mut().zip(progs) {
+        write_program(objs, g, fonts.get(g.first), &prog);
     }
     let mut cmaps: BTreeMap<String, i32> = BTreeMap::new();
+    // the Unicode text of glyph names ([`GlyphList::unicode`]), as looked up
+    let mut unicode: std::collections::HashMap<String, Option<Vec<u16>>> =
+        std::collections::HashMap::new();
     for (&fid, pf) in &used.fonts {
         let f: &Font = fonts.get(fid);
         match &pf.kind {
@@ -678,11 +702,23 @@ pub(crate) fn write_fonts(
                     let o = if let Some(&o) = cmaps.get(&key) {
                         Some(o)
                     } else {
+                        // a font without entries of its own reads the shared names,
+                        // which most fonts use the same of
+                        let own = gl.has_font_entries(&f.name);
                         let map: BTreeMap<u8, Vec<u16>> = names
                             .iter()
                             .enumerate()
                             .filter_map(|(c, n)| {
-                                Some((c as u8, gl.unicode_in(&f.name, n.as_deref()?)?))
+                                let name = n.as_deref()?;
+                                let units = if own {
+                                    gl.unicode_in(&f.name, name)
+                                } else {
+                                    unicode
+                                        .entry(name.to_string())
+                                        .or_insert_with(|| gl.unicode(name))
+                                        .clone()
+                                };
+                                Some((c as u8, units?))
                             })
                             .collect();
                         if map.is_empty() {
@@ -734,7 +770,7 @@ struct Group {
     /// The first font using it (its metrics fill the descriptor).
     first: FontId,
     entry: Rc<MapEntry>,
-    t1: Rc<Type1Font>,
+    t1: Arc<Type1Font>,
     /// The glyphs all its fonts use.
     glyphs: BTreeSet<String>,
     /// Code → glyph for the font's own encoding.
@@ -747,14 +783,9 @@ struct Group {
 }
 
 /// Writes a font program (subset unless the map entry says `<<`) and its descriptor.
-fn write_program(objs: &mut Objects, g: &mut Group, f: &Font) {
+fn write_program(objs: &mut Objects, g: &mut Group, f: &Font, prog: &FontProgram) {
     let e = &g.entry;
     let t1 = &g.t1;
-    let prog = if e.include_whole {
-        t1.whole()
-    } else {
-        t1.subset(&g.glyphs, &g.codes, g.builtin)
-    };
     g.name = if e.include_whole {
         e.ps_name.clone()
     } else {

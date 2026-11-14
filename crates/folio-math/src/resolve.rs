@@ -19,6 +19,7 @@ use crate::mlist::{
 };
 use crate::symbols::{Fam, MathChar};
 use folio_layout::{BoxNode, Glue, Node, NodeList, Rule, Scaled};
+use std::sync::Arc;
 
 /// `round_decimals` of a single-digit-ish decimal, e.g. `.6` → 39322.
 fn frac(digits: &str) -> i32 {
@@ -44,7 +45,7 @@ impl Engine<'_, '_> {
                     depth: if v { b.depth } else { Scaled::ZERO },
                     ..BoxNode::default()
                 };
-                vec![ord_box(Node::HList(Box::new(ph)))]
+                vec![ord_box(Node::HList(Arc::new(ph)))]
             }
             Deferred::Smash { content, top, bot } => {
                 let mut b = self.styled_box(content);
@@ -54,7 +55,7 @@ impl Engine<'_, '_> {
                 if bot {
                     b.depth = Scaled::ZERO;
                 }
-                vec![ord_box(Node::HList(Box::new(b)))]
+                vec![ord_box(Node::HList(Arc::new(b)))]
             }
             Deferred::Root {
                 index,
@@ -69,7 +70,7 @@ impl Engine<'_, '_> {
             }
             Deferred::Big { delim, size, kind } => {
                 let b = self.big(delim, size);
-                vec![Item::noad(kind, Field::Box(Node::HList(Box::new(b))))]
+                vec![Item::noad(kind, Field::Box(Node::HList(Arc::new(b))))]
             }
             Deferred::Array(spec) => self.array(*spec),
             Deferred::Boxed(l) => vec![ord_box(self.fbox(l))],
@@ -79,16 +80,16 @@ impl Engine<'_, '_> {
                 if align <= 1 {
                     list.push(Node::glue(crate::MathParams::ss_glue()));
                 }
-                list.push(Node::HList(Box::new(b)));
+                list.push(Node::HList(Arc::new(b)));
                 if align >= 1 {
                     list.push(Node::glue(crate::MathParams::ss_glue()));
                 }
-                vec![ord_box(Node::HList(Box::new(hpack_to(list, Scaled::ZERO))))]
+                vec![ord_box(Node::HList(Arc::new(hpack_to(list, Scaled::ZERO))))]
             }
             Deferred::Bold(l) => {
                 let l = bold(self.fonts, l);
                 let b = self.styled_box_plain(l);
-                vec![ord_box(Node::HList(Box::new(b)))]
+                vec![ord_box(Node::HList(Arc::new(b)))]
             }
             Deferred::Pmb(l) => {
                 // \setbox8\hbox{$#1{#2}$}, \pmbraise@ = wd of $#1\mkern.5mu$,
@@ -102,13 +103,13 @@ impl Engine<'_, '_> {
                 raised.shift = -raise;
                 vec![
                     Item::MuKern(-Scaled(frac("8"))),
-                    ord_box(Node::HList(Box::new(b.clone()))),
+                    ord_box(Node::HList(Arc::new(b.clone()))),
                     Item::Node(Node::kern(-w)),
                     Item::MuKern(Scaled(frac("4"))),
-                    ord_box(Node::HList(Box::new(raised))),
+                    ord_box(Node::HList(Arc::new(raised))),
                     Item::Node(Node::kern(-w)),
                     Item::MuKern(Scaled(frac("4"))),
-                    ord_box(Node::HList(Box::new(b))),
+                    ord_box(Node::HList(Arc::new(b))),
                 ]
             }
             Deferred::NestedAccent { codes, nucleus } => self.nested_accent(codes, nucleus),
@@ -183,7 +184,7 @@ impl Engine<'_, '_> {
         let mut noad = Noad::new(
             NoadKind::Accent(inner_code),
             Field::MList(vec![
-                ord_box(Node::HList(Box::new(b1))),
+                ord_box(Node::HList(Arc::new(b1))),
                 Item::Node(Node::kern(kerna)),
             ]),
         );
@@ -271,10 +272,10 @@ impl Engine<'_, '_> {
         vec![
             Item::MuKern(mu(-left)),
             Item::MuKern(before),
-            ord_box(Node::HList(Box::new(rb))),
+            ord_box(Node::HList(Arc::new(rb))),
             Item::MuKern(after),
             Item::MuKern(mu(left)),
-            ord_box(Node::HList(Box::new(box0))),
+            ord_box(Node::HList(Arc::new(box0))),
         ]
     }
 
@@ -300,13 +301,13 @@ impl Engine<'_, '_> {
                 height: target,
                 ..BoxNode::default()
             };
-            Item::noad(NoadKind::Vcenter, Field::Box(Node::VList(Box::new(v))))
+            Item::noad(NoadKind::Vcenter, Field::Box(Node::VList(Arc::new(v))))
         } else {
             let v = BoxNode {
                 height: Scaled(-size),
                 ..BoxNode::default()
             };
-            ord_box(Node::VList(Box::new(v)))
+            ord_box(Node::VList(Arc::new(v)))
         };
         let l = vec![
             Item::noad(NoadKind::Left(delim), Field::Empty),
@@ -338,7 +339,7 @@ impl Engine<'_, '_> {
         // \setbox\@tempboxa\hbox{\kern\fboxsep{#1}\kern\fboxsep}
         let mut tb = vec![
             Node::kern(sep),
-            Node::HList(Box::new(hpack_nat(inner))),
+            Node::HList(Arc::new(hpack_nat(inner))),
             Node::kern(sep),
         ];
         let tempbox = hpack_nat(std::mem::take(&mut tb));
@@ -352,10 +353,10 @@ impl Engine<'_, '_> {
         };
         let middle_v = vpack_nat(vec![
             Node::glue(Glue::fixed(sep)),
-            Node::HList(Box::new(tempbox)),
+            Node::HList(Arc::new(tempbox)),
             Node::glue(Glue::fixed(sep)),
         ]);
-        let mid = hpack_nat(vec![vr(), Node::VList(Box::new(middle_v)), vr()]);
+        let mid = hpack_nat(vec![vr(), Node::VList(Arc::new(middle_v)), vr()]);
         let hr = || {
             Node::Rule(Rule {
                 width: None,
@@ -363,10 +364,10 @@ impl Engine<'_, '_> {
                 depth: Some(Scaled::ZERO),
             })
         };
-        let v = vpack_nat(vec![hr(), Node::HList(Box::new(mid)), hr()]);
-        let mut lowered = hpack_nat(vec![Node::VList(Box::new(v))]);
+        let v = vpack_nat(vec![hr(), Node::HList(Arc::new(mid)), hr()]);
+        let mut lowered = hpack_nat(vec![Node::VList(Arc::new(v))]);
         lowered.shift = lower;
-        Node::HList(Box::new(hpack_nat(vec![Node::HList(Box::new(lowered))])))
+        Node::HList(Arc::new(hpack_nat(vec![Node::HList(Arc::new(lowered))])))
     }
 
     /// amsmath's `\arrowfill@#1#2#3#4` in style `st`, set to width `to`
@@ -461,7 +462,7 @@ impl Engine<'_, '_> {
         let row = hpack_to(
             vec![
                 Node::glue(Glue::fil()),
-                Node::HList(Box::new(c)),
+                Node::HList(Arc::new(c)),
                 Node::glue(Glue::fil()),
             ],
             w,
@@ -472,19 +473,19 @@ impl Engine<'_, '_> {
             let ex = ex_at(self.fonts.sizes[0]);
             let first_h = row.height;
             let v = vpack_nat(vec![
-                Node::HList(Box::new(row)),
+                Node::HList(Arc::new(row)),
                 kern(times(1, frac("3"), ex)),
-                Node::HList(Box::new(arrow)),
+                Node::HList(Arc::new(arrow)),
             ]);
             let total = v.height + v.depth;
             let mut v = v;
             v.height = first_h;
             v.depth = total - first_h;
-            Node::VList(Box::new(v))
+            Node::VList(Arc::new(v))
         } else {
-            Node::VList(Box::new(vpack_nat(vec![
-                Node::HList(Box::new(arrow)),
-                Node::HList(Box::new(row)),
+            Node::VList(Arc::new(vpack_nat(vec![
+                Node::HList(Arc::new(arrow)),
+                Node::HList(Arc::new(row)),
             ])))
         }
     }
@@ -522,7 +523,7 @@ impl Engine<'_, '_> {
         };
         let mut op = Noad::new(
             NoadKind::Op(crate::Limits::Limits),
-            Field::Box(Node::HList(Box::new(arrow))),
+            Field::Box(Node::HList(Arc::new(arrow))),
         );
         if !above.is_empty() {
             op.sup = script(above);
@@ -570,7 +571,7 @@ impl Engine<'_, '_> {
         let b4 = measure_d(
             self,
             attach(
-                Noad::new(NoadKind::Ord, Field::Box(Node::HList(Box::new(ph)))),
+                Noad::new(NoadKind::Ord, Field::Box(Node::HList(Arc::new(ph)))),
                 pre,
             ),
         );
@@ -597,14 +598,14 @@ impl Engine<'_, '_> {
             NoadKind::Op(crate::Limits::Normal),
             Field::MList(vec![
                 Item::Node(Node::kern(-dimen)),
-                ord_box(Node::HList(Box::new(b4))),
-                ord_box(Node::HList(Box::new(b6))),
+                ord_box(Node::HList(Arc::new(b4))),
+                ord_box(Node::HList(Arc::new(b6))),
             ]),
         );
         res.sup = limits.0;
         res.sub = limits.1;
         vec![
-            ord_box(Node::HList(Box::new(BoxNode {
+            ord_box(Node::HList(Arc::new(BoxNode {
                 width: dimen,
                 ..BoxNode::default()
             }))),
@@ -626,7 +627,7 @@ impl Engine<'_, '_> {
         let v = folio_layout::vpack(
             vec![
                 Node::kern(-ex.mul_int(2)),
-                Node::HList(Box::new(hb)),
+                Node::HList(Arc::new(hb)),
                 Node::glue(crate::MathParams::ss_glue()),
             ],
             folio_layout::PackSpec::Exactly(-times(1, frac("4"), ex)),
@@ -641,7 +642,7 @@ impl Engine<'_, '_> {
         let mut nuc = vec![Item::Node(Node::kern(Scaled::ZERO))];
         nuc.extend(content);
         let mut op = Noad::new(NoadKind::Op(crate::Limits::Limits), Field::MList(nuc));
-        op.sup = Field::Box(Node::VList(Box::new(v)));
+        op.sup = Field::Box(Node::VList(Arc::new(v)));
         Item::Noad(Box::new(op))
     }
 
@@ -659,7 +660,7 @@ impl Engine<'_, '_> {
         let w = c.width;
         let ex = self.fonts.font(Fam::EX, crate::Size::Text);
         let Some(f) = ex else {
-            return Node::HList(Box::new(c));
+            return Node::HList(Arc::new(c));
         };
         let chars: [u8; 4] = if over {
             [0x7A, 0x7D, 0x7C, 0x7B] // braceld braceru bracelu bracerd
@@ -696,25 +697,25 @@ impl Engine<'_, '_> {
         if over {
             let v = vpack_nat(vec![
                 k.clone(),
-                Node::HList(Box::new(brace_row)),
+                Node::HList(Arc::new(brace_row)),
                 k,
-                Node::HList(Box::new(c)),
+                Node::HList(Arc::new(c)),
             ]);
-            Node::VList(Box::new(v))
+            Node::VList(Arc::new(v))
         } else {
             // \vtop: height of the first box
             let first_h = c.height;
             let v = vpack_nat(vec![
-                Node::HList(Box::new(c)),
+                Node::HList(Arc::new(c)),
                 k.clone(),
-                Node::HList(Box::new(brace_row)),
+                Node::HList(Arc::new(brace_row)),
                 k,
             ]);
             let total = v.height + v.depth;
             let mut v = v;
             v.height = first_h;
             v.depth = total - first_h;
-            Node::VList(Box::new(v))
+            Node::VList(Arc::new(v))
         }
     }
 
@@ -751,13 +752,13 @@ impl Engine<'_, '_> {
             let r1 = row(ha);
             let r2 = row(hb);
             let v = vpack_nat(vec![
-                Node::HList(Box::new(r1)),
+                Node::HList(Arc::new(r1)),
                 Node::glue(Glue::fixed(-Scaled::from_decimal(0, "5"))),
-                Node::HList(Box::new(r2)),
+                Node::HList(Arc::new(r2)),
             ]);
             let mut v = v;
             v.shift = Scaled::from_decimal(0, "5");
-            Node::VList(Box::new(v))
+            Node::VList(Arc::new(v))
         } else {
             // \ooalign{$\hfil#1\mkern1mu/\hfil$\crcr$#1#2$}
             let slash = syms.mathcode('/');
@@ -777,15 +778,15 @@ impl Engine<'_, '_> {
             let g = Scaled::ZERO - r1.depth - r2.height;
             let first_h = r1.height;
             let v = vpack_nat(vec![
-                Node::HList(Box::new(r1)),
+                Node::HList(Arc::new(r1)),
                 Node::glue(Glue::fixed(g)),
-                Node::HList(Box::new(r2)),
+                Node::HList(Arc::new(r2)),
             ]);
             let total = v.height + v.depth;
             let mut v = v;
             v.height = first_h;
             v.depth = total - first_h;
-            Node::VList(Box::new(v))
+            Node::VList(Arc::new(v))
         }
     }
 
@@ -804,7 +805,7 @@ impl Engine<'_, '_> {
                 Scaled::ZERO,
             );
         }
-        Node::VList(Box::new(vpack_nat(v.finish())))
+        Node::VList(Arc::new(vpack_nat(v.finish())))
     }
 
     // ---- arrays -------------------------------------------------------------
@@ -1023,7 +1024,7 @@ impl Engine<'_, '_> {
                 b.depth = d;
                 ht = ht.max(h);
                 dp = dp.max(d);
-                list.push(Node::HList(Box::new(b)));
+                list.push(Node::HList(Arc::new(b)));
                 let t = tab(k);
                 if t != Scaled::ZERO {
                     list.push(Node::glue(Glue::fixed(t)));
@@ -1061,12 +1062,12 @@ impl Engine<'_, '_> {
                 let mut b = b;
                 b.height = first_h;
                 b.depth = total_h - first_h;
-                vec![ord_box(Node::VList(Box::new(b)))]
+                vec![ord_box(Node::VList(Arc::new(b)))]
             }
-            b'b' => vec![ord_box(Node::VList(Box::new(b)))],
+            b'b' => vec![ord_box(Node::VList(Arc::new(b)))],
             _ => vec![Item::noad(
                 NoadKind::Vcenter,
-                Field::Box(Node::VList(Box::new(b))),
+                Field::Box(Node::VList(Arc::new(b))),
             )],
         }
     }
@@ -1085,7 +1086,7 @@ fn cleaders(lb: &BoxNode, space: Scaled) -> NodeList {
     let start = lr / 2;
     let mut out = vec![Node::kern(Scaled(start))];
     for _ in 0..lq {
-        out.push(Node::HList(Box::new(lb.clone())));
+        out.push(Node::HList(Arc::new(lb.clone())));
     }
     out.push(Node::kern(space - Scaled(start + lq * lw.0)));
     out

@@ -192,6 +192,11 @@ pub(crate) struct Builder<'a> {
     /// snippet starts from a fresh state, so its result depends on the text only (an
     /// index entry's text recurs throughout a manual).
     snippets: std::collections::HashMap<String, std::rc::Rc<Ast>>,
+    /// [`Self::index_nodes`]'s display texts built without reading a counter, with the
+    /// class and language they were built with.
+    index_memo: std::collections::HashMap<String, (ClassInfo, String, Vec<Node>)>,
+    /// The document's index snippets were prefetched ([`Self::index_nodes`]).
+    index_prefetched: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -260,8 +265,71 @@ impl<'a> Builder<'a> {
             redefs: Vec::new(),
             kernel_undo: Vec::new(),
             snippets: std::collections::HashMap::new(),
+            index_memo: std::collections::HashMap::new(),
+            index_prefetched: false,
         }
     }
+}
+
+/// Whether a label or index text needs parsing (has a command, math or a group).
+fn needs_reparse(text: &str) -> bool {
+    text.contains(['\\', '$', '{'])
+}
+
+/// Parses and expands a snippet from a fresh state ([`Builder::label_nodes`]).
+fn expand_snippet(text: &str) -> Ast {
+    let (_, ast, _) = folio_syntax::parse_str(text);
+    folio_syntax::expand_snippet(&ast, &mut DiagSink::new()).ast
+}
+
+/// The levels of an `\index` argument in makeindex syntax, `sort@display!sub|encap`
+/// (`"` quotes the next character), with the characters of `st`: (sort key, display
+/// text) per level, and the encapsulator.
+fn index_levels(raw: &str, st: IndexStyle) -> (Vec<(String, String)>, Option<String>) {
+    let mut levels_raw: Vec<String> = vec![String::new()];
+    let mut encap: Option<String> = None;
+    let mut depth = 0i32;
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c == st.quote => {
+                if let Some(n) = chars.next() {
+                    if let Some(l) = levels_raw.last_mut() {
+                        l.push(n);
+                    }
+                }
+            }
+            '{' => {
+                depth += 1;
+                if let Some(l) = levels_raw.last_mut() {
+                    l.push(c);
+                }
+            }
+            '}' => {
+                depth -= 1;
+                if let Some(l) = levels_raw.last_mut() {
+                    l.push(c);
+                }
+            }
+            c if c == st.level && depth == 0 => levels_raw.push(String::new()),
+            c if c == st.encap && depth == 0 => {
+                encap = Some(chars.by_ref().collect());
+            }
+            _ => {
+                if let Some(l) = levels_raw.last_mut() {
+                    l.push(c);
+                }
+            }
+        }
+    }
+    let levels = levels_raw
+        .into_iter()
+        .map(|l| match l.split_once(st.actual) {
+            Some((s, d)) => (s.trim().to_string(), d.trim().to_string()),
+            None => (l.trim().to_string(), l.trim().to_string()),
+        })
+        .collect();
+    (levels, encap)
 }
 
 /// Builds the document tree from an expanded AST.
@@ -3153,50 +3221,10 @@ impl Builder<'_> {
     /// Parses makeindex syntax: `sort@display!sub|encap` (`"` quotes the next char), with
     /// the characters of the document's [`IndexStyle`].
     pub(crate) fn index_entry(&mut self, raw: &str, anchor: String) -> crate::tree::IndexEntry {
-        let mut levels_raw: Vec<String> = vec![String::new()];
-        let mut encap: Option<String> = None;
-        let mut depth = 0i32;
-        let st = self.opts.index_style;
-        let mut chars = raw.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                c if c == st.quote => {
-                    if let Some(n) = chars.next() {
-                        if let Some(l) = levels_raw.last_mut() {
-                            l.push(n);
-                        }
-                    }
-                }
-                '{' => {
-                    depth += 1;
-                    if let Some(l) = levels_raw.last_mut() {
-                        l.push(c);
-                    }
-                }
-                '}' => {
-                    depth -= 1;
-                    if let Some(l) = levels_raw.last_mut() {
-                        l.push(c);
-                    }
-                }
-                c if c == st.level && depth == 0 => levels_raw.push(String::new()),
-                c if c == st.encap && depth == 0 => {
-                    encap = Some(chars.by_ref().collect());
-                }
-                _ => {
-                    if let Some(l) = levels_raw.last_mut() {
-                        l.push(c);
-                    }
-                }
-            }
-        }
+        let (levels_text, encap) = index_levels(raw, self.opts.index_style);
         let mut levels = Vec::new();
-        for l in levels_raw {
-            let (sort, disp) = match l.split_once(st.actual) {
-                Some((s, d)) => (s.trim().to_string(), d.trim().to_string()),
-                None => (l.trim().to_string(), l.trim().to_string()),
-            };
-            let nodes = self.label_nodes(&disp);
+        for (sort, disp) in levels_text {
+            let nodes = self.index_nodes(&disp);
             levels.push((sort, nodes));
         }
         let (encap, see) = match encap {
@@ -3945,30 +3973,121 @@ impl Builder<'_> {
     /// Converts a label template text (possibly with `$\star$`) to nodes by reparsing it.
     pub(crate) fn label_nodes(&mut self, text: &str) -> Vec<Node> {
         // simple cases need no reparse
-        if !text.contains(['\\', '$', '{']) {
+        if !needs_reparse(text) {
             return vec![Node::Text(text.to_string())];
         }
-        let ast = if let Some(a) = self.snippets.get(text) {
-            std::rc::Rc::clone(a)
-        } else {
-            let (_, ast, _) = folio_syntax::parse_str(text);
-            let ex = folio_syntax::expand_snippet(&ast, &mut DiagSink::new());
-            let a = std::rc::Rc::new(ex.ast);
-            self.snippets
-                .insert(text.to_string(), std::rc::Rc::clone(&a));
-            a
-        };
+        let ast = self.snippet(text);
+        self.snippet_nodes(&ast).0
+    }
+
+    /// The expanded AST of snippet `text`, parsed and expanded once per text.
+    fn snippet(&mut self, text: &str) -> std::rc::Rc<Ast> {
+        if let Some(a) = self.snippets.get(text) {
+            return std::rc::Rc::clone(a);
+        }
+        let a = std::rc::Rc::new(expand_snippet(text));
+        self.snippets
+            .insert(text.to_string(), std::rc::Rc::clone(&a));
+        a
+    }
+
+    /// Builds the snippet `ast` with a sub-builder in its initial state but for this
+    /// builder's counters, class and language; also returns whether it read a counter.
+    fn snippet_nodes(&mut self, ast: &Ast) -> (Vec<Node>, bool) {
         let mut sink = DiagSink::new();
-        let mut sub =
-            Builder::with_counters(&ast, &mut sink, self.opts.clone(), self.counters.clone());
+        let counters = self.counters.clone();
+        counters.reset_read();
+        let mut sub = Builder::with_counters(ast, &mut sink, self.opts.clone(), counters);
         sub.class = self.class.clone();
         sub.language.clone_from(&self.language);
         let mut out = Vec::new();
         let children = ast.root_children().to_vec();
         sub.list(&children, &mut out);
+        let read = sub.counters.was_read();
+        drop(sub);
         // math inside a label refers to the sub-AST; render it as text where possible
-        resolve_foreign_math(&ast, &mut out);
-        out
+        resolve_foreign_math(ast, &mut out);
+        (out, read)
+    }
+
+    /// An index entry's display text as nodes ([`Self::label_nodes`]). A display text
+    /// recurs throughout a manual: its nodes are kept when building it read no counter,
+    /// as they then depend only on the text, the class and the language. The first call
+    /// parses and expands the display texts of all the document's `\index` commands on
+    /// worker threads.
+    fn index_nodes(&mut self, text: &str) -> Vec<Node> {
+        if !needs_reparse(text) {
+            return vec![Node::Text(text.to_string())];
+        }
+        if !self.index_prefetched {
+            self.index_prefetched = true;
+            self.prefetch_index_snippets();
+        }
+        if let Some((class, language, nodes)) = self.index_memo.get(text) {
+            if *class == self.class && *language == self.language {
+                return nodes.clone();
+            }
+        }
+        let ast = self.snippet(text);
+        let (nodes, read) = self.snippet_nodes(&ast);
+        if !read {
+            self.index_memo.insert(
+                text.to_string(),
+                (self.class.clone(), self.language.clone(), nodes.clone()),
+            );
+        }
+        nodes
+    }
+
+    /// Parses and expands the display texts of every `\index` command of the document
+    /// (in the expanded AST, so whatever macros wrote them) on worker threads, into the
+    /// snippet cache: a snippet's expansion depends on its text only.
+    fn prefetch_index_snippets(&mut self) {
+        let ast = self.ast;
+        let st = self.opts.index_style;
+        let mut seen = std::collections::HashSet::new();
+        let mut texts = Vec::new();
+        for i in 0..ast.len() {
+            let id = NodeId(i as u32);
+            let NodeKind::Command(c) = ast.kind(id) else {
+                continue;
+            };
+            if ast.str(c.name) != "index" {
+                continue;
+            }
+            let Some(raw) = self.arg_src(c.args.last()) else {
+                continue;
+            };
+            for (_, disp) in index_levels(&raw, st).0 {
+                if needs_reparse(&disp)
+                    && !self.snippets.contains_key(&disp)
+                    && seen.insert(disp.clone())
+                {
+                    texts.push(disp);
+                }
+            }
+        }
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZero::get)
+            .min(8);
+        if texts.len() < 32 || threads < 2 {
+            return;
+        }
+        let chunk = texts.len().div_ceil(threads);
+        let asts: Vec<Ast> = std::thread::scope(|s| {
+            let jobs: Vec<_> = texts
+                .chunks(chunk)
+                .map(|c| s.spawn(move || c.iter().map(|t| expand_snippet(t)).collect::<Vec<_>>()))
+                .collect();
+            jobs.into_iter()
+                .flat_map(|j| j.join().unwrap_or_default())
+                .collect()
+        });
+        if asts.len() == texts.len() {
+            for (t, a) in texts.into_iter().zip(asts) {
+                self.snippets.insert(t, std::rc::Rc::new(a));
+            }
+        }
     }
 
     // ---------------------------------------------------------------- tabular

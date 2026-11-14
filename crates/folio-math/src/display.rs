@@ -27,6 +27,7 @@ use crate::{MathLayout, MathWarning};
 use folio_layout::{BoxNode, Glue, GlueKind, Node, NodeList, Order, Scaled, VListBuilder};
 use folio_syntax::ast::NodeKind;
 use folio_syntax::NodeId;
+use std::sync::Arc;
 
 /// `\tag`, `\notag` and `\label` found in a formula or row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -276,7 +277,7 @@ impl MathLayout<'_, '_> {
         ]);
         let ml = vec![Item::noad(
             NoadKind::Vcenter,
-            Field::Box(Node::VList(Box::new(vb))),
+            Field::Box(Node::VList(Arc::new(vb))),
         )];
         let mut e = Engine::new(
             self.fonts,
@@ -1041,7 +1042,7 @@ impl MathLayout<'_, '_> {
             v.height = Scaled::ZERO;
             v.depth = total;
             v.width = tw;
-            Node::VList(Box::new(v))
+            Node::VList(Arc::new(v))
         } else {
             t.into_hlist()
         };
@@ -1049,13 +1050,13 @@ impl MathLayout<'_, '_> {
             TagSide::Right => vec![Node::glue(crate::MathParams::ss_glue()), content],
             TagSide::Left => vec![content, Node::glue(crate::MathParams::ss_glue())],
         };
-        Node::HList(Box::new(hpack_to(list, Scaled::ZERO)))
+        Node::HList(Arc::new(hpack_to(list, Scaled::ZERO)))
     }
 }
 
 /// `\strut@`: a zero-width box with the strut's height and depth.
 fn strut(p: &crate::MathParams) -> Node {
-    Node::HList(Box::new(BoxNode {
+    Node::HList(Arc::new(BoxNode {
         height: p.strut_height,
         depth: p.strut_depth,
         ..BoxNode::default()

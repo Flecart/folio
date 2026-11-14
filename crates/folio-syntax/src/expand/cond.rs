@@ -69,7 +69,7 @@ impl Expander<'_> {
         if relax_undefined && name == "relax" {
             return false;
         }
-        self.declared.contains(name)
+        self.is_declared(name)
             || self.sigs.command(name).is_some()
             || self.sigs.environment(name).is_some()
             || name

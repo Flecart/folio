@@ -111,10 +111,11 @@ pub fn class_support(ex: &Expansion, named: Option<&str>) -> ClassSupport {
 
 /// The class named by the first `\documentclass` of a source text, outside comments.
 pub fn named_class(src: &str) -> Option<String> {
-    let code: String = src
-        .lines()
-        .map(|l| strip_comment(l).to_owned() + "\n")
-        .collect();
+    let mut code = String::with_capacity(src.len() + 1);
+    for l in src.lines() {
+        code.push_str(strip_comment(l));
+        code.push('\n');
+    }
     let mut rest = code.as_str();
     while let Some(at) = rest.find("\\documentclass") {
         rest = &rest[at + "\\documentclass".len()..];

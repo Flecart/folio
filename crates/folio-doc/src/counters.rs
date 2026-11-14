@@ -3,6 +3,7 @@
 //! formatting, which users may redefine.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// A `\thex` template: a sequence of literal text and counter formats.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,12 +125,15 @@ struct Counter {
     format: Vec<FmtPart>,
 }
 
-/// The counter registry.
+/// The counter registry. Its tables are shared copy-on-write: the sub-builders of
+/// labels and index entries take a copy per snippet.
 #[derive(Clone, Debug, Default)]
 pub struct Counters {
-    map: BTreeMap<String, Counter>,
+    map: Arc<BTreeMap<String, Counter>>,
     /// aliascnt's `\newaliascnt{alias}{counter}`: names that stand for another counter.
-    aliases: BTreeMap<String, String>,
+    aliases: Arc<BTreeMap<String, String>>,
+    /// A counter was looked up or defined since [`Counters::reset_read`].
+    read: std::cell::Cell<bool>,
 }
 
 impl Counters {
@@ -250,22 +254,37 @@ impl Counters {
     /// aliascnt's `\newaliascnt{alias}{counter}` (SPEC §5.4): `alias` is `counter`
     /// (its value, reset and `\the`).
     pub fn alias(&mut self, alias: &str, counter: &str) {
+        self.read.set(true);
         let target = self.key(counter).to_string();
         if target != alias {
-            self.map.remove(alias);
-            self.aliases.insert(alias.to_string(), target);
+            Arc::make_mut(&mut self.map).remove(alias);
+            Arc::make_mut(&mut self.aliases).insert(alias.to_string(), target);
         }
+    }
+
+    /// Forgets the reads so far ([`Counters::was_read`]).
+    pub fn reset_read(&self) {
+        self.read.set(false);
+    }
+
+    /// Whether a counter was looked up or defined since [`Counters::reset_read`].
+    pub fn was_read(&self) -> bool {
+        self.read.get()
     }
 
     /// The counter a name stands for (itself, or its alias's target).
     fn key<'a>(&'a self, name: &'a str) -> &'a str {
+        self.read.set(true);
         self.aliases.get(name).map_or(name, String::as_str)
     }
 
     /// `\newcounter{name}[parent]`: value 0, `\thename` = `\arabic{name}`.
     pub fn new_counter(&mut self, name: &str, parent: Option<&str>) {
-        self.aliases.remove(name);
-        self.map.insert(
+        self.read.set(true);
+        if self.aliases.contains_key(name) {
+            Arc::make_mut(&mut self.aliases).remove(name);
+        }
+        Arc::make_mut(&mut self.map).insert(
             name.to_string(),
             Counter {
                 value: 0,
@@ -286,7 +305,7 @@ impl Counters {
             self.new_counter(name, None);
         }
         let name = self.key(name).to_string();
-        if let Some(c) = self.map.get_mut(&name) {
+        if let Some(c) = Arc::make_mut(&mut self.map).get_mut(&name) {
             c.parent = Some(parent.to_string());
             c.format = vec![
                 FmtPart::The(parent.to_string()),
@@ -299,7 +318,7 @@ impl Counters {
     /// `\@addtoreset{name}{parent}`: reset with `parent`, format unchanged.
     pub fn reset_with(&mut self, name: &str, parent: &str) {
         let name = self.key(name).to_string();
-        if let Some(c) = self.map.get_mut(&name) {
+        if let Some(c) = Arc::make_mut(&mut self.map).get_mut(&name) {
             c.parent = Some(parent.to_string());
         }
     }
@@ -307,7 +326,7 @@ impl Counters {
     /// Sets the `\thename` template.
     pub fn set_format(&mut self, name: &str, format: Vec<FmtPart>) {
         let name = self.key(name).to_string();
-        if let Some(c) = self.map.get_mut(&name) {
+        if let Some(c) = Arc::make_mut(&mut self.map).get_mut(&name) {
             c.format = format;
         }
     }
@@ -325,7 +344,7 @@ impl Counters {
     /// `\setcounter`.
     pub fn set(&mut self, name: &str, v: i64) {
         let name = self.key(name).to_string();
-        if let Some(c) = self.map.get_mut(&name) {
+        if let Some(c) = Arc::make_mut(&mut self.map).get_mut(&name) {
             c.value = v;
         }
     }
@@ -333,7 +352,7 @@ impl Counters {
     /// `\addtocounter`.
     pub fn add(&mut self, name: &str, v: i64) {
         let name = self.key(name).to_string();
-        if let Some(c) = self.map.get_mut(&name) {
+        if let Some(c) = Arc::make_mut(&mut self.map).get_mut(&name) {
             c.value += v;
         }
     }

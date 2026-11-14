@@ -146,11 +146,27 @@ enum ImageKind {
 }
 
 /// One registered image.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct Entry {
     path: PathBuf,
     kind: ImageKind,
+    /// A PDF file's bytes, as the size was read from them: the writer reads them again
+    /// from here.
+    data: Option<FileBytes>,
 }
+
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Entry")
+            .field("path", &self.path)
+            .field("kind", &self.kind)
+            .field("bytes", &self.data.as_ref().map(|d| d.len()))
+            .finish()
+    }
+}
+
+/// The bytes of a file read once and shared.
+type FileBytes = std::sync::Arc<Vec<u8>>;
 
 /// (canonical path, page, box) → index and size.
 type Seen = std::collections::HashMap<(PathBuf, u32, PdfBox), (ImageId, ImageInfo)>;
@@ -206,7 +222,11 @@ fn bp_to_sp(v: f64) -> i32 {
 /// Recognises an image file and reads its size (SPEC §8): PNG, JPEG or a page of a
 /// PDF file. JBIG2 is not supported.
 #[allow(clippy::many_single_char_names)] // w, h, j, p as in the formats
-fn probe(path: &Path, page: u32, pbox: PdfBox) -> Result<(ImageKind, ImageInfo), PdfError> {
+fn probe(
+    path: &Path,
+    page: u32,
+    pbox: PdfBox,
+) -> Result<(ImageKind, ImageInfo, Option<FileBytes>), PdfError> {
     let err = |m: String| PdfError::Image(format!("{}: {m}", path.display()));
     let data = std::fs::read(path).map_err(|e| err(e.to_string()))?;
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -221,6 +241,7 @@ fn probe(path: &Path, page: u32, pbox: PdfBox) -> Result<(ImageKind, ImageInfo),
                 y_res: yr,
                 form: false,
             },
+            None,
         ));
     }
     if data.starts_with(&[0xFF, 0xD8]) {
@@ -234,6 +255,7 @@ fn probe(path: &Path, page: u32, pbox: PdfBox) -> Result<(ImageKind, ImageInfo),
                 y_res: j.y_res,
                 form: false,
             },
+            None,
         ));
     }
     if data.starts_with(b"\x97JB2\r\n\x1a\n") {
@@ -245,9 +267,9 @@ fn probe(path: &Path, page: u32, pbox: PdfBox) -> Result<(ImageKind, ImageInfo),
         .windows(5)
         .any(|w| w == b"%PDF-")
     {
-        let doc = pdfread::PdfDoc::parse(data).map_err(err)?;
-        let p = doc.page(page.max(1) as usize, pbox).map_err(err)?;
-        let (w, h) = p.size();
+        let data = std::sync::Arc::new(data);
+        let doc = pdfread::PdfDoc::parse(data.clone()).map_err(err)?;
+        let (w, h) = doc.page_size(page.max(1) as usize, pbox).map_err(err)?;
         return Ok((
             ImageKind::Pdf(page.max(1), pbox),
             ImageInfo {
@@ -257,6 +279,7 @@ fn probe(path: &Path, page: u32, pbox: PdfBox) -> Result<(ImageKind, ImageInfo),
                 y_res: 0,
                 form: true,
             },
+            Some(data),
         ));
     }
     Err(err(
@@ -305,8 +328,8 @@ impl ImageStore {
         if let Some(&r) = self.seen.get(&key) {
             return Ok(r);
         }
-        let (kind, info) = probe(&path, page, pbox)?;
-        std::sync::Arc::make_mut(&mut self.entries).push(Entry { path, kind });
+        let (kind, info, data) = probe(&path, page, pbox)?;
+        std::sync::Arc::make_mut(&mut self.entries).push(Entry { path, kind, data });
         let r = (ImageId(self.entries.len() - 1), info);
         std::sync::Arc::make_mut(&mut self.infos).push(info);
         std::sync::Arc::make_mut(&mut self.seen).insert(key, r);
@@ -338,8 +361,7 @@ fn write_images(
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let encoded = images::encode_all(&jobs, threads);
     drop(jobs);
-    let mut docs: std::collections::HashMap<PathBuf, pdfread::PdfDoc> =
-        std::collections::HashMap::new();
+    let mut docs = read_pdf_pages(images, used, objs.compress_level);
     let mut copied: std::collections::HashMap<PathBuf, std::collections::HashMap<(u32, u16), i32>> =
         std::collections::HashMap::new();
     for (i, (slot, enc)) in nums.iter_mut().zip(encoded).enumerate() {
@@ -365,13 +387,20 @@ fn write_images(
                 let j = jpeg::probe(&data).map_err(err)?;
                 objs.add_encoded_stream(n, &jpeg::dict(&j), &data, false);
             }
-            ImageKind::Pdf(page, pbox) => {
-                if !docs.contains_key(&e.path) {
-                    let data = std::fs::read(&e.path).map_err(|x| err(x.to_string()))?;
-                    docs.insert(e.path.clone(), pdfread::PdfDoc::parse(data).map_err(err)?);
-                }
-                let doc = &docs[&e.path];
-                let p = doc.page(page as usize, pbox).map_err(err)?;
+            ImageKind::Pdf(..) => {
+                let Some(Ok(file)) = docs.get_mut(&e.path) else {
+                    let m = match docs.remove(&e.path) {
+                        Some(Err(m)) => m,
+                        _ => "the file could not be read".into(),
+                    };
+                    return Err(err(m));
+                };
+                let (p, deflated) = file
+                    .pages
+                    .remove(&i)
+                    .unwrap_or_else(|| Err(String::new()))
+                    .map_err(err)?;
+                let doc = &file.doc;
                 let mut c =
                     pdfread::Copier::with_map(doc, copied.remove(&e.path).unwrap_or_default());
                 let mut alloc = || objs.alloc();
@@ -410,10 +439,9 @@ fn write_images(
                 };
                 let pending = c.flush(&mut alloc);
                 copied.insert(e.path.clone(), c.into_map());
-                if flate.is_some() {
-                    objs.add_stream(n, &d, &p.content);
-                } else {
-                    objs.add_encoded_stream(n, &d, &p.content, false);
+                match (flate, deflated) {
+                    (Some(()), Some(z)) => objs.add_encoded_stream(n, &d, &z, true),
+                    _ => objs.add_encoded_stream(n, &d, &p.content, false),
                 }
                 for (m, s, data) in pending {
                     match data {
@@ -433,6 +461,74 @@ fn write_images(
         *slot = Some(n);
     }
     Ok(nums)
+}
+
+/// The zlib level of the content of an included PDF page that is written deflated
+/// (several streams joined, or one without a filter): figures from plotting programs
+/// are hundreds of kilobytes of path operators, which level 9 compresses no better (at
+/// most a few per cent) and many times more slowly.
+const FORM_LEVEL: i32 = 4;
+
+/// A used page of an included PDF file, with its content deflated at [`FORM_LEVEL`]
+/// when it is written so.
+type FormPage = Result<(pdfread::Page, Option<Vec<u8>>), String>;
+
+/// An included PDF file and the pages used from it, by image index.
+struct PdfFile {
+    doc: pdfread::PdfDoc,
+    pages: std::collections::HashMap<usize, FormPage>,
+}
+
+/// A PDF file, its bytes if the store has them, and its used pages: (image index, page,
+/// box).
+type FileUse<'a> = (&'a Path, Option<&'a FileBytes>, Vec<(usize, u32, PdfBox)>);
+
+/// Reads and parses the used PDF files and their used pages, deflating the contents
+/// written so, one file per worker thread (SPEC §8); the errors are reported as the
+/// images are written, in image order.
+fn read_pdf_pages(
+    images: &ImageStore,
+    used: &[bool],
+    level: i32,
+) -> std::collections::HashMap<PathBuf, Result<PdfFile, String>> {
+    let mut files: Vec<FileUse<'_>> = Vec::new();
+    for (i, e) in images.entries.iter().enumerate() {
+        let ImageKind::Pdf(page, pbox) = e.kind else {
+            continue;
+        };
+        if !used[i] {
+            continue;
+        }
+        match files.iter_mut().find(|(p, ..)| *p == e.path.as_path()) {
+            Some((_, _, v)) => v.push((i, page, pbox)),
+            None => files.push((&e.path, e.data.as_ref(), vec![(i, page, pbox)])),
+        }
+    }
+    let read = objects::par_map(&files, |(path, data, pages)| {
+        // the bytes the size was read from, else the file again
+        let data = match data {
+            Some(d) => std::sync::Arc::clone(d),
+            None => std::sync::Arc::new(std::fs::read(path).map_err(|x| x.to_string())?),
+        };
+        let doc = pdfread::PdfDoc::parse(data)?;
+        let pages = pages
+            .iter()
+            .map(|&(i, page, pbox)| {
+                let p = doc.page(page as usize, pbox).map(|p| {
+                    let z = (p.filter.is_none() && level > 0)
+                        .then(|| objects::zlib_compress(&p.content, level.min(FORM_LEVEL)));
+                    (p, z)
+                });
+                (i, p)
+            })
+            .collect();
+        Ok(PdfFile { doc, pages })
+    });
+    files
+        .into_iter()
+        .zip(read)
+        .map(|((p, ..), r)| (p.to_path_buf(), r))
+        .collect()
 }
 
 /// A number with at most four decimals.
@@ -779,6 +875,29 @@ mod tests {
     fn s8_pdf_date_is_utc() {
         assert_eq!(pdf_date(0), "(D:19700101000000Z)");
         assert_eq!(pdf_date(1_700_000_000), "(D:20231114221320Z)");
+    }
+
+    // SPEC §8: an included page's unfiltered content is deflated (at FORM_LEVEL) as its
+    // file is read on a worker thread, and decodes to the content
+    #[test]
+    fn s8_pdf_form_content_deflated_when_read() {
+        let dir = std::env::temp_dir().join(format!("folio-form-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("fig.pdf");
+        let content = b"0 0 m 10 10 l S\n".repeat(64);
+        std::fs::write(&path, pdfread::tests::tiny_pdf(&content, "")).expect("written");
+        let mut images = ImageStore::new();
+        let (id, info) = images.add(&path).expect("a PDF page");
+        assert!(info.form);
+        let mut files = read_pdf_pages(&images, &[true], 9);
+        let file = files.remove(&path).expect("read").expect("parsed");
+        let (page, z) = file.pages[&id.0].as_ref().expect("the page");
+        assert!(page.filter.is_none());
+        let z = z.as_ref().expect("deflated");
+        assert!(z.len() < content.len());
+        let back = miniz_oxide::inflate::decompress_to_vec_zlib(z).expect("inflates");
+        assert_eq!(back, content);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

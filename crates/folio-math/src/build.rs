@@ -27,6 +27,7 @@ use crate::MathWarning;
 use folio_layout::{FontStore, Glue, Node, Order, Scaled};
 use folio_syntax::ast::{ArgValue, AtomClass, Command, NodeKind};
 use folio_syntax::{Ast, NodeId};
+use std::sync::Arc;
 
 /// The math list builder.
 pub(crate) struct Builder<'a> {
@@ -1005,15 +1006,15 @@ impl<'a> Builder<'a> {
             let c = b.text_char_box(f, 22);
             let inner = vec![
                 Node::kern(dii.xn_over_d(ratio.0, ratio.1)),
-                Node::HList(Box::new(c)),
+                Node::HList(Arc::new(c)),
                 Node::glue(crate::MathParams::ss_glue()),
             ];
             let mut rl = crate::engine::hpack_to(inner, Scaled::ZERO);
             rl.shift = d.xn_over_d(ratio.0, ratio.1);
-            let outer = crate::engine::hpack_nat(vec![Node::HList(Box::new(rl))]);
+            let outer = crate::engine::hpack_nat(vec![Node::HList(Arc::new(rl))]);
             vec![Item::noad(
                 NoadKind::Ord,
-                Field::Box(Node::HList(Box::new(outer))),
+                Field::Box(Node::HList(Arc::new(outer))),
             )]
         };
         let choice = [
@@ -1136,26 +1137,26 @@ impl<'a> Builder<'a> {
         let mut l = vec![Item::MuKern(mu(1))];
         // \raise7\p@\vbox{\kern7\p@\hbox{.}}
         let h = dot(self);
-        let v = crate::engine::vpack_nat(vec![Node::kern(pt(7)), Node::HList(Box::new(h))]);
+        let v = crate::engine::vpack_nat(vec![Node::kern(pt(7)), Node::HList(Arc::new(h))]);
         let mut v = v;
         v.shift = -pt(7);
         l.push(Item::noad(
             NoadKind::Ord,
-            Field::Box(Node::VList(Box::new(v))),
+            Field::Box(Node::VList(Arc::new(v))),
         ));
         l.push(Item::MuKern(mu(2)));
         let mut h = dot(self);
         h.shift = -pt(4);
         l.push(Item::noad(
             NoadKind::Ord,
-            Field::Box(Node::HList(Box::new(h))),
+            Field::Box(Node::HList(Arc::new(h))),
         ));
         l.push(Item::MuKern(mu(2)));
         let mut h = dot(self);
         h.shift = -pt(1);
         l.push(Item::noad(
             NoadKind::Ord,
-            Field::Box(Node::HList(Box::new(h))),
+            Field::Box(Node::HList(Arc::new(h))),
         ));
         l.push(Item::MuKern(mu(1)));
         out.push(Item::noad(NoadKind::Inner, Field::MList(l)));
@@ -2186,7 +2187,7 @@ impl<'a> Builder<'a> {
                 // \null\,\vcenter\bgroup .. \egroup\,
                 out.push(Item::noad(
                     NoadKind::Ord,
-                    Field::Box(Node::HList(Box::default())),
+                    Field::Box(Node::HList(Arc::default())),
                 ));
                 out.push(Item::MuGlue(self.params.thin_mu_skip));
                 out.push(Item::Deferred(Box::new(Deferred::Array(Box::new(spec)))));
@@ -2338,7 +2339,7 @@ impl<'a> Builder<'a> {
                 );
                 out.push(Item::noad(
                     NoadKind::Ord,
-                    Field::Box(Node::HList(Box::default())),
+                    Field::Box(Node::HList(Arc::default())),
                 ));
                 if neg_before {
                     out.push(Item::MuGlue(self.params.thin_mu_skip));
@@ -2656,7 +2657,7 @@ struct BoxNodeLike;
 impl BoxNodeLike {
     /// `\strut` in math: `\copy\strutbox`.
     fn strut(p: &MathParams) -> Node {
-        Node::HList(Box::new(folio_layout::BoxNode {
+        Node::HList(Arc::new(folio_layout::BoxNode {
             height: p.strut_height,
             depth: p.strut_depth,
             ..folio_layout::BoxNode::default()

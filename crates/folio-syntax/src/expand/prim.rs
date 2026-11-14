@@ -230,7 +230,7 @@ impl Expander<'_> {
         >;
         static KNOWN: std::sync::OnceLock<Set> = std::sync::OnceLock::new();
         let known = KNOWN.get_or_init(|| LENGTH_REGISTERS.iter().copied().collect());
-        known.contains(name) || self.declared.contains(name)
+        known.contains(name) || self.is_declared(name)
     }
 
     /// The text pieces of the items at the top of `stack` (up to a limit), and whether

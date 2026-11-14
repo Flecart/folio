@@ -26,6 +26,7 @@ use folio_layout::{
     NodeList, PackParams, PackSpec, Rule, Scaled,
 };
 use folio_syntax::NodeId;
+use std::sync::Arc;
 
 /// The text callback: typesets `\text{..}` material.
 pub type TextFn<'a> = dyn FnMut(&TextRequest<'_>, &FontStore) -> BoxNode + 'a;
@@ -99,15 +100,15 @@ impl Bx {
     }
     pub fn into_node(self) -> Node {
         if self.vlist {
-            Node::VList(Box::new(self.b))
+            Node::VList(Arc::new(self.b))
         } else {
-            Node::HList(Box::new(self.b))
+            Node::HList(Arc::new(self.b))
         }
     }
     pub fn from_node(n: Node) -> Option<Bx> {
         match n {
-            Node::HList(b) => Some(Bx::h(*b)),
-            Node::VList(b) => Some(Bx::v(*b)),
+            Node::HList(b) => Some(Bx::h(Arc::unwrap_or_clone(b))),
+            Node::VList(b) => Some(Bx::v(Arc::unwrap_or_clone(b))),
             _ => None,
         }
     }
@@ -431,7 +432,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let mut list = Vec::with_capacity(parts.len());
         for &p in parts.iter().rev() {
             let cb = self.char_box(f, p);
-            list.push(Node::HList(Box::new(cb)));
+            list.push(Node::HList(Arc::new(cb)));
         }
         if let Some(Node::HList(first)) = list.first() {
             height = first.height;
@@ -912,7 +913,7 @@ impl<'a, 'b> Engine<'a, 'b> {
             Field::MList(l) => {
                 let st = self.cur_style;
                 let h = self.sub_mlist(l.clone(), st);
-                vec![Node::HList(Box::new(hpack_nat(h)))]
+                vec![Node::HList(Arc::new(hpack_nat(h)))]
             }
         }
     }
@@ -1187,9 +1188,9 @@ impl<'a, 'b> Engine<'a, 'b> {
         };
         let l = self.var_delimiter(left, size, delta);
         let r = self.var_delimiter(right, size, delta);
-        vec![Node::HList(Box::new(hpack_nat(vec![
+        vec![Node::HList(Arc::new(hpack_nat(vec![
             l.into_node(),
-            Node::VList(Box::new(v)),
+            Node::VList(Arc::new(v)),
             r.into_node(),
         ])))]
     }
@@ -1213,7 +1214,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let yh = y.b.height;
         let ob = Self::overbar(x, clr, yh);
         let b = hpack_nat(vec![y.into_node(), ob.into_node()]);
-        q.nucleus = Field::Box(Node::HList(Box::new(b)));
+        q.nucleus = Field::Box(Node::HList(Arc::new(b)));
     }
 
     /// `make_over` (§734).
@@ -1236,7 +1237,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let delta = y.height + y.depth + t;
         y.height = xh;
         y.depth = delta - y.height;
-        q.nucleus = Field::Box(Node::VList(Box::new(y)));
+        q.nucleus = Field::Box(Node::VList(Arc::new(y)));
     }
 
     /// `make_vcenter` (§736).
@@ -1245,9 +1246,10 @@ impl<'a, 'b> Engine<'a, 'b> {
             // `\vcenter{..}` of text material (a `TextRequest`): its box in a vbox
             let x = self.clean_box(&q.nucleus, self.cur_style);
             let v = vpack_nat(vec![x.into_node()]);
-            q.nucleus = Field::Box(Node::VList(Box::new(v)));
+            q.nucleus = Field::Box(Node::VList(Arc::new(v)));
         }
         if let Field::Box(Node::VList(v)) = &mut q.nucleus {
+            let v = Arc::make_mut(v);
             let delta = v.height + v.depth;
             v.height = self.axis_height(self.cur_size) + Scaled(half(delta.0));
             v.depth = delta - v.height;
@@ -1308,7 +1310,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         y.shift = s + Scaled(half((w - y.width).0));
         y.width = Scaled::ZERO;
         let xw = x.b.width;
-        let list = vec![Node::HList(Box::new(y)), kern(-delta), x.into_node()];
+        let list = vec![Node::HList(Arc::new(y)), kern(-delta), x.into_node()];
         let mut y = vpack_nat(list);
         y.width = xw;
         if y.height < h {
@@ -1316,7 +1318,7 @@ impl<'a, 'b> Engine<'a, 'b> {
             y.list.insert(0, kern(h - y.height));
             y.height = h;
         }
-        q.nucleus = Field::Box(Node::VList(Box::new(y)));
+        q.nucleus = Field::Box(Node::VList(Arc::new(y)));
     }
 
     /// `make_left_right` (§762).

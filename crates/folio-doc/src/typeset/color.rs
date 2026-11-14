@@ -5,6 +5,7 @@
 use super::{Engine, HItem};
 use crate::tree::{ColorDecl, Column, Node};
 use folio_layout::{BoxNode, Color, ColorOp, Node as LNode, NodeList, Rule, Scaled, Whatsit};
+use std::sync::Arc;
 
 /// Group-scoped colour state (part of the typesetter's `State`).
 #[derive(Clone, Debug, Default, Hash)]
@@ -231,11 +232,11 @@ fn paint_rules(list: &mut NodeList, c: Color) {
                 list.push(op(ColorOp::Pop));
             }
             LNode::HList(mut b) => {
-                paint_rules(&mut b.list, c);
+                paint_rules(&mut Arc::make_mut(&mut b).list, c);
                 list.push(LNode::HList(b));
             }
             LNode::VList(mut b) => {
-                paint_rules(&mut b.list, c);
+                paint_rules(&mut Arc::make_mut(&mut b).list, c);
                 list.push(LNode::VList(b));
             }
             other => list.push(other),
