@@ -83,6 +83,7 @@ The document stage of folio (SPEC §5 and §7) and the driver of layout (§6): 1
 | `math.rs` | The math adapter (SPEC §5.6): turns math sub-ASTs into layout material. The Appendix G implementation lives in `folio-math`. Until it is wired in, this module provides a simple placeholder layout: atoms are set in the right fonts with TeX's inter-atom spacing … |
 | `microtype.rs` | microtype's protrusion and expansion for pdfTeX (SPEC §6.2): the package options, the `\SetProtrusion` lists of `microtype.cfg` and `mt-<family>.cfg` (read from the TeX installation), and the per-font codes they give (`folio_layout::microtype`). |
 | `nfss.rs` | NFSS font selection (SPEC §5.3): (encoding, family, series, shape, size) → a TFM font at a size. The font definition files (`ot1cmr.fd`, `t1lmr.fd`, ...) are read through kpathsea and their `\DeclareFontShape` size functions are interpreted natively: simple … |
+| `origin.rs` | Where a byte of the text folio parses came from, as a document file and line (SPEC §9.4 `SyncTeX`). Before parsing, the CLI rewrites the main file up to three times: the §5.8 document file splice (`\input`, `\include`, ..., `crate::inline_inputs_mapped`), the … |
 | `packages/algorithmic/algorithm2e.rs` | algorithm2e (SPEC §5.8): the body of its `algorithm` float as lines. The keywords and blocks are folio's TeX (`algorithm2e.tex`, over the `\FolioAlg..` primitives of `mod.rs`); this file splits the body into lines the way algorithm2e does: a statement starts … |
 | `packages/algorithmic/mod.rs` | Pseudocode (SPEC §5.8): owns `algorithm` (algorithm.sty's ruled float), `algorithmic` (algorithmic.sty), `algorithmicx`/`algpseudocode`/`algcompatible` and algorithm2e (its line walker is `algorithm2e.rs`, its TeX `algorithm2e.tex`). Entry points: `MODULE` … |
 | `packages/aliascnt.rs` | aliascnt (SPEC §5.4, §5.8): `\newaliascnt{alias}{counter}` makes `alias` another name of `counter` (value, resets and `\thealias`), so theorem environments declared with `\newtheorem{lem}[lem]{Lemma}` after `\newaliascnt{lem}{thm}` share the theorem counter; … |
@@ -248,6 +249,7 @@ The PDF writer of Folio (SPEC §8). `write_pdf` takes laid-out pages (`folio_lay
 | `md5.rs` | MD5 (RFC 1321) for the file `/ID` (SPEC §8). Whole blocks are hashed straight from the input slices, so hashing a file with megabytes of image data costs a few milliseconds. |
 | `objects.rs` | The PDF object writer: indirect objects, object streams and the cross-reference stream (PDF 1.5, SPEC §8). |
 | `pdfread.rs` | Reading PDF files for inclusion (SPEC §8, "Images"; ISO 32000-1 §7): the object syntax, cross-reference tables and streams (with `/Prev` chains and hybrid `/XRefStm` files), object streams, the standard filters, and the page tree with its inherited … |
+| `synctex.rs` | `SyncTeX` output (SPEC §9.4): the `<job>.synctex.gz` file viewers and editors use to jump between PDF positions and source lines, in the format pdfTeX writes (`synctex` 1.x reads it). |
 
 ## `folio-syntax`
 

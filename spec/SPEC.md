@@ -130,7 +130,7 @@ raw text and restarts lexing after it. Precisely:
   modules and signature files add to it.
 
 **§2.6 Positions.** Every token carries `(file, byte_start, byte_end)`. The positions
-are carried into AST and layout nodes and used for diagnostics and (later) SyncTeX-like mapping.
+are carried into AST and layout nodes and used for diagnostics and SyncTeX (§9.4).
 
 ---
 
@@ -3394,8 +3394,8 @@ a temporary directory (holding the main directory's sub-directories, three level
 would have written it; the auxiliary files are discarded, except that with `--synctex` (or
 pdflatex's spelling `-synctex=N`, N ≠ 0, which editors pass; `-synctex=0` turns it off) the
 engine also runs with `-synctex=1` and its `.synctex.gz` is copied next to the PDF, named
-after it. The native compiler writes no SyncTeX data yet: with `--synctex`, a native compile
-writes the PDF and reports warning `W0807`.
+after it. A native compile writes its own SyncTeX file (§9.4). (Warning `W0807`, "no
+SyncTeX file for a native compile", is retired.)
 
 **The fallback driver.** The engine's own files decide which tools a document needs, as
 `latexmk` does; the same driver builds the corpus references (§9.2), so the fallback and
@@ -3424,6 +3424,37 @@ folio prints one note naming what ran (`note: the fallback ran pdflatex ×3, bib
 makeindex doc.idx`). A tool the document needs that is not on `PATH` is skipped with
 warning `W0808`; a tool that fails does not stop the driver (the engine's next run reports
 what is missing, as with `latexmk -f`).
+
+**§9.4 SyncTeX.** With `--synctex` (pdflatex's `-synctex=N`, N ≠ 0, is accepted too) a
+native compile also writes `<output stem>.synctex.gz` next to the PDF, in the format pdfTeX
+writes, so editors and viewers (the `synctex` tool) map PDF positions to source lines and
+back. It never changes the PDF: the output is byte-identical with and without it. A
+document compiled by the §9.3 fallback gets the engine's own file instead.
+- *Origins.* Each rewrite of the source before parsing (the §5.8 document file splice, the
+  §5.8 package splice, the §7.1 `.bbl`) has a segment table of the runs of its output that
+  are copies of its input or of a file it inserted (the tables §10 maps diagnostics with);
+  the chain maps a byte of the parsed text to a document file and line. Package text maps
+  to nothing; text a splice writes itself (`\clearpage` around an `\include`, a splice
+  wrapper's body, `\lstinputlisting`'s listing) maps to the command that wrote it, the
+  `.bbl` text to its `\bibliography`. Input files are named by the path they were read
+  from, the search directory (§5.8 "Document files": `.` for the project root, else the
+  main file's directory as given) joined with the name; relative paths start with `./`, so
+  a main file `paper/main.tex` compiled from the root is `./paper/main.tex` and its
+  `\input{sections/intro}` is `./paper/sections/intro.tex`. A file spliced twice is one input.
+- *Points.* The builder records a sync point (tree `Sync`, layout `Whatsit::Source`) before
+  each word that follows a space, a paragraph break or a heading, and at the start of
+  each heading title: the byte of the word, or of the outermost macro call that produced
+  it. Points are never inserted elsewhere (a stage may inspect a node's neighbours or a
+  list's shape); a point whose word is typeset by other code than the text it precedes is
+  dropped. They are zero-width, ignored by line breaking, hyphenation, protrusion and
+  packing, and only present with `--synctex`.
+- *Records.* Every placed hlist that holds glyphs is an hbox record `(` with its reference
+  point, width, height and depth (sp, from the page's top-left corner), tagged with the
+  first point in its own list; else with the enclosing such box's (a section number in
+  its heading line); else with the last point before it, also on an earlier page
+  (continuation lines). Each point in it is a `g` record. Each page is a `{n` … `}n`
+  section holding one page-sized vbox `[`. Boxes whose source maps to nothing are left
+  out.
 
 ---
 

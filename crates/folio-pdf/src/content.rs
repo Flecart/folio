@@ -104,6 +104,10 @@ pub(crate) struct PageWriter<'a> {
     /// Named destinations on this page (`Whatsit::Dest`): name, h, v (sp from
     /// the top-left corner).
     pub dests: Vec<(String, i64, i64)>,
+    /// `SyncTeX` records of this page (SPEC §9.4), when the caller asked for them.
+    pub sync: Option<crate::synctex::PageSync>,
+    /// For each hlist being written, its index in `sync`'s boxes (if it has one).
+    sync_open: Vec<Option<usize>>,
 }
 
 impl<'a> PageWriter<'a> {
@@ -127,7 +131,51 @@ impl<'a> PageWriter<'a> {
             colors: crate::color::ColorStack::default(),
             forms: Vec::new(),
             dests: Vec::new(),
+            sync: None,
+            sync_open: Vec::new(),
         }
+    }
+
+    /// The `SyncTeX` box of an hlist that holds glyphs (SPEC §9.4), tagged with its first
+    /// source point; else, in a box with text, with that box's (a section number in its
+    /// heading line); else with the last one before it, for the continuation lines of a
+    /// paragraph (`None` when that is on an earlier page).
+    fn sync_box(&mut self, b: &BoxNode, left: i64, base: i64) -> Option<usize> {
+        let outer = self.sync_open.iter().rev().flatten().next().copied();
+        let sync = self.sync.as_mut()?;
+        let mut first = None;
+        let mut text = false;
+        for n in &b.list {
+            match n {
+                Node::Glyph(_) | Node::Ligature(_) => text = true,
+                Node::Whatsit(w) => {
+                    if let Whatsit::Source(s) = **w {
+                        first.get_or_insert(s);
+                    }
+                }
+                _ => {}
+            }
+            if text && first.is_some() {
+                break;
+            }
+        }
+        if !text {
+            return None;
+        }
+        let outer = outer.and_then(|i| sync.boxes[i].0);
+        sync.boxes.push((
+            first.or(outer).or(sync.last),
+            crate::synctex::SyncBox {
+                h: left,
+                v: base,
+                width: i64::from(b.width.0),
+                height: i64::from(b.height.0),
+                depth: i64::from(b.depth.0),
+                source: 0,
+                points: Vec::new(),
+            },
+        ));
+        Some(sync.boxes.len() - 1)
     }
 
     pub fn finish(mut self) -> String {
@@ -378,9 +426,16 @@ impl<'a> PageWriter<'a> {
             // a link continued from the previous line starts at this line's left edge
             l.part = Some((left, base, ht, dp));
         }
+        if self.sync.is_some() {
+            let open = self.sync_box(b, left, base);
+            self.sync_open.push(open);
+        }
         let mut cur_h = left;
         let mut glue = GlueCursor::new(b.glue_set);
         self.hitems(&b.list, b, &mut cur_h, base, &mut glue);
+        if self.sync.is_some() {
+            self.sync_open.pop();
+        }
         let right = left + i64::from(b.width.0);
         if let Some(l) = self.open_link.as_mut().filter(|l| l.depth == depth) {
             if let Some((h0, v, ht, dp)) = l.part.take() {
@@ -577,6 +632,19 @@ impl<'a> PageWriter<'a> {
             Whatsit::Color(op) => self.colors.apply(*op),
             Whatsit::Fill(p) => self.fill_path(p, h, v),
             Whatsit::Stroke(p) => self.stroke_path(p, h, v),
+            // only a record of the SyncTeX file (SPEC §9.4), nothing in the stream
+            Whatsit::Source(s) => {
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.last = Some(*s);
+                    if let Some(Some(i)) = self.sync_open.last() {
+                        sync.boxes[*i].1.points.push(crate::synctex::SyncPoint {
+                            h,
+                            v,
+                            source: *s,
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -680,30 +748,39 @@ pub(crate) struct Written {
     pub images: BTreeSet<ImageId>,
     pub links: Vec<LinkRect>,
     pub dests: Vec<(String, i64, i64)>,
+    /// The `SyncTeX` records (SPEC §9.4), when asked for.
+    pub sync: Option<crate::synctex::PageSync>,
 }
 
 /// Writes the pages' content streams on several threads, each page from its colour
-/// stack `starts[k]` ([`mark_page`] marked the fonts before).
+/// stack `starts[k]` ([`mark_page`] marked the fonts before). With `sync`, each page
+/// also records its `SyncTeX` boxes (SPEC §9.4).
 pub(crate) fn write_pages(
     pages: &[folio_layout::PageBox],
     starts: Vec<crate::color::ColorStack>,
     fonts: &FontStore,
     table: &FontTable,
     forms: &[Option<(i64, i64)>],
+    sync: bool,
 ) -> Vec<Written> {
     let write = |page: &folio_layout::PageBox, colors: crate::color::ColorStack| {
         let mut w = PageWriter::new(fonts, table, page.height);
         w.colors = colors;
         w.forms = forms.to_vec();
+        if sync {
+            w.sync = Some(crate::synctex::PageSync::default());
+        }
         w.vlist(&page.content, i64::from(page.x.0), i64::from(page.y.0));
         let images = std::mem::take(&mut w.images);
         let links = std::mem::take(&mut w.links);
         let dests = std::mem::take(&mut w.dests);
+        let sync = w.sync.take();
         Written {
             text: w.finish(),
             images,
             links,
             dests,
+            sync,
         }
     };
     let threads = std::thread::available_parallelism()
@@ -744,6 +821,7 @@ pub(crate) fn write_pages(
                 images: BTreeSet::new(),
                 links: Vec::new(),
                 dests: Vec::new(),
+                sync: None,
             })
         })
         .collect()

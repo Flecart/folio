@@ -63,6 +63,7 @@ struct Snapshot {
     enc: crate::encoding::Encoding,
     par_override: Option<super::blocks::ParOverride>,
     icr_pending: bool,
+    sync_pending: Option<u32>,
     cur_left_mark: String,
     pending_vspace: Vec<folio_layout::Glue>,
     leader_box: Option<(FontId, Scaled, Scaled, folio_layout::MarkerId)>,
@@ -605,6 +606,7 @@ impl Engine<'_> {
             math: _,
             par_override,
             icr_pending,
+            sync_pending,
             cur_left_mark,
             pending_vspace,
             leader_box,
@@ -650,6 +652,7 @@ impl Engine<'_> {
         (
             par_override,
             icr_pending,
+            sync_pending,
             cur_left_mark,
             pending_vspace,
             leader_box,
@@ -744,6 +747,7 @@ impl Engine<'_> {
             enc: self.enc,
             par_override: self.par_override,
             icr_pending: self.icr_pending,
+            sync_pending: self.sync_pending,
             cur_left_mark: self.cur_left_mark.clone(),
             pending_vspace: self.pending_vspace.clone(),
             leader_box: self.leader_box,
@@ -786,6 +790,7 @@ impl Engine<'_> {
         self.enc = s.enc;
         self.par_override = s.par_override;
         self.icr_pending = s.icr_pending;
+        self.sync_pending = s.sync_pending;
         self.cur_left_mark = s.cur_left_mark;
         self.pending_vspace = s.pending_vspace;
         self.leader_box = s.leader_box;

@@ -428,6 +428,8 @@ pub struct Engine<'a> {
     pub(crate) math: crate::math::MathCtx,
     pub(crate) par_override: Option<blocks::ParOverride>,
     pub(crate) icr_pending: bool,
+    /// A `SyncTeX` point (`Node::Sync`) waiting for the text it precedes (SPEC §9.4).
+    pub(crate) sync_pending: Option<u32>,
     pub(crate) cur_left_mark: String,
     pub(crate) pending_vspace: Vec<Glue>,
     /// The dot box of the pending TOC leaders: font, width, padding, and the
@@ -616,6 +618,7 @@ impl<'a> Engine<'a> {
             math: crate::math::MathCtx::default(),
             par_override: None,
             icr_pending: false,
+            sync_pending: None,
             cur_left_mark: String::new(),
             pending_vspace: Vec::new(),
             leader_box: None,

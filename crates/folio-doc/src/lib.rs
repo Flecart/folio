@@ -64,6 +64,7 @@ pub mod language;
 pub mod math;
 pub mod microtype;
 pub mod nfss;
+pub mod origin;
 pub mod packages;
 pub mod paths;
 pub mod resolve;
@@ -73,7 +74,8 @@ pub mod tree;
 pub mod typeset;
 
 pub use build::{build, BuildOptions, IndexStyle};
-pub use inputs::{has_inputs, inline_inputs, inline_inputs_job};
+pub use inputs::{has_inputs, inline_inputs, inline_inputs_job, inline_inputs_mapped};
+pub use origin::OriginMap;
 pub use paths::SearchDirs;
 pub use resolve::{fixpoint, Resolved};
 pub use tree::Document;
@@ -105,8 +107,30 @@ pub fn write_pdf_with(
     doc: &Document,
     r: &Resolved,
     files: &dyn folio_pdf::FontFiles,
-    mut opts: folio_pdf::PdfOptions,
+    opts: folio_pdf::PdfOptions,
 ) -> Result<Vec<u8>, folio_pdf::PdfError> {
+    let opts = pdf_options(doc, r, opts);
+    folio_pdf::write_pdf(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
+}
+
+/// [`write_pdf_with`], also returning the `SyncTeX` boxes of every page (SPEC §9.4); the
+/// PDF is the same byte for byte.
+pub fn write_pdf_synced(
+    doc: &Document,
+    r: &Resolved,
+    files: &dyn folio_pdf::FontFiles,
+    opts: folio_pdf::PdfOptions,
+) -> Result<(Vec<u8>, Vec<folio_pdf::synctex::SyncPage>), folio_pdf::PdfError> {
+    let opts = pdf_options(doc, r, opts);
+    folio_pdf::write_pdf_synced(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
+}
+
+/// `opts` with the document's info, outlines and link style filled in.
+fn pdf_options(
+    doc: &Document,
+    r: &Resolved,
+    mut opts: folio_pdf::PdfOptions,
+) -> folio_pdf::PdfOptions {
     let info = &doc.settings.pdf_info;
     opts.info.title = info.get("pdftitle").cloned();
     opts.info.author = info.get("pdfauthor").cloned();
@@ -116,5 +140,5 @@ pub fn write_pdf_with(
     opts.link_borders = typeset::link_borders(&doc.settings);
     opts.dest_names = typeset::dest_names(doc);
     opts.link_dests.clone_from(&r.link_dests);
-    folio_pdf::write_pdf(&r.laid.pages, &r.laid.fonts, &r.laid.images, files, &opts)
+    opts
 }

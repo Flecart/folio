@@ -91,6 +91,9 @@ pub struct BuildOptions {
     /// The byte range of the `\bibliography` whose `.bbl` text the source has right
     /// after it (SPEC §7.1 "Speculation"): it records the request and adds no node.
     pub bbl_after: Option<(u32, u32)>,
+    /// Record `SyncTeX` points ([`Node::Sync`], SPEC §9.4) before words that follow a
+    /// space or start a paragraph, and at heading titles.
+    pub sync: bool,
 }
 
 impl Default for BuildOptions {
@@ -99,6 +102,7 @@ impl Default for BuildOptions {
             today: (1970, 1, 1),
             index_style: IndexStyle::default(),
             bbl_after: None,
+            sync: false,
         }
     }
 }
@@ -1318,6 +1322,20 @@ impl Builder<'_> {
             }
             NodeKind::Text(t) => {
                 let t = ast.str(*t).to_string();
+                // a word after a space, a paragraph break or a heading (SPEC §9.4). Not
+                // right after other nodes: stages look at a node's successor (italic
+                // correction after `\emph{..}` checks for `.`), nor at the start of a
+                // list, whose shape they match on (`[Node::Text(..)]`)
+                if self.opts.sync
+                    && matches!(
+                        out.last(),
+                        Some(Node::Space | Node::ParBreak | Node::Heading(_))
+                    )
+                {
+                    if let Some(off) = self.sync_offset(id) {
+                        out.push(Node::Sync(off));
+                    }
+                }
                 self.push_text(out, &t);
             }
             NodeKind::Space => out.push(Node::Space),
@@ -3022,6 +3040,27 @@ impl Builder<'_> {
         };
         let title = self.conv_arg(c.args.get(2));
         self.heading_of(name, star, !star, short, title, out);
+        if self.opts.sync {
+            // the title as a whole starts at its first node (SPEC §9.4); not in the
+            // contents entry, the mark or the plain title
+            let first = c
+                .args
+                .get(2)
+                .and_then(|a| a.nodes())
+                .and_then(|n| n.first())
+                .and_then(|&n| self.sync_offset(n));
+            if let (Some(off), Some(Node::Heading(h))) = (first, out.last_mut()) {
+                h.title.insert(0, Node::Sync(off));
+            }
+        }
+    }
+
+    /// The parsed-text byte of a node for `SyncTeX` (SPEC §9.4): the call site of
+    /// macro-generated material; `None` for text from another file.
+    fn sync_offset(&self, id: NodeId) -> Option<u32> {
+        let n = self.ast.node(id);
+        let s = n.origin.unwrap_or(n.span);
+        (s.file == self.ast.file).then_some(s.start)
     }
 
     /// A sectioning command at level `name`: numbered unless `star`, in the contents if

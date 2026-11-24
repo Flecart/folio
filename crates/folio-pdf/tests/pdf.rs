@@ -258,6 +258,8 @@ fn every_whatsit() -> Vec<Whatsit> {
                 PathSeg::LineTo(Scaled::pt(20), Scaled::pt(5)),
             ],
         })),
+        // a SyncTeX point (SPEC §9.4): a record of the SyncTeX file only
+        Whatsit::Source(42),
     ];
     for w in &all {
         match w {
@@ -271,7 +273,8 @@ fn every_whatsit() -> Vec<Whatsit> {
             | Whatsit::Color(_)
             | Whatsit::Marker(_)
             | Whatsit::Fill(_)
-            | Whatsit::Stroke(_) => {}
+            | Whatsit::Stroke(_)
+            | Whatsit::Source(_) => {}
         }
     }
     all
@@ -290,7 +293,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
     let Some((kpse, fonts, rm)) = setup() else {
         return;
     };
-    assert_eq!(every_whatsit().len(), 13);
+    assert_eq!(every_whatsit().len(), 14);
     let par = ParParams::default();
     let mut v = VListBuilder::new();
     let red = Color::Rgb(65_536, 0, 0);
@@ -299,6 +302,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         b.indent(Scaled::pt(15));
         b.push(wnode(Whatsit::Save));
         b.push(wnode(every_whatsit()[5].clone()));
+        b.push(wnode(every_whatsit()[13].clone()));
         b.text("Scaled words");
         b.push(wnode(Whatsit::Restore));
         if i == 3 {
@@ -390,6 +394,54 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
     assert!(inner.contains(" l\nS\nQ\n"), "path stroked");
     // the link resolves through the typed `Dest` (no in-band prefix)
     assert!(text.contains("/S /GoTo"), "links to the anchor `x`");
+}
+
+// SPEC §9.4: the SyncTeX records change nothing in the PDF. Every line with glyphs is a
+// box: a paragraph's first line has its point, the continuation lines (also at the top of
+// the next page) take the last point before them.
+#[test]
+fn s9_4_synctex_records_leave_the_pdf_unchanged() {
+    let Some((kpse, fonts, rm)) = setup() else {
+        return;
+    };
+    let par = ParParams::default();
+    let mut v = VListBuilder::new();
+    for i in 0..40u32 {
+        let mut b = HListBuilder::new(&fonts, rm, TextParams::default());
+        b.indent(Scaled::pt(15));
+        b.push(Node::Whatsit(Box::new(Whatsit::Source(i))));
+        b.text(&format!("Paragraph {i}: the office of Mr. Bennet (a fine fellow) is quite difficult to find, though it is well known to all of the town."));
+        let p = break_paragraph(b.finish(), &par, &fonts, None);
+        v.append_paragraph(p, &par);
+    }
+    let pages: Vec<PageBox> = build_pages(v.finish(), &PageParams::default())
+        .into_iter()
+        .map(|p| compose_page(p, &PageLayout::default(), vec![], vec![]))
+        .collect();
+    assert!(pages.len() >= 2);
+    let opts = PdfOptions::default();
+    let pdf = write_pdf(&pages, &fonts, &ImageStore::new(), &kpse, &opts).unwrap();
+    let (synced, sync) =
+        folio_pdf::write_pdf_synced(&pages, &fonts, &ImageStore::new(), &kpse, &opts).unwrap();
+    assert_eq!(pdf, synced, "the PDF must not depend on SyncTeX");
+    assert_eq!(sync.len(), pages.len());
+    let boxes: Vec<_> = sync.iter().flat_map(|p| &p.boxes).collect();
+    let points: Vec<u32> = boxes
+        .iter()
+        .flat_map(|b| &b.points)
+        .map(|p| p.source)
+        .collect();
+    assert_eq!(
+        points,
+        (0..40).collect::<Vec<_>>(),
+        "one point per paragraph"
+    );
+    // sources never go back, and every paragraph has a continuation line
+    assert!(boxes.windows(2).all(|w| w[0].source <= w[1].source));
+    assert!(boxes.len() > 40, "{}", boxes.len());
+    // the first box of the second page continues the last paragraph of the first
+    let last = sync[0].boxes.last().unwrap().source;
+    assert!(sync[1].boxes[0].source >= last);
 }
 
 // SPEC §8: a link broken across lines gets one rectangle per line, and links go to

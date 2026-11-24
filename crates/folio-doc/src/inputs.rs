@@ -40,6 +40,20 @@ pub fn inline_inputs(text: &str, dirs: &SearchDirs) -> (String, Vec<String>) {
 
 /// [`inline_inputs`] for a main file whose `\jobname` is `jobname`.
 pub fn inline_inputs_job(text: &str, dirs: &SearchDirs, jobname: &str) -> (String, Vec<String>) {
+    let (out, missing, _) = inline_inputs_mapped(text, dirs, jobname);
+    (out, missing)
+}
+
+/// [`inline_inputs_job`] with the segment table of the result (SPEC §9.4): runs copied
+/// from `text` map to it, the text of each spliced file to that file (named by the path
+/// it was read from, its search directory joined with the name), and the text the
+/// splice writes itself (`\clearpage`, `\graphicspath`, `lstlisting`, the bodies of
+/// splice wrappers and written regions) to the command that wrote it.
+pub fn inline_inputs_mapped(
+    text: &str,
+    dirs: &SearchDirs,
+    jobname: &str,
+) -> (String, Vec<String>, folio_diag::SpliceMap) {
     let mut s = Splicer {
         dirs,
         defs: HashMap::new(),
@@ -51,8 +65,8 @@ pub fn inline_inputs_job(text: &str, dirs: &SearchDirs, jobname: &str) -> (Strin
         writers: HashMap::new(),
         written: HashMap::new(),
     };
-    let out = s.rec(text, Path::new(""), 0);
-    (out, s.missing)
+    let (out, map) = s.rec(text, Path::new(""), 0);
+    (out, s.missing, map)
 }
 
 /// `text` has commands that splice files.
@@ -292,7 +306,7 @@ impl Splicer<'_> {
             if n.is_empty() {
                 continue;
             }
-            let Some((text, _)) = self.read(&format!("{n}.sty"), rel) else {
+            let Some((text, _, _)) = self.read(&format!("{n}.sty"), rel) else {
                 continue;
             };
             let mut from = 0;
@@ -329,7 +343,7 @@ impl Splicer<'_> {
         for (k, a) in args.iter().enumerate().rev() {
             text = text.replace(&format!("#{}", k + 1), a);
         }
-        out.push_str(&self.rec(&text, rel, depth + 1));
+        out.push_str(&self.rec(&text, rel, depth + 1).0);
         Some(used)
     }
 
@@ -402,8 +416,8 @@ impl Splicer<'_> {
     }
 
     /// Reads `name` relative to the import directory `rel`, then as given (each with
-    /// and without `.tex`): the text and the name that matched.
-    fn read(&self, name: &str, rel: &Path) -> Option<(String, PathBuf)> {
+    /// and without `.tex`): the text, the name that matched and the path read.
+    fn read(&self, name: &str, rel: &Path) -> Option<(String, PathBuf, PathBuf)> {
         let mut cands: Vec<PathBuf> = Vec::new();
         if !rel.as_os_str().is_empty() {
             cands.push(rel.join(name));
@@ -416,7 +430,7 @@ impl Splicer<'_> {
                 let p = d.join(n);
                 if p.is_file() {
                     let bytes = std::fs::read(&p).ok()?;
-                    return Some((crate::decode_source(&bytes).into_owned(), n.clone()));
+                    return Some((crate::decode_source(&bytes).into_owned(), n.clone(), p));
                 }
             }
         }
@@ -424,22 +438,36 @@ impl Splicer<'_> {
     }
 
     /// Splices file `name` read as `kind`; nested names are relative to `rel` (or, for
-    /// `\subfile`, to the file's own directory).
-    fn splice(&mut self, out: &mut String, name: &str, rel: &Path, kind: Kind, depth: u32) {
-        let Some((text, found)) = self.read(name, rel) else {
+    /// `\subfile`, to the file's own directory). `map` records the output, `at` is the
+    /// splicing command's offset in the text being spliced.
+    #[allow(clippy::too_many_arguments)]
+    fn splice(
+        &mut self,
+        out: &mut String,
+        map: &mut folio_diag::SpliceMap,
+        at: usize,
+        name: &str,
+        rel: &Path,
+        kind: Kind,
+        depth: u32,
+    ) {
+        let Some((text, found, path)) = self.read(name, rel) else {
             // a file the document wrote itself (D-111): the regions written to it
             if let Some(parts) = self.written.remove(name.trim_end_matches(".tex")) {
+                let start = out.len();
                 for p in parts {
-                    let inner = self.rec(&p, rel, depth + 1);
+                    let (inner, _) = self.rec(&p, rel, depth + 1);
                     out.push_str("\n\\item[]");
                     out.push_str(&inner);
                     out.push_str("\n\\bigskip\n");
                 }
+                map.synthetic(start, out.len() - start, at);
                 return;
             }
             self.missing.push(name.to_string());
             return;
         };
+        // the body: its range in the file's text
         let (body, rel) = match kind {
             Kind::Subfile => {
                 let dir = found.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -448,27 +476,40 @@ impl Splicer<'_> {
                         .map_or(0, |i| i + "\\begin{document}".len());
                     let e = find_uncommented(&text[b..], "\\end{document}")
                         .map_or(text.len(), |i| b + i);
-                    text[b..e].to_string()
+                    b..e
                 } else {
-                    text
+                    0..text.len()
                 };
                 (body, dir)
             }
-            Kind::Input | Kind::Include => (text, rel.to_path_buf()),
+            Kind::Input | Kind::Include => (0..text.len(), rel.to_path_buf()),
         };
         let clear = kind == Kind::Include;
         if clear {
+            map.synthetic(out.len(), "\\clearpage ".len(), at);
             out.push_str("\\clearpage ");
         }
-        let inner = self.rec(&body, &rel, depth + 1);
+        let (inner, mut inner_map) = self.rec(&text[body.clone()], &rel, depth + 1);
+        if body.start > 0 {
+            // offsets in the body are offsets in the file from `body.start` on
+            let mut shift = folio_diag::SpliceMap::default();
+            shift.copy(0, body.len(), body.start);
+            inner_map = inner_map.compose(&shift);
+        }
+        let start = out.len();
         out.push_str(&inner);
+        let f = map.add_file(path.to_string_lossy(), text);
+        map.nested(start, f, inner_map);
+        let end = out.len();
         out.push(if clear { ' ' } else { '\n' });
         if clear {
             out.push_str("\\clearpage ");
         }
+        map.synthetic(end, out.len() - end, at);
     }
 
-    fn rec(&mut self, text: &str, rel: &Path, depth: u32) -> String {
+    /// Splices the files `text` names; the result and its segment table.
+    fn rec(&mut self, text: &str, rel: &Path, depth: u32) -> (String, folio_diag::SpliceMap) {
         if depth > MAX_DEPTH
             || !(has_inputs(text)
                 || text.contains("def")
@@ -476,9 +517,15 @@ impl Splicer<'_> {
                 || self.writers.keys().any(|w| text.contains(w.as_str()))
                 || self.wrappers.keys().any(|w| text.contains(w.as_str())))
         {
-            return text.to_string();
+            return (
+                text.to_string(),
+                folio_diag::SpliceMap::identity(text.len()),
+            );
         }
         let mut out = String::with_capacity(text.len());
+        let mut map = folio_diag::SpliceMap::default();
+        // the copy run in progress: output offset, input offset
+        let mut run = (0usize, 0usize);
         let b = text.as_bytes();
         let mut i = 0;
         while i < b.len() {
@@ -497,23 +544,32 @@ impl Splicer<'_> {
                 continue;
             }
             let rest = &text[i..];
+            // what the branches below splice is not a copy of `text`
+            map.copy(run.0, out.len() - run.0, run.1);
+            run = (out.len(), i);
             if let Some((listing, used)) = self.lst_input(rest) {
+                map.synthetic(out.len(), listing.len(), i);
                 out.push_str(&listing);
                 i += used;
+                run = (out.len(), i);
                 continue;
             }
             let w = control_word(&rest[1..]);
-            if let Some(used) = self.command(w, rest, rel, depth, &mut out) {
+            if let Some(used) = self.command(w, rest, rel, depth, &mut out, &mut map, i) {
                 i += used;
+                run = (out.len(), i);
                 continue;
             }
             // (not the definition of the wrapper itself)
             let defining = out.ends_with('{') || out.trim_end().ends_with("command");
+            let start = out.len();
             if let Some(used) = (!defining && !w.is_empty())
                 .then(|| self.wrapper_use(w, rest, rel, depth, &mut out))
                 .flatten()
             {
+                map.synthetic(start, out.len() - start, i);
                 i += used;
+                run = (out.len(), i);
                 continue;
             }
             if w == "openout" {
@@ -529,6 +585,7 @@ impl Splicer<'_> {
                 .flatten()
             {
                 i += used;
+                run = (out.len(), i);
                 continue;
             }
             if matches!(
@@ -560,10 +617,13 @@ impl Splicer<'_> {
                 i += 1 + w.len();
             }
         }
-        out
+        map.copy(run.0, out.len() - run.0, run.1);
+        (out, map)
     }
 
-    /// A splicing command `\w` at `rest`: splices and returns the bytes used.
+    /// A splicing command `\w` at `rest` (offset `at` of the text being spliced, whose
+    /// output `map` records): splices and returns the bytes used.
+    #[allow(clippy::too_many_arguments)]
     fn command(
         &mut self,
         w: &str,
@@ -571,6 +631,8 @@ impl Splicer<'_> {
         rel: &Path,
         depth: u32,
         out: &mut String,
+        map: &mut folio_diag::SpliceMap,
+        at: usize,
     ) -> Option<usize> {
         let after = &rest[1 + w.len()..];
         // `\import*` and friends: the star changes nothing here
@@ -621,7 +683,7 @@ impl Splicer<'_> {
                 if raw.contains("\\jobname") && self.read(&name, rel).is_none() {
                     return None;
                 }
-                self.splice(out, &name, rel, kind, depth);
+                self.splice(out, map, at, &name, rel, kind, depth);
                 Some(head + used)
             }
             _ => {
@@ -650,9 +712,11 @@ impl Splicer<'_> {
                 let gdir = fdir.to_string_lossy().into_owned();
                 if !gdir.is_empty() && self.graphics_dirs.insert(gdir.clone()) {
                     let g = gdir.trim_end_matches('/');
+                    let start = out.len();
                     out.push_str(&format!("\\graphicspath{{{{{g}/}}}}%\n"));
+                    map.synthetic(start, out.len() - start, at);
                 }
-                self.splice(out, &fname, &fdir, kind, depth);
+                self.splice(out, map, at, &fname, &fdir, kind, depth);
                 Some(head + u1 + u2)
             }
         }
@@ -753,6 +817,47 @@ mod tests {
         assert!(t.contains("% \\input{nope}"));
         assert_eq!(missing, vec!["gone".to_string()]);
         assert!(t.ends_with("\\% y"));
+    }
+
+    /// SPEC §9.4: the segment table of the splice maps the text of each spliced file to
+    /// that file (named by the path read, also for a `\\subfile` body) and the copied
+    /// text to the main file.
+    #[test]
+    fn s9_4_input_splice_maps_back_to_the_files() {
+        let root = tmp("input-map");
+        std::fs::create_dir_all(root.join("paper/sec")).expect("tmp dir");
+        std::fs::write(root.join("paper/sec/a.tex"), "AAA\nA2 \\input{sec/b}\n").expect("write");
+        std::fs::write(root.join("paper/sec/b.tex"), "BBB").expect("write");
+        std::fs::write(
+            root.join("paper/part.tex"),
+            "\\documentclass[main]{subfiles}\n\\begin{document}\nPART\n\\end{document}\n",
+        )
+        .expect("write");
+        let main = "x\n\\input{sec/a}\n\\subfile{part}\n\\include{sec/b}\ny\n";
+        let dirs = SearchDirs::new([root.clone(), root.join("paper")]);
+        let (t, missing, map) = inline_inputs_mapped(main, &dirs, "main");
+        assert!(missing.is_empty(), "{missing:?}");
+        let m = crate::OriginMap::new(Path::new("main.tex"), main, map);
+        let names: Vec<PathBuf> = m.files().iter().map(|f| f.path.clone()).collect();
+        assert_eq!(
+            names,
+            [
+                PathBuf::from("main.tex"),
+                root.join("paper").join("sec/a.tex"),
+                root.join("paper").join("sec/b.tex"),
+                root.join("paper").join("part.tex"),
+            ]
+        );
+        let at = |w: &str| u32::try_from(t.find(w).expect(w)).expect("small");
+        assert_eq!(m.resolve(at("x")), Some((0, 1)));
+        assert_eq!(m.resolve(at("A2")), Some((1, 2)));
+        assert_eq!(m.resolve(at("BBB")), Some((2, 1)));
+        assert_eq!(m.resolve(at("PART")), Some((3, 3)), "{t}");
+        assert_eq!(m.resolve(at("y")), Some((0, 5)));
+        // the `\\clearpage` of `\\include` stands for the command; the file spliced
+        // twice is named once
+        assert_eq!(m.resolve(at("\\clearpage")), Some((0, 4)));
+        assert_eq!(m.resolve(at("BBB \\clearpage") + 1), Some((2, 1)));
     }
 
     /// A main file in a subfolder: root-relative names (as on Overleaf) and names next to

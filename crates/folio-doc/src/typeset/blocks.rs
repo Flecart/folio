@@ -36,6 +36,11 @@ impl Engine<'_> {
     /// Dispatches one tree node.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn node(&mut self, n: &Node) {
+        // a `SyncTeX` point is for the text right after it (SPEC §9.4): one that other
+        // code typeset in its own way is not given to later text
+        if self.sync_pending.is_some() && !matches!(n, Node::Text(_)) {
+            self.sync_pending = None;
+        }
         match n {
             Node::Text(t) => self.text(t),
             Node::Logo(l) => self.logo(*l == crate::tree::Logo::LaTeX),
@@ -126,6 +131,7 @@ impl Engine<'_> {
             Node::Url(u) => self.url(u, None),
             Node::UrlRm(u) => self.url(u, Some("rm")),
             Node::Anchor(a) => self.anchor(a),
+            Node::Sync(off) => self.sync_pending = Some(*off),
             Node::Label(k) => self.anchor(&format!("L:{k}")),
             Node::Image { path, opts } => self.image_node(path, opts),
             Node::HSpace { len, .. } => {

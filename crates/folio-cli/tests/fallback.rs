@@ -105,8 +105,9 @@ fn s9_3_unsupported_class_needs_the_fallback() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-// SPEC §9.3: `--synctex` and pdflatex's `-synctex=N` are accepted. A native compile
-// writes the PDF and warns W0807; the fallback engine's `.synctex.gz` lands next to the PDF.
+// SPEC §9.3, §9.4: `--synctex` and pdflatex's `-synctex=N` are accepted. A native compile
+// writes the PDF and its `.synctex.gz` (`-synctex=0` turns it off); the fallback engine's
+// `.synctex.gz` lands next to the PDF.
 #[test]
 fn s9_3_synctex_flag() {
     let d = workdir(
@@ -114,19 +115,23 @@ fn s9_3_synctex_flag() {
         "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n",
     );
     for flag in ["--synctex", "-synctex=1", "--synctex=-1"] {
+        let _ = std::fs::remove_file(d.join("doc.synctex.gz"));
         let (code, err) = folio(&d, "/nonexistent", &["--fallback=never", flag]);
         assert_ne!(code, Some(2), "{flag}: {err}");
-        assert!(err.contains("W0807"), "{flag}: {err}");
+        assert!(!err.contains("W0807"), "{flag}: {err}");
         assert!(d.join("doc.pdf").is_file());
-        assert!(!d.join("doc.synctex.gz").exists());
+        let gz = std::fs::read(d.join("doc.synctex.gz")).unwrap();
+        assert_eq!(gz.get(..2), Some(&[0x1f, 0x8b][..]), "{flag}: a gzip file");
     }
+    let _ = std::fs::remove_file(d.join("doc.synctex.gz"));
     let (code, err) = folio(&d, "/nonexistent", &["--fallback=never", "-synctex=0"]);
     assert_ne!(code, Some(2), "{err}");
-    assert!(!err.contains("W0807"), "{err}");
+    assert!(!d.join("doc.synctex.gz").exists());
     let (code, err) = folio(&d, "/nonexistent", &["-synctex=x"]);
     assert_eq!(code, Some(2), "{err}");
     let path = std::env::var("PATH").unwrap_or_default();
     if std::env::split_paths(&path).any(|p| p.join("pdflatex").is_file()) {
+        let _ = std::fs::remove_file(d.join("doc.synctex.gz"));
         let (code, err) = folio(&d, &path, &["--fallback=pdflatex", "-synctex=1"]);
         assert_eq!(code, Some(0), "{err}");
         assert!(!err.contains("W0807"), "{err}");

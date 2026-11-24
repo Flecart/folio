@@ -398,14 +398,11 @@ codes! {
          allow-list (non-free, or unknown in TeX Live's database), or because it was not \
          available when the index was built. The message gives the reason. Install TeX \
          Live, which folio searches after the packs.");
-    /// §9.3: `--synctex` on a native compile.
-    SYNCTEX_NATIVE = ("W0807", Warning, "no SyncTeX file for a native compile",
-        "`--synctex` (also pdflatex's `-synctex=N`) asks for a `<doc>.synctex.gz` for \
-         editor forward and inverse search. Folio writes one only when the document is \
-         compiled by the fallback engine (SPEC §9.3); the native compiler does not write \
-         SyncTeX data yet, so the PDF is written without it. Pass `--fallback=pdflatex` \
-         (with TeX Live installed) for SyncTeX, or drop `--synctex` to silence this \
-         warning.");
+    /// Retired: a native compile writes its own SyncTeX file now (SPEC §9.4).
+    SYNCTEX_NATIVE = ("W0807", Warning, "(retired) no SyncTeX file for a native compile",
+        "No longer reported. `--synctex` (also pdflatex's `-synctex=N`) writes a \
+         `<doc>.synctex.gz` next to the PDF for both native compiles (SPEC §9.4) and the \
+         fallback engine (SPEC §9.3).");
     /// §9.3: a tool the fallback driver needed is not installed.
     FALLBACK_TOOL_MISSING = ("W0808", Warning, "fallback tool not installed",
         "The fallback engine compiled the document (SPEC §9.3), and its driver found that \

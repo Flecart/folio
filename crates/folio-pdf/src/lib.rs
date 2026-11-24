@@ -19,6 +19,7 @@ mod jpeg;
 mod md5;
 mod objects;
 mod pdfread;
+pub mod synctex;
 
 pub use fonts::{FileKind, FontFiles};
 pub use pdfread::PdfBox;
@@ -585,7 +586,6 @@ fn pdf_date(epoch: i64) -> String {
 }
 
 /// Writes `pages` as a PDF file and returns its bytes.
-#[allow(clippy::similar_names, clippy::too_many_lines)]
 pub fn write_pdf(
     pages: &[PageBox],
     fonts: &FontStore,
@@ -593,6 +593,30 @@ pub fn write_pdf(
     files: &dyn FontFiles,
     opts: &PdfOptions,
 ) -> Result<Vec<u8>, PdfError> {
+    write_pdf_inner(pages, fonts, images, files, opts, false).map(|(pdf, _)| pdf)
+}
+
+/// [`write_pdf`], also returning the `SyncTeX` boxes of every page (SPEC §9.4). The PDF
+/// is the same byte for byte.
+pub fn write_pdf_synced(
+    pages: &[PageBox],
+    fonts: &FontStore,
+    images: &ImageStore,
+    files: &dyn FontFiles,
+    opts: &PdfOptions,
+) -> Result<(Vec<u8>, Vec<synctex::SyncPage>), PdfError> {
+    write_pdf_inner(pages, fonts, images, files, opts, true)
+}
+
+#[allow(clippy::similar_names, clippy::too_many_lines)]
+fn write_pdf_inner(
+    pages: &[PageBox],
+    fonts: &FontStore,
+    images: &ImageStore,
+    files: &dyn FontFiles,
+    opts: &PdfOptions,
+    sync: bool,
+) -> Result<(Vec<u8>, Vec<synctex::SyncPage>), PdfError> {
     let mut objs = Objects::new(opts.compress_level.clamp(0, 9), opts.object_streams);
     let catalog = objs.alloc();
     let pages_obj = objs.alloc();
@@ -624,8 +648,13 @@ pub fn write_pdf(
         .iter()
         .map(|i| i.form.then(|| (i64::from(i.width), i64::from(i.height))))
         .collect();
-    let written = content::write_pages(pages, starts, fonts, &table, &forms);
-    for (k, w) in written.into_iter().enumerate() {
+    let written = content::write_pages(pages, starts, fonts, &table, &forms, sync);
+    let mut sync_pages = Vec::with_capacity(if sync { pages.len() } else { 0 });
+    for (k, mut w) in written.into_iter().enumerate() {
+        if let Some(s) = w.sync.take() {
+            let p = &pages[k];
+            sync_pages.push((s, i64::from(p.width.0), i64::from(p.height.0)));
+        }
         let imgs: Vec<usize> = w
             .images
             .iter()
@@ -750,7 +779,10 @@ pub fn write_pdf(
     }
     inf.push_str(" >>");
     objs.add(info, inf);
-    Ok(objs.assemble(catalog, info))
+    Ok((
+        objs.assemble(catalog, info),
+        synctex::resolve_pages(sync_pages),
+    ))
 }
 
 /// One link annotation (SPEC §8): `#name` targets go to the named destination (a

@@ -16,8 +16,8 @@
 //!   --no-system-texmf       don't fall back to an installed TeX Live for data files
 //!                           (also FOLIO_SYSTEM_TEXMF=never)
 //!   --trace-files[=FILE]    log every data-file lookup (also FOLIO_TRACE_FILES=FILE)
-//!   --synctex, -synctex=N   write <doc>.synctex.gz next to the PDF when the fallback
-//!                           engine compiles the document; a native compile warns W0807
+//!   --synctex, -synctex=N   write <output stem>.synctex.gz next to the PDF (SPEC §9.4;
+//!                           the fallback engine's own file on a fallback compile)
 //!                           (N = 0 turns it off, as in pdflatex)
 //! folio doctor [--data-dir DIR] [--no-system-texmf]
 //! folio fetch [--lock] <doc>.tex.. | folio fetch --locked
@@ -784,6 +784,8 @@ fn run(args: &Args) -> u8 {
     // document files: the project root (working directory), then the main file's
     // directory (SPEC §5.8 "Document files"); \input/\include are spliced in before parsing
     let base_dir = folio_doc::SearchDirs::for_main_file(&args.input);
+    // with --synctex: where each byte of the parsed text came from (SPEC §9.4)
+    let mut origins = None;
     let bytes = match std::str::from_utf8(&bytes) {
         Ok(t) if folio_doc::has_inputs(t) => {
             let job = args
@@ -791,16 +793,28 @@ fn run(args: &Args) -> u8 {
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let (t, missing) = folio_doc::inline_inputs_job(t, &base_dir, &job);
+            let (spliced, missing, map) = folio_doc::inline_inputs_mapped(t, &base_dir, &job);
             for m in missing {
                 sink.emit(Diagnostic::new(
                     codes::DOC_INPUT,
                     format!("input file `{m}` not found; skipped"),
                 ));
             }
-            t.into_bytes()
+            if args.synctex {
+                origins = Some(folio_doc::OriginMap::new(&args.input, t, map));
+            }
+            spliced.into_bytes()
         }
-        _ => bytes,
+        _ => {
+            if args.synctex {
+                origins = Some(folio_doc::OriginMap::new(
+                    &args.input,
+                    &String::from_utf8_lossy(&bytes),
+                    folio_diag::SpliceMap::default(),
+                ));
+            }
+            bytes
+        }
     };
     // packages and classes without a native module run in the class-author subset
     // (§5.8). A package run that exceeds the expansion limits is dropped: first the
@@ -841,7 +855,7 @@ fn run(args: &Args) -> u8 {
     // the last `.bbl` computed and its request (keys, style, databases): the attempts
     // with fewer packages executed make the same request
     let mut memo: Option<BblMemo> = None;
-    let (sm, file, ex, doc, pkg_map, notes, class_note, index_style, guessed_bbl) = loop {
+    let (sm, file, ex, doc, pkg_map, notes, class_note, index_style, guessed_bbl, spec_map) = loop {
         sink = pre.clone();
         let modes = [
             folio_doc::packages::SpliceMode::All,
@@ -874,6 +888,8 @@ fn run(args: &Args) -> u8 {
             let mut text = text;
             let mut guessed = None;
             let mut install = None;
+            // the speculative `.bbl`'s own map and where it went, for SyncTeX (SPEC §9.4)
+            let mut spec_map = None;
             if let Some((g, bbl)) = speculate
                 .then(|| {
                     std::str::from_utf8(&text.0)
@@ -920,6 +936,7 @@ fn run(args: &Args) -> u8 {
                 bmap.copy(at + region.len(), text.0.len() - at, at);
                 text.0.splice(at..at, region.bytes());
                 install = Some(bmap.compose(&text.2));
+                spec_map = Some((bmap, at));
                 guessed = Some((g, bbl));
                 tm.lap("bib");
             }
@@ -972,10 +989,10 @@ fn run(args: &Args) -> u8 {
                 doomed = ex.stopped_at.map(|at| (text.0, at as usize));
                 continue;
             }
-            attempt = Some((sm2, file, ex, s2, text.2, guessed));
+            attempt = Some((sm2, file, ex, s2, text.2, guessed, spec_map));
             break;
         }
-        let Some((sm2, file, ex, s2, pkg_map, guessed)) = attempt else {
+        let Some((sm2, file, ex, s2, pkg_map, guessed, spec_map)) = attempt else {
             return 2;
         };
         let notes: Vec<Diagnostic> = sink.diagnostics()[pre.len()..].to_vec();
@@ -1087,6 +1104,7 @@ fn run(args: &Args) -> u8 {
                 today: today(),
                 index_style,
                 bbl_after: guessed.as_ref().and_then(|(g, _)| g.request.span),
+                sync: args.synctex,
             },
             &mut sink,
         );
@@ -1110,8 +1128,16 @@ fn run(args: &Args) -> u8 {
             class_note,
             index_style,
             guessed.map(|(_, b)| b),
+            spec_map,
         );
     };
+    if let Some(o) = origins.as_mut() {
+        o.push_stage(pkg_map.clone(), None);
+        if let Some((m, at)) = &spec_map {
+            // the speculative `.bbl` stands for its `\bibliography`
+            o.push_stage(m.clone(), Some(*at));
+        }
+    }
     // SPEC §7.1: the bibliography stage runs in process, and the document is built
     // again with the `.bbl` in place of `\bibliography` (as LaTeX reads it there),
     // unless the speculative `.bbl` is in place already
@@ -1144,6 +1170,10 @@ fn run(args: &Args) -> u8 {
                 bmap.nested(a, f, inner);
                 bmap.copy(a + region.len(), text.len() - b, b);
                 text.replace_range(a..b, &region);
+                if let Some(o) = origins.as_mut() {
+                    // the `.bbl` stands for its `\bibliography`
+                    o.push_stage(bmap.clone(), Some(a));
+                }
             }
             let mut s3 = pre.clone();
             s3.extend(notes.iter().cloned());
@@ -1177,6 +1207,7 @@ fn run(args: &Args) -> u8 {
                     today: today(),
                     index_style,
                     bbl_after: None,
+                    sync: args.synctex,
                 },
                 &mut s3,
             );
@@ -1219,21 +1250,30 @@ fn run(args: &Args) -> u8 {
             format!("`{name}` has body text but the native output has no page"),
         ));
     }
-    if args.synctex {
-        sink.emit(Diagnostic::new(
-            codes::SYNCTEX_NATIVE,
-            format!("`{name}` was compiled natively, so no SyncTeX file is written"),
-        ));
-    }
     let pdf_opts = folio_pdf::PdfOptions::from_env();
-    let pdf = folio_doc::write_pdf_with(&doc, &r, &kpse, pdf_opts);
+    let pdf = if args.synctex {
+        folio_doc::write_pdf_synced(&doc, &r, &kpse, pdf_opts).map(|(p, s)| (p, Some(s)))
+    } else {
+        folio_doc::write_pdf_with(&doc, &r, &kpse, pdf_opts).map(|p| (p, None))
+    };
     tm.lap("pdf");
     packs::set_quiet(args.quiet);
     if let Some(c) = packs::after_compile(kpse.search(), &mut sink) {
         return c; // packs to fetch first: this run's output is dropped
     }
     match pdf {
-        Ok(bytes) => {
+        Ok((bytes, sync)) => {
+            if let (Some(pages), Some(origins)) = (sync, &origins) {
+                if let Err(e) = write_synctex(&output, &pages, origins) {
+                    sink.emit(
+                        Diagnostic::new(
+                            codes::FILE_TOO_LARGE,
+                            format!("cannot write the SyncTeX file: {e}"),
+                        )
+                        .with_severity(Severity::Warning),
+                    );
+                }
+            }
             if let Err(e) = std::fs::write(&output, bytes) {
                 sink.emit(
                     Diagnostic::new(
@@ -1321,6 +1361,37 @@ fn run(args: &Args) -> u8 {
         }
     }
     status as u8
+}
+
+/// `<output stem>.synctex.gz` next to the PDF (SPEC §9.4). Input files are named as
+/// pdflatex names them: relative paths start with `./`.
+fn write_synctex(
+    output: &Path,
+    pages: &[folio_pdf::synctex::SyncPage],
+    origins: &folio_doc::OriginMap,
+) -> std::io::Result<()> {
+    let inputs: Vec<String> = origins
+        .files()
+        .iter()
+        .map(|f| {
+            let p = f.path.to_string_lossy();
+            let mut rel: &str = &p;
+            while let Some(r) = rel.strip_prefix("./") {
+                rel = r;
+            }
+            if f.path.is_absolute() {
+                rel.to_string()
+            } else {
+                format!("./{rel}")
+            }
+        })
+        .collect();
+    let resolve = |s: u32| origins.resolve(s).map(|(file, line)| (file + 1, line));
+    let text = folio_pdf::synctex::synctex_text(pages, &inputs, &resolve);
+    std::fs::write(
+        output.with_extension("synctex.gz"),
+        folio_pdf::synctex::gzip(text.as_bytes()),
+    )
 }
 
 /// `true` if the text between `\begin{document}` and `\end{document}` has a letter
