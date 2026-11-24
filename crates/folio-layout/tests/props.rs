@@ -68,7 +68,7 @@ proptest! {
         }
         d.truncate(cut % (orig.len() + 1));
         if let Ok(f) = Font::from_tfm("x", &d, FontSize::Design) {
-            // every lig/kern lookup terminates
+            // keep: every lig/kern lookup terminates
             for l in 0..256u16 {
                 for r in [97u16, 102, 105, 256] {
                     let _ = f.lig_kern_for(l, r);
@@ -98,17 +98,15 @@ proptest! {
                 prop_assert_eq!(distributed - i64::from(excess.0), i64::from(target.0));
             }
             _ if gs.sign == GlueSign::Natural => {
-                // no glue of any order to set: nothing distributed
                 prop_assert_eq!(distributed, i64::from(natural.0));
             }
-            // Shrink is capped at the total available (TeX §664). The box may be
+            // keep: Shrink is capped at the total available (TeX §664). The box may be
             // overfull by less than \hfuzz without a reported problem.
             _ if gs.sign == GlueSign::Shrinking => {
                 prop_assert_eq!(distributed, i64::from(target.0).max(i64::from(natural.0) - total));
             }
             _ => prop_assert_eq!(distributed, i64::from(target.0)),
         }
-        // per-item adjustments never exceed the item's stretch/shrink
         for g in &glues {
             let a = gs.adjustment(g);
             if gs.sign == GlueSign::Shrinking {
@@ -133,12 +131,10 @@ proptest! {
             let overfull = matches!(l.problem, Some(BoxProblem::Overfull { .. }));
             prop_assert!(shrunk_ok);
             if !overfull {
-                // the natural width minus all shrink fits
                 prop_assert!(l.badness <= 10_000);
             }
             prop_assert_eq!(l.hbox.width, Scaled::pt(hsize));
         }
-        // every word survives line breaking
         let total: usize = p.lines.iter().map(|l| dump::line_text(&l.hbox, &|c| char::from_u32(u32::from(c)).map(String::from).unwrap_or_default()).replace('-', "").len()).sum();
         prop_assert!(total > 0);
     }

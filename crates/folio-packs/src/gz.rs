@@ -75,7 +75,6 @@ pub fn decompress(gz: &[u8], limit: usize) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    // ADR-0013: gzip round trip; the CRC is that of RFC 1952.
     #[test]
     fn s8_1_gzip_round_trip() {
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);

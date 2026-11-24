@@ -75,7 +75,7 @@ pub fn parse_line(line: &str) -> Option<MapEntry> {
             fields.push(line[start..i.min(b.len())].to_string() + "\"");
             i += 1;
         } else if b[i] == b'<' {
-            // `<`, `<<` or `<[` and the file name, possibly after blanks
+            // keep: `<`, `<<` or `<[` and the file name, possibly after blanks
             i += 1;
             if i < b.len() && (b[i] == b'<' || b[i] == b'[') {
                 i += 1;
@@ -273,7 +273,6 @@ fn rd32(b: &[u8], at: usize) -> Option<u32> {
 impl Index {
     /// An index for a file of about `size` bytes.
     fn new(size: usize) -> Index {
-        // about 120 bytes per line in TeX Live's map
         Index {
             lines: Vec::with_capacity(size / 100 + 16),
             img: Vec::new(),
@@ -444,7 +443,6 @@ fn index_reader(mut r: impl Read, mut base: u64, size: usize) -> std::io::Result
             return Ok(index);
         }
         have += n;
-        // the complete lines; `base` is the file offset of `buf[0]`
         let done = buf[..have]
             .iter()
             .rposition(|&c| c == b'\n')

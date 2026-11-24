@@ -133,7 +133,7 @@ fn s6_3_floats_f11_2_float_after_its_line() {
         return;
     };
     let t = &texts(&p)[0];
-    // the float's line ends with "alpha" (as pdflatex breaks it); "last" follows the table
+    // keep: the float's line ends with "alpha" (as pdflatex breaks it); "last" follows the table
     assert!(pos(t, "aftermore") < pos(t, "Table1"), "{t}");
     assert!(pos(t, "Table1") < pos(t, "last"), "{t}");
 }
@@ -161,7 +161,6 @@ fn s6_3_floats_f1_intextsep_at_12pt() {
     ) else {
         return;
     };
-    // the glue right before the float's box
     let mut seps = Vec::new();
     find_seps(&p[0].content.list, &mut seps);
     assert!(seps.contains(&Scaled::pt(14)), "{seps:?}");

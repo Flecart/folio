@@ -132,8 +132,6 @@ fn label_alpha(e: &Entry) -> String {
     l
 }
 
-// ------------------------------------------------------------------ parsing
-
 /// The braced group at the start of `s` (after spaces): its contents and the rest.
 fn group(s: &str) -> Option<(&str, &str)> {
     let s = s.trim_start();
@@ -176,7 +174,7 @@ fn groups(mut s: &str) -> Vec<&str> {
 }
 
 fn parse_name(g: &str) -> Name {
-    // {{hash=..}{family={..},familyi={..},given={..},giveni={..}}}
+    // keep: {{hash=..}{family={..},familyi={..},given={..},giveni={..}}}
     let inner = groups(g);
     let body = inner.last().copied().unwrap_or(g);
     let mut n = Name::default();
@@ -229,7 +227,7 @@ fn parse(bbl: &str) -> Vec<Entry> {
                 "name" | "list" => {
                     let Some((field, r)) = group(s) else { break };
                     let Some((_count, r)) = group(r) else { break };
-                    // `\name{field}{count}{options}{items}`, `\list{field}{count}{items}`
+                    // keep: `\name{field}{count}{options}{items}`, `\list{field}{count}{items}`
                     let r = if cmd == "name" {
                         let Some((_opts, r)) = group(r) else { break };
                         r
@@ -271,15 +269,13 @@ fn parse(bbl: &str) -> Vec<Entry> {
                 _ => {}
             }
         }
-        // an entry may be listed again in a later `\datalist` of the refsection
+        // keep: an entry may be listed again in a later `\datalist` of the refsection
         if seen.insert(e.key.clone()) {
             out.push(e);
         }
     }
     out
 }
-
-// ------------------------------------------------------------------ formatting
 
 /// biblatex's helper macros in field values, as text (a control word eats the spaces
 /// after it, as TeX reads it).
@@ -543,7 +539,6 @@ fn format_entry(e: &Entry, o: &Options) -> String {
             u.add(Some(publisher));
         }
         _ => {
-            // misc, online, unpublished, ...
             u.add(title.map(|t| format!("\\emph{{{t}}}")));
             u.add(field(e, "howpublished"));
             u.add(Some(publisher));

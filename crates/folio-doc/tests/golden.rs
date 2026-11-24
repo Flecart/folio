@@ -122,7 +122,7 @@ fn run(path: &Path) -> (String, Option<String>) {
     let lopts = folio_doc::LayoutOptions { dirs: base };
     let r = folio_doc::fixpoint(&doc, &ex.ast, &*kpse, &lopts);
     sink.extend(r.laid.diags.iter().cloned());
-    // a missing TeX package fails here, by name, not as a snapshot diff
+    // keep: a missing TeX package fails here, by name, not as a snapshot diff
     kpse.check(sink.diagnostics());
     let out = layout_summary(&r, &sink);
     (doc.dump(), Some(out))
@@ -144,7 +144,6 @@ fn layout_summary(r: &folio_doc::Resolved, sink: &DiagSink) -> String {
         if std::env::var_os("GOLDEN_DEBUG").is_some() {
             eprintln!("{lines:#?} {:016x}", fnv1a(&lines.join("\n")));
         }
-        // the digest covers every line, the first and last are shown for review
         let _ = writeln!(
             out,
             "page {} lines {} text {:016x}",

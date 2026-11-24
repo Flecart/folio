@@ -91,7 +91,7 @@ pub fn fixpoint(
         let mut laid = Engine::new(doc, ast, resolver, opts.clone(), refs).run_after(prev.take());
         prev = laid.history.take();
         if check && incremental {
-            // the incremental iteration must equal one set from the start
+            // keep: the incremental iteration must equal one set from the start
             let full = Engine::new(doc, ast, resolver, opts.clone(), refs).run();
             let same = format!("{:?}", laid.pages) == format!("{:?}", full.pages)
                 && laid.refs == full.refs
@@ -106,7 +106,7 @@ pub fn fixpoint(
         }
         laid
     });
-    // the last history is freed on another thread
+    // keep: the last history is freed on another thread
     let _ = std::thread::Builder::new().spawn(move || drop(prev));
     r
 }
@@ -121,14 +121,14 @@ pub fn fixpoint_with(max: usize, mut layout: impl FnMut(&PageRefs) -> Laid) -> R
         if relevant(&laid.refs) == relevant(&refs) {
             return Resolved::new(laid, iterations, iterations, true, None);
         }
-        // the layout depends on `refs` only through the keys it read: when the new
+        // keep: the layout depends on `refs` only through the keys it read: when the new
         // values agree on those, the next iteration repeats this one and converges
         let repeats = laid
             .ref_reads
             .iter()
             .all(|k| laid.refs.get(k) == refs.get(k));
         if repeats && iterations < max {
-            // the skipped iteration would have read this one's page values
+            // keep: the skipped iteration would have read this one's page values
             return Resolved::new(laid, iterations + 1, iterations, true, None);
         }
         if iterations >= max {
@@ -150,11 +150,11 @@ pub fn fixpoint_with(max: usize, mut layout: impl FnMut(&PageRefs) -> Laid) -> R
                     }
                 ),
             ));
-            // the last iteration's links, as it read them
+            // keep: the last iteration's links, as it read them
             return Resolved::new(laid, iterations, iterations, false, Some(&refs));
         }
         refs = std::mem::take(&mut laid.refs);
-        // the discarded layout is freed on another thread while the next one runs (if
+        // keep: the discarded layout is freed on another thread while the next one runs (if
         // no thread can be started, the closure and so the layout are dropped here)
         let _ = std::thread::Builder::new().spawn(move || drop(laid));
     }
@@ -177,7 +177,6 @@ pub fn outlines(doc: &Document, refs: &PageRefs) -> Vec<folio_pdf::Outline> {
         .is_some_and(|v| v != "false");
     let mut root: Vec<(i32, folio_pdf::Outline)> = Vec::new();
     let mut out: Vec<folio_pdf::Outline> = Vec::new();
-    // build a tree with a stack of open levels
     let mut stack: Vec<(i32, folio_pdf::Outline)> = Vec::new();
     let page_index = |a: &str| -> usize {
         refs.get(&format!("@phys{a}"))
@@ -244,7 +243,6 @@ mod tests {
     #[test]
     fn s7_fixpoint_converges_when_stable() {
         let r = fixpoint_with(5, |prev| {
-            // the TOC pushes the label to page 2 once the TOC knows it
             let mut m = PageRefs::new();
             let p = if prev.contains_key("L:x") { "2" } else { "1" };
             m.insert("L:x".into(), p.into());
@@ -257,7 +255,6 @@ mod tests {
 
     #[test]
     fn s7_fixpoint_skips_an_iteration_that_would_repeat() {
-        // a layout that reads `L:x` only: a new `L:y` does not need another run
         let r = fixpoint_with(5, |prev| {
             let mut m = PageRefs::new();
             m.insert("L:x".into(), "1".into());
@@ -266,7 +263,6 @@ mod tests {
         });
         assert!(r.converged);
         assert_eq!((r.iterations, r.layouts), (3, 2));
-        // the first iteration read a missing `L:x`; nothing it read changed after that
         let r = fixpoint_with(5, |_| {
             let mut m = PageRefs::new();
             m.insert("L:x".into(), "1".into());

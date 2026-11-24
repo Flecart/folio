@@ -223,7 +223,7 @@ impl Scan<'_> {
 impl Expander<'_> {
     /// `true` if `name` is a length register (LaTeX's or declared by `\newlength`, ...).
     pub(super) fn is_length_register(&self, name: &str) -> bool {
-        // asked for every command without arguments: a set, not a scan of the list
+        // keep: asked for every command without arguments: a set, not a scan of the list
         type Set = std::collections::HashSet<
             &'static str,
             std::hash::BuildHasherDefault<crate::sigtable::FxHasher>,
@@ -283,7 +283,6 @@ impl Expander<'_> {
     ) -> Option<Vec<NodeId>> {
         let (pieces, cut) = self.pieces(stack, GLUE_PIECES);
         let Some((start, end)) = Self::scan_glue(&pieces, dimen_only, skip_by, cut) else {
-            // the scan reached the end of the cut-off pieces: scan them all
             let (all, _) = self.pieces(stack, usize::MAX);
             let (start, end) = Self::scan_glue(&all, dimen_only, skip_by, false)?;
             return self.glue_nodes(stack, &all, start, end?);
@@ -338,7 +337,6 @@ impl Expander<'_> {
         start: usize,
         end: usize,
     ) -> Option<Vec<NodeId>> {
-        // build the value nodes from pieces[start..end]
         let span = Span::empty(self.src.file, 0);
         let mut nodes = Vec::new();
         let mut text = String::new();
@@ -362,7 +360,7 @@ impl Expander<'_> {
                 }
             }
         }
-        // `true` units: there is no magnification, so `9 true in` is `9in`
+        // keep: `true` units: there is no magnification, so `9 true in` is `9in`
         let t = text
             .replace("true", " ")
             .split_whitespace()
@@ -374,7 +372,6 @@ impl Expander<'_> {
             let s = self.sym(&t);
             nodes.push(self.emit_node(NodeKind::Text(s), span, None));
         }
-        // pop the consumed items; split a partly consumed text item
         let (last_item, last_off) = match end.checked_sub(1).map(|e| &pieces[e]) {
             Some(Piece::Char(_, k, off)) => (*k, Some(*off)),
             Some(Piece::Reg(_, k)) => (*k, None),
@@ -423,14 +420,14 @@ impl Expander<'_> {
                 let Some(value) = self.take_glue(stack, false, false) else {
                     return false;
                 };
-                // \vskip keeps its name (no \vskip\z@skip after it, unlike \vspace)
+                // keep: \vskip keeps its name (no \vskip\z@skip after it, unlike \vspace)
                 let target = match nm {
                     "vskip" => "vskip",
                     "vspace" => "vspace",
                     _ => "hspace",
                 };
                 if nm == "vskip" {
-                    // TeX §1094: \vskip in horizontal mode ends the paragraph first
+                    // keep: TeX §1094: \vskip in horizontal mode ends the paragraph first
                     let par = Command {
                         name: self.sym("par"),
                         args: Vec::new(),
@@ -466,7 +463,6 @@ impl Expander<'_> {
                 true
             }
             "advance" => {
-                // \advance\reg [by] <glue>
                 let Some(Item::Node(id, ..)) = stack.last() else {
                     return false;
                 };
@@ -485,7 +481,7 @@ impl Expander<'_> {
                 out.push(self.length_assignment(AssignOp::AddToLength, target, value, span, cx));
                 true
             }
-            // `0.5\outdent+0.46\linewidth`: a register after a factor (or a sign) is a
+            // keep: `0.5\outdent+0.46\linewidth`: a register after a factor (or a sign) is a
             // term of a length expression, not an assignment
             _ if self.is_length_register(nm)
                 && self.lookup(c.name).is_none()
@@ -511,7 +507,6 @@ impl Expander<'_> {
         stack: &mut Vec<Item>,
     ) {
         let origin = cx.origin;
-        // \hrule [height h] [depth d] [width w] → a full-width rule paragraph
         let mut height = None;
         let mut width = None;
         loop {
@@ -522,7 +517,6 @@ impl Expander<'_> {
                 .into_iter()
                 .find(|k| sc.keyword(k));
             let Some(which) = which else { break };
-            // consume the keyword by splitting the items
             let n = sc.i;
             if !self.drop_pieces(stack, &pieces, n) {
                 break;
@@ -542,7 +536,6 @@ impl Expander<'_> {
             let s = self.sym("0.4pt");
             vec![self.emit_node(NodeKind::Text(s), sp, None)]
         });
-        // a vertical rule of the line width: `\hrule{h}` for the document stage
         let cmd = Command {
             name: c.name,
             args: vec![Arg {

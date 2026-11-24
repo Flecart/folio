@@ -176,7 +176,7 @@ fn s6_3_two_column_chapter_head() {
     };
     let (_, top) = marker(&p, "P5q");
     let (_, under_head) = marker(&p, "P2q");
-    // pdflatex: the first line under the head 161.51bp lower than a page's first line
+    // keep: pdflatex: the first line under the head 161.51bp lower than a page's first line
     let d = bp(under_head - top);
     assert!((d - 161.510).abs() < 0.05, "{d}");
     assert_eq!(p.len(), 3);
@@ -193,7 +193,7 @@ fn s5_7_part_page() {
     assert_eq!(p.len(), 2);
     let (_, y) = marker(&p, "Pt1q");
     let (_, body) = marker(&p, "P2q");
-    // pdflatex: the title's yMax 228.645bp below the first line's; pdftotext puts
+    // keep: pdflatex: the title's yMax 228.645bp below the first line's; pdftotext puts
     // yMax 0.1933 of the font size under the baseline, so the baselines are
     // 228.645 − 0.1933 × (24.88 − 10.95) = 225.953bp apart
     let d = bp(y - body);
@@ -251,7 +251,6 @@ fn marker_x(p: &[PageBox], marker: &str) -> f64 {
                     x += h.width;
                 }
                 L::VList(v) => {
-                    // a column of a two-column page
                     out.extend(cur.take());
                     walk(v, x, out);
                     x += v.width;
@@ -381,7 +380,6 @@ fn s6_3_revtex_last_page_balanced() {
     assert_eq!(p.len(), 1);
     assert_gap(name, "P1q", "P7q", 358.655);
     assert_gap(name, "P8q", "P13q", 356.264);
-    // the second column starts with the end of P7q's paragraph, at the top
     let (_, top) = marker(&p, "P1q");
     let (_, z7) = marker(&p, "Z7q");
     assert!((z7 - top).abs() < 0.01, "{z7} {top}");
@@ -401,7 +399,7 @@ fn s5_2_minipage_top_and_end_skips() {
 /// takes it back.
 #[test]
 fn s7_1_bibliography_list_skips() {
-    // \Large heading to 10pt text: pdftotext's yMax is 0.1933 of the size below each
+    // keep: \Large heading to 10pt text: pdftotext's yMax is 0.1933 of the size below each
     // baseline, so the baseline gap is the yMax gap plus 0.847bp
     assert_gap("bib_after_heading.tex", "References", "Firstq", 21.818);
     assert_gap("bib_after_heading.tex", "Secondq", "BBBq", 21.918);
@@ -419,7 +417,7 @@ fn s7_1_bibliography_list_skips() {
 #[test]
 fn s5_7_title_author_rows() {
     assert_gap("title_author_rows.tex", "Philip", "xyq", 27.895);
-    // \large date to 10pt text: the yMax gap (36.474bp) plus 0.385bp
+    // keep: \large date to 10pt text: the yMax gap (36.474bp) plus 0.385bp
     assert_gap("title_author_rows.tex", "Dq", "Zq", 36.859);
 }
 
@@ -476,7 +474,7 @@ fn s6_3_ieeetran_vspace_star_at_the_start() {
     let Some(p) = pages(&fixture("ieeetran_vspace_star.tex")) else {
         return;
     };
-    // pdflatex: P1q's yMax 78.366bp; Times (IEEEtran) puts yMax 2.152bp under the
+    // keep: pdflatex: P1q's yMax 78.366bp; Times (IEEEtran) puts yMax 2.152bp under the
     // baseline (`difftest --doc` agrees to 0.05bp); without the -1000pt the line
     // would be 5.06pt lower (its \baselineskip glue)
     let (_, y) = marker(&p, "P1q");

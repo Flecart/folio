@@ -130,7 +130,7 @@ pub fn compose_page(page: Page, layout: &PageLayout, head: NodeList, foot: NodeL
     let Page {
         body, mut inserts, ..
     } = page;
-    // \@makecol: box255, then \skip\footins, \footnoterule, \unvbox\footins
+    // keep: \@makecol: box255, then \skip\footins, \footnoterule, \unvbox\footins
     let mut col = body.list;
     let mut col_depth = body.depth;
     if let Some(fn_box) = inserts.remove(&FOOTINS) {
@@ -139,12 +139,12 @@ pub fn compose_page(page: Page, layout: &PageLayout, head: NodeList, foot: NodeL
         col_depth = fn_box.depth;
         col.extend(fn_box.list);
     }
-    // a second footnote class (manyfoot): each note brings its skip and rule
+    // keep: a second footnote class (manyfoot): each note brings its skip and rule
     if let Some(b) = inserts.remove(&FOOTINS_B) {
         col_depth = b.depth;
         col.extend(b.list);
     }
-    // \vbox to\@colht{\@texttop \unvbox\@outputbox \vskip-\dp \@textbottom}
+    // keep: \vbox to\@colht{\@texttop \unvbox\@outputbox \vskip-\dp \@textbottom}
     col.push(Node::Kern(Kern {
         width: -col_depth,
         kind: KernKind::Explicit,
@@ -153,7 +153,7 @@ pub fn compose_page(page: Page, layout: &PageLayout, head: NodeList, foot: NodeL
         col.push(Node::glue(Glue {
             stretch: Scaled(7),
             ..Glue::fil()
-        })); // 0pt plus .0001fil
+        })); // keep: 0pt plus .0001fil
     }
     let text = vpack(
         col,
@@ -172,7 +172,7 @@ pub fn compose_page(page: Page, layout: &PageLayout, head: NodeList, foot: NodeL
     .node;
     head_box.depth = Scaled::ZERO;
     let foot_line = hpack(foot, PackSpec::Exactly(layout.text_width), &quiet()).node;
-    // \baselineskip\z@ \lineskip\z@: boxes touch, except the foot, which is
+    // keep: \baselineskip\z@ \lineskip\z@: boxes touch, except the foot, which is
     // placed with \baselineskip = \footskip
     let foot_glue = layout.foot_skip - text.depth - foot_line.height;
     let inner = vec![

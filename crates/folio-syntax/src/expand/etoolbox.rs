@@ -11,7 +11,7 @@ type Branch = Option<usize>;
 impl Expander<'_> {
     /// The etoolbox commands (§4.4). Returns `true` if `c` was consumed. An undecided
     /// test is left to the document stage, which renders its last argument (§3.3).
-    #[allow(clippy::too_many_lines)] // one arm per command family
+    #[allow(clippy::too_many_lines)]
     pub(super) fn etoolbox_command(
         &mut self,
         nm: &str,
@@ -21,7 +21,6 @@ impl Expander<'_> {
         stack: &mut Vec<Item>,
     ) -> bool {
         match nm {
-            // ---- booleans (`\newbool{x}` is `\newif\ifx`) and toggles
             "newbool" | "providebool" | "newtoggle" | "providetoggle" => {
                 let Some(key) = self.flag_key(nm, c, env, cx) else {
                     return true;
@@ -56,12 +55,11 @@ impl Expander<'_> {
                     .map(|v| usize::from(v == nm.starts_with("not")) + 1);
                 Self::decide(b, c, env, cx, stack)
             }
-            // ---- definedness: `\ifdef{\cs}`, `\ifcsdef{name}`
             "ifdef" | "ifndef" | "ifundef" | "ifcsdef" | "ifcsndef" | "ifcsundef" => {
                 let Some(name) = self.cs_name(nm.starts_with("ifcs"), c, env, cx) else {
                     return false;
                 };
-                // \ifdef counts \relax as defined; \ifundef and \ifcsundef do not
+                // keep: \ifdef counts \relax as defined; \ifundef and \ifcsundef do not
                 let yes = match nm {
                     "ifdef" | "ifcsdef" => self.is_defined(&name, false),
                     "ifndef" | "ifcsndef" => !self.is_defined(&name, false),
@@ -77,7 +75,6 @@ impl Expander<'_> {
                 let void = nm.ends_with("void") && !self.is_defined(&name, true);
                 Self::decide(Some(if empty || void { 1 } else { 2 }), c, env, cx, stack)
             }
-            // ---- strings and numbers
             "ifstrequal" => {
                 let b = match (self.arg_text(c, 0, env, cx), self.arg_text(c, 1, env, cx)) {
                     (Some(a), Some(b)) => Some(if a == b { 2 } else { 3 }),
@@ -118,7 +115,6 @@ impl Expander<'_> {
                 let r = self.arg_int(c, 0, env, cx).map(|n| n % 2 != 0);
                 Self::decide(r.map(|r| if r { 1 } else { 2 }), c, env, cx, stack)
             }
-            // environment hooks: run inside the environment, at its begin or end (§4.4)
             "AtBeginEnvironment" | "AtEndEnvironment" => {
                 let name = self.text_of_arg(c, 0, env, cx).trim().to_owned();
                 let code = c.args.get(1).and_then(Arg::nodes).unwrap_or(&[]).to_vec();
@@ -129,7 +125,7 @@ impl Expander<'_> {
                     .push((code, env.clone()));
                 true
             }
-            // ---- other hooks and patches act on token lists folio does not have: dropped
+            // keep: ---- other hooks and patches act on token lists folio does not have: dropped
             "BeforeBeginEnvironment"
             | "AfterEndEnvironment"
             | "patchcmd"

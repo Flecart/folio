@@ -29,7 +29,6 @@ pub fn env(size: u8) -> Option<Env> {
         setup: None,
     };
     let fonts = MathFonts::load(&kpse, &mut store, cfg).ok()?;
-    // text fonts the callback may use
     for &s in &fonts.sizes {
         for fam in [Fam::RM, Fam::BF] {
             let (name, at) = font_for(fam, s, true);
@@ -69,7 +68,7 @@ pub fn env_setup(setup: &str, size: u8) -> Option<Env> {
     let class = if size == 9 { 10 } else { size };
     let mut params = MathParams::latex(class).with_setup(cfg.setup);
     if size == 9 {
-        // acmart sigconf: \baselineskip 11pt, \jot 2.75pt
+        // keep: acmart sigconf: \baselineskip 11pt, \jot 2.75pt
         let bs = folio_layout::Scaled::pt(11);
         params.baseline_skip = folio_layout::Glue::fixed(bs);
         params.strut_height = bs.xn_over_d(folio_layout::scaled::round_decimals("7"), 65536);

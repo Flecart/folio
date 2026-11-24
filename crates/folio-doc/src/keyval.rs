@@ -64,7 +64,6 @@ pub fn pairs(s: &str) -> Vec<(String, String)> {
 /// Parses an option list made of pieces.
 pub fn parse<T: Clone>(pieces: Vec<Piece<T>>) -> Vec<Item<T>> {
     let mut items: Vec<Item<T>> = Vec::new();
-    // current item: key pieces, value pieces (after `=`)
     let mut key: Vec<Piece<T>> = Vec::new();
     let mut val: Option<Vec<Piece<T>>> = None;
     let mut depth = 0usize;
@@ -138,7 +137,6 @@ pub fn parse<T: Clone>(pieces: Vec<Piece<T>>) -> Vec<Item<T>> {
 
 /// Trims the value and strips one pair of braces around the whole of it.
 fn clean_value<T>(mut v: Vec<Piece<T>>) -> Vec<Piece<T>> {
-    // trim leading/trailing whitespace of the text pieces at the ends
     if let Some(Piece::Text(t)) = v.first_mut() {
         *t = t.trim_start().to_string();
     }
@@ -146,7 +144,6 @@ fn clean_value<T>(mut v: Vec<Piece<T>>) -> Vec<Piece<T>> {
         *t = t.trim_end().to_string();
     }
     v.retain(|p| !matches!(p, Piece::Text(t) if t.is_empty()));
-    // one pair of braces enclosing everything
     if let (Some(Piece::Text(a)), Some(Piece::Text(_))) = (v.first(), v.last()) {
         if a.starts_with('{') {
             let single = v.len() == 1;
@@ -335,7 +332,7 @@ mod tests {
         #[test]
         fn s5_8_keyval_never_panics(s in ".{0,80}") {
             for i in parse_str(&s) {
-                // a key given whole in braces (`{,}`) loses them, as LaTeX's keyval does
+                // keep: a key given whole in braces (`{,}`) loses them, as LaTeX's keyval does
                 if s.contains(&format!("{{{}}}", i.key)) {
                     continue;
                 }
@@ -343,7 +340,7 @@ mod tests {
                 for c in i.key.chars() {
                     match c {
                         '{' => depth += 1,
-                        // a stray `}` does not go below level 0, as in the parser
+                        // keep: a stray `}` does not go below level 0, as in the parser
                         '}' => depth = (depth - 1).max(0),
                         ',' => prop_assert!(depth > 0, "unbraced comma in key {:?}", i.key),
                         _ => {}

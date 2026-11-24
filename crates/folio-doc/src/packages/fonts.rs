@@ -30,9 +30,9 @@ const PSNFSS: &[Psnfss] = &[
     ("charter", Some("bch"), None, None),
     ("avant", None, Some("pag"), None),
     ("inconsolata", None, None, Some("zi4")),
-    // Bera Mono (its `.sty` runs a key-value option loop outside the subset)
+    // keep: Bera Mono (its `.sty` runs a key-value option loop outside the subset)
     ("beramono", None, None, Some("fvm")),
-    // text-font packages outside PSNFSS (their `.fd` files and metrics are TeX Live's)
+    // keep: text-font packages outside PSNFSS (their `.fd` files and metrics are TeX Live's)
     (
         "libertine",
         Some("LinuxLibertineT-TLF"),
@@ -40,14 +40,13 @@ const PSNFSS: &[Psnfss] = &[
         Some("LinuxLibertineMonoT-TLF"),
     ),
     ("newpxtext", Some("zpltlf"), None, None),
-    // newtxtext: tabular lining figures, TeX Gyre Heros at 0.94, its own typewriter
+    // keep: newtxtext: tabular lining figures, TeX Gyre Heros at 0.94, its own typewriter
     ("newtxtext", Some("ntxtlf"), Some("qhv"), Some("ntxtt")),
     ("tgpagella", Some("qpl"), None, None),
     ("tgtermes", Some("qtm"), None, None),
     ("tgheros", None, Some("qhv"), None),
     ("tgschola", Some("qcs"), None, None),
     ("tgbonum", Some("qbk"), None, None),
-    // math font packages that also set the text fonts
     ("txfonts", Some("txr"), Some("txss"), Some("txtt")),
     ("pxfonts", Some("pxr"), Some("pxss"), Some("pxtt")),
     ("kpfonts", Some("jkp"), Some("jkpss"), Some("jkptt")),
@@ -100,7 +99,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
             }
         }
         "lmodern" => s.lmodern = true,
-        // math font packages without text fonts: their math setup is chosen by
+        // keep: math font packages without text fonts: their math setup is chosen by
         // `math.rs::math_setup` from the loaded packages (SPEC §6.5)
         "newpxmath" | "newtxmath" | "libertinust1math" => {}
         name => {
@@ -108,7 +107,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
                 return;
             };
             if name == "newpxtext" || name.starts_with("tg") {
-                // these load `fontenc` with T1
+                // keep: these load `fontenc` with T1
                 s.encoding = "T1".into();
             }
             for (key, v) in [("rmdefault", rm), ("sfdefault", sf), ("ttdefault", tt)] {
@@ -117,7 +116,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
                 }
             }
             if name == "newtxtext" {
-                // `\qhv@scale` = `\ntx@scale` × `helvratio` (0.94) for t1qhv.fd
+                // keep: `\qhv@scale` = `\ntx@scale` × `helvratio` (0.94) for t1qhv.fd
                 let ratio = l
                     .options
                     .iter()
@@ -126,7 +125,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
                 s.names.insert("qhv@scale".into(), ratio.trim().to_string());
             }
             if name == "beramono" {
-                // `scaled` (0.9) or `scaled=f` sets \fvm@Scale for t1fvm.fd
+                // keep: `scaled` (0.9) or `scaled=f` sets \fvm@Scale for t1fvm.fd
                 for o in l.options {
                     let o = o.trim();
                     if o == "scaled" {
@@ -137,7 +136,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
                 }
             }
             if name == "helvet" {
-                // `scaled` (0.95) or `scaled=f` sets \Hv@scale for t1phv.fd
+                // keep: `scaled` (0.95) or `scaled=f` sets \Hv@scale for t1phv.fd
                 for o in l.options {
                     let o = o.trim();
                     if o == "scaled" {

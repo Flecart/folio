@@ -223,7 +223,6 @@ pub(crate) struct Interp<'a> {
     pub opts: &'a Options,
     bibs: &'a [BibFile],
     bst_name: String,
-    // ---- functions and macros
     pub funcs: Vec<Func>,
     names: HashMap<Vec<u8>, FnId>,
     macros: HashMap<Vec<u8>, BStr>,
@@ -240,7 +239,6 @@ pub(crate) struct Interp<'a> {
     b_default: FnId,
     entry_seen: bool,
     read_seen: bool,
-    // ---- citations and entries
     pub cite_list: Vec<BStr>,
     cite_map: HashMap<Vec<u8>, usize>,
     lc_map: HashMap<Vec<u8>, BStr>,
@@ -253,7 +251,6 @@ pub(crate) struct Interp<'a> {
     sorted: Vec<usize>,
     pub num_cites: usize,
     pub preambles: Vec<BStr>,
-    // ---- execution
     pub stack: Vec<Lit>,
     pub mess_with_entries: bool,
     pub cite_ptr: usize,
@@ -349,8 +346,6 @@ impl<'a> Interp<'a> {
         self.names.get(name).copied()
     }
 
-    // ---- messages ---------------------------------------------------------------------
-
     pub fn msg(&mut self, severity: Severity, code: &'static str, text: String) {
         self.messages.push(Message::new(severity, code, text));
     }
@@ -413,8 +408,6 @@ impl<'a> Interp<'a> {
             self.ex_err(format!("{d}, not {expected},"));
         }
     }
-
-    // ---- stack ------------------------------------------------------------------------
 
     pub fn push(&mut self, l: Lit) {
         self.stack.push(l);
@@ -480,8 +473,6 @@ impl<'a> Interp<'a> {
         }
     }
 
-    // ---- citations (the `\citation` part of the .aux) ---------------------------------
-
     /// `aux_citation_command` for every key, in order.
     pub fn citations(&mut self, c: &Citations) {
         for key in c.keys() {
@@ -522,8 +513,6 @@ impl<'a> Interp<'a> {
         self.num_cites = self.cite_list.len();
     }
 
-    // ---- the style file ---------------------------------------------------------------
-
     /// Reads and executes the whole style file.
     pub fn run_bst(&mut self, src: &[u8]) {
         let mut s = Scanner::new(src);
@@ -546,7 +535,7 @@ impl<'a> Interp<'a> {
     }
 
     /// `bst_err`: reports a style-file syntax error and skips to the next blank line.
-    #[allow(clippy::needless_pass_by_value)] // callers build the message with format!
+    #[allow(clippy::needless_pass_by_value)]
     fn bst_err(&mut self, s: &mut Scanner<'_>, text: String) -> Result<(), Stop> {
         let (before, after) = s.bad_line();
         let line = s.line;
@@ -905,7 +894,7 @@ impl<'a> Interp<'a> {
         }
         let body: Rc<[Step]> = Rc::from(body);
         if self.first_body.is_none() {
-            // an unfinished definition's `fn_info` is 0: it runs this body
+            // keep: an unfinished definition's `fn_info` is 0: it runs this body
             for f in std::mem::take(&mut self.unfinished) {
                 self.funcs[f].class = Class::Wiz(body.clone());
             }
@@ -1005,8 +994,6 @@ impl<'a> Interp<'a> {
                 .then(a.cmp(&b))
         });
     }
-
-    // ---- execution --------------------------------------------------------------------
 
     /// `execute_fn`.
     pub fn exec(&mut self, f: FnId) -> Result<(), Stop> {
@@ -1130,7 +1117,7 @@ impl<'a> Interp<'a> {
                     } else {
                         v.clone()
                     };
-                    // byte 127 is BibTeX's end-of-string marker in entry strings
+                    // keep: byte 127 is BibTeX's end-of-string marker in entry strings
                     let v = match v.iter().position(|&c| c == 127) {
                         Some(k) => Rc::from(&v[..k]),
                         None => v,
@@ -1192,8 +1179,6 @@ impl<'a> Interp<'a> {
             _ => self.null.clone(),
         }
     }
-
-    // ---- the database (`read`) --------------------------------------------------------
 
     fn cmd_read(&mut self, s: &mut Scanner<'_>) -> Result<(), Stop> {
         if self.read_seen {
@@ -1330,7 +1315,7 @@ impl<'a> Interp<'a> {
                                     && ecp >= st.old_num_cites
                                     && !self.cite_map.contains_key(key)
                                 {
-                                    // on the list only by crossref: use the database key
+                                    // keep: on the list only by crossref: use the database key
                                     let k: BStr = Rc::from(key);
                                     self.lc_map.insert(lc.clone(), k.clone());
                                     self.cite_map.insert(key.to_vec(), ecp);
@@ -1458,7 +1443,7 @@ impl<'a> Interp<'a> {
         None
     }
 
-    #[allow(clippy::too_many_lines)] // one long replay of bibtex.web §223–§300
+    #[allow(clippy::too_many_lines)]
     fn read_database(&mut self) {
         let bibs = self.bibs;
         let old_num_cites = self.cite_list.len();
@@ -1505,7 +1490,6 @@ impl<'a> Interp<'a> {
             ..
         } = st;
         let mut saved = saved;
-        // ---- final initialization (§285–§300)
         let num_cites = cite_ptr;
         self.grow(num_cites);
         if self.cite_list.len() < num_cites {
@@ -1518,7 +1502,6 @@ impl<'a> Interp<'a> {
             xref.resize(num_cites, 0);
         }
         let nf = self.num_fields;
-        // add cross-reference information
         for c in 0..num_cites {
             let Some(x) = self.fields[c * nf + CROSSREF_NUM].clone() else {
                 continue;
@@ -1534,7 +1517,6 @@ impl<'a> Interp<'a> {
                 }
             }
         }
-        // subtract cross-reference information
         for c in 0..num_cites {
             let Some(x) = self.fields[c * nf + CROSSREF_NUM].clone() else {
                 continue;
@@ -1576,9 +1558,8 @@ impl<'a> Interp<'a> {
                 self.fields[c * nf + CROSSREF_NUM] = None;
             }
         }
-        // remove missing entries and those cross-referenced too few times
         let mut xptr = 0usize;
-        #[allow(clippy::needless_range_loop)] // entries move down while iterating
+        #[allow(clippy::needless_range_loop)] // keep: entries move down while iterating
         for c in 0..num_cites {
             if self.types[c] == EntryType::Empty {
                 self.msg(

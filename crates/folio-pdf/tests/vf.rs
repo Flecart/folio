@@ -64,7 +64,7 @@ fn s6_4_bitmap_font_is_type3() {
         folio_testkit::skip("bbm10.tfm");
         return;
     };
-    // An existing PK file only: tests never run mktexpk (ADR-0005).
+    // keep: An existing PK file only: tests never run mktexpk (ADR-0005).
     if kpse.search().find_pk("bbm10", 600).is_none() {
         folio_testkit::skip("bbm10 600dpi PK file (run `mktexpk bbm10` once)");
         return;

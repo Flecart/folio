@@ -142,7 +142,6 @@ proptest! {
         let mut sm = SourceMap::new();
         let (id, diags) = folio_syntax::load_source(&mut sm, "x.tex", &bytes);
         let id = id.expect("small");
-        // offsets are preserved: one byte in, one byte out
         prop_assert_eq!(sm.file(id).text().len(), bytes.len());
         prop_assert_eq!(diags.is_empty(), std::str::from_utf8(&bytes).is_ok());
         let (ast, _) = folio_syntax::parse(&sm, id);
@@ -183,7 +182,6 @@ proptest! {
         let (_, ast2, diags2) = folio_syntax::parse_str(&printed);
         prop_assert!(diags2.iter().all(|d| !d.is_error()), "printed: {printed:?}");
         prop_assert_eq!(ast.dump(false), ast2.dump(false), "printed: {:?}", printed);
-        // printing is idempotent
         prop_assert_eq!(folio_syntax::print(&ast2, false), printed);
     }
 

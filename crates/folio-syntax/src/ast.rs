@@ -930,7 +930,7 @@ impl Ast {
     }
 
     /// Formats an assignment value, e.g. `1.5pt plus 1fil` or `0.5\\textwidth`.
-    #[allow(clippy::cast_precision_loss)] // display only
+    #[allow(clippy::cast_precision_loss)]
     pub fn fmt_value(&self, v: AssignValue) -> String {
         let dimen = |d: Dimen| {
             let f = d.factor as f64 / 65536.0;
@@ -1044,7 +1044,7 @@ impl Dumper<'_> {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per node kind
+    #[allow(clippy::too_many_lines)]
     fn node(&mut self, id: NodeId, depth: usize) {
         let ast = self.ast;
         match ast.kind(id) {

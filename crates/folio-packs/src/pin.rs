@@ -48,7 +48,6 @@ impl Pin {
 mod tests {
     use super::*;
 
-    // ADR-0013: the pin is complete.
     #[test]
     fn s8_1_builtin_pin() {
         let p = Pin::builtin();

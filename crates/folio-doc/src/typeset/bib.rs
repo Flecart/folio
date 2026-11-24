@@ -177,7 +177,7 @@ pub(crate) fn natbib_config(
                 c.numbers = true;
                 c.sup = true;
             }
-            // acmart's \setcitestyle also takes the sorting options
+            // keep: acmart's \setcitestyle also takes the sorting options
             ("sort", _) => c.sort = true,
             ("nosort", _) => c.sort = false,
             ("compress", _) => c.compress = true,
@@ -191,7 +191,7 @@ pub(crate) fn natbib_config(
             ("citesep", v) => c.sep = v.into(),
             ("aysep", v) => c.aysep = v.into(),
             ("yysep", v) => c.yysep = v.into(),
-            // \bibpunct's fourth argument: n numbers, s superscripts, else author-year
+            // keep: \bibpunct's fourth argument: n numbers, s superscripts, else author-year
             ("mode", v) => {
                 c.numbers = v == "n" || v == "s";
                 c.sup = v == "s";
@@ -199,7 +199,7 @@ pub(crate) fn natbib_config(
             _ => {}
         }
     }
-    // a \bibitem without an author-year label makes natbib numerical
+    // keep: a \bibitem without an author-year label makes natbib numerical
     if !author_year {
         c.numbers = true;
     }
@@ -322,7 +322,7 @@ fn setsize(name: &str, rest: &str) -> Option<FontDecl> {
         };
         Scaled::parse(&v)
     };
-    // \fontsize{size}{skip}; \@setsize\name{skip}\size\@size
+    // keep: \fontsize{size}{skip}; \@setsize\name{skip}\size\@size
     let (a, b) = if name == "fontsize" {
         (args.first()?, args.get(1)?)
     } else {
@@ -396,7 +396,7 @@ impl Engine<'_> {
                         skips.push(if neg { -v } else { v });
                     }
                     if r.starts_with('\\') {
-                        i += 1; // the register's own control word
+                        i += 1;
                     }
                 }
                 n if crate::tree::Size::from_command(n).is_some()
@@ -443,7 +443,7 @@ impl Engine<'_> {
             }
         }
         if !c.natbib && s.class_style.module == Some("IEEEtran") {
-            // IEEEtran's \@citess: every number in its own brackets, `[1], [2]`
+            // keep: IEEEtran's \@citess: every number in its own brackets, `[1], [2]`
             c.sep = "],".into();
             c.sep_after = "[".into();
         }
@@ -525,7 +525,7 @@ impl Engine<'_> {
             }
         };
         let labels: Vec<Option<BibLabel>> = keys.iter().map(|k| self.label(k)).collect();
-        // cite.sty's `\citen`/`\citeonline`: the numbers alone
+        // keep: cite.sty's `\citen`/`\citeonline`: the numbers alone
         let base = if base == "citen" || base == "citeonline" {
             "citenum".to_string()
         } else {
@@ -602,7 +602,6 @@ impl Engine<'_> {
                 }
             }
             "citet" | "citealt" => {
-                // numerical: Author [n]
                 for (i, l) in labels.iter().enumerate() {
                     if i > 0 {
                         self.text(&cfg.sep);
@@ -623,7 +622,6 @@ impl Engine<'_> {
                 }
             }
             _ => {
-                // citep, citealp, citenum, parencite, ...
                 let brackets = base != "citealp" && base != "citenum";
                 if cfg.sup && brackets {
                     let k = keys.first().cloned().unwrap_or_default();
@@ -666,7 +664,7 @@ impl Engine<'_> {
                     }
                     let sh = crate::tree::plain_text(&l.short);
                     if prev_short.as_deref() == Some(sh.as_str()) {
-                        // natbib merges the years of one author: (Knuth, 1984, 1986)
+                        // keep: natbib merges the years of one author: (Knuth, 1984, 1986)
                         self.text(&cfg.yysep);
                         space(self);
                         self.cite_part(&keys[i], |e| e.nodes(&l.year));
@@ -692,7 +690,7 @@ impl Engine<'_> {
 
     /// natbib's `sort`/`compress`: numbers in order, runs of three or more as `1–3`.
     fn cite_numbers_sorted(&mut self, labels: &[Option<BibLabel>], keys: &[String], cfg: &NatCfg) {
-        // each number links to its entry; a range `1–3` links its two ends (natbib)
+        // keep: each number links to its entry; a range `1–3` links its two ends (natbib)
         let mut nums: Vec<(i64, Vec<Node>, &str)> = Vec::new();
         let mut other: Vec<Option<(Vec<Node>, &str)>> = Vec::new();
         for (l, k) in labels.iter().zip(keys) {
@@ -804,7 +802,7 @@ impl Engine<'_> {
             .cloned()
             .unwrap_or_else(|| crate::build::default_name(name_key, "").to_string());
         if let Some(k) = self.style_bib_preskip() {
-            // a kern: the heading's \addvspace adds its whole skip after it
+            // keep: a kern: the heading's \addvspace adds its whole skip after it
             self.par_end();
             self.vpush(LNode::kern(k));
         }
@@ -817,14 +815,14 @@ impl Engine<'_> {
             appendix: false,
             star: false,
         })));
-        // the first-level list parameters in effect: a class module's (acmart: \itemsep
+        // keep: the first-level list parameters in effect: a class module's (acmart: \itemsep
         // and \parsep 0pt) or the preamble's, else the size's
         let kernel = self.doc.settings.class_style.module.is_none();
         let llncs = self.doc.settings.class_style.module == Some("llncs");
         let lp = if !self.standard_lists() {
             class::list_params(self.doc.class.size, 1)
         } else if llncs && !cfg.natbib {
-            // llncs's thebibliography is a \list after its `\small`, whose `\@listi`
+            // keep: llncs's thebibliography is a \list after its `\small`, whose `\@listi`
             // sets `\topsep 8pt plus2pt minus4pt`, `\parsep 0pt plus1pt minus1pt`,
             // `\itemsep 0pt`
             class::ListParams {
@@ -838,10 +836,10 @@ impl Engine<'_> {
         } else if kernel {
             self.list_params_of_list(1)
         } else {
-            // a class module's own bibliography list (IEEEtran's): its size's skips
+            // keep: a class module's own bibliography list (IEEEtran's): its size's skips
             class::list_params(self.doc.class.size, 1)
         };
-        // \list: \topsep (+\partopsep in vertical mode); natbib's \bibsep = \itemsep +
+        // keep: \list: \topsep (+\partopsep in vertical mode); natbib's \bibsep = \itemsep +
         // \parsep of \@listi, unless the document sets it; \parsep 0
         let bibsep = self.preamble_length("bibsep").unwrap_or(Glue {
             width: lp.item_sep.width + lp.par_sep.width,
@@ -849,7 +847,7 @@ impl Engine<'_> {
             shrink: lp.item_sep.shrink + lp.par_sep.shrink,
             ..lp.item_sep
         });
-        // the kernel's thebibliography is a \list too: \itemsep plus the \parskip of its
+        // keep: the kernel's thebibliography is a \list too: \itemsep plus the \parskip of its
         // paragraphs (\parsep) between items, as natbib's \bibsep
         // biblatex's list (D-211): `\itemsep\bibitemsep` (the list's `\itemsep`) and
         // `\parsep\bibparsep` (0pt)
@@ -868,7 +866,7 @@ impl Engine<'_> {
             shrink: lp.top_sep.shrink + lp.par_top_sep.shrink + parskip.shrink,
             ..lp.top_sep
         };
-        // the list's `\@topsepadd` (`\@endparenv` adds it at the end)
+        // keep: the list's `\@topsepadd` (`\@endparenv` adds it at the end)
         let end_skip = Glue {
             width: lp.top_sep.width + lp.par_top_sep.width,
             stretch: lp.top_sep.stretch + lp.par_top_sep.stretch,
@@ -876,7 +874,7 @@ impl Engine<'_> {
             ..lp.top_sep
         };
         if self.ctx.last().is_some_and(|c| c.nobreak) {
-            // right after the heading (`\if@nobreak`): the first `\item` is `\@nbitem`,
+            // keep: right after the heading (`\if@nobreak`): the first `\item` is `\@nbitem`,
             // `\addvspace{\@outerparskip - \parskip}` with the list's `\parskip\parsep`
             // (natbib's \parsep 0pt), not `\@topsep` (SPEC §7.1)
             let ps = if cfg.natbib || self.doc.settings.bib.biblatex {
@@ -891,7 +889,7 @@ impl Engine<'_> {
                 ..parskip
             });
             if ps.width != Scaled::ZERO {
-                // the first item's `\parskip` (= `\parsep`; the items here set none)
+                // keep: the first item's `\parskip` (= `\parsep`; the items here set none)
                 self.vskip(ps);
             }
         } else {
@@ -899,29 +897,29 @@ impl Engine<'_> {
         }
         self.push_state();
         if let Some(sz) = self.doc.settings.class_style.bib_size {
-            // the class's bibliography size (IEEEtran \footnotesize, llncs \small)
+            // keep: the class's bibliography size (IEEEtran \footnotesize, llncs \small)
             self.font_decl(FontDecl::Size(sz));
         }
         if let Some(d) = style_bib_font(&self.doc.settings.names) {
-            // a style's own `\def\thebibliography` that selects a size (acl.sty:
+            // keep: a style's own `\def\thebibliography` that selects a size (acl.sty:
             // `\def\baselinestretch{1}` and its 2.09 `\@normalsize`, 10pt on 11pt)
             self.font_decl(d);
         }
-        // a style's own list margin (acl.sty: `\setlength{\leftmargin}{\parindent}`,
+        // keep: a style's own list margin (acl.sty: `\setlength{\leftmargin}{\parindent}`,
         // read before the list's `\parindent\listparindent`; 0pt under parskip.sty)
         let style_hang = style_bib_leftmargin(&self.doc.settings.names).map(|e| self.dimen_of(&e));
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
         let em = self.em();
         self.st_mut().sloppy = Some(em.mul_int(3));
-        // thebibliography (kernel and natbib): \clubpenalty4000 \widowpenalty4000
+        // keep: thebibliography (kernel and natbib): \clubpenalty4000 \widowpenalty4000
         for k in ["#clubpenalty", "#widowpenalty"] {
             self.st_mut()
                 .lengths
                 .insert(k.into(), Glue::fixed(Scaled(4000)));
         }
         let author_year = cfg.natbib && !cfg.numbers;
-        // label width: the widest `[n]` (\settowidth\labelwidth{\@biblabel{widest}})
+        // keep: label width: the widest `[n]` (\settowidth\labelwidth{\@biblabel{widest}})
         let label_sep = self.register("labelsep").map_or(em.div_int(2), |g| g.width);
         let mut label_w = Scaled::ZERO;
         let mut labels = Vec::new();
@@ -939,7 +937,7 @@ impl Engine<'_> {
                 // sets its own
                 let (open, close) = match &self.doc.settings.kernel.biblabel {
                     Some((a, b)) if !cfg.natbib => (a.clone(), b.clone()),
-                    // llncs's thebibliography: `\def\@biblabel##1{##1.}`
+                    // keep: llncs's thebibliography: `\def\@biblabel##1{##1.}`
                     _ if llncs && !cfg.natbib => (String::new(), ".".to_string()),
                     _ => ("[".to_string(), "]".to_string()),
                 };
@@ -950,12 +948,12 @@ impl Engine<'_> {
                 label_w = label_w.max(b.width);
                 labels.push(b);
             }
-            // `\settowidth\labelwidth{\@biblabel{#1}}` of `\begin{thebibliography}{#1}`:
+            // keep: `\settowidth\labelwidth{\@biblabel{#1}}` of `\begin{thebibliography}{#1}`:
             // the argument's width, not the widest label's (proportional digits differ)
             if let Some(w) = self.doc.settings.bib.widest.clone() {
                 let (open, close) = match &self.doc.settings.kernel.biblabel {
                     Some((a, b)) if !cfg.natbib => (a.clone(), b.clone()),
-                    // llncs's thebibliography: `\def\@biblabel##1{##1.}`
+                    // keep: llncs's thebibliography: `\def\@biblabel##1{##1.}`
                     _ if llncs && !cfg.natbib => (String::new(), ".".to_string()),
                     _ => ("[".to_string(), "]".to_string()),
                 };
@@ -967,7 +965,7 @@ impl Engine<'_> {
         }
         for (i, it) in items.iter().enumerate() {
             if i > 0 {
-                // `\@item`: `\addpenalty\@itempenalty` (-`\@lowpenalty`) `\addvspace\itemsep`
+                // keep: `\@item`: `\addpenalty\@itempenalty` (-`\@lowpenalty`) `\addvspace\itemsep`
                 self.addpenalty(-51);
                 self.addvspace(item_sep);
             }
@@ -986,7 +984,7 @@ impl Engine<'_> {
             }
             self.ensure_par();
             if author_year {
-                // `\item`'s `\@labels` box (`\hskip\itemindent` = -`\bibhang`, ..):
+                // keep: `\item`'s `\@labels` box (`\hskip\itemindent` = -`\bibhang`, ..):
                 // zero width, but it starts the line, so the first character does not
                 // protrude; nor does microtype's `\leftprotrusion` after `\@item`, whose
                 // next token in `\bibitem` is code, not text (SPEC §6.2)
@@ -996,7 +994,7 @@ impl Engine<'_> {
                 ]);
                 self.push_node(lb.into_hlist());
             } else {
-                // `\@item`: `\hbox to\labelwidth{\hfil label}` (`\@mklab`), or the
+                // keep: `\@item`: `\hbox to\labelwidth{\hfil label}` (`\@mklab`), or the
                 // label's own box when it is wider, after `\hskip-\labelwidth-\labelsep`
                 let b = labels[i].clone();
                 let lb = if b.width > label_w {
@@ -1009,7 +1007,7 @@ impl Engine<'_> {
             }
             self.anchor(&format!("cite.{}", it.key));
             self.nodes(&it.text);
-            // thebibliography's (and natbib's) \sfcode`\.\@m: no extra space after
+            // keep: thebibliography's (and natbib's) \sfcode`\.\@m: no extra space after
             // periods (initials)
             {
                 if let Some(p) = self.cur_par() {
@@ -1029,7 +1027,7 @@ impl Engine<'_> {
         self.pop_state();
         self.par_end();
         if !cfg.natbib {
-            // `\endlist`; natbib's `\bibcleanup` (`\vskip-\lastskip`) takes it back
+            // keep: `\endlist`; natbib's `\bibcleanup` (`\vskip-\lastskip`) takes it back
             self.addvspace(end_skip);
         }
         if let Some(c) = self.ctx.last_mut() {
@@ -1056,14 +1054,13 @@ mod tests {
 
     #[test]
     fn s7_1_natbib_bibstyle_punctuation() {
-        // no options: \bibstyle{abbrvnat} gives [Author, Year; ...] with commas
+        // keep: no options: \bibstyle{abbrvnat} gives [Author, Year; ...] with commas
         let c = natbib_config(Some(&[]), Some("abbrvnat"), true, &[]);
         assert_eq!(
             (c.open.as_str(), c.close.as_str(), c.sep.as_str()),
             ("[", "]", ",")
         );
         assert!(!c.numbers);
-        // round,authoryear: nobibstyle, round, semicolon
         let c = natbib_config(
             Some(&o(&["round", "authoryear"])),
             Some("plainnat"),
@@ -1071,14 +1068,11 @@ mod tests {
             &[],
         );
         assert_eq!((c.open.as_str(), c.sep.as_str()), ("(", ";"));
-        // numbers
         let c = natbib_config(Some(&o(&["numbers"])), Some("plainnat"), true, &[]);
         assert!(c.numbers);
         assert_eq!(c.open, "[");
-        // labels without author-year force numbers
         let c = natbib_config(Some(&[]), Some("plain"), false, &[]);
         assert!(c.numbers);
-        // no natbib: LaTeX's [1, 2]
         let c = natbib_config(None, Some("plain"), false, &[]);
         assert!(c.numbers && !c.natbib);
     }
@@ -1090,7 +1084,7 @@ mod tests {
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
                 .collect()
         };
-        // any \setcitestyle gobbles \bibstyle{abbrvnat}: natbib's defaults stay (round, ;)
+        // keep: any \setcitestyle gobbles \bibstyle{abbrvnat}: natbib's defaults stay (round, ;)
         let c = natbib_config(Some(&[]), Some("abbrvnat"), true, &kv(&[("aysep", ",")]));
         assert_eq!((c.open.as_str(), c.sep.as_str()), ("(", ";"));
         let c = natbib_config(
@@ -1103,7 +1097,6 @@ mod tests {
             (c.open.as_str(), c.sep.as_str(), c.yysep.as_str()),
             ("[", ";", ";")
         );
-        // \bibpunct{[}{]}{,}{n}{}{,}
         let c = natbib_config(
             Some(&[]),
             Some("plainnat"),

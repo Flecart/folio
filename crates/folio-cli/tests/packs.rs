@@ -33,7 +33,6 @@ fn s8_1_pack_cache_and_offline_miss() {
     std::fs::write(cache.join("index/test.1.fpi"), index()).expect("temp file");
     let work = d.join("work");
     std::fs::create_dir_all(&work).expect("temp dir");
-    // the lock selects the index version (found in the cache)
     std::fs::write(work.join("folio.lock"), "index test.1 -\n").expect("temp file");
     std::fs::write(
         work.join("doc.tex"),

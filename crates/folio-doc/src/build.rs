@@ -125,7 +125,7 @@ pub(crate) struct CurLabel {
     value: String,
     counter: String,
     name: String,
-    #[allow(dead_code)] // kept for the hyperref anchor of the label target
+    #[allow(dead_code)]
     anchor: String,
 }
 
@@ -351,7 +351,7 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
     let mut body = Vec::new();
     let children = ast.root_children().to_vec();
     let mut seen_doc = false;
-    // the preamble is walked as a list, so TeX's register syntax (`\clubpenalty=10000`)
+    // keep: the preamble is walked as a list, so TeX's register syntax (`\clubpenalty=10000`)
     // is read there too; its material is not typeset (LaTeX would complain)
     let doc_at = children.iter().position(
         |&id| matches!(ast.kind(id), NodeKind::Environment(e) if ast.str(e.name) == "document"),
@@ -366,9 +366,8 @@ pub fn build(ast: &Ast, opts: BuildOptions, sink: &mut DiagSink) -> Document {
                 b.begin_document();
                 let mut out = Vec::new();
                 b.list(&e.body, &mut out);
-                // amsart's \enddoc@text: the address block
                 crate::packages::amsart::end_document(&mut b, &mut out);
-                // a preamble `\markboth`/`\markright` is a `\mark` on the main vertical
+                // keep: a preamble `\markboth`/`\markright` is a `\mark` on the main vertical
                 // list before the document (IEEE journals set their running heads so)
                 let marks = scratch.iter().filter(|n| matches!(n, Node::Mark { .. }));
                 body = marks.cloned().chain(out).collect();
@@ -410,7 +409,6 @@ pub(crate) fn list_decls(src: &str) -> Vec<(String, String)> {
     const NAMES: [&str; 5] = ["leftmargin", "rightmargin", "itemsep", "topsep", "labelsep"];
     let mut out = Vec::new();
     let group = |s: &str| -> Option<(String, usize)> {
-        // `{x}` or `\x`: the text and the bytes used
         let t = s.trim_start();
         let skip = s.len() - t.len();
         if let Some(r) = t.strip_prefix('{') {
@@ -456,7 +454,6 @@ pub(crate) fn list_decls(src: &str) -> Vec<(String, String)> {
                 }
             }
         } else if NAMES.contains(&cmd) {
-            // `\leftmargin=1cm` / `\leftmargin 1cm`: up to the next command or brace
             let v = after.trim_start().trim_start_matches('=');
             let end = v.find(['\\', '}', '{']).unwrap_or(v.len());
             let val = v[..end].trim();
@@ -490,8 +487,6 @@ pub fn fragment(ast: &Ast, ids: &[NodeId]) -> Vec<Node> {
     b.list(ids, &mut out);
     out
 }
-
-// ---------------------------------------------------------------- helpers
 
 /// The printed characters of a `\tag{..}` that holds formulas or commands (SPEC §5.6):
 /// text, the characters of formulas (scripts after their base), and the arguments of commands
@@ -1087,20 +1082,17 @@ impl Builder<'_> {
 
     pub(crate) fn begin_document(&mut self) {
         self.pkg.boxes.in_body = true;
-        // class-dependent counters were set at \documentclass
         self.language.clone_from(&self.settings.language);
         self.settings
             .start_page_style
             .clone_from(&self.settings.page_style);
     }
 
-    // ------------------------------------------------------------ list walking
-
     pub(crate) fn list(&mut self, ids: &[NodeId], out: &mut Vec<Node>) {
         let mut i = 0;
         while i < ids.len() {
             let id = ids[i];
-            // beamer: material after `\mode<article>` (no group) is another mode's,
+            // keep: beamer: material after `\mode<article>` (no group) is another mode's,
             // up to the next `\mode` (SPEC §5.10.2)
             if self.beamer_mode_skip() && self.ast.command_name(id) != Some("mode") {
                 i += 1;
@@ -1121,7 +1113,6 @@ impl Builder<'_> {
                 i += 1;
                 continue;
             }
-            // `\begingroup..\endgroup` in one list is a group like `{..}`: the size,
             // font and lengths set in it end with it (SPEC §5.3)
             if self.ast.command_name(id) == Some("begingroup") {
                 if let Some(j) = matching_endgroup(self.ast, ids, i) {
@@ -1152,7 +1143,7 @@ impl Builder<'_> {
                     continue;
                 }
             }
-            // `\penalty<number>` (a `.bbl`'s `51\penalty0 (3)`): the penalty, and the text
+            // keep: `\penalty<number>` (a `.bbl`'s `51\penalty0 (3)`): the penalty, and the text
             // after the number's digits stays text (SPEC §4.5)
             if self.ast.command_name(id) == Some("penalty") {
                 if let Some((p, rest, j)) = penalty_value(self.ast, ids, i + 1) {
@@ -1180,13 +1171,12 @@ impl Builder<'_> {
                 }
                 _ => {}
             }
-            // TeX register syntax: `\count255=0`, `\parindent=0pt`, `\tolerance 1000`
             if let Some(name) = self.ast.command_name(id) {
                 if is_register(name) {
                     let name = name.to_string();
                     let mut j = i + 1;
                     let mut value = String::new();
-                    // the text after an integer's digits (`\tolerance\@M Hello`: the
+                    // keep: the text after an integer's digits (`\tolerance\@M Hello`: the
                     // constant's digits and `Hello` are adjacent text)
                     let mut rest = None;
                     let int = !is_length_register(&name)
@@ -1206,7 +1196,6 @@ impl Builder<'_> {
                                     break;
                                 }
                                 if int {
-                                    // an integer is `[=][+-]digits`: the rest is text
                                     let n = t
                                         .char_indices()
                                         .find(|&(k, c)| {
@@ -1231,7 +1220,6 @@ impl Builder<'_> {
                                 }
                                 value.push_str(t);
                             }
-                            // a kernel constant (`\tolerance\@M`, `\savingvdiscards=\@ne`)
                             NodeKind::Command(c) if value.is_empty() || value == "=" => {
                                 if let Some(v) = register_constant(
                                     self.ast.str(c.name),
@@ -1255,7 +1243,7 @@ impl Builder<'_> {
                                 add: false,
                             });
                         } else if let Some(n) = int_param(&name, &v) {
-                            // integer parameters (\clubpenalty=10000): `#name` in sp
+                            // keep: integer parameters (\clubpenalty=10000): `#name` in sp
                             let value = LengthExpr(format!("{n}sp"));
                             let key = format!("#{name}");
                             if !self.pkg.boxes.in_body {
@@ -1285,7 +1273,7 @@ impl Builder<'_> {
     /// A list of contents, figures or tables as LaTeX reads it at this point: the
     /// current `tocdepth` and title macro (SPEC §5.4).
     pub(crate) fn list_call(&self, list: ListOf) -> Node {
-        // the tufte classes' titletoc entries of figures and tables ignore `tocdepth`
+        // keep: the tufte classes' titletoc entries of figures and tables ignore `tocdepth`
         let tufte = self.class.family == ClassFamily::Tufte && list != ListOf::Contents;
         Node::ListOf(crate::tree::ListCall {
             list,
@@ -1350,19 +1338,19 @@ impl Builder<'_> {
                 if let folio_syntax::ast::LetTarget::Command(t) = l.target {
                     let (n, t) = (ast.str(l.name), ast.str(t));
                     if !n.starts_with("end") && is_known_env(t) {
-                        // `\let\oldX=\X` (and `\let\endoldX=\endX`): `\begin{oldX}`
+                        // keep: `\let\oldX=\X` (and `\let\endoldX=\endX`): `\begin{oldX}`
                         // is the environment `X` (a wrapper renewing `X` uses it)
                         self.env_aliases.insert(n.to_string(), t.to_string());
                     }
                 }
                 if ast.str(l.name) == "addcontentsline" {
-                    // `\let\addcontentsline\@gobblethree` turns the entries off, a `\let` to
+                    // keep: `\let\addcontentsline\@gobblethree` turns the entries off, a `\let` to
                     // any other macro (one that writes them) back on
                     self.toc_off = matches!(l.target, folio_syntax::ast::LetTarget::Command(t)
                         if ast.str(t).contains("gobble") || ast.str(t) == "relax");
                 }
                 if matches!(ast.str(l.name), "clearpage" | "cleardoublepage") {
-                    // `\let\clearpage\relax` in a group: the chapter heads and lists in it
+                    // keep: `\let\clearpage\relax` in a group: the chapter heads and lists in it
                     // start no new page (SPEC §5.7); local, as a length of the group
                     let off = matches!(l.target, folio_syntax::ast::LetTarget::Command(t)
                         if ast.str(t) == "relax" || ast.str(t) == "empty");
@@ -1386,7 +1374,7 @@ impl Builder<'_> {
                 let c = c.clone();
                 let mut inner = Vec::new();
                 self.format_undo.push(Vec::new());
-                // caption's `\captionsetup{type=figure}` makes the group a float of
+                // keep: caption's `\captionsetup{type=figure}` makes the group a float of
                 // that type for `\caption` until the group ends
                 let in_float = self.in_float;
                 self.list(&c, &mut inner);
@@ -1425,7 +1413,7 @@ impl Builder<'_> {
                 self.in_float = in_float;
             }
             NodeKind::Conditional(c) => {
-                // undecided conditionals (§4.4): take the else branch if there is one,
+                // keep: undecided conditionals (§4.4): take the else branch if there is one,
                 // since documents usually guard optional material
                 if let Some(b) = c.else_branch.clone() {
                     self.list(&b, out);
@@ -1498,7 +1486,6 @@ impl Builder<'_> {
             return;
         }
         if list_level(&name).is_some() {
-            // `\def\@listii{\leftmargin.. \topsep 2\p@ \@plus 1\p@ ..}`: the list
             // parameters of that level (SPEC §5.8)
             let src = self.src(&d.body);
             for (k, v) in list_def_params(&src) {
@@ -1522,10 +1509,9 @@ impl Builder<'_> {
                 return;
             }
         }
-        // value macros: \headrulewidth, \contentsname, \arraystretch, ...
         let val = self.src(&d.body);
         if name == "baselinestretch" && !self.format_undo.is_empty() {
-            // local to its group (`{\renewcommand\baselinestretch{.9}\textsc{..}}` in a
+            // keep: local to its group (`{\renewcommand\baselinestretch{.9}\textsc{..}}` in a
             // title block); the stretch is document-wide here, so it ends with the group
             let old = self.settings.names.get(&name).cloned();
             self.stretch_undo.push((self.format_undo.len(), old));
@@ -1587,7 +1573,7 @@ impl Builder<'_> {
                     } else if let Some(ctr) = n.strip_prefix("the") {
                         out.push(FmtPart::The(ctr.to_string()));
                     } else if let Some(st) = n.strip_prefix('@').and_then(NumStyle::from_command) {
-                        // `\@fnsymbol\c@footnote`, `\@arabic\c@x`: the kernel's forms
+                        // keep: `\@fnsymbol\c@footnote`, `\@arabic\c@x`: the kernel's forms
                         // of `\fnsymbol{footnote}` (SPEC §5.8 "Redefinitions")
                         match self.arg_text(c.args.first()) {
                             Some(a) => {
@@ -1631,7 +1617,7 @@ impl Builder<'_> {
                     target.as_str(),
                     "topnumber" | "bottomnumber" | "totalnumber" | "dbltopnumber"
                 ) {
-                    // float placement counts (floats.md §F.1), read by the page builder
+                    // keep: float placement counts (floats.md §F.1), read by the page builder
                     let v = int.unwrap_or(0).to_string();
                     self.settings.names.insert(format!("c@{target}"), v);
                 } else {
@@ -1676,15 +1662,12 @@ impl Builder<'_> {
         None
     }
 
-    // ------------------------------------------------------------ commands
-
     #[allow(clippy::too_many_lines)]
     pub(crate) fn command(&mut self, id: NodeId, c: &Command, out: &mut Vec<Node>) {
         let name = self.s(c.name).to_string();
         let span = self.ast.span(id);
         let args = &c.args;
         let a = |i: usize| args.get(i);
-        // package and class modules (ADR-0008): catch-all hooks, then by name
         let d = packages::dispatch();
         let call = Call {
             id,
@@ -1704,11 +1687,10 @@ impl Builder<'_> {
         if d.commands(&name).iter().any(|f| f(self, &call, out)) {
             return;
         }
-        // font commands
         if let Some(decl) = text_font_command(&name) {
             let mut inner = vec![Node::Font(decl)];
             let body = self.conv_arg(a(0));
-            // `\text@command`: an empty or blank argument has no corrections; otherwise
+            // keep: `\text@command`: an empty or blank argument has no corrections; otherwise
             // `\check@icl` (in the new font, unless the argument starts with `.` or `,`,
             // `\nocorrlist`) and `\check@icr` (after the group, in the outer font; a
             // following `.` or `,` drops it): the italic correction of the last character
@@ -1768,7 +1750,6 @@ impl Builder<'_> {
                 return;
             }
         }
-        // `\arabic{c}`, `\alph{c}`, `\Roman{c}`, .. in running text: the counter's value
         // now (SPEC §5.5)
         if let Some(st) = NumStyle::from_command(&name) {
             let ctr = self.arg_text(c.args.first()).unwrap_or_default();
@@ -1786,10 +1767,9 @@ impl Builder<'_> {
             return;
         }
         match name.as_str() {
-            // ---- preamble
             "documentclass" => self.document_class(c, self.ast.span(id)),
             "usepackage" | "RequirePackage" => {
-                // a braced value keeps its commas (`font={small,it}`): read the source
+                // keep: a braced value keeps its commas (`font={small,it}`): read the source
                 let src = self.arg_src(a(0)).unwrap_or_default();
                 let opts = if src.contains('{') {
                     src
@@ -1850,7 +1830,7 @@ impl Builder<'_> {
                     && self.class.name != "amsart"
                     && self.settings.class_style.module.is_none()
                 {
-                    // the standard classes: a footnote marked \fnsymbol (*, †, ..) where
+                    // keep: the standard classes: a footnote marked \fnsymbol (*, †, ..) where
                     // the \thanks stands, in the author line (SPEC §5.7)
                     self.title.thanks.push(Vec::new());
                     let n = self.title.thanks.len();
@@ -1864,7 +1844,7 @@ impl Builder<'_> {
                     if self.in_title_arg
                         && self.settings.class_style.title == crate::classes::TitleKind::Ieee
                     {
-                        // `IEEEtran`'s author `\halign`: a `\thanks` after a block's
+                        // keep: `IEEEtran`'s author `\halign`: a `\thanks` after a block's
                         // `\crcr` starts a row (SPEC §5.7); its place is kept
                         out.push(Node::Group(Vec::new()));
                     }
@@ -1873,7 +1853,7 @@ impl Builder<'_> {
             "maketitle" => {
                 out.push(Node::TitleBlock(Box::new(self.title.clone())));
                 if self.settings.class_style.title == crate::classes::TitleKind::Ieee {
-                    // IEEEtran: the \thanks are unmarked notes at the foot of the page
+                    // keep: IEEEtran: the \thanks are unmarked notes at the foot of the page
                     for t in self.title.thanks.iter().filter(|t| !t.is_empty()) {
                         out.push(Node::Footnote {
                             mark: String::new(),
@@ -1912,7 +1892,6 @@ impl Builder<'_> {
                 );
             }
             "theoremstyle" => self.theorem_style = self.arg_text(a(0)).unwrap_or_default(),
-            // amsthm: \newtheoremstyle{name}{above}{below}{body font}{indent}{head font}
             // {punct}{head space}{head spec} (SPEC §5.8)
             "newtheoremstyle" => {
                 let src = |i: usize| self.arg_src(a(i)).unwrap_or_default().trim().to_string();
@@ -1935,7 +1914,6 @@ impl Builder<'_> {
             "FolioNotFollowed" => {
                 if let Some(n) = self.arg_text(a(0)) {
                     if let Some((file, what)) = n.split_once(": ") {
-                        // a local copy that is another version of the file
                         self.sink.emit(
                             Diagnostic::new(
                                 codes::DOC_REDEF_NOT_FOLLOWED,
@@ -1957,7 +1935,7 @@ impl Builder<'_> {
                     self.arg_text(a(a_off(args))),
                     self.arg_text(a(a_off(args) + 1)),
                 );
-                // `\@addtoreset` and `\counterwithin*` only reset the counter with
+                // keep: `\@addtoreset` and `\counterwithin*` only reset the counter with
                 // its parent; `\thex` stays (SPEC §5.6)
                 let reset_only = name == "@addtoreset"
                     || args.first().is_some_and(|a| matches!(a.shape, ArgShape::Star));
@@ -1996,7 +1974,7 @@ impl Builder<'_> {
             "nonfrenchspacing" => self.settings.french_spacing = false,
             "flushbottom" => self.settings.flush_bottom = Some(true),
             "raggedbottom" => self.settings.flush_bottom = Some(false),
-            // \fontsize{10}{12pt}(\selectfont); LaTeX 2.09's \@setsize\normalsize{12pt}\xpt\@xpt
+            // keep: \fontsize{10}{12pt}(\selectfont); LaTeX 2.09's \@setsize\normalsize{12pt}\xpt\@xpt
             "fontsize" | "@setsize" => {
                 let (sz, skip) = if name == "fontsize" {
                     (a(0), a(1))
@@ -2021,7 +1999,6 @@ impl Builder<'_> {
                 let t = today(&self.language, self.opts.today);
                 self.push_text(out, &t);
             }
-            // the name strings used in text (`\textbf{\abstractname}` in a style's
             // own abstract; SPEC §5.7)
             "contentsname" | "listfigurename" | "listtablename" | "figurename" | "tablename"
             | "abstractname" | "refname" | "bibname" | "indexname" | "chaptername"
@@ -2031,7 +2008,6 @@ impl Builder<'_> {
             }
             "LaTeX" | "LaTeXe" => out.push(Node::Logo(Logo::LaTeX)),
             "TeX" => out.push(Node::Logo(Logo::TeX)),
-            // IEEEtran's `\appendices` is `\appendix` (its "Appendix A" headings aside)
             "appendix" | "appendices" => {
                 self.appendix = true;
                 if self.class.has_chapters() {
@@ -2068,10 +2044,10 @@ impl Builder<'_> {
             "tableofcontents" => out.push(self.list_call(ListOf::Contents)),
             "listoffigures" => out.push(self.list_call(ListOf::Figures)),
             "listoftables" => out.push(self.list_call(ListOf::Tables)),
-            // tocloft's `\newlistof{listings}{lol}{..}` defines `\listoflistings` over the
+            // keep: tocloft's `\newlistof{listings}{lol}{..}` defines `\listoflistings` over the
             // same `.lol` entries (cleanthesis's `\lstlistoflistings`)
             "lstlistoflistings" | "listoflistings" => out.push(self.list_call(ListOf::Listings)),
-            // a class's `\tableofcontents` over `\@starttoc{toc}`: the list without its
+            // keep: a class's `\tableofcontents` over `\@starttoc{toc}`: the list without its
             // heading (SPEC §5.8 "Redefinitions")
             "@starttoc" => {
                 let list = match self.arg_text(a(0)).as_deref().map(str::trim) {
@@ -2119,7 +2095,6 @@ impl Builder<'_> {
                 let n = self.label_node(&key, span);
                 out.push(n);
             }
-            // cleveref's `\cref`, `\Cref`, ...: packages/cleveref.rs
             "ref" | "pageref" | "eqref" | "autoref" | "nameref" | "Autoref" | "vref" => {
                 let kind = match name.as_str() {
                     "pageref" => RefKind::PageRef,
@@ -2176,7 +2151,7 @@ impl Builder<'_> {
             "caption" => {
                 if self.beamer_caption(c, out) {
                 } else if self.in_float.is_none() {
-                    // LaTeX: "\caption outside float"; the kernel's recovery gobbles
+                    // keep: LaTeX: "\caption outside float"; the kernel's recovery gobbles
                     // \@caption, so the text is set as ordinary text, without a label or a
                     // number; caption.sty's (`\caption@withoptargs\@gobbletwo`) drops it
                     let gobbled = self.settings.packages.contains_key("caption");
@@ -2200,7 +2175,6 @@ impl Builder<'_> {
                     text: None,
                 });
             }
-            // natbib's `\citet`, `\citep`, ...: packages/natbib.rs
             "cite" | "textcite" | "parencite" | "autocite" | "fullcite" | "citen" | "citeonline"
             | "nocite" => {
                 if name == "nocite" {
@@ -2209,10 +2183,9 @@ impl Builder<'_> {
                 let n = self.cite_node(&name, c);
                 out.push(n);
             }
-            // ---- spacing and breaking
             "\\" | "newline" | "tabularnewline" | "linebreak" => {
                 if name == "linebreak" {
-                    // `\penalty-\@getpen{n}`: 0, \@lowpenalty 51, \@medpenalty 151,
+                    // keep: `\penalty-\@getpen{n}`: 0, \@lowpenalty 51, \@medpenalty 151,
                     // \@highpenalty 301, else (and without `[n]`) \@M (SPEC §5.1)
                     let n = self.arg_text(a(0)).and_then(|t| t.trim().parse::<i32>().ok());
                     let p = match n {
@@ -2237,7 +2210,7 @@ impl Builder<'_> {
                     "0".into()
                 });
                 if !self.pkg.boxes.in_body {
-                    // a preamble \sloppy (neurips_2026.sty) is the document default
+                    // keep: a preamble \sloppy (neurips_2026.sty) is the document default
                     let n = "@sloppy".to_string();
                     self.settings.lengths.push((n, value.clone(), false));
                 }
@@ -2273,7 +2246,7 @@ impl Builder<'_> {
                 });
             }
             "addvspace" | "vskip" => {
-                // `\vskip` as the expander rewrites it carries `\vspace`'s arguments
+                // keep: `\vskip` as the expander rewrites it carries `\vspace`'s arguments
                 let len = self
                     .arg_src(a(if name == "addvspace" { 0 } else { 1 }))
                     .unwrap_or_default();
@@ -2306,7 +2279,6 @@ impl Builder<'_> {
                     len: LengthExpr(len.into()),
                 });
             }
-            // `\goodbreak`: `\par\penalty-500`; `\filbreak`: `\par\vfil\penalty-200\vfilneg`
             "goodbreak" => {
                 out.push(Node::ParBreak);
                 out.push(Node::PageBreak(-500));
@@ -2342,7 +2314,6 @@ impl Builder<'_> {
             "newpage" | "pagebreak" => out.push(Node::NewPage),
             "clearpage" => out.push(Node::ClearPage { double: false }),
             "cleardoublepage" => out.push(Node::ClearPage { double: true }),
-            // `\linespread{f}` and setspace's `\setstretch{f}` in the preamble (or in
             // package code): `\baselinestretch` (SPEC §6.1)
             "linespread" | "setstretch" => {
                 if let Some(v) = self.arg_text(a(0)) {
@@ -2404,10 +2375,9 @@ impl Builder<'_> {
                     right: r,
                 });
             }
-            // ---- boxes
             "mbox" | "hbox" | "text" => {
                 let body = self.conv_arg(a(0));
-                // \hbox to <dim>{..} (`@boxspec`): the content's own glue fills the width
+                // keep: \hbox to <dim>{..} (`@boxspec`): the content's own glue fills the width
                 let width = (name == "hbox")
                     .then(|| self.arg_src(a(1)))
                     .flatten()
@@ -2432,7 +2402,7 @@ impl Builder<'_> {
                 });
             }
             "makebox" | "framebox" => {
-                // `\makebox(w,h)[pos]{..}` is picture mode's (packages/picture); outside a
+                // keep: `\makebox(w,h)[pos]{..}` is picture mode's (packages/picture); outside a
                 // picture its width is `w\unitlength`
                 let width = match self.arg_src(a(0)) {
                     Some(p) if !p.is_empty() => {
@@ -2482,7 +2452,7 @@ impl Builder<'_> {
             }
             "endgroup" => {
                 self.end_format_group();
-                // `\let\clearpage\relax` ends with its `\begingroup`
+                // keep: `\let\clearpage\relax` ends with its `\begingroup`
                 if self.noclear_groups.pop() == Some(true) {
                     out.push(Node::SetLength {
                         name: "#noclear".into(),
@@ -2596,7 +2566,6 @@ impl Builder<'_> {
                 }
             }
             "item" => {
-                // \item outside a list: render its label
                 let body = self.conv_arg(a(0));
                 out.extend(body);
             }
@@ -2620,7 +2589,7 @@ impl Builder<'_> {
             | "setcounter"
             | "protect"
             | "relax"
-            // `\bgroup`/`\egroup` outside a macro's box: no grouping effect (§3.3)
+            // keep: `\bgroup`/`\egroup` outside a macro's box: no grouping effect (§3.3)
             | "bgroup"
             | "egroup"
             | "ignorespaces"
@@ -2629,7 +2598,6 @@ impl Builder<'_> {
             | "strut"
             | "typeout"
             | "message"
-            // keyval's key setting (`\setkeys{Gin}{width=..}`): no effect, keys not text
             | "setkeys"
             | "makeatletter"
             | "makeatother"
@@ -2747,7 +2715,7 @@ impl Builder<'_> {
                     let _ = d;
                 }
                 if !c.known {
-                    // §3.3: render the last mandatory argument
+                    // keep: §3.3: render the last mandatory argument
                     if let Some(last) = args
                         .iter()
                         .rev()
@@ -2761,7 +2729,6 @@ impl Builder<'_> {
                     .rev()
                     .find(|x| matches!(x.shape, ArgShape::Brace) && x.span.is_some())
                 {
-                    // a known command without native semantics: keep its text
                     if !is_silent_command(&name) {
                         let body = self.conv_arg(Some(last));
                         out.push(Node::Group(body));
@@ -2785,7 +2752,6 @@ impl Builder<'_> {
             "report" | "book" => name.clone(),
             "amsart" | "article" => name.clone(),
             "beamer" => name.clone(),
-            // exam: article with its own geometry and question lists (packages/exam.rs)
             "exam" => "article".into(),
             _ if family.is_some() => family.as_ref().map_or("book", |f| f.base).to_string(),
             _ if module.is_some() => name.clone(),
@@ -2808,7 +2774,7 @@ impl Builder<'_> {
         }
         if let Some(f) = &family {
             if f.family == ClassFamily::Ams && self.class.has_chapters() {
-                // amsbook.cls: `\thesection` is `\arabic{section}`, figures and tables
+                // keep: amsbook.cls: `\thesection` is `\arabic{section}`, figures and tables
                 // are reset by chapters but print `\arabic` alone, equations run on
                 // through the book (SPEC §5.4)
                 let arabic = |n: &str| vec![FmtPart::Num(NumStyle::Arabic, n.into())];
@@ -2817,7 +2783,7 @@ impl Builder<'_> {
                 }
                 self.counters.new_counter("equation", None);
             }
-            // memoir, KOMA-Script, amsbook: their defaults, then the options below
+            // keep: memoir, KOMA-Script, amsbook: their defaults, then the options below
             self.class.family = f.family;
             self.class.size = f.size;
             self.class.paper = f.paper.to_string();
@@ -2857,12 +2823,10 @@ impl Builder<'_> {
                 self.settings.section_styles.insert(lvl, st);
             }
             if matches!(f.family, ClassFamily::Koma(_)) {
-                // KOMA-Script: `\parindent` 1em
                 self.settings
                     .lengths
                     .push(("parindent".into(), LengthExpr("1em".into()), false));
             } else if f.family == ClassFamily::Ams {
-                // amsbook 18pt, amsart's \normalparindent 12pt
                 let p = if f.base == "amsart" { "12pt" } else { "18pt" };
                 self.settings
                     .lengths
@@ -2872,7 +2836,7 @@ impl Builder<'_> {
         if let Some(m) = module {
             self.apply_class_module(m, span);
         }
-        // acmart's `\AtEndPreamble` link colours, after the packages its module loads
+        // keep: acmart's `\AtEndPreamble` link colours, after the packages its module loads
         // (xcolor's colour table, hyperref's `hidelinks`)
         if self.class.name == "acmart" {
             crate::packages::acmart_links(self);
@@ -2917,7 +2881,7 @@ impl Builder<'_> {
             let b = crate::class::pt(sk).0;
             self.settings.size_overrides.insert(i, (a, b));
         }
-        // a class's list skips are its \@listI; a page-layout package's (ICML's) are
+        // keep: a class's list skips are its \@listI; a page-layout package's (ICML's) are
         // global assignments that article's \@listI overrides in lists
         let is_class = crate::classes::CLASSES
             .iter()
@@ -2939,7 +2903,7 @@ impl Builder<'_> {
                 continue;
             }
             if k == "@flushbottom" {
-                // a class whose `\@textbottom` has (almost) no stretch (acmart's
+                // keep: a class whose `\@textbottom` has (almost) no stretch (acmart's
                 // `\vskip\z@\@plus 1pt`): its pages are set as with `\flushbottom`
                 self.settings.flush_bottom = Some(true);
                 continue;
@@ -2956,7 +2920,7 @@ impl Builder<'_> {
             && !(self.class.options.iter().any(|o| o == "compsoc")
                 && self.class.options.iter().any(|o| o == "conference"))
         {
-            // IEEEtran numbers \paragraph (`a)`); compsoc conferences stop at 3
+            // keep: IEEEtran numbers \paragraph (`a)`); compsoc conferences stop at 3
             self.counters.set("secnumdepth", 4);
         }
         if let Some(e) = m.encoding {
@@ -2984,7 +2948,7 @@ impl Builder<'_> {
             self.load_package(name, opts, span);
         }
         if m.page_style == "fancy" {
-            // the style's own `\fancyhf{} \fancyfoot[C]{\thepage}` (icml20xx.sty)
+            // keep: the style's own `\fancyhf{} \fancyfoot[C]{\thepage}` (icml20xx.sty)
             self.settings.fancy.head.clear();
             self.settings.fancy.foot.clear();
             self.settings
@@ -3000,7 +2964,7 @@ impl Builder<'_> {
     }
 
     pub(crate) fn load_package(&mut self, name: &str, opts: Vec<String>, span: Span) {
-        // the module's load hook (ADR-0008); packages without a module were already
+        // keep: the module's load hook (ADR-0008); packages without a module were already
         // reported by the parser (W0003)
         // the packages it loads first (`\RequirePackage`, the manifest's `requires`:
         // tcolorbox loads xcolor, so its colours exist)
@@ -3022,7 +2986,7 @@ impl Builder<'_> {
         for f in packages::dispatch().loads(name) {
             f(self, &load);
         }
-        // a package loaded again keeps its options and adds new ones (LaTeX loads it
+        // keep: a package loaded again keeps its options and adds new ones (LaTeX loads it
         // once; later options are checked against the first load)
         let e = self.settings.packages.entry(name.to_string()).or_default();
         for o in opts {
@@ -3099,7 +3063,7 @@ impl Builder<'_> {
         } else {
             anchor = self.new_anchor();
             if let Some(cur) = &mut self.cur {
-                // \label after a starred heading still binds to the last counter, but
+                // keep: \label after a starred heading still binds to the last counter, but
                 // \nameref sees the new title
                 cur.name.clone_from(&plain);
             }
@@ -3141,10 +3105,9 @@ impl Builder<'_> {
         };
         let kind = self.in_float.unwrap_or(FloatKind::Figure);
         if self.sub_counter > 0 && self.pkg.boxes.in_sub > 0 {
-            // a subcaption inside a subfigure
             let sub = crate::counters::NumStyle::Alph.format(i64::from(self.sub_counter));
             let parent = self.parent_float_counter(kind);
-            // subcaption: the float's number is the one its own \caption will take
+            // keep: subcaption: the float's number is the one its own \caption will take
             let num = if self.pkg.boxes.main_caption {
                 self.counters.the(parent)
             } else {
@@ -3195,7 +3158,7 @@ impl Builder<'_> {
         let anchor = self.refstep(counter, crate::tree::plain_text(&text));
         self.pkg.boxes.main_caption = true;
         let number = self.counters.the(counter);
-        // \@caption begins with \par: the anchor goes after the paragraph before it, which
+        // keep: \@caption begins with \par: the anchor goes after the paragraph before it, which
         // loses its trailing space (TeX §1096)
         out.push(Node::ParBreak);
         out.push(Node::Anchor(anchor.clone()));
@@ -3244,7 +3207,7 @@ impl Builder<'_> {
 
     pub(crate) fn flush_pending_labels(&mut self) {
         for (key, span) in std::mem::take(&mut self.float_pending_labels) {
-            // D-004: a label before the caption binds to the float, with a warning
+            // keep: D-004: a label before the caption binds to the float, with a warning
             self.sink.emit(
                 Diagnostic::new(
                     codes::DOC_LABEL_BEFORE_CAPTION,
@@ -3300,8 +3263,6 @@ impl Builder<'_> {
             .unwrap_or_else(|| default_name(n, &self.class.name).to_string())
     }
 
-    // ------------------------------------------------------------ environments
-
     #[allow(clippy::too_many_lines)]
     pub(crate) fn environment(&mut self, id: NodeId, e: &Environment, out: &mut Vec<Node>) {
         let name = self.s(e.name).to_string();
@@ -3336,7 +3297,7 @@ impl Builder<'_> {
                 self.list_env(&name, ListKind::Itemize, false, e, out);
                 return;
             }
-            // `\trivlist`: a list of the current level with no margins and no labels
+            // keep: `\trivlist`: a list of the current level with no margins and no labels
             // (`\leftmargin\z@`, `\labelwidth\z@`, `\itemindent\z@`; SPEC §5.7)
             "trivlist" => {
                 self.list_preset = Some((
@@ -3388,7 +3349,7 @@ impl Builder<'_> {
                 });
             }
             "subfigure" | "subtable" => {
-                // subcaption's \subcaption@minipage: without a position the block is
+                // keep: subcaption's \subcaption@minipage: without a position the block is
                 // bottom-aligned (`[t]` only for `position=top` captions); `B`/`T` are
                 // read as `b`/`t` (SPEC §5.8)
                 let pos = self
@@ -3416,7 +3377,7 @@ impl Builder<'_> {
                     },
                     body,
                 });
-                // the next subfigure gets the next letter; reset when the float ends
+                // keep: the next subfigure gets the next letter; reset when the float ends
                 if self.in_float.is_none() {
                     self.sub_counter = 0;
                 }
@@ -3462,7 +3423,7 @@ impl Builder<'_> {
                     style: "empty".into(),
                     this_page: true,
                 });
-                // the environment is a group: `\centering` in it ends with it
+                // keep: the environment is a group: `\centering` in it ends with it
                 out.push(Node::Group(body));
                 out.push(Node::ClearPage { double: false });
             }
@@ -3502,7 +3463,6 @@ impl Builder<'_> {
             "comment" => {}
             "tabular" | "tabular*" | "tabularx" | "longtable" | "array" | "tabulary" => {
                 if let Some((mut t, seps)) = self.tabular(&name, e) {
-                    // a title's author tabular split at `\and`/`\And`/`\AND`
                     let mut parts = Vec::new();
                     for &(at, k) in seps.iter().rev() {
                         let rest = t.rows.split_off(at.min(t.rows.len()));
@@ -3577,7 +3537,7 @@ impl Builder<'_> {
                 self.list(&e.body, out);
             }
             _ => {
-                // unknown environment: body in the surrounding mode (§3.3); a declaration
+                // keep: unknown environment: body in the surrounding mode (§3.3); a declaration
                 // used as an environment (`\begin{small}`) applies to its body
                 let mut body = Vec::new();
                 if let Some(d) = font_declaration(&name)
@@ -3647,8 +3607,6 @@ impl Builder<'_> {
         })
     }
 
-    // ---------------------------------------------------------------- lists
-
     pub(crate) fn list_env(
         &mut self,
         name: &str,
@@ -3662,7 +3620,6 @@ impl Builder<'_> {
         self.list_depth[3] += 1;
         let depth = self.list_depth[ki];
         let total = self.list_depth[3];
-        // keys: defaults for this list, then the optional argument
         let mut keys: Vec<(String, String)> = Vec::new();
         let base = name.trim_end_matches('*');
         for (n, level, k) in &self.list_defaults.keys {
@@ -3706,7 +3663,7 @@ impl Builder<'_> {
             } else if i > 0 {
                 break;
             } else if kind == ListKind::Enumerate && short_labels && !o.contains('=') {
-                // the enumerate package's `[(i)]`, enumitem's with `shortlabels`; a
+                // keep: the enumerate package's `[(i)]`, enumitem's with `shortlabels`; a
                 // known key alone (`[nosep]`) stays a key (SPEC §5.3)
                 let t = o.trim();
                 if !t.is_empty() && !LIST_FLAG_KEYS.contains(&t) {
@@ -3749,10 +3706,8 @@ impl Builder<'_> {
         if kind == ListKind::Enumerate {
             self.counters.set(&counter, start.map_or(0, |s| s - 1));
         }
-        // split the body at \item
         let mut items: Vec<Item> = Vec::new();
         let mut cur_body: Vec<NodeId> = Vec::new();
-        // label, explicit, beamer: (cover of the item, alerted)
         type Cur = Option<(
             Vec<Node>,
             bool,
@@ -3760,7 +3715,7 @@ impl Builder<'_> {
             bool,
         )>;
         let mut cur_label: Cur = None;
-        // declarations before the first `\item` (`\begin{trivlist}\footnotesize ..`):
+        // keep: declarations before the first `\item` (`\begin{trivlist}\footnotesize ..`):
         // they hold for the whole list group (SPEC §5.3)
         let mut pre_decls: Vec<Node> = Vec::new();
         let flush = |b: &mut Self,
@@ -3806,7 +3761,6 @@ impl Builder<'_> {
                 cur_body.clear();
             }
         };
-        // the body, with beamer's `\uncover<..>{\item ..}` wrappers opened in place
         let mut queue: std::collections::VecDeque<(
             NodeId,
             Option<crate::packages::beamer::Cover>,
@@ -3902,7 +3856,7 @@ impl Builder<'_> {
             opts: Box::new(opts),
         };
         match self.beamer_list_color() {
-            // beamer's `\usebeamercolor[fg]{itemize/enumerate body}` puts a colour
+            // keep: beamer's `\usebeamercolor[fg]{itemize/enumerate body}` puts a colour
             // whatsit before (and after) the list: the \topsep of neighbouring lists
             // add up (SPEC §5.10.3)
             Some(c) => out.push(Node::Group(vec![
@@ -3937,7 +3891,7 @@ impl Builder<'_> {
                     },
                 };
                 if let Some(cur) = &mut self.cur {
-                    // \ref to an item prints the label without the trailing punctuation
+                    // keep: \ref to an item prints the label without the trailing punctuation
                     cur.value = text.trim_end_matches('.').to_string();
                     if depth == 1 && tpl.is_none() {
                         cur.value = self.counters.the(counter);
@@ -4001,7 +3955,6 @@ impl Builder<'_> {
         if kind == "item" {
             return Some(src.to_string());
         }
-        // `\theenumi` and `\p@enumi`-free label text: the counter's formatted value
         let the = format!("\\the{counter}");
         if !src.contains(&the) || src.replace(&the, "").contains('\\') {
             return None;
@@ -4011,7 +3964,6 @@ impl Builder<'_> {
 
     /// Converts a label template text (possibly with `$\star$`) to nodes by reparsing it.
     pub(crate) fn label_nodes(&mut self, text: &str) -> Vec<Node> {
-        // simple cases need no reparse
         if !needs_reparse(text) {
             return vec![Node::Text(text.to_string())];
         }
@@ -4044,7 +3996,7 @@ impl Builder<'_> {
         sub.list(&children, &mut out);
         let read = sub.counters.was_read();
         drop(sub);
-        // math inside a label refers to the sub-AST; render it as text where possible
+        // keep: math inside a label refers to the sub-AST; render it as text where possible
         resolve_foreign_math(ast, &mut out);
         (out, read)
     }
@@ -4129,8 +4081,6 @@ impl Builder<'_> {
         }
     }
 
-    // ---------------------------------------------------------------- tabular
-
     pub(crate) fn spec_tokens(&self, ids: &[NodeId], out: &mut Vec<SpecTok>, depth: u32) {
         for &id in ids {
             match self.ast.kind(id) {
@@ -4141,7 +4091,6 @@ impl Builder<'_> {
                 }
                 NodeKind::Group(g) => out.push(SpecTok::Group(g.clone())),
                 NodeKind::Command(c) => {
-                    // a command in a column spec, e.g. `>{\bfseries}` written without braces
                     out.push(SpecTok::Cmd(id, self.s(c.name).to_string()));
                 }
                 NodeKind::Math(_) => out.push(SpecTok::Group(vec![id])),
@@ -4185,7 +4134,6 @@ impl Builder<'_> {
                             'X' => ColAlign::X,
                             _ => ColAlign::Center,
                         };
-                        // S[..] options
                         if *c == 'S' {
                             if let Some(SpecTok::Char('[')) = toks.get(i + 1) {
                                 while i < toks.len() && !matches!(toks[i], SpecTok::Char(']')) {
@@ -4233,7 +4181,7 @@ impl Builder<'_> {
                         let mut n = Vec::new();
                         self.list(&g, &mut n);
                         if *c == '!' {
-                            // `!{..}` keeps the column separation
+                            // keep: `!{..}` keeps the column separation
                             n.insert(0, Node::Kern(LengthExpr("\\tabcolsep".into())));
                             n.push(Node::Kern(LengthExpr("\\tabcolsep".into())));
                         }
@@ -4270,7 +4218,6 @@ impl Builder<'_> {
         while i < toks.len() {
             match &toks[i] {
                 SpecTok::Char('*') => {
-                    // *{n}{spec}
                     if let (Some(SpecTok::Group(n)), Some(SpecTok::Group(s))) =
                         (toks.get(i + 1), toks.get(i + 2))
                     {
@@ -4284,7 +4231,6 @@ impl Builder<'_> {
                         changed = true;
                         continue;
                     }
-                    // `*3{spec}`: an unbraced count (one digit token each)
                     let mut j = i + 1;
                     let mut digits = String::new();
                     while let Some(SpecTok::Char(d)) = toks.get(j) {
@@ -4319,7 +4265,6 @@ impl Builder<'_> {
                     }
                     let mut inner = Vec::new();
                     self.spec_tokens(&body, &mut inner, depth);
-                    // substitute #n in groups: represented as SubstGroup text
                     for t in inner {
                         match t {
                             SpecTok::Group(g) => {
@@ -4345,8 +4290,6 @@ impl Builder<'_> {
             }
             i += 1;
         }
-        // SpecTok::Text groups (substituted widths) become synthetic groups: handled by
-        // parse_colspec through `group_text`, so convert them to Width tokens here
         let out = out;
         if changed {
             return self.expand_coltypes(out, depth + 1);
@@ -4360,8 +4303,6 @@ impl Builder<'_> {
         name: &str,
         e: &Environment,
     ) -> Option<(Tabular, Vec<(usize, AuthorSep)>)> {
-        // argument layout: tabular [pos]{spec}; tabular* {w}[pos]{spec}; tabularx {w}[pos]{spec};
-        // longtable [pos]{spec}; array [pos]{spec}
         let (kind, width, pos_i, spec_i) = match name {
             "tabular*" | "tabularx" | "tabulary" => (TabularKind::Wide, 0, 1, 2),
             "longtable" => (TabularKind::Long, usize::MAX, 0, 1),
@@ -4381,7 +4322,6 @@ impl Builder<'_> {
             _ => Vec::new(),
         };
         let (columns, trailing_rules, trailing_sep) = self.parse_colspec(&spec_ids);
-        // the spec of S columns etc. was consumed; tokens of substituted widths are Text
         let rows_id = e
             .body
             .iter()
@@ -4430,7 +4370,7 @@ impl Builder<'_> {
                         }
                         if leading {
                             match self.ast.kind(id) {
-                                // a blank line in a tabular is `\@empty` until a cell
+                                // keep: a blank line in a tabular is `\@empty` until a cell
                                 // starts, so rules may follow it (SPEC §5.1)
                                 NodeKind::Space | NodeKind::Comment(_) | NodeKind::ParBreak => {
                                     continue
@@ -4445,7 +4385,7 @@ impl Builder<'_> {
                                     }
                                     match cn.as_str() {
                                         "endfirsthead" | "endhead" | "endfoot" | "endlastfoot" => {
-                                            // longtable: the first head stays; the
+                                            // keep: longtable: the first head stays; the
                                             // continuation head and foot are not set in
                                             // one-page mode; the last foot goes last
                                             match cn.as_str() {
@@ -4483,13 +4423,12 @@ impl Builder<'_> {
                                             self.bind_label(&key);
                                             continue;
                                         }
-                                        // colortbl: kept in the cell, read by the table code
+                                        // keep: colortbl: kept in the cell, read by the table code
                                         "rowcolor" | "rowcolors" => {
                                             ids.push(id);
                                             continue;
                                         }
                                         "count" => {
-                                            // \count255=0: the register assignment is dropped
                                             skip_count = true;
                                             continue;
                                         }
@@ -4503,7 +4442,6 @@ impl Builder<'_> {
                         }
                         ids.push(id);
                     }
-                    // \multicolumn
                     let mc = ids
                         .iter()
                         .position(|&id| matches!(self.ast.command_name(id), Some("multicolumn")));
@@ -4530,7 +4468,6 @@ impl Builder<'_> {
                     } else {
                         let mut content = Vec::new();
                         self.list(&ids, &mut content);
-                        // trim spaces and trailing blank lines
                         while matches!(content.last(), Some(Node::Space | Node::ParBreak)) {
                             content.pop();
                         }
@@ -4555,7 +4492,7 @@ impl Builder<'_> {
                     }
                     continue;
                 }
-                // a row with only empty cells after the last \\ carries rules only
+                // keep: a row with only empty cells after the last \\ carries rules only
                 let empty = cells.iter().all(|c| c.content.is_empty() && c.span == 1);
                 if empty && row.end.is_none() {
                     rows.push(TabRow {
@@ -4623,7 +4560,6 @@ impl Builder<'_> {
                     continue;
                 };
                 if prefix.is_none() {
-                    // the declarations and rules the tabular opens with
                     prefix = Some(
                         content
                             .iter()
@@ -4643,7 +4579,6 @@ impl Builder<'_> {
                 let mut seg: Vec<NodeId> = Vec::new();
                 for &id in content {
                     if let Some(k) = sep_of(id) {
-                        // the material before ends the tabular's last row
                         let before = seg.iter().any(|&n| {
                             !matches!(
                                 self.ast.kind(n),
@@ -4691,7 +4626,7 @@ impl Builder<'_> {
             // TeX's \noalign between rows: the vertical space or rule it holds (SPEC §5.8, tabular)
             "noalign" => {
                 let src = self.arg_src(c.args.first()).unwrap_or_default();
-                // the expander writes `\vskip 4pt` as `\par\vskip{4pt}`
+                // keep: the expander writes `\vskip 4pt` as `\par\vskip{4pt}`
                 let t = src.trim().trim_start_matches("\\par").trim();
                 let len = if let Some(l) = t
                     .strip_prefix("\\vskip")
@@ -4717,7 +4652,6 @@ impl Builder<'_> {
             "cline" | "cmidrule" => {
                 let t = self.arg_text(c.args.last()).unwrap_or_default();
                 let (a, b) = t.split_once('-').unwrap_or((&t, &t));
-                // \cmidrule[w](trim){a-b}: the trim letters
                 let trim = if name == "cmidrule" {
                     self.arg_text(c.args.get(1)).unwrap_or_default()
                 } else {
@@ -4733,8 +4667,6 @@ impl Builder<'_> {
             _ => return None,
         })
     }
-
-    // ---------------------------------------------------------------- math
 
     pub(crate) fn math_env(&mut self, name: &str, e: &Environment) -> MathEnv {
         self.beamer_scan_math(&e.body);
@@ -4787,8 +4719,6 @@ impl Builder<'_> {
                             "notag" | "nonumber" => notag = true,
                             "tag" => {
                                 if let Some(ArgValue::Nodes(k)) = c.args.get(1).map(|a| &a.value) {
-                                    // the tag's text: plain text, or the characters of its
-                                    // formulas and commands' arguments (not their source)
                                     let t = self.ast.plain_text(k).unwrap_or_else(|| {
                                         let mut t = String::new();
                                         tag_text(self.ast, k, &mut t, 0);
@@ -4802,7 +4732,7 @@ impl Builder<'_> {
                     }
                 });
             }
-            // a trailing empty row (after the last \\) is a row and is numbered:
+            // keep: a trailing empty row (after the last \\) is a row and is numbered:
             // amsmath's `\math@cr` and the kernel's `\@@eqncr` end the body with a
             // `\cr` (SPEC §5.6)
             let number = if let Some(t) = tag {
@@ -4846,7 +4776,7 @@ pub(crate) fn fnsymbol(n: usize) -> String {
 }
 
 fn a_off(args: &[Arg]) -> usize {
-    // \counterwithin* has a star argument first, amsmath's \numberwithin[format] an
+    // keep: \counterwithin* has a star argument first, amsmath's \numberwithin[format] an
     // optional one
     args.iter()
         .take_while(|a| matches!(a.shape, ArgShape::Star | ArgShape::Bracket))
@@ -4857,7 +4787,7 @@ fn a_off(args: &[Arg]) -> usize {
 pub(crate) enum SpecTok {
     Char(char),
     Group(Vec<NodeId>),
-    #[allow(dead_code)] // a command in a column spec (kept for diagnostics)
+    #[allow(dead_code)]
     Cmd(NodeId, String),
     Text(String),
 }
@@ -5056,7 +4986,7 @@ fn list_def_params(src: &str) -> Vec<(String, String)> {
             let after = &rest[i + pat.len()..];
             rest = after;
             if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                continue; // a longer name
+                continue;
             }
             let after = after.trim_start().trim_start_matches('=').trim_start();
             let v = if let Some(r) = after.strip_prefix('\\') {
@@ -5168,7 +5098,6 @@ fn penalty_value(
                 None => (false, t.strip_prefix('+').unwrap_or(t)),
             };
             if body.is_empty() && neg {
-                // `-\@M`
                 let v = constant(ast.command_name(*ids.get(i + 1)?)?)?;
                 return Some((-v, None, skip_space(i + 2)));
             }
@@ -5182,7 +5111,7 @@ fn penalty_value(
             if rest.is_empty() {
                 Some((v, None, skip_space(i + 1)))
             } else {
-                // one optional space after the number (TeX §443)
+                // keep: one optional space after the number (TeX §443)
                 let rest = rest.strip_prefix(' ').unwrap_or(rest);
                 Some((v, (!rest.is_empty()).then(|| rest.to_string()), i + 1))
             }
@@ -5204,7 +5133,7 @@ fn char_code(ast: &folio_syntax::Ast, ids: &[NodeId], mut i: usize) -> Option<(u
         _ => return None,
     };
     let after = |j: usize| {
-        // one optional space ends the number (TeX §443)
+        // keep: one optional space ends the number (TeX §443)
         if ids
             .get(j)
             .is_some_and(|&id| matches!(ast.kind(id), NodeKind::Space))
@@ -5236,7 +5165,7 @@ fn char_code(ast: &folio_syntax::Ast, ids: &[NodeId], mut i: usize) -> Option<(u
         b'0'..=b'9' => (10, text),
         _ => return None,
     };
-    // the whole text node must be the number (`\char92b` is rare; leave it alone)
+    // keep: the whole text node must be the number (`\char92b` is rare; leave it alone)
     let code = u32::from_str_radix(digits, radix).ok()?;
     Some((code, after(i + 1)))
 }
@@ -5293,7 +5222,7 @@ fn is_register(name: &str) -> bool {
                 | "spaceskip"
                 | "xspaceskip"
                 | "language"
-                // character-code parameters: the value is read and has no effect on
+                // keep: character-code parameters: the value is read and has no effect on
                 // the fixed character classes (§2.2), `\endlinechar=-1` prints nothing
                 | "endlinechar"
                 | "newlinechar"
@@ -5400,8 +5329,6 @@ fn is_silent_command(name: &str) -> bool {
     matches!(
         name,
         "newcounter"
-            // the `\verbatim`/`\endverbatim` of a user verbatim environment (its body is
-            // the raw text, §2.5)
             | "verbatim"
             | "endverbatim"
             | "VerbatimEnvironment"
@@ -5446,7 +5373,7 @@ fn is_silent_command(name: &str) -> bool {
             | "bibitem"
             | "newlength"
             | "DeclareMathOperator"
-            // messages go to the log, never to the page (a style's `\AtBeginDocument`
+            // keep: messages go to the log, never to the page (a style's `\AtBeginDocument`
             // check of the class options)
             | "PackageWarning"
             | "PackageWarningNoLine"
@@ -5459,16 +5386,14 @@ fn is_silent_command(name: &str) -> bool {
             | "GenericWarning"
             | "GenericInfo"
             | "GenericError"
-            // a write to the `.aux` file (a class's label macros)
             | "protected@write"
-            // cleveref's name settings (a style's `\AtEndPreamble`)
             | "crefname"
             | "Crefname"
             | "crefformat"
             | "Crefformat"
             | "crefalias"
             | "creflabelformat"
-            // the kernel's `\labelformat` (2019): defined, so varioref keeps the kernel's
+            // keep: the kernel's `\labelformat` (2019): defined, so varioref keeps the kernel's
             // `\refstepcounter`; the format of `\ref` itself is not modelled
             | "labelformat"
             | "newcommand"
@@ -5498,7 +5423,7 @@ fn resolve_foreign_math(ast: &Ast, out: &mut [Node]) {
                     }
                 }
                 if script {
-                    // `$\scriptstyle\bullet$` (IEEEtran's \labelitemi): the symbol in the
+                    // keep: `$\scriptstyle\bullet$` (IEEEtran's \labelitemi): the symbol in the
                     // script size
                     let mut one = [Node::Math {
                         body: body.clone(),
@@ -5659,7 +5584,7 @@ impl Builder<'_> {
             }
             if size == Size::Normal {
                 self.display_skips(body);
-                // the class's \normalsize ends with `\let\@listi\@listI`, which resets
+                // keep: the class's \normalsize ends with `\let\@listi\@listI`, which resets
                 // the first-level list skips; a redefinition without it keeps them
                 let src = self.src(body);
                 self.settings.normalsize_keeps_listi =
@@ -5667,14 +5592,13 @@ impl Builder<'_> {
             }
             return;
         }
-        // \@startsection{name}{level}{indent}{beforeskip}{afterskip}{style}
         let Some(id) = find(body, &["@startsection"]) else {
             return;
         };
         let NodeKind::Command(c) = self.ast.kind(id) else {
             return;
         };
-        // amsart/amsbook: `\linespacing` (the normal `\baselineskip`) and
+        // keep: amsart/amsbook: `\linespacing` (the normal `\baselineskip`) and
         // `\normalparindent` in the arguments are lengths in pt (SPEC §5.8)
         let ams = self.class.family == crate::tree::ClassFamily::Ams;
         let ams_len = |s: String| -> String {
@@ -5743,17 +5667,16 @@ impl Builder<'_> {
             sans: has(&["sffamily", "sf", "textsf"]),
             ..crate::class::SectionStyle::default()
         };
-        // `\color{name}` in the style: coloured headings (a class's own copy)
         st.color = style.find("\\color{").and_then(|i| {
             let rest = &style[i + "\\color{".len()..];
             rest.find('}').map(|j| rest[..j].trim().to_string())
         });
-        // a run-in title's space is the negative afterskip (`-.5em`)
+        // keep: a run-in title's space is the negative afterskip (`-.5em`)
         if neg_after && a(4).contains("em") {
             st.run_in_space = Some(after.0);
         }
         if ams {
-            // skips given in pt (`\linespacing`), and the class's `\@sect`: its number
+            // keep: skips given in pt (`\linespacing`), and the class's `\@sect`: its number
             // `1.\enspace`.. and the period after a run-in title stay
             let (b, f) = (a(3), a(4));
             st.abs = !b.contains("ex") && !f.contains("ex");
@@ -5765,7 +5688,6 @@ impl Builder<'_> {
             }
         }
         self.settings.section_styles.insert(level, st);
-        // the level decides the numbering (`secnumdepth`) and the style used
         let usual = match name {
             "part" => -1,
             "chapter" => 0,
@@ -5793,7 +5715,6 @@ impl Builder<'_> {
             let (name, val) = part.split_at(n);
             let val = val.trim();
             if let Some(target) = pending.take() {
-                // `\belowdisplayskip \abovedisplayskip`: copy that skip's value
                 if let Some(pv) = prev.get(name) {
                     let pv = pv.clone();
                     self.settings.lengths.push((target, LengthExpr(pv), false));

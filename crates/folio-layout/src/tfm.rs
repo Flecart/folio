@@ -4,7 +4,7 @@
 //! `read_font_info` and scales every dimension to the requested size with
 //! TeX's exact `store_scaled` arithmetic. It never panics, whatever the input.
 
-// Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
+// keep: Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
 // can be checked against the WEB source section by section.
 #![allow(
     clippy::many_single_char_names,
@@ -125,7 +125,7 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
     let (nd, ni) = w.halves(3).ok_or(TfmError::BadHeader)?;
     let (nl, nk) = w.halves(4).ok_or(TfmError::BadHeader)?;
     let (ne, np) = w.halves(5).ok_or(TfmError::BadHeader)?;
-    // §565
+    // keep: §565
     if lf * 4 > data.len() || lh < 2 || bc > ec + 1 || ec > 255 || ne > 256 {
         return Err(TfmError::BadHeader);
     }
@@ -149,7 +149,7 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
     let exten_base = kern_base + nk;
     let param_base = exten_base + ne;
 
-    // §568: header
+    // keep: §568: header
     let checksum = u32::from_be_bytes(w.word(6).ok_or(TfmError::BadHeader)?);
     let ds = w.word(7).ok_or(TfmError::BadHeader)?;
     if ds[0] > 127 {
@@ -187,7 +187,7 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
     let heights = table(height_base, nh, "height table")?;
     let depths = table(depth_base, nd, "depth table")?;
     let italics = table(italic_base, ni, "italic table")?;
-    // §571: the first entry of each table must be zero
+    // keep: §571: the first entry of each table must be zero
     if widths[0] != Scaled::ZERO
         || heights[0] != Scaled::ZERO
         || depths[0] != Scaled::ZERO
@@ -195,7 +195,7 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
     {
         return Err(TfmError::BadTable("dimension table (entry 0 must be zero)"));
     }
-    // §566: char_info
+    // keep: §566: char_info
     let mut raw_info = vec![[0u8; 4]; 256];
     for (i, c) in (bc..=ec).enumerate() {
         raw_info[c] = w.word(char_base + i).ok_or(TfmError::BadHeader)?;
@@ -245,7 +245,7 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
             tag,
         });
     }
-    // §570: lig/kern program
+    // keep: §570: lig/kern program
     let mut lig_kern = Vec::with_capacity(nl);
     let mut bchar: u16 = 256;
     let mut bchar_label: Option<usize> = None;
@@ -283,7 +283,7 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
             rem: d,
         });
     }
-    // Restart pointers of characters' programs must be valid too.
+    // keep: Restart pointers of characters' programs must be valid too.
     for m in chars.iter().flatten() {
         if let Tag::LigKern(start) = m.tag {
             let i = lig_kern[usize::from(start)];
@@ -293,7 +293,7 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
         }
     }
     let kerns = table(kern_base, nk, "kern table")?;
-    // §573: extensible recipes
+    // keep: §573: extensible recipes
     let mut exten = Vec::with_capacity(ne);
     for k in 0..ne {
         let r = w.word(exten_base + k).ok_or(TfmError::BadHeader)?;
@@ -304,9 +304,9 @@ pub fn parse_tfm(name: &str, data: &[u8], size: FontSize) -> Result<Font, TfmErr
         }
         exten.push(r);
     }
-    // §575: parameters; the slant is a pure number
+    // keep: §575: parameters; the slant is a pure number
     let mut params = vec![Scaled::ZERO; np.max(7) + 1];
-    #[allow(clippy::needless_range_loop)] // k is the TFM parameter number
+    #[allow(clippy::needless_range_loop)] // keep: k is the TFM parameter number
     for k in 1..=np {
         let x = w.word(param_base + k - 1).ok_or(TfmError::BadHeader)?;
         params[k] = if k == 1 {

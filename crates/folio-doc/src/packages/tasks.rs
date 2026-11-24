@@ -101,7 +101,7 @@ fn tasks(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
             _ => {}
         }
     }
-    // the items: each starts at a `\task`, the material before the first is dropped
+    // keep: the items: each starts at a `\task`, the material before the first is dropped
     let mut items: Vec<Task> = Vec::new();
     let mut pending: Vec<NodeId1> = Vec::new();
     let flush = |b: &mut Builder<'_>, items: &mut Vec<Task>, pending: &mut Vec<NodeId1>| {
@@ -137,7 +137,6 @@ fn tasks(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
         }
     }
     flush(b, &mut items, &mut pending);
-    // the rows
     let n = i32::try_from(cols).unwrap_or(1);
     let factor = |k: usize| format!("{:.5}", k as f64 / f64::from(n));
     let mut rows: Vec<Vec<(Task, usize)>> = Vec::new();
@@ -175,7 +174,7 @@ fn tasks(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
         rows.push(labelled);
     }
     let len = |s: String| LengthExpr(s);
-    // `\topsep` and `\itemsep` where the environment starts: the first-level list
+    // keep: `\topsep` and `\itemsep` where the environment starts: the first-level list
     // values (`\@listI`; inside a list, its level's) of the class size
     let depth = b.list_depth[3].clamp(1, 6);
     let lp = crate::class::list_params(b.class.size, depth);

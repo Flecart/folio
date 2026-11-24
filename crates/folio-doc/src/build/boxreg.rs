@@ -46,7 +46,6 @@ impl Builder<'_> {
     /// returns the index after the box; `None` (nothing consumed) for any other shape.
     pub(crate) fn setbox(&mut self, ids: &[NodeId], i: usize) -> Option<usize> {
         let (reg, mut j) = self.box_register(ids, i + 1)?;
-        // the optional `=` (it may be glued to a numeric register: `0=`)
         loop {
             match ids.get(j).map(|&id| self.ast.kind(id)) {
                 Some(NodeKind::Space) => j += 1,
@@ -70,7 +69,7 @@ impl Builder<'_> {
                 _ => None,
             })
             .unwrap_or_default();
-        // `\unvbox\r` (or `\unhbox\r`, `\box\r`, `\copy\r`) of its own register first:
+        // keep: `\unvbox\r` (or `\unhbox\r`, `\box\r`, `\copy\r`) of its own register first:
         // append
         let mut k = 0;
         while k < body.len() && matches!(self.ast.kind(body[k]), NodeKind::Space) {

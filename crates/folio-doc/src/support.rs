@@ -180,8 +180,6 @@ mod tests {
 
     #[test]
     fn s9_3_executed_classes() {
-        // a class executed in the subset down to a native class is supported; one whose
-        // own code had to be skipped is not
         let ok = "\\FolioPackage{mine}{}%\n\\LoadClass{article}\\def\\mine@x{1}\n\
                   \\FolioEndPackage{mine}x";
         assert_eq!(
@@ -197,7 +195,6 @@ mod tests {
                 ..
             })
         ));
-        // no \documentclass took effect although the source names one
         let (_sm, ast, _d) = folio_syntax::parse_str("x");
         let mut sink = folio_diag::DiagSink::new();
         let ex = folio_syntax::expand(&ast, &mut sink);

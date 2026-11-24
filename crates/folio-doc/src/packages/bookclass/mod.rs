@@ -74,7 +74,7 @@ pub fn lookup(name: &str, options: &[String]) -> Option<BookClass> {
                 "plain"
             },
         },
-        // amsart (and amsproc, which loads it): article-like, the AMS block and
+        // keep: amsart (and amsproc, which loads it): article-like, the AMS block and
         // headings; its front matter is packages/amsart.rs
         "amsart" | "amsproc" => BookClass {
             base: "amsart",
@@ -94,7 +94,6 @@ pub fn lookup(name: &str, options: &[String]) -> Option<BookClass> {
             openright: true,
             page_style: "headings",
         },
-        // tufte-latex: book or article with its own layout (packages/tufte.rs)
         "tufte-book" | "tufte-handout" => BookClass {
             base: if name == "tufte-book" {
                 "book"
@@ -199,7 +198,7 @@ fn typearea(c: &ClassInfo, k: &KomaLayout) -> Geometry {
     let head_height = bskip.xn_over_d(125, 100);
     let head_sep = bskip.xn_over_d(150, 100);
     let foot_skip = bskip.xn_over_d(350, 100);
-    // \ta@hblk: (\paperwidth - BCOR) / DIV; \ta@vblk: \paperheight / DIV
+    // keep: \ta@hblk: (\paperwidth - BCOR) / DIV; \ta@vblk: \paperheight / DIV
     let hblk = Scaled((pw - bcor).0 / div);
     let vblk = Scaled(ph.0 / div);
     let text_width = pw - bcor - hblk.mul_int(3);
@@ -220,7 +219,7 @@ fn typearea(c: &ClassInfo, k: &KomaLayout) -> Geometry {
     if k.foot_include {
         avail -= foot_skip;
     }
-    // \topskip is the font size; whole lines until the height is reached
+    // keep: \topskip is the font size; whole lines until the height is reached
     let top_skip = Scaled::pt(i32::from(c.size)).max(Scaled(fsize.0 / 65536 * 65536));
     let mut text_height = top_skip;
     while text_height < avail {
@@ -253,7 +252,7 @@ fn ams(c: &ClassInfo) -> Geometry {
     let text_height = block - head_height - head_sep;
     let foot_skip = Scaled::pt(18);
     let left = (pw - text_width).div_int(2);
-    // 1in + \topmargin: the block (head included) centred on the paper
+    // keep: 1in + \topmargin: the block (head included) centred on the paper
     let top = (ph - block).div_int(2);
     Geometry {
         paper_width: pw,
@@ -287,7 +286,7 @@ pub fn memoir_block(paper_width: Scaled, size: u8) -> (Scaled, Scaled) {
         12 => 336,
         _ => 300,
     });
-    // TeX's `1.14\lxvchars`: the factor is rounded to 74711/65536
+    // keep: TeX's `1.14\lxvchars`: the factor is rounded to 74711/65536
     let tw = lxv
         .xn_over_d(74711, 65536)
         .min(paper_width - inch().mul_int(2));
@@ -356,7 +355,7 @@ pub fn memoir_layout(
         if t.is_empty() || t == "*" {
             return None;
         }
-        // `a` or `a/b`... memoir takes a decimal; keep three places
+        // keep: `a` or `a/b`... memoir takes a decimal; keep three places
         let f: f64 = t.parse().ok()?;
         Some(((f * 1000.0).round() as i64, 1000))
     };
@@ -376,7 +375,7 @@ pub fn memoir_layout(
                     (None, None) => {}
                 }
             }
-            // the trimmed page is the paper (`\paperheight`, `\paperwidth`)
+            // keep: the trimmed page is the paper (`\paperheight`, `\paperwidth`)
             "settrimmedsize" => {
                 let h = val(a(0), eval);
                 let w = val(a(1), eval);
@@ -460,16 +459,15 @@ pub fn memoir_layout(
                     }
                 }
             }
-            // \checkandfixthelayout (and \checkthelayout, which only checks)
             _ => {
                 if name == "checkandfixthelayout" && bskip > Scaled::ZERO && th > top_skip {
-                    // whole lines, rounded to the nearest (7.75in at 10pt: 46 lines)
+                    // keep: whole lines, rounded to the nearest (7.75in at 10pt: 46 lines)
                     let n = ((th - top_skip).0 + bskip.0 / 2) / bskip.0;
                     th = top_skip + Scaled(bskip.0 * n);
                 }
                 g.text_width = tw;
                 g.text_height = th;
-                // \oddsidemargin and \evensidemargin in whole points
+                // keep: \oddsidemargin and \evensidemargin in whole points
                 let side = |m: Scaled| inch() + settopoint(m - inch());
                 g.odd_left = side(spine);
                 g.even_left = side(if twoside { edge } else { spine });
@@ -490,7 +488,7 @@ pub fn size_table(family: &ClassFamily, size: u8) -> Option<[(&'static str, &'st
         return Some(super::tufte::SIZES);
     }
     if *family == ClassFamily::Ams {
-        // amsart.cls/amsbook.cls `\@typesizes` (from `\Tiny`; folio's table starts at
+        // keep: amsart.cls/amsbook.cls `\@typesizes` (from `\Tiny`; folio's table starts at
         // `\tiny`): `\large` is the next size up, with AMS baselines (11pt: 10.95/13)
         return Some(match size {
             11 => [
@@ -584,7 +582,7 @@ pub fn section_styles(family: &ClassFamily, base: &str) -> Vec<(i32, SectionStyl
         s
     };
     match family {
-        // scrbook/scrreprt/scrartcl: the standard skips, \sffamily\bfseries headings
+        // keep: scrbook/scrreprt/scrartcl: the standard skips, \sffamily\bfseries headings
         // (\Large, \large, \normalsize, run-in \normalsize paragraphs), the number
         // followed by \enskip
         ClassFamily::Koma(k) => {
@@ -606,7 +604,7 @@ pub fn section_styles(family: &ClassFamily, base: &str) -> Vec<(i32, SectionStyl
                 (5, mk(5, Size::Normal)),
             ]
         }
-        // amsart: centred small-caps sections, run-in bold subsections and italic
+        // keep: amsart: centred small-caps sections, run-in bold subsections and italic
         // subsubsections, no indentation, `-.5em` after (\linespacing 12pt)
         ClassFamily::Ams if base == "amsart" => vec![
             (
@@ -654,7 +652,7 @@ pub fn section_styles(family: &ClassFamily, base: &str) -> Vec<(i32, SectionStyl
                 }),
             ),
         ],
-        // amsbook: centred bold sections, run-in bold subsections and italic
+        // keep: amsbook: centred bold sections, run-in bold subsections and italic
         // subsubsections (skips in \linespacing, i.e. the normal \baselineskip 12pt)
         ClassFamily::Ams => vec![
             (

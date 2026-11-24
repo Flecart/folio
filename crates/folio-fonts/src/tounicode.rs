@@ -309,7 +309,6 @@ mod tests {
         let g = GlyphList::parse("\\pdfglyphtounicode{tfm:pzdr/a20}{2714}\n");
         assert_eq!(g.unicode_in("pzdr", "a20"), Some(vec![0x2714]));
         assert_eq!(g.unicode_in("other", "a20"), None);
-        // font-specific entries are known per TFM
         let g = GlyphList::parse(
             "\\pdfglyphtounicode{A}{0041}\n\\pdfglyphtounicode{tfm:pzdr/a20}{2714}\n\\pdfglyphtounicode{z}{007A}\n",
         );

@@ -49,7 +49,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
                 s.geometry.push((k.to_string(), v.to_string()));
             }
         }
-        // 1in (`cm`: 1.5cm) margins on all four sides, the head and foot inside them;
+        // keep: 1in (`cm`: 1.5cm) margins on all four sides, the head and foot inside them;
         // `plain` (default) and `empty` drop the head's room, `empty` the foot's too
         "fullpage" => {
             let has = |k: &str| opts.iter().any(|o| o == k);
@@ -68,7 +68,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
         }
         "parskip" => {
             s.parskip = true;
-            // at the \usepackage, so that earlier preamble values (a style file's
+            // keep: at the \usepackage, so that earlier preamble values (a style file's
             // `\parindent 1em`, `\topsep 4pt`) are overridden and later ones win:
             // \parindent 0pt; \@listi's \topsep, \itemsep 0pt, \parsep \parskip, and
             // \partopsep 0pt (parskip v2)

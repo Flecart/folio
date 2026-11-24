@@ -50,7 +50,7 @@ impl MathConfig {
     /// The `10pt`/`11pt`/`12pt` class option sizes.
     pub fn class_size(pt: u8) -> Scaled {
         match pt {
-            11 => Scaled(717_619), // 10.95pt
+            11 => Scaled(717_619), // keep: 10.95pt
             12 => Scaled::pt(12),
             _ => Scaled::pt(10),
         }
@@ -69,10 +69,10 @@ pub fn math_sizes(text: Scaled) -> [Scaled; 3] {
         x if x <= 9 * 65536 => (p(6), p(5)),
         x if x <= 10 * 65536 => (p(7), p(5)),
         x if x <= 12 * 65536 => (p(8), p(6)),
-        x if x <= 943_718 => (p(10), p(7)),              // 14.4pt
-        x if x <= 1_132_462 => (p(12), p(10)),           // 17.28pt
-        x if x <= 1_359_216 => (Scaled(943_718), p(12)), // 20.74pt
-        _ => (Scaled(1_359_216), Scaled(1_132_462)),     // 24.88pt
+        x if x <= 943_718 => (p(10), p(7)),    // keep: 14.4pt
+        x if x <= 1_132_462 => (p(12), p(10)), // keep: 17.28pt
+        x if x <= 1_359_216 => (Scaled(943_718), p(12)), // keep: 20.74pt
+        _ => (Scaled(1_359_216), Scaled(1_132_462)), // keep: 24.88pt
     };
     [text, s, ss]
 }
@@ -94,7 +94,7 @@ const PT: i32 = 65536;
 /// files: `ot1cmr.fd`, `omlcmm.fd`, `omscmsy.fd`, `omxcmex.fd`/
 /// `amsfonts.sty`, `ot1cmss.fd`, `ot1cmtt.fd`, `umsa.fd`, `umsb.fd`,
 /// `ueuf.fd`), and the size to load it at.
-#[allow(clippy::too_many_lines)] // one table per .fd file
+#[allow(clippy::too_many_lines)]
 pub fn font_for(fam: Fam, size: Scaled, amssymb: bool) -> (&'static str, Scaled) {
     let s = size;
     let name = match fam {
@@ -137,14 +137,14 @@ pub fn font_for(fam: Fam, size: Scaled, amssymb: bool) -> (&'static str, Scaled)
         ),
         Fam::EX => {
             if !amssymb {
-                // omxcmex.fd: <->sfixed*cmex10
+                // keep: omxcmex.fd: <->sfixed*cmex10
                 return ("cmex10", Scaled::pt(10));
             }
             pick(
                 &[
-                    (491_519, "cmex7"), // < 7.5pt
-                    (557_055, "cmex8"), // < 8.5pt
-                    (622_591, "cmex9"), // < 9.5pt
+                    (491_519, "cmex7"), // keep: < 7.5pt
+                    (557_055, "cmex8"), // keep: < 8.5pt
+                    (622_591, "cmex9"), // keep: < 9.5pt
                     (i32::MAX, "cmex10"),
                 ],
                 s,
@@ -226,7 +226,7 @@ pub fn font_for(fam: Fam, size: Scaled, amssymb: bool) -> (&'static str, Scaled)
             ],
             s,
         ),
-        // ubbm.fd: <5>..<10><12> gen*bbm, <10.95> bbm10, <14.4> bbm12, larger bbm17
+        // keep: ubbm.fd: <5>..<10><12> gen*bbm, <10.95> bbm10, <14.4> bbm12, larger bbm17
         Fam::BBM => pick(
             &[
                 (5 * PT, "bbm5"),
@@ -303,7 +303,7 @@ impl MathFonts {
             let mut ids = [FontId(0); 3];
             let mut ok = true;
             for (i, &sz) in sizes.iter().enumerate() {
-                // amsmath declares the scaled cmex shape too (`<-8>cmex7<8>cmex8<9>cmex9
+                // keep: amsmath declares the scaled cmex shape too (`<-8>cmex7<8>cmex8<9>cmex9
                 // <10>..cmex10`, the same fonts at the standard sizes as amsfonts')
                 let (name, at) = font_for(fam, sz, config.amssymb || config.amsmath);
                 match store.load(resolver, name, FontSize::At(at)) {
@@ -389,7 +389,7 @@ impl MathFonts {
             }
             fams.push(ok.then_some(ids));
         }
-        // a virtual math font whose local fonts are missing (a data tree without
+        // keep: a virtual math font whose local fonts are missing (a data tree without
         // them) cannot be set: the caller falls back to Computer Modern
         if let Some(w) = store.vf_warnings().get(vf_before) {
             return Err(LoadError::NotFound(w.clone()));

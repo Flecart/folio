@@ -229,7 +229,7 @@ pub(crate) struct Element {
 /// replaced by `home`).
 pub(crate) fn parse_path(path: &str, home: Option<&Path>) -> Vec<Element> {
     let mut out: Vec<Element> = Vec::new();
-    // the elements so far (a path can expand to hundreds: no quadratic search)
+    // keep: the elements so far (a path can expand to hundreds: no quadratic search)
     let mut seen = std::collections::HashSet::new();
     for top in split_top(path) {
         for e in brace_expand(&top) {

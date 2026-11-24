@@ -44,7 +44,7 @@ fn glue_set_repr(g: &GlueSet) -> Option<String> {
     if g.sign == GlueSign::Natural || g.num == 0 {
         return None;
     }
-    // TeX prints round(unity * glue_set) as a scaled value
+    // keep: TeX prints round(unity * glue_set) as a scaled value
     let v = Scaled(
         ((i128::from(g.num) * 65536 + i128::from(g.den) / 2) / i128::from(g.den.max(1))) as i32,
     );
@@ -92,7 +92,7 @@ fn font_name(fonts: &FontStore, id: crate::FontId) -> String {
     }
 }
 
-#[allow(clippy::too_many_lines)] // one arm per node kind, like TeX §183
+#[allow(clippy::too_many_lines)] // keep: one arm per node kind, like TeX §183
 fn write_node(s: &mut String, n: &Node, fonts: &FontStore, depth: usize) {
     match n {
         Node::HList(b) => write_box(s, b, true, fonts, depth),

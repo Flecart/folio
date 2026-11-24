@@ -238,12 +238,12 @@ impl MtConfig {
     fn find(&self, enc: &str, fam: &str, series: &str, shape: &str) -> Option<&List> {
         let has = |v: &[String], x: &str| v.iter().any(|s| s == x);
         let alias = self.aliases.get(fam).map(String::as_str);
-        // with the family bit, the family's own key, then its alias's
+        // keep: with the family bit, the family's own key, then its alias's
         let fams: Vec<&str> = std::iter::once(fam).chain(alias).collect();
         for bits in (0..8u8).rev() {
             let (bf, bs, bh) = (bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
             for &fam in if bf { &fams[..] } else { &fams[..1] } {
-                // a later list with the same context replaces an earlier one
+                // keep: a later list with the same context replaces an earlier one
                 let hit = self
                     .order
                     .iter()
@@ -322,9 +322,9 @@ impl MtConfig {
             if let Some(alias) = self.aliases.get(fam).cloned() {
                 self.find_file(resolver, &alias);
             }
-            // the series of a list context is microtype's (`b` for `bx` too)
+            // keep: the series of a list context is microtype's (`b` for `bx` too)
             let series = if series.starts_with('b') { "b" } else { "m" };
-            // `sl` has its own lists (`cmr-sl-T1` loads `cmr-it-T1`)
+            // keep: `sl` has its own lists (`cmr-sl-T1` loads `cmr-it-T1`)
             if let Some(list) = self.find(enc, fam, series, shape).cloned() {
                 let factor = list.factor;
                 let quad = font.quad().0;
@@ -332,7 +332,7 @@ impl MtConfig {
                     let Some(slot) = slot(&key, enc) else {
                         continue;
                     };
-                    // the code is relative to this character's width; the characters
+                    // keep: the code is relative to this character's width; the characters
                     // that inherit from it get the same `\lpcode`/`\rpcode`
                     let Some(wd) = font.char(u16::from(slot)).map(|c| c.width.0) else {
                         continue;
@@ -341,7 +341,7 @@ impl MtConfig {
                         continue;
                     }
                     let code = |v: i32| {
-                        // \numexpr charwd * value / quad, then the factor
+                        // keep: \numexpr charwd * value / quad, then the factor
                         let c = div_round(i64::from(wd) * i64::from(v), i64::from(quad));
                         let c = div_round(c * i64::from(factor), 1000);
                         c.clamp(-1000, 1000) as i16
@@ -468,7 +468,6 @@ fn slot(key: &str, enc: &str) -> Option<u8> {
     if k.len() > 1 && k.bytes().all(|b| b.is_ascii_digit()) {
         return k.parse::<u8>().ok();
     }
-    // `"1B` (hexadecimal) and `'033` (octal) slots
     if let Some(h) = k.strip_prefix('"') {
         return u8::from_str_radix(h, 16).ok();
     }
@@ -522,7 +521,7 @@ fn slot(key: &str, enc: &str) -> Option<u8> {
 fn heirs(base: u8, enc: &str) -> Vec<u8> {
     if enc != "T1" {
         return match base {
-            b'f' => vec![11], // ff
+            b'f' => vec![11],
             b'i' => vec![16],
             b'j' => vec![17],
             b'O' => vec![31],
@@ -530,7 +529,7 @@ fn heirs(base: u8, enc: &str) -> Vec<u8> {
             _ => Vec::new(),
         };
     }
-    // (slot, base) pairs of T1 (t1enc.def)
+    // keep: (slot, base) pairs of T1 (t1enc.def)
     const T1: &[(u8, u8)] = &[
         (0x80, b'A'),
         (0x81, b'A'),
@@ -673,7 +672,6 @@ mod tests {
     #[test]
     fn s6_2_microtype_list_parsing_and_lookup() {
         let mut c = MtConfig::default();
-        // parse from a string through the same code as a file
         struct R;
         impl FileResolver for R {
             fn find(&self, name: &str, _: FileKind) -> Option<std::path::PathBuf> {

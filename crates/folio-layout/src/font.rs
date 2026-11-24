@@ -269,7 +269,7 @@ impl KpseResolver {
     /// A resolver over an existing search (sharing its trees, `ls-R` databases and
     /// caches with the clones of `search`).
     pub fn from_search(search: folio_data::Search) -> KpseResolver {
-        // as pdfTeX: `kpse_init_prog("PDFTEX", 600, <default mode>, NULL)` so that PK
+        // keep: as pdfTeX: `kpse_init_prog("PDFTEX", 600, <default mode>, NULL)` so that PK
         // fonts are found at \pdfpkresolution (SPEC §6.4)
         search.init_prog("PDFTEX", 600);
         KpseResolver { search }

@@ -69,7 +69,7 @@ impl Client {
         }
         let mut fetch_errs = Vec::new();
         let mut integrity = None;
-        // gzip of incompressible data is at most slightly larger than its input
+        // keep: gzip of incompressible data is at most slightly larger than its input
         let limit = p.size + p.size / 16 + 4096;
         for m in &self.mirrors {
             let url = pack_url(m, version, &p.sha256);

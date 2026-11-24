@@ -20,7 +20,6 @@ fn bench(c: &mut Criterion) {
     };
     let hyph = Hyphenator::english(&kpse).unwrap();
     let words: Vec<&str> = TEXT.split(' ').collect();
-    // 1000 different paragraphs: rotations of the word list
     let paras: Vec<NodeList> = (0..1000)
         .map(|i| {
             let k = i % words.len();

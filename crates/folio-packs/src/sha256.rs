@@ -99,7 +99,7 @@ impl Default for Sha256 {
     }
 }
 
-#[allow(clippy::many_single_char_names)] // the standard's names
+#[allow(clippy::many_single_char_names)] // keep: the standard's names
 fn compress(h: &mut [u32; 8], block: &[u8]) {
     let mut w = [0u32; 64];
     for (i, c) in block.chunks_exact(4).enumerate() {
@@ -206,7 +206,6 @@ pub fn sha256_hex(data: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    // ADR-0013: FIPS 180-4 test vectors.
     #[test]
     fn s8_1_sha256_vectors() {
         assert_eq!(
@@ -221,7 +220,6 @@ mod tests {
             sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
-        // incremental, across block boundaries
         let data: Vec<u8> = (0..1000u32).map(|i| (i * 7) as u8).collect();
         let mut h = Sha256::default();
         for c in data.chunks(13) {

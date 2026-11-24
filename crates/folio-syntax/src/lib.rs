@@ -20,8 +20,6 @@
 //! assert_eq!(folio_syntax::print(&ex.ast, false).ends_with("Hello world!"), true);
 //! ```
 
-// Parsers and tree walkers naturally bind `c`, `s`, `t`, `n` side by side; renaming them
-// does not make the code clearer.
 #![allow(clippy::similar_names, clippy::many_single_char_names)]
 
 pub mod ast;
@@ -83,7 +81,7 @@ pub fn load_source(
             }
             Err(e) => {
                 let good = e.valid_up_to();
-                // valid prefix: checked above
+                // keep: valid prefix: checked above
                 text.push_str(std::str::from_utf8(&rest[..good]).unwrap_or_default());
                 let n = e.error_len().unwrap_or(rest.len() - good).max(1);
                 bad.push((offset + good, n));

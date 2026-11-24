@@ -29,7 +29,6 @@ fn s4_5_integer_parameters_and_constants_print_nothing() {
     );
     assert_eq!(c.plain().trim(), "Hello.", "{}", c.tree());
     assert!(!c.codes().contains(&"W0001"), "{:?}", c.codes());
-    // `\count255=-12` keeps its whole value; the text after an integer is text
     let c = compile_body("", r"\count255=-12 \hyphenpenalty 50x Hi");
     assert_eq!(c.plain().trim(), "x Hi", "{}", c.tree());
 }
@@ -82,12 +81,10 @@ fn s5_7_revtex_collaboration_and_notes_are_front_matter() {
 Body.
 \end{document}",
     );
-    // the collaboration closes the first group; it is no body text
     assert!(!c.plain().contains("MUSO"), "{}", c.plain());
     let t = title_block(&c.doc.body).expect("a title block");
     assert_eq!(t.collaborations.len(), 1);
     assert_eq!(t.collaborations[0].0, 2);
-    // the notes are footnotes of the title and the authors, marked *, †, ‡
     let marks = |v: &[Node]| -> Vec<String> {
         v.iter()
             .filter_map(|n| match n {
@@ -100,8 +97,6 @@ Body.
     assert_eq!(marks(&t.authors[0]), ["†"]);
     assert_eq!(marks(&t.authors[1]), ["‡"]);
     if let Some(text) = c.text() {
-        // the group's names joined by `and`, the collaboration in parentheses
-        // (the marks are cmsy glyphs here: their text is the slot's letter)
         assert!(text.contains("Ann") && text.contains(" and Bob"), "{text}");
         assert!(text.contains("(MUSO Collaboration)"), "{text}");
         assert!(text.contains("(Dated: May 1)"), "{text}");
@@ -133,8 +128,6 @@ fn rows_with_blocks(list: &[folio_layout::Node], n: usize, out: &mut usize) {
 
 #[test]
 fn s5_7_ieee_conference_authors_take_their_natural_width() {
-    // five short author blocks fit one line (`\hfill` between natural-width blocks);
-    // equal shares of four per row put the fifth on a second line
     let c = compile(
         r"\documentclass[conference]{IEEEtran}
 \title{T}
@@ -165,11 +158,9 @@ fn s5_7_ieee_transmag_abstract_is_under_the_authors() {
     let c = compile(&src("journal,transmag"));
     let t = title_block(&c.doc.body).expect("a title block");
     assert!(t.under_authors.is_some());
-    // `\IEEEauthorrefmark` is a superscript number in transmag
     assert!(t.authors[0]
         .iter()
         .any(|n| matches!(n, Node::FootnoteMark(m) if m == "1")));
-    // without transmag the text stands at \IEEEdisplaynontitleabstractindextext
     let c = compile(&src("journal"));
     let t = title_block(&c.doc.body).expect("a title block");
     assert!(t.under_authors.is_none());
@@ -212,7 +203,6 @@ Body.
     let t = title_block(&c.doc.body).expect("a title block");
     let teaser = t.under_authors.as_ref().expect("the teaser");
     assert!(teaser.iter().any(|n| matches!(n, Node::Caption(_))));
-    // the figure is no body float
     assert!(!c.doc.body.iter().any(|n| matches!(n, Node::Float { .. })));
     if let Some(text) = c.text() {
         assert!(text.contains("Figure 1. Teaser."), "{text}");
@@ -233,7 +223,6 @@ Body.
 \end{document}",
     );
     let Some(text) = c.text() else { return };
-    // one names paragraph with the affiliation numbers, each affiliation once
     assert!(text.contains("Ann1 and Bob2,1"), "{text}");
     assert_eq!(text.matches("Inst One").count(), 1, "{text}");
     assert!(!text.contains("Dated"), "{text}");

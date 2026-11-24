@@ -564,14 +564,14 @@ impl<'a> Engine<'a> {
                     .get("Hv@scale")
                     .map(|f| ("Hv@@scale".to_string(), format!("s*[{}]", f.trim())))
                     .into_iter()
-                    // beramono's `scaled` for t1fvm.fd
+                    // keep: beramono's `scaled` for t1fvm.fd
                     .chain(
                         doc.settings
                             .names
                             .get("fvm@Scale")
                             .map(|f| ("fvm@@Scale".to_string(), format!("s*[{}]", f.trim()))),
                     )
-                    // the autoinst .fd files (libertine, biolinum): no scaling unless set
+                    // keep: the autoinst .fd files (libertine, biolinum): no scaling unless set
                     .chain(
                         ["LinuxLibertineT@@scale", "LinuxBiolinumT@@scale"]
                             .iter()
@@ -643,7 +643,7 @@ impl<'a> Engine<'a> {
             beamer_cont: None,
         };
         if e.enc == Encoding::T1 {
-            // T1 needs the EC/cm-super (or Latin Modern) TFMs; without them, OT1
+            // keep: T1 needs the EC/cm-super (or Latin Modern) TFMs; without them, OT1
             let probe = if doc.settings.lmodern {
                 "ec-lmr10.tfm"
             } else {
@@ -662,7 +662,6 @@ impl<'a> Engine<'a> {
             lc.set(c, ch, up);
         }
         e.hyph.lc_codes = lc;
-        // geometry package
         let gopts = doc.settings.geometry.clone();
         if !gopts.is_empty() || doc.settings.packages.contains_key("geometry") {
             let g = e.apply_geometry(&gopts);
@@ -689,7 +688,7 @@ impl<'a> Engine<'a> {
             e.base_geom = g;
         }
         if let Some((m, head, foot)) = &doc.settings.fullpage {
-            // fullpage.sty: the block inside equal margins, less the head and foot; set
+            // keep: fullpage.sty: the block inside equal margins, less the head and foot; set
             // before the preamble's `\setlength`s, which come after the package
             // (`\addtolength{\textheight}{0.8in}`)
             let m = e.dimen_of(m);
@@ -735,7 +734,7 @@ impl<'a> Engine<'a> {
         }
         let lang = doc.settings.language.clone();
         e.set_language(&lang);
-        // `\hyphenation` exceptions of the class (amsart's list: `@hyphenation`) and
+        // keep: `\hyphenation` exceptions of the class (amsart's list: `@hyphenation`) and
         // the document, for the main language (TeX's `\language` in the preamble)
         let n = e.st().lang;
         let class = if doc.class.family == crate::tree::ClassFamily::Ams {
@@ -780,7 +779,7 @@ impl<'a> Engine<'a> {
         );
         if self.doc.settings.parskip {
             l.insert("parindent".into(), Glue::fixed(Scaled::ZERO));
-            // parskip.sty: .5\baselineskip plus 2pt
+            // keep: parskip.sty: .5\baselineskip plus 2pt
             let (_, b) = class::size_table(size)[Size::Normal.index()];
             l.insert(
                 "parskip".into(),
@@ -794,7 +793,7 @@ impl<'a> Engine<'a> {
         l.insert("fboxsep".into(), Glue::fixed(Scaled::pt(3)));
         l.insert("fboxrule".into(), Glue::fixed(class::pt("0.4")));
         l.insert("columnsep".into(), Glue::fixed(Scaled::pt(10)));
-        // the classes' `\labelsep .5em`, set at class load in Computer Modern of the
+        // keep: the classes' `\labelsep .5em`, set at class load in Computer Modern of the
         // normal size (cmr10 at 10 and 10.95pt, cmr12 at 12pt; pdflatex probes)
         let labelsep = match size {
             11 => class::pt("5.475"),
@@ -823,7 +822,7 @@ impl<'a> Engine<'a> {
         );
         l.insert("extrarowheight".into(), Glue::fixed(Scaled::ZERO));
         if self.doc.class.family == crate::tree::ClassFamily::Ams {
-            // amsart/amsbook's `\@adjustvertspacing`: the skips from `.7\baselineskip`,
+            // keep: amsart/amsbook's `\@adjustvertspacing`: the skips from `.7\baselineskip`,
             // display skips `\medskipamount` (short: 0pt above, the width of
             // `\smallskipamount` below, both with its stretch), `\jot` a quarter
             // `\baselineskip` (SPEC §5.7)
@@ -833,7 +832,7 @@ impl<'a> Engine<'a> {
             l.insert("bigskipamount".into(), big);
             l.insert("abovedisplayskip".into(), med);
             l.insert("belowdisplayskip".into(), med);
-            // `\advance\abovedisplayshortskip-1\abovedisplayskip` subtracts the width
+            // keep: `\advance\abovedisplayshortskip-1\abovedisplayskip` subtracts the width
             // only (a skip times a factor is a dimen): the stretch stays
             let short = Glue::new(Scaled::ZERO, med.stretch, Scaled::ZERO);
             l.insert("abovedisplayshortskip".into(), short);
@@ -853,7 +852,6 @@ impl<'a> Engine<'a> {
             let em = class::par_indent(size, true);
             self.stack[0].sloppy = Some(em.mul_int(3));
         }
-        // preamble \setlength values
         let doc = self.doc;
         for (name, value, add) in &doc.settings.lengths {
             self.set_length(name, &value.0, *add);
@@ -861,7 +859,7 @@ impl<'a> Engine<'a> {
     }
 
     pub(crate) fn st(&self) -> &State {
-        // the stack always has the document-level state at the bottom
+        // keep: the stack always has the document-level state at the bottom
         self.stack.last().unwrap_or(&self.stack[0])
     }
 
@@ -905,8 +903,6 @@ impl<'a> Engine<'a> {
         }
     }
 
-    // ------------------------------------------------------------ fonts
-
     /// The current text size in sp.
     pub(crate) fn size_sp(&self) -> i32 {
         self.st().size_sp.unwrap_or_else(|| {
@@ -929,7 +925,7 @@ impl<'a> Engine<'a> {
             self.st().size,
             &self.doc.settings.size_overrides,
         );
-        // `\baselineskip\baselinestretch\baselineskip` (`\set@fontsize`): TeX's
+        // keep: `\baselineskip\baselinestretch\baselineskip` (`\set@fontsize`): TeX's
         // `1.3\dimen` arithmetic (the fraction rounded to sp first), not a float product
         let stretch = self
             .doc
@@ -1097,7 +1093,7 @@ impl<'a> Engine<'a> {
             self.apply_mt(id, enc, fam, series, shape, family != Family::Mono);
             return id;
         }
-        // NFSS substitution (as LaTeX's \@subst@...): the other shape, the other
+        // keep: NFSS substitution (as LaTeX's \@subst@...): the other shape, the other
         // series, then the default family; never fatal (warning W0310)
         let roman_s = self.family_name(Family::Roman);
         let roman = roman_s.as_str();
@@ -1167,7 +1163,7 @@ impl<'a> Engine<'a> {
         let size = self.size_sp();
         let fam = self.family_name(family);
         let fam = if fam.starts_with("cm") || fam.starts_with("lm") {
-            // the TS1 families of Computer Modern / Latin Modern follow `lmodern`
+            // keep: the TS1 families of Computer Modern / Latin Modern follow `lmodern`
             if self.doc.settings.lmodern {
                 match family {
                     Family::Roman => "lmr",
@@ -1198,7 +1194,7 @@ impl<'a> Engine<'a> {
     pub(crate) fn symbol_font(&mut self, name: &str) -> Option<FontId> {
         let size = self.size_sp();
         if name == "pzd" {
-            // pifont's \Pifont{pzd}: U/pzd with the current series and shape
+            // keep: pifont's \Pifont{pzd}: U/pzd with the current series and shape
             // (upzd.fd has only m/n, so NFSS substitutes silently, as LaTeX does)
             return self.nfss_font("U", "pzd", "m", "n", size);
         }
@@ -1211,7 +1207,7 @@ impl<'a> Engine<'a> {
             "msbm" => ("msbm10", size),
             _ => ("cmr10", size),
         };
-        // the design sizes below 10pt exist for cmsy/cmmi
+        // keep: the design sizes below 10pt exist for cmsy/cmmi
         let tfm = match (tfm, sz) {
             ("cmsy10", s) if s <= Scaled::pt(5).0 => "cmsy5".to_string(),
             ("cmsy10", s) if s <= Scaled::pt(7).0 => "cmsy7".to_string(),
@@ -1235,8 +1231,6 @@ impl<'a> Engine<'a> {
         let f = self.font();
         self.fonts.get(f).x_height()
     }
-
-    // ------------------------------------------------------------ lengths
 
     /// The class's `\marginparwidth` and `\marginparsep` (size1x.clo/bk1x.clo: the
     /// width is .5 (two-sided .6) of `\paperwidth − \textwidth`, less the separation
@@ -1283,7 +1277,7 @@ impl<'a> Engine<'a> {
             "footskip" => g.foot_skip,
             "baselineskip" => self.baselineskip().width,
             "normalbaselineskip" => self.baselineskip().width,
-            // memoir's \onelineskip: the \baselineskip of \normalsize
+            // keep: memoir's \onelineskip: the \baselineskip of \normalsize
             "onelineskip" => {
                 class::sized(
                     self.doc.class.size,
@@ -1307,7 +1301,7 @@ impl<'a> Engine<'a> {
             "marginparsep" => self.class_marginpar().1,
             "footnotesep" => class::footnote_sep(self.doc.class.size),
             "jot" => Scaled::pt(3),
-            // size1x.clo's \topskip: the base size
+            // keep: size1x.clo's \topskip: the base size
             "topskip" => Scaled::pt(i32::from(self.doc.class.size)),
             "maxdimen" => Scaled::MAX_DIMEN,
             "@pnumwidth" => class::pt("1.55").xn_over_d(self.em_cached().0, 65536),
@@ -1369,7 +1363,7 @@ impl<'a> Engine<'a> {
             return;
         }
         let name = name.trim_start_matches('\\').to_string();
-        // an assignment folio cannot evaluate leaves the register as it was (D-040):
+        // keep: an assignment folio cannot evaluate leaves the register as it was (D-040):
         // `0pt` would be a worse guess (a `\textheight` of 0 sets a line per page)
         let Some(mut g) = self.try_glue_of(value) else {
             if !value.trim().is_empty() {
@@ -1395,13 +1389,13 @@ impl<'a> Engine<'a> {
                     "topmargin" => self.geom.top = inch + voff + v,
                     "headheight" => self.geom.head_height = v,
                     "headsep" => self.geom.head_sep = v,
-                    // pdfTeX's page size (`\paperheight` alone does not change it)
+                    // keep: pdfTeX's page size (`\paperheight` alone does not change it)
                     "pdfpagewidth" => self.geom.paper_width = v,
                     "pdfpageheight" => self.geom.paper_height = v,
                     _ => self.geom.foot_skip = v,
                 }
                 if name.starts_with("pdfpage") {
-                    // the media box is the paper from now on (`typeset/pages.rs`)
+                    // keep: the media box is the paper from now on (`typeset/pages.rs`)
                     self.stack[0]
                         .lengths
                         .insert("#pdfmedia".into(), Glue::fixed(Scaled(1)));
@@ -1440,8 +1434,6 @@ impl<'a> Engine<'a> {
         }
         self.st_mut().lengths.insert(name, g);
     }
-
-    // ------------------------------------------------------------ language
 
     pub(crate) fn set_language(&mut self, name: &str) {
         let lang = self.language_number(name);
@@ -1485,8 +1477,6 @@ impl<'a> Engine<'a> {
                 }))));
         }
     }
-
-    // ------------------------------------------------------------ contexts
 
     fn ctx(&mut self) -> &mut Ctx {
         let n = self.ctx.len() - 1;
@@ -1548,7 +1538,7 @@ impl<'a> Engine<'a> {
             LNode::HList(x) | LNode::VList(x) => (x.height, x.depth),
             _ => (Scaled::ZERO, Scaled::ZERO),
         };
-        // `\lineskip` and `\lineskiplimit` (1pt and 0pt; IEEEtran: 0pt, acmart's limit
+        // keep: `\lineskip` and `\lineskiplimit` (1pt and 0pt; IEEEtran: 0pt, acmart's limit
         // 1pt): the interline glue when the boxes would come closer than the limit
         let line_skip = self
             .register("lineskip")
@@ -1588,7 +1578,7 @@ impl<'a> Engine<'a> {
             ) {
                 let l = last.spec;
                 if l.width == Scaled::ZERO {
-                    // `\ifdim\lastskip=\z@`: LaTeX's \addvspace adds the skip (only the
+                    // keep: `\ifdim\lastskip=\z@`: LaTeX's \addvspace adds the skip (only the
                     // natural widths are compared), keeping the last one's stretch and
                     // shrink (`\endtrivlist` can leave `0pt minus 1pt`)
                     c.v.items.push(VItem::N(LNode::glue(g)));
@@ -1605,7 +1595,7 @@ impl<'a> Engine<'a> {
             }
         }
         if c.v.items.is_empty() && matches!(c.kind, CtxKind::VBox) {
-            // \addvspace at the top of a box does nothing useful (\@noskipsec aside)
+            // keep: \addvspace at the top of a box does nothing useful (\@noskipsec aside)
             c.v.items.push(VItem::N(LNode::glue(g)));
             return;
         }
@@ -1618,7 +1608,7 @@ impl<'a> Engine<'a> {
     /// line's depth, and a second `\addpenalty` right after it sees `d` (two list ends
     /// in a row); otherwise just the penalty.
     pub(crate) fn addpenalty(&mut self, p: i32) {
-        // `\maxdepth`: a class module's, else size1x.clo's `.5\topskip` (as the page
+        // keep: `\maxdepth`: a class module's, else size1x.clo's `.5\topskip` (as the page
         // builder's, `pages.rs::page_params`)
         let top = self
             .register("topskip")
@@ -1661,8 +1651,6 @@ impl<'a> Engine<'a> {
     pub(crate) fn vskip(&mut self, g: Glue) {
         self.vpush(LNode::glue(g));
     }
-
-    // ------------------------------------------------------------ driver
 
     /// Runs one layout iteration.
     pub fn run(self) -> Laid {
@@ -1740,12 +1728,12 @@ impl<'a> Engine<'a> {
 
     fn fill_list(&mut self, list: &mut NodeList, refs: &PageRefs) {
         for n in list.iter_mut() {
-            // boxes may be shared with the fixpoint's history: only those that hold a
+            // keep: boxes may be shared with the fixpoint's history: only those that hold a
             // marker are made unique
             if !self.has_deferred(n) {
                 continue;
             }
-            // a contents line or a margin note is an hlist, in vlists and inserts
+            // keep: a contents line or a margin note is an hlist, in vlists and inserts
             if let LNode::VList(v) = n {
                 self.fill_list(&mut Arc::make_mut(v).list, refs);
                 continue;
@@ -1934,7 +1922,7 @@ impl<'a> Engine<'a> {
             }
         }
         if restore {
-            // \@parboxrestore
+            // keep: \@parboxrestore
             self.st_mut()
                 .lengths
                 .insert("parindent".into(), Glue::fixed(Scaled::ZERO));
@@ -1948,7 +1936,7 @@ impl<'a> Engine<'a> {
         let c = self.ctx.pop();
         let Some(mut c) = c else { return Vec::new() };
         if minipage {
-            // `\endminipage`: `\par\unskip` (a list's or verbatim's closing
+            // keep: `\endminipage`: `\par\unskip` (a list's or verbatim's closing
             // `\addvspace` goes)
             if let Some(k) = last_non_anchor(&c.v.items) {
                 if k + 1 == c.v.items.len() && matches!(c.v.items[k], VItem::N(LNode::Glue(_))) {
@@ -1965,7 +1953,7 @@ impl<'a> Engine<'a> {
                 })
                 .collect();
         if !c.mp_footnotes.is_empty() {
-            // minipage footnotes go at the bottom of the box (\@mpfootins)
+            // keep: minipage footnotes go at the bottom of the box (\@mpfootins)
             list.push(LNode::glue(Glue::new(
                 class::pt("10"),
                 Scaled::pt(4),
@@ -2021,7 +2009,7 @@ impl<'a> Engine<'a> {
             p.items.push(HItem::Node(w));
         } else {
             self.vpush(w);
-            // LaTeX's \@esphack in vertical mode: \if@nobreak\nobreak (after a heading)
+            // keep: LaTeX's \@esphack in vertical mode: \if@nobreak\nobreak (after a heading)
             if self.ctx.last().is_some_and(|c| c.nobreak) {
                 self.vpush(LNode::Penalty(10_000));
             }

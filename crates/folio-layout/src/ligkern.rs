@@ -7,7 +7,7 @@
 //! hyphenated words, so both always agree on the ligatures and kerns of a
 //! word.
 
-// Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
+// keep: Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
 // can be checked against the WEB source section by section.
 #![allow(
     clippy::many_single_char_names,
@@ -114,7 +114,7 @@ impl Reconstitutor<'_> {
         }
         set_cur_r!();
 
-        // wrap_lig: turn the pending characters after `cur_q` into a ligature.
+        // keep: wrap_lig: turn the pending characters after `cur_q` into a ligature.
         let wrap_lig = |this: &mut Self,
                         ligature_present: &mut bool,
                         lft_hit: &mut bool,
@@ -155,7 +155,7 @@ impl Reconstitutor<'_> {
         };
 
         loop {
-            // §909: if there's a ligature or kern at the cursor position, ...
+            // keep: §909: if there's a ligature or kern at the cursor position, ...
             let start = self.font.lig_kern_start(cur_l);
             let flow = 'scan: {
                 let Some(mut k) = start else {
@@ -178,7 +178,7 @@ impl Reconstitutor<'_> {
                             hchar = NON_CHAR;
                         }
                         if q.op < KERN_FLAG {
-                            // §911: carry out a ligature replacement
+                            // keep: §911: carry out a ligature replacement
                             if cur_l == NON_CHAR {
                                 lft_hit = true;
                             }
@@ -275,7 +275,7 @@ impl Reconstitutor<'_> {
             if matches!(flow, Flow::Continue) {
                 continue;
             }
-            // §910: append a ligature and/or kern to the translation
+            // keep: §910: append a ligature and/or kern to the translation
             let empty = lig_stack.is_empty();
             let right = rt_hit;
             wrap_lig(
@@ -299,7 +299,7 @@ impl Reconstitutor<'_> {
                 cur_q = self.out.len();
                 cur_l = top.ch;
                 ligature_present = true;
-                // pop_lig_stack
+                // keep: pop_lig_stack
                 if let Some(c) = top.consumed {
                     self.push_char(c);
                     j += 1;

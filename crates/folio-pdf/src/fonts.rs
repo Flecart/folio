@@ -68,7 +68,7 @@ impl FontFiles for folio_layout::KpseResolver {
             FileKind::Type1 => k.find(name, F::Type1),
             FileKind::TrueType => k.find(name, F::TrueType),
             FileKind::OpenType => k.find(name, F::OpenType),
-            // the resolution tolerance, and mktexpk only when opted in
+            // keep: the resolution tolerance, and mktexpk only when opted in
             // (`KpseResolver::with_mktexpk`, ADR-0005)
             FileKind::Pk { dpi } => k.find_pk(name, dpi),
         }
@@ -77,7 +77,7 @@ impl FontFiles for folio_layout::KpseResolver {
         self.search().find(name, folio_data::FileFormat::Tex)
     }
     fn fallback_map_files(&self, map: &str) -> Vec<PathBuf> {
-        // the first is the default map, read anyway
+        // keep: the first is the default map, read anyway
         self.search()
             .find_each(map, folio_data::FileFormat::FontMap)
             .into_iter()
@@ -315,7 +315,7 @@ impl<'a> UsedFonts<'a> {
         let f = store.get(f).expand_of.unwrap_or(f);
         let font = store.get(f);
         let name = font.name.clone();
-        // pdfTeX's \pdfpkresolution (600) scaled by the font's magnification
+        // keep: pdfTeX's \pdfpkresolution (600) scaled by the font's magnification
         let dpi = pk_dpi(font);
         let kind = if let Some(e) = self.entry(&name, dpi) {
             Kind::Mapped(e)
@@ -325,7 +325,7 @@ impl<'a> UsedFonts<'a> {
                 None => Kind::Missing,
             }
         };
-        // a bitmap font is one PDF font per size (each size is its own PK file)
+        // keep: a bitmap font is one PDF font per size (each size is its own PK file)
         let key = if matches!(kind, Kind::Mapped(_)) {
             name
         } else {
@@ -482,7 +482,7 @@ pub(crate) fn start_programs(used: &UsedFonts<'_>) -> Programs {
             }
         }
     }
-    // (the first error in name order is the one reported, as when done one by one)
+    // keep: (the first error in name order is the one reported, as when done one by one)
     let mut paths = Vec::with_capacity(names.len());
     let mut missing = None;
     for name in &names {
@@ -520,7 +520,6 @@ pub(crate) fn write_fonts(
     if let Some(e) = used.err.take() {
         return Err(e);
     }
-    // encodings, in font order
     let mut encs: BTreeMap<String, Option<Rc<Encoding>>> = BTreeMap::new();
     for pf in used.fonts.values() {
         if let Kind::Mapped(e) = &pf.kind {
@@ -555,7 +554,7 @@ pub(crate) fn write_fonts(
     if let Some(e) = missing {
         return Err(e);
     }
-    // the /Differences of each encoding: every code any font using it uses
+    // keep: the /Differences of each encoding: every code any font using it uses
     let mut diffs: BTreeMap<String, BTreeSet<u8>> = BTreeMap::new();
     for (&fid, pf) in &used.fonts {
         if let Kind::Mapped(e) = &pf.kind {
@@ -586,7 +585,7 @@ pub(crate) fn write_fonts(
         objs.add(o, d);
         enc_objs.insert(n.clone(), o);
     }
-    // font programs shared by several TFMs (the same `.pfb` under several encodings)
+    // keep: font programs shared by several TFMs (the same `.pfb` under several encodings)
     // are embedded once, with the union of their glyphs; the descriptor's metrics come
     // from the first font
     let mut groups: BTreeMap<(String, String, bool), Group> = BTreeMap::new();
@@ -623,7 +622,7 @@ pub(crate) fn write_fonts(
             }
         }
     }
-    // the subsets are cut on worker threads, then written in group order
+    // keep: the subsets are cut on worker threads, then written in group order
     let jobs: Vec<_> = groups
         .values()
         .map(|g| {
@@ -647,7 +646,6 @@ pub(crate) fn write_fonts(
         write_program(objs, g, fonts.get(g.first), &prog);
     }
     let mut cmaps: BTreeMap<String, i32> = BTreeMap::new();
-    // the Unicode text of glyph names ([`GlyphList::unicode`]), as looked up
     let mut unicode: std::collections::HashMap<String, Option<Vec<u16>>> =
         std::collections::HashMap::new();
     for (&fid, pf) in &used.fonts {
@@ -668,13 +666,13 @@ pub(crate) fn write_fonts(
                     (Some(&a), Some(&b)) => (a, b),
                     _ => (f.bc.min(255) as u8, f.bc.min(255) as u8),
                 };
-                // /Widths over the used range, in the base font's size
+                // keep: /Widths over the used range, in the base font's size
                 let widths_obj = objs.alloc();
                 let mut w = String::from("[");
                 for c in first..=last {
                     let wd = f.char(u16::from(c)).map_or(0, |m| m.width.0);
                     let u = width_units(wd, f.size.0);
-                    #[allow(clippy::cast_precision_loss)] // widths are far below 2^52
+                    #[allow(clippy::cast_precision_loss)] // keep: widths are far below 2^52
                     let u = if (e.extend - 1.0).abs() > 1e-9 {
                         (u as f64 / e.extend).round() as i64
                     } else {
@@ -690,7 +688,6 @@ pub(crate) fn write_fonts(
                 if let Some(o) = e.encoding.as_ref().and_then(|n| enc_objs.get(n)) {
                     let _ = write!(dict, " /Encoding {o} 0 R");
                 }
-                // ToUnicode: every code of the encoding with a known glyph name
                 if let Some(gl) = &used.glyphs {
                     let key = format!(
                         "{}-{}",
@@ -702,7 +699,7 @@ pub(crate) fn write_fonts(
                     let o = if let Some(&o) = cmaps.get(&key) {
                         Some(o)
                     } else {
-                        // a font without entries of its own reads the shared names,
+                        // keep: a font without entries of its own reads the shared names,
                         // which most fonts use the same of
                         let own = gl.has_font_entries(&f.name);
                         let map: BTreeMap<u8, Vec<u16>> = names
@@ -746,7 +743,7 @@ pub(crate) fn write_fonts(
                             g.name, g.fd
                         );
                     }
-                    // no font file: a reference to an installed font
+                    // keep: no font file: a reference to an installed font
                     None => {
                         let _ = write!(dict, " /BaseFont /{} >>", e.ps_name);
                     }
@@ -847,7 +844,7 @@ fn used_codes(pf: &PdfFont, f: &Font) -> Vec<u8> {
 
 /// A Type 3 font from PK bitmaps: one glyph procedure per character, an image mask in
 /// pixel units; the font matrix scales pixels to the font size.
-#[allow(clippy::many_single_char_names, clippy::similar_names)] // PK and PDF field names
+#[allow(clippy::many_single_char_names, clippy::similar_names)]
 fn write_type3(objs: &mut Objects, pf: &PdfFont, f: &Font, pk: &PkFont) {
     let px = pixel_sp(pk);
     let m = px / f64::from(f.size.0.max(1));
@@ -940,7 +937,7 @@ mod tests {
     // SPEC §8.2: /Widths units.
     #[test]
     fn s8_2_width_units() {
-        // cmr10 'A' at 10pt: 0.750002 em
+        // keep: cmr10 'A' at 10pt: 0.750002 em
         assert_eq!(width_units(491_521, 655_360), 7500);
         assert_eq!(tenths(7778), "777.8");
         assert_eq!(tenths(5000), "500");

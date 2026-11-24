@@ -89,14 +89,14 @@ impl Md5 {
         }
     }
 
-    #[allow(clippy::many_single_char_names)] // RFC 1321's names
+    #[allow(clippy::many_single_char_names)] // keep: RFC 1321's names
     fn block(state: &mut [u32; 4], b: &[u8]) {
         let mut m = [0u32; 16];
         for (w, c) in m.iter_mut().zip(b.chunks_exact(4)) {
             *w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
         }
         let [mut a, mut bb, mut c, mut d] = *state;
-        // the 64 steps written out (RFC 1321 §3.4), so that every step's function,
+        // keep: the 64 steps written out (RFC 1321 §3.4), so that every step's function,
         // message word, constant and rotation are known at compile time
         macro_rules! step {
             ($a:ident, $b:ident, $c:ident, $d:ident, $f:expr, $g:literal, $i:literal, $s:literal) => {
@@ -246,7 +246,6 @@ mod tests {
             h(b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"),
             "57edf4a22be3c955ac49da2e2107b67a"
         );
-        // split updates give the same digest
         let mut m = Md5::new();
         for c in b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"
             .chunks(7)

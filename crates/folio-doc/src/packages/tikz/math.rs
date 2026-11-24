@@ -38,7 +38,7 @@ pub(crate) struct Val {
 
 /// Evaluates `s`; `None` if it is not an expression folio understands.
 pub(crate) fn eval(s: &str, env: &dyn MathEnv) -> Option<Val> {
-    // e-TeX's `\dimexpr .. \relax` is the same arithmetic
+    // keep: e-TeX's `\dimexpr .. \relax` is the same arithmetic
     let owned;
     let s = if s.contains("\\dimexpr") || s.contains("\\numexpr") || s.contains("\\relax") {
         owned = s
@@ -190,13 +190,12 @@ impl P<'_> {
                 if b.v == 0.0 {
                     return None;
                 }
-                // a dimension divided by a dimension is a ratio
+                // keep: a dimension divided by a dimension is a ratio
                 a = Val {
                     v: a.v / b.v,
                     dim: a.dim != b.dim && a.dim,
                 };
             } else {
-                // TeX-style juxtaposition: `2\textwidth`, `0.5\linewidth`
                 let save = self.i;
                 if self.peek() == Some(b'\\') {
                     if let Some(b) = self.power() {
@@ -237,7 +236,6 @@ impl P<'_> {
                 dim: a.dim,
             });
         }
-        // factorial / degree marker `r` (radians) are rare; not supported
         Some(a)
     }
 
@@ -259,7 +257,6 @@ impl P<'_> {
                 {
                     self.i += 1;
                 }
-                // scientific notation `1e-3`
                 if self.i < self.s.len()
                     && matches!(self.s[self.i], b'e' | b'E')
                     && self
@@ -349,7 +346,6 @@ impl P<'_> {
                 }
             }
         } else {
-            // `sin 30`: a function applied to the next factor
             args.push(self.power()?);
         }
         let a = |i: usize| args.get(i).map(|v: &Val| v.v);

@@ -294,7 +294,6 @@ mod tests {
         r.blob();
         r.u32s();
         assert_eq!(r.u64s(), None);
-        // a length larger than the input
         let mut r = Reader::new(&[0xff; 8]);
         assert_eq!(r.blob(), None);
     }

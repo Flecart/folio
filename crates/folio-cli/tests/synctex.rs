@@ -39,7 +39,7 @@ fn project() -> PathBuf {
 fn folio(dir: &Path, args: &[&str]) -> (Option<i32>, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_folio"))
         .current_dir(dir)
-        .env("FOLIO_PACKS", "never") // no downloads in tests (ADR-0005, ADR-0013)
+        .env("FOLIO_PACKS", "never") // keep: no downloads in tests (ADR-0005, ADR-0013)
         .env("SOURCE_DATE_EPOCH", "0")
         .env_remove("FOLIO_FALLBACK")
         .args(["--color=never", "--fallback=never"])
@@ -64,7 +64,7 @@ fn synctex(dir: &Path, args: &[&str]) -> Vec<(String, String)> {
     for l in text.lines() {
         if let Some((k, v)) = l.split_once(':') {
             if fields.iter().any(|(f, _): &(String, String)| f == k) {
-                break; // the next record
+                break;
             }
             fields.push((k.to_string(), v.to_string()));
         }
@@ -91,7 +91,7 @@ fn round_trip(dir: &Path, pdf: &str, lines: &[(String, u32, &str)]) {
         );
         let (x, y) = (field(&view, "x").unwrap(), field(&view, "y").unwrap());
         let edit = synctex(dir, &["edit", "-o", &format!("1:{x}:{y}:{pdf}")]);
-        // input files are named as opened, relative ones with `./`
+        // keep: input files are named as opened, relative ones with `./`
         assert_eq!(
             field(&edit, "Input"),
             Some(format!("./{file}").as_str()),

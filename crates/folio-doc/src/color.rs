@@ -218,7 +218,7 @@ fn same_model(like: Color, v: &[i64]) -> Color {
 /// `\adjustUCRBG` = 1,1,1,1).
 fn convert(c: Color, like: Color) -> Color {
     let lin = |w: [i64; 3], v: [i64; 3]| -> i64 {
-        // .3r + .59g + .11b, each product as TeX scans it
+        // keep: .3r + .59g + .11b, each product as TeX scans it
         (0..3).map(|i| times(w[i], v[i])).sum()
     };
     let w = [
@@ -252,7 +252,7 @@ fn convert(c: Color, like: Color) -> Color {
 
 /// `p%` of `a` and `100-p%` of `b` (`b` converted to `a`'s model), as `\XC@mix`.
 fn mix(a: Color, b: Color, pct: i64) -> Color {
-    // xcolor mixes in the first colour's model, but a gray first colour takes the
+    // keep: xcolor mixes in the first colour's model, but a gray first colour takes the
     // second's (`white!70!blue` is rgb 0.7,0.7,1; `black!15` stays gray)
     let a = match (a, b) {
         (Color::Gray(_), Color::Rgb(..) | Color::Cmyk(..)) => convert(a, b),
@@ -260,7 +260,7 @@ fn mix(a: Color, b: Color, pct: i64) -> Color {
     };
     let b = convert(b, a);
     let (x, y) = (comps(a), comps(b));
-    // above 100 xcolor extrapolates away from `b` (`orange!140` is redder than orange);
+    // keep: above 100 xcolor extrapolates away from `b` (`orange!140` is redder than orange);
     // components out of range are clamped as the PDF viewer clamps pdfTeX's
     let pa = pct.max(0);
     let pb = 100 * UNITY - pa;
@@ -378,7 +378,7 @@ impl ColorTable {
             self.loaded = true;
         }
         let has = |o: &str| opts.iter().any(|x| x.trim() == o);
-        // xcolor declares (and so processes) dvipsnames before svgnames
+        // keep: xcolor declares (and so processes) dvipsnames before svgnames
         if has("dvipsnames") || has("dvipsnames*") || has("usenames") {
             for (n, [c, m, y, k]) in DVIPSNAMES {
                 self.define_model(n, "cmyk", &format!("{c},{m},{y},{k}"));
@@ -396,7 +396,7 @@ impl ColorTable {
 
     /// `\definecolor{name}{model}{spec}`; `false` if the model or spec is invalid.
     pub fn define_model(&mut self, name: &str, model: &str, spec: &str) -> bool {
-        // xcolor accepts `model1/model2` lists; the first model is used
+        // keep: xcolor accepts `model1/model2` lists; the first model is used
         let m = model.split('/').next().unwrap_or(model);
         let s = spec.split('/').next().unwrap_or(spec);
         match from_model(m, s) {
@@ -440,7 +440,7 @@ impl ColorTable {
         let first = parts.next().ok_or_else(syntax)?;
         let mut cur = self.lookup(first)?;
         let rest: Vec<&str> = parts.collect();
-        // trailing `!!` postfix operators (`!!+`, `!![n]`) are not supported
+        // keep: trailing `!!` postfix operators (`!!+`, `!![n]`) are not supported
         if rest.iter().any(|p| p.is_empty()) {
             return Err(syntax());
         }
@@ -465,7 +465,7 @@ impl ColorTable {
         if let Some(c) = self.names.get(n) {
             return Ok(*c);
         }
-        // `.` (the current colour) is approximated by black
+        // keep: `.` (the current colour) is approximated by black
         if n == "." {
             return Ok(Color::BLACK);
         }
@@ -535,11 +535,11 @@ mod tests {
         assert_eq!(show(t.eval("-red").unwrap()), "0 1 1");
         assert_eq!(show(t.eval("ForestGreen").unwrap()), "0.91 0 0.88 0.12");
         assert_eq!(t.eval("red!50!black").unwrap(), rgb("0.5", "0", "0"));
-        // a gray colour so far takes the other colour's model (pdflatex probe)
+        // keep: a gray colour so far takes the other colour's model (pdflatex probe)
         assert_eq!(show(t.eval("white!70!blue").unwrap()), "0.7 0.7 1");
         assert_eq!(show(t.eval("black!15!blue").unwrap()), "0 0 0.85");
         assert_eq!(show(t.eval("black!15").unwrap()), "0.85");
-        // above 100: extrapolated away from white, out-of-range parts clamped
+        // keep: above 100: extrapolated away from white, out-of-range parts clamped
         // (pdflatex: `red!150` is rgb 1,-0.5,-0.5)
         assert_eq!(show(t.eval("red!150").unwrap()), "1 0 0");
         assert_eq!(show(t.eval("gray!150").unwrap()), "0.25");

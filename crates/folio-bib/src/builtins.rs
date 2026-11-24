@@ -65,7 +65,7 @@ impl Interp<'_> {
         );
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per built-in
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn builtin(&mut self, b: Builtin) -> Result<(), Stop> {
         match b {
             Builtin::Equals => self.x_equals(),
@@ -292,7 +292,7 @@ impl Interp<'_> {
                     self.push_int(n);
                 }
                 l => {
-                    // BibTeX pushes the null string here, not an integer
+                    // keep: BibTeX pushes the null string here, not an integer
                     self.wrong(&l, "a string");
                     self.push_null();
                 }
@@ -577,7 +577,6 @@ impl Interp<'_> {
                         }
                         Special::I | Special::J | Special::Ss => {
                             buf[x..p].make_ascii_uppercase();
-                            // remove the backslash and the white space after the name
                             buf.remove(x - 1);
                             let nx = p - 1;
                             let mut q = nx;

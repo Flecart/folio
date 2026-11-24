@@ -7,7 +7,7 @@
 //! Encrypted files are rejected. A file whose cross-reference data is damaged is read by
 //! scanning it for `N G obj` headers.
 
-// Names follow ISO 32000 (W, n, g, ...); PDF numbers are f64 by definition.
+// keep: Names follow ISO 32000 (W, n, g, ...); PDF numbers are f64 by definition.
 #![allow(
     clippy::many_single_char_names,
     clippy::similar_names,
@@ -175,7 +175,7 @@ impl Lexer<'_> {
                             d.push((k, v));
                         }
                         Some(_) => {
-                            // a stray token: skip it
+                            // keep: a stray token: skip it
                             self.obj(depth + 1)?;
                         }
                         None => return None,
@@ -234,7 +234,7 @@ impl Lexer<'_> {
                 }
                 let s = std::str::from_utf8(&w).ok()?;
                 if let Ok(i) = s.parse::<i64>() {
-                    // `n g R`?
+                    // keep: `n g R`?
                     let save = self.i;
                     if let Some(g) = self.uint() {
                         if self.word() == b"R" && i >= 0 {
@@ -254,7 +254,7 @@ impl Lexer<'_> {
                     };
                     return Some(Obj::Real(t));
                 }
-                // an unknown keyword (e.g. `endobj` of a broken object)
+                // keep: an unknown keyword (e.g. `endobj` of a broken object)
                 Some(Obj::Null)
             }
         }
@@ -565,7 +565,6 @@ impl PdfDoc {
         while let Some(p) = b[i..].windows(3).position(|w| w == b"obj") {
             let at = i + p;
             i = at + 3;
-            // walk back over `N G `
             let mut s = at;
             while s > 0 && is_ws(b[s - 1]) {
                 s -= 1;
@@ -594,7 +593,7 @@ impl PdfDoc {
         for (n, s) in found {
             self.xref.insert(n, Loc::Offset(s));
         }
-        // the trailer: the last `trailer` dictionary, else an XRef stream's
+        // keep: the trailer: the last `trailer` dictionary, else an XRef stream's
         if let Some(t) = find_from_end(&self.data, b"trailer") {
             let mut lx = Lexer {
                 b: &self.data,
@@ -954,7 +953,7 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
     match miniz_oxide::inflate::decompress_to_vec_zlib(data) {
         Ok(v) => Ok(v),
         Err(e) => {
-            // a bad checksum or a missing zlib header: take what inflates
+            // keep: a bad checksum or a missing zlib header: take what inflates
             if !e.output.is_empty() {
                 return Ok(e.output);
             }
@@ -1256,7 +1255,7 @@ impl<'d> Copier<'d> {
             if let Some(&m) = map.get(&(n, g)) {
                 return Some(m);
             }
-            // never pull in the page tree (`/Parent`, `/P` of annotations, ...)
+            // keep: never pull in the page tree (`/Parent`, `/P` of annotations, ...)
             let t = doc.load(n)?;
             if t.dict().is_some_and(|d| {
                 get(d, "Type").is_some_and(|t| t.name_is("Page") || t.name_is("Pages"))
@@ -1283,7 +1282,7 @@ impl<'d> Copier<'d> {
                         .into_iter()
                         .filter(|(k, _)| k != b"Length")
                         .map(|(k, v)| {
-                            // a /DecodeParms or /Filter given indirectly is inlined
+                            // keep: a /DecodeParms or /Filter given indirectly is inlined
                             if k == b"Filter" || k == b"DecodeParms" {
                                 (k, self.doc.resolve(&v))
                             } else {
@@ -1362,7 +1361,6 @@ pub(crate) mod tests {
         assert_eq!(p.bbox, [0.0, 0.0, 200.0, 100.0]);
         assert_eq!(p.matrix(), None);
         assert!(d.page(2, PdfBox::Crop).is_err());
-        // the natural size is read without the content
         assert_eq!(d.page_size(1, PdfBox::Crop), Ok((100.0, 80.0)));
         assert!(d.page_size(2, PdfBox::Crop).is_err());
     }
@@ -1418,7 +1416,6 @@ pub(crate) mod tests {
             run_length(&[2, b'a', b'b', b'c', 254, b'x', 128]),
             b"abcxxx"
         );
-        // PNG Up predictor over two rows of 2 bytes
         let p: Dict = vec![
             (b"Predictor".to_vec(), Obj::Int(12)),
             (b"Columns".to_vec(), Obj::Int(2)),

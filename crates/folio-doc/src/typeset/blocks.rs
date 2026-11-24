@@ -104,7 +104,6 @@ impl Engine<'_> {
             } => self.vpageref(*kind == RefKind::VRef, keys, text.as_deref()),
             Node::Ref { kind, keys, text } => self.reference(*kind, keys, text.as_deref()),
             Node::Cite { cmd, keys, notes } => {
-                // each name, year or number is linked to its entry (`cite_part`)
                 self.cite(cmd, keys, notes);
             }
             Node::Footnote {
@@ -136,12 +135,9 @@ impl Engine<'_> {
             Node::Image { path, opts } => self.image_node(path, opts),
             Node::HSpace { len, .. } => {
                 let g = self.glue_of(&len.0);
-                if self.cur_par().is_some() || !self.in_vertical() {
-                    self.push_node(LNode::glue(g));
-                } else {
-                    // \hspace at the start of a paragraph starts it
-                    self.push_node(LNode::glue(g));
-                }
+                // keep: in vertical mode push_node starts a paragraph (ensure_par), as LaTeX's
+                // \hspace does at the start of one
+                self.push_node(LNode::glue(g));
             }
             Node::HFill(order) => {
                 let g = Glue {
@@ -180,7 +176,7 @@ impl Engine<'_> {
                 if self.cur_par().is_some() {
                     self.push_node(LNode::Penalty(*p));
                 } else if *p <= -10_000 {
-                    // \linebreak in vertical mode: ignored
+                    // keep: \linebreak in vertical mode: ignored
                 }
             }
             Node::PageBreak(p) => {
@@ -188,14 +184,14 @@ impl Engine<'_> {
                     if self.cur_par().is_none() {
                         self.vpush(LNode::Penalty(*p));
                     } else {
-                        // `\pagebreak[n]` in a paragraph: `\vadjust{\penalty..}`, a break
+                        // keep: `\pagebreak[n]` in a paragraph: `\vadjust{\penalty..}`, a break
                         // after the line it ends up in (SPEC §6.3)
                         self.vadjust(vec![LNode::Penalty(*p)]);
                     }
                 }
             }
             Node::SkipBreak { penalty, len } => {
-                // `\par\ifdim\lastskip<len \removelastskip\penalty p\vskip len\fi`
+                // keep: `\par\ifdim\lastskip<len \removelastskip\penalty p\vskip len\fi`
                 self.par_end();
                 let g = self.glue_of(&len.0);
                 let c = self.ctx();
@@ -216,7 +212,7 @@ impl Engine<'_> {
                 if self.is_main() {
                     self.vpush(LNode::Penalty(*penalty));
                 }
-                // `\smallskip` is `\vspace\smallskipamount`: `\vskip\z@skip` after it, so
+                // keep: `\smallskip` is `\vspace\smallskipamount`: `\vskip\z@skip` after it, so
                 // a second `\..break` sees no last skip
                 self.vskip(g);
                 self.vskip(Glue::ZERO);
@@ -313,7 +309,6 @@ impl Engine<'_> {
                     self.verbatim_block(text, *listing);
                 }
             }
-            // ---- blocks
             Node::Heading(h) => self.heading(
                 h.level,
                 h.number.as_deref(),
@@ -326,7 +321,7 @@ impl Engine<'_> {
             Node::VSpace { len, star } => {
                 let g = self.glue_of(&len.0);
                 if self.cur_par().is_some() {
-                    // \vspace in a paragraph: `\vadjust{\vskip #1 \vskip\z@skip}`, after
+                    // keep: \vspace in a paragraph: `\vadjust{\vskip #1 \vskip\z@skip}`, after
                     // the line it ends up in; the zero skip keeps a following \addvspace
                     // (a heading's, a list's) from absorbing it
                     // `\@bsphack`..`\@esphack`: after a space, `\nobreak\hskip\z@skip` and
@@ -336,7 +331,7 @@ impl Engine<'_> {
                     let space = self
                         .cur_par()
                         .is_some_and(|p| matches!(p.items.last(), Some(HItem::Space(_))));
-                    // revtex's `\@vspace@ltx`: `\vadjust{\@restorepar\nobreak\vskip..}`
+                    // keep: revtex's `\@vspace@ltx`: `\vadjust{\@restorepar\nobreak\vskip..}`
                     let mut adj = Vec::with_capacity(3);
                     if self.doc.class.name == "revtex4-2" {
                         adj.push(LNode::Penalty(10_000));
@@ -344,7 +339,7 @@ impl Engine<'_> {
                     adj.extend([LNode::glue(g), LNode::glue(Glue::ZERO)]);
                     self.vadjust(adj);
                     if space {
-                        // the space after it is ignored (`float_anchor_start`)
+                        // keep: the space after it is ignored (`float_anchor_start`)
                         self.push_node(LNode::Penalty(10_000));
                         self.push_node(LNode::glue(Glue::ZERO));
                     }
@@ -352,7 +347,7 @@ impl Engine<'_> {
                     self.vspace_star(g);
                 } else {
                     self.addvspace_or_skip(g);
-                    // LaTeX's \@vspace: `\vskip #1 \vskip\z@skip`, so that a following
+                    // keep: LaTeX's \@vspace: `\vskip #1 \vskip\z@skip`, so that a following
                     // \addvspace does not absorb it
                     self.vskip(Glue::ZERO);
                 }
@@ -444,14 +439,14 @@ impl Engine<'_> {
                 self.par_end();
                 let geom = match g {
                     Some(s) => {
-                        // \newgeometry keeps the paper options of the preamble
+                        // keep: \newgeometry keeps the paper options of the preamble
                         let mut kv: Vec<(String, String)> = self
                             .doc
                             .settings
                             .geometry
                             .iter()
                             .filter(|(k, _)| {
-                                // \newgeometry keeps the paper and head/foot sizes
+                                // keep: \newgeometry keeps the paper and head/foot sizes
                                 k.ends_with("paper")
                                     || matches!(
                                         k.as_str(),
@@ -501,7 +496,7 @@ impl Engine<'_> {
             }
             Node::ColumnBreak => {
                 if self.in_multicol > 0 {
-                    // \columnbreak: \penalty-\@M (after the current line in a paragraph)
+                    // keep: \columnbreak: \penalty-\@M (after the current line in a paragraph)
                     if self.cur_par().is_some() {
                         self.vadjust(vec![LNode::Penalty(-10_000)]);
                     } else {
@@ -536,7 +531,7 @@ impl Engine<'_> {
         let colw = Scaled((lw - sep.mul_int(i32::from(n) - 1)).0 / i32::from(n));
         let msep = Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(3));
         self.addvspace(msep);
-        // the body continues the paragraph state (\@afterheading after `[\section]`)
+        // keep: the body continues the paragraph state (\@afterheading after `[\section]`)
         let (no_indent, club, nobreak) = self.ctx.last().map_or((false, false, false), |c| {
             (c.no_indent_next, c.club_next, c.nobreak)
         });
@@ -548,7 +543,7 @@ impl Engine<'_> {
         c.nobreak = nobreak;
         self.ctx.push(c);
         self.push_state();
-        // multicol: \tolerance\multicoltolerance (9999), \pretolerance -1,
+        // keep: multicol: \tolerance\multicoltolerance (9999), \pretolerance -1,
         // \emergencystretch 4pt per column
         let l = &mut self.st_mut().lengths;
         l.insert("#tolerance".into(), Glue::fixed(Scaled(9999)));
@@ -689,7 +684,7 @@ impl Engine<'_> {
     /// otherwise, ADR-0018). It is set in the vertical list after that line as a
     /// box of no height, so it takes no room; notes that would overlap are not moved.
     fn margin_note(&mut self, left: Option<&[Node]>, body: &[Node]) {
-        // in two columns the side depends on the column, known only when it is shipped
+        // keep: in two columns the side depends on the column, known only when it is shipped
         // (DEVIATIONS D-030): the note is left out
         if !self.is_main() || self.cols == 2 {
             return;
@@ -697,9 +692,9 @@ impl Engine<'_> {
         let anchor = format!("@mp{}", self.margin_notes);
         self.margin_notes += 1;
         let reverse = self.doc.settings.names.contains_key("@reversemarginpar");
-        // the tufte classes' `asymmetric` layout: the margin is on the right of every page
+        // keep: the tufte classes' `asymmetric` layout: the margin is on the right of every page
         let switch = self.doc.class.family != crate::tree::ClassFamily::Tufte;
-        // the page decides the side only in a two-sided layout; when the text is the
+        // keep: the page decides the side only in a two-sided layout; when the text is the
         // same on both sides the side changes no geometry and is set after pagination
         // (ADR-0018), else the page of the previous pass is read (SPEC §7)
         let by_page = self.doc.class.twoside && switch;
@@ -817,7 +812,7 @@ impl Engine<'_> {
     fn line_break(&mut self, space: Option<&str>, star: bool) {
         let centercr = self.st().lengths.contains_key("#centercr");
         if self.st().align != ParDecl::Justified || self.in_vertical() || centercr {
-            // \@centercr: \par, then cancel the next \parskip
+            // keep: \@centercr: \par, then cancel the next \parskip
             if self.in_vertical() {
                 return;
             }
@@ -846,7 +841,7 @@ impl Engine<'_> {
                 p.items.pop();
             }
         }
-        // \@gnewline: \unskip \vadjust{\vskip #1} \nobreak \hfil \break; `\\*` adds
+        // keep: \@gnewline: \unskip \vadjust{\vskip #1} \nobreak \hfil \break; `\\*` adds
         // \vadjust{\penalty\@M}
         if star {
             self.vadjust(vec![LNode::Penalty(10_000)]);
@@ -874,8 +869,6 @@ impl Engine<'_> {
         })));
     }
 
-    // ------------------------------------------------------------ headings
-
     #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     fn heading(
         &mut self,
@@ -887,7 +880,7 @@ impl Engine<'_> {
         appendix: bool,
         star: bool,
     ) {
-        // `\if@noskipsec \leavevmode \fi \par`: a run-in heading without text yet is a
+        // keep: `\if@noskipsec \leavevmode \fi \par`: a run-in heading without text yet is a
         // line of its own (and the next heading's before-skip applies)
         if self.cur_par().is_none() && self.ctx.last().is_some_and(|c| c.runin.is_some()) {
             self.ensure_par();
@@ -906,19 +899,18 @@ impl Engine<'_> {
             .unwrap_or_else(|| {
                 let mut s = class::section_style(level);
                 if level >= 5 {
-                    // `\subparagraph`: `\@startsection{subparagraph}{5}{\parindent}..`
+                    // keep: `\subparagraph`: `\@startsection{subparagraph}{5}{\parindent}..`
                     s.indent = class::par_indent(self.doc.class.size, self.doc.class.twocolumn);
                 }
                 s
             });
-        // titlesec's or KOMA-Script's format of this level (D-300)
         let fmt = self.doc.settings.heading_formats.get(&level).cloned();
         self.par_end();
-        // \@startsection: \addpenalty\@secpenalty \addvspace{beforeskip}
+        // keep: \@startsection: \addpenalty\@secpenalty \addvspace{beforeskip}
         self.push_state();
         self.font_decl(FontDecl::Normal);
         self.font_decl(FontDecl::Size(Size::Normal));
-        // titlesec turns the skips into lengths when it is loaded, in the preamble's font:
+        // keep: titlesec turns the skips into lengths when it is loaded, in the preamble's font:
         // Computer Modern's x-height (0.430555em) at the normal size, whatever text font
         // the document selects later (D-300)
         let ex = if self.doc.settings.packages.contains_key("titlesec") {
@@ -926,17 +918,17 @@ impl Engine<'_> {
         } else {
             self.ex()
         };
-        // the run-in afterskip (`-1em`) is read in the surrounding font, not the title's
+        // keep: the run-in afterskip (`-1em`) is read in the surrounding font, not the title's
         let em_normal = self.em();
         self.pop_state();
         let unit = if style.abs { Scaled::pt(1) } else { ex };
-        // thousandths of `u` as TeX scans `3.5ex` or `22.762pt`
+        // keep: thousandths of `u` as TeX scans `3.5ex` or `22.762pt`
         let times = |u: Scaled, t: i32| {
             let frac = format!("{:03}", (t % 1000).abs());
             crate::dims::apply_factor(u, t < 0, (t / 1000).abs(), &frac)
         };
         let exg = |t: (i32, i32, i32), exact: Option<Scaled>| {
-            // an exact natural width comes with stretch and shrink in ex
+            // keep: an exact natural width comes with stretch and shrink in ex
             let u = if exact.is_some() { ex } else { unit };
             Glue::new(
                 exact.unwrap_or_else(|| times(unit, t.0)),
@@ -968,7 +960,7 @@ impl Engine<'_> {
         let num_text = number.map(|n| format!("{n}{suffix}"));
         let number = num_text.as_deref();
         let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
-        // parskip.sty patches \@startsection and \@xsect: both skips less \parskip
+        // keep: parskip.sty patches \@startsection and \@xsect: both skips less \parskip
         let parskip_adj = self.parskip_pkg();
         let spacing = fmt.as_ref().and_then(|f| f.spacing.clone());
         if !nobreak {
@@ -979,16 +971,15 @@ impl Engine<'_> {
             };
             self.addvspace(add(before, neg(parskip_adj)));
         }
-        // the anchor goes into the heading (as hyperref's), not before it: a whatsit
+        // keep: the anchor goes into the heading (as hyperref's), not before it: a whatsit
         // in the vertical list would make the glue after it a legal page break
         if style.run_in {
             self.anchor(anchor);
         }
-        // marks for running heads: \sectionmark / \subsectionmark
         let ps = self.doc.settings.page_style.clone();
         let is_book = self.doc.class.has_chapters();
         let both_level = if is_book { 0 } else { 1 };
-        // (`myheadings` keeps the marks the document set: its \sectionmark is empty)
+        // keep: (`myheadings` keeps the marks the document set: its \sectionmark is empty)
         // (IEEEtran's headings never redefine the kernel's `\sectionmark`, `\@gobble`:
         // its running heads are the document's `\markboth`)
         let mut heading_mark: Option<Node> = None;
@@ -998,10 +989,10 @@ impl Engine<'_> {
             let num = number
                 .map(|n| {
                     if koma {
-                        // KOMA-Script's \sectionmarkformat: `\thesection\autodot\enskip`
+                        // keep: KOMA-Script's \sectionmarkformat: `\thesection\autodot\enskip`
                         format!("{n}\u{2002}")
                     } else if self.doc.class.family == crate::tree::ClassFamily::Ams {
-                        // `\sectionrunhead`: `#2. ` (the number already has its period)
+                        // keep: `\sectionrunhead`: `#2. ` (the number already has its period)
                         format!("{}.\u{a0}", n.trim_end_matches('.'))
                     } else if is_book {
                         format!("{n}.\u{a0}")
@@ -1011,7 +1002,7 @@ impl Engine<'_> {
                 })
                 .unwrap_or_default();
             let t = format!("{num}{mark}");
-            // the standard classes and memoir uppercase their marks; KOMA-Script doesn't
+            // keep: the standard classes and memoir uppercase their marks; KOMA-Script doesn't
             let t = if koma { t } else { t.to_uppercase() };
             if level == both_level {
                 heading_mark = Some(Node::Mark {
@@ -1025,7 +1016,7 @@ impl Engine<'_> {
                 });
             }
         }
-        // `\@sect` puts `\sectionmark` after the title's paragraph (before `\@xsect`'s
+        // keep: `\@sect` puts `\sectionmark` after the title's paragraph (before `\@xsect`'s
         // `\nobreak`): a mark before the title box would make the glue after it a legal
         // page break (a page ending with the heading's beforeskip)
         if style.run_in {
@@ -1065,7 +1056,6 @@ impl Engine<'_> {
             self.node(&Node::Par(ParDecl::Centering));
         }
         if style.run_in {
-            // run-in heading: the title starts the next paragraph
             let mut items: Vec<HItem> = Vec::new();
             self.ctx.push(super::Ctx::new(
                 super::CtxKind::HBox,
@@ -1073,12 +1063,11 @@ impl Engine<'_> {
                 Scaled::ZERO,
             ));
             self.ctx_last().par = Some(super::inline::Par::new(false));
-            // the style's `\color` colours the run-in title, set in its own box here
             let colored = head_color.is_some();
             if let Some(c) = head_color {
                 self.color_decl(&crate::tree::ColorDecl::Text(c));
             }
-            // `\hskip #3`: the heading's indent (the paragraph's own indent box is
+            // keep: `\hskip #3`: the heading's indent (the paragraph's own indent box is
             // removed by `\everypar`)
             if style.indent != Scaled::ZERO {
                 self.push_node(LNode::glue(Glue::fixed(style.indent)));
@@ -1090,7 +1079,7 @@ impl Engine<'_> {
             }
             self.nodes(title);
             if self.doc.class.name == "IEEEtran" {
-                // `\@IEEEsectpunct`: `:\ \,` (compsoc conferences `.\ `)
+                // keep: `\@IEEEsectpunct`: `:\ \,` (compsoc conferences `.\ `)
                 let cc = ["compsoc", "conference"]
                     .iter()
                     .all(|k| self.doc.class.options.iter().any(|o| o == k));
@@ -1111,7 +1100,6 @@ impl Engine<'_> {
             }
             let em = em_normal;
             if colored {
-                // the title's colour ends in its box
                 self.end_group_colors(1);
                 let st = self.st_mut();
                 st.color.pushes = st.color.pushes.saturating_sub(1);
@@ -1121,7 +1109,7 @@ impl Engine<'_> {
                     items = p.items;
                 }
             }
-            // `\@xsect`'s `\unskip`: a space at the end of a starred title goes (an
+            // keep: `\@xsect`'s `\unskip`: a space at the end of a starred title goes (an
             // unstarred one ends with its mark and contents-line whatsits)
             while star && matches!(items.last(), Some(HItem::Space(_))) {
                 items.pop();
@@ -1133,13 +1121,13 @@ impl Engine<'_> {
                 c.runin = Some(items);
                 c.no_indent_next = true;
                 c.nobreak = true;
-                // `\@xsect` runs `\@afterheading` for a run-in title too: the
+                // keep: `\@xsect` runs `\@afterheading` for a run-in title too: the
                 // paragraph it starts gets `\clubpenalty` 10000
                 c.club_next = true;
             }
             return;
         }
-        // \@hangfrom{\hskip indent \@svsec}{\interlinepenalty\@M title\@@par}
+        // keep: \@hangfrom{\hskip indent \@svsec}{\interlinepenalty\@M title\@@par}
         let mut numbox_w = Scaled::ZERO;
         let mut numbox = None;
         let shape = fmt.as_ref().map_or("", |f| f.shape.as_str()).to_string();
@@ -1169,7 +1157,6 @@ impl Engine<'_> {
             let mut b = self.hlist_of(&[Node::Text(n.to_string())]);
             self.pop_state();
             if let Some(m) = &margin {
-                // the number in a zero-width box ending `m` before the title
                 let sep = self.glue_of(&m.0).width;
                 let w = hbox_nat(b.clone()).width;
                 b.insert(0, LNode::kern(Scaled(-(w.0 + sep.0))));
@@ -1179,7 +1166,7 @@ impl Engine<'_> {
                 numbox = Some(bx);
             } else {
                 b.push(LNode::glue(Glue::fixed(q)));
-                // the box starts with `\hskip #3` (a glue even at 0pt), so the number
+                // keep: the box starts with `\hskip #3` (a glue even at 0pt), so the number
                 // does not protrude (microtype, SPEC §6.2)
                 b.insert(0, LNode::glue(Glue::ZERO));
                 let bx = hbox_nat(b);
@@ -1203,7 +1190,6 @@ impl Engine<'_> {
         if let Some(b) = numbox {
             self.push_node(b.into_hlist());
             if shape == "display" {
-                // the number on a line of its own, `sep` above the title
                 self.par_override = Some(ParOverride {
                     inter_line: 10_000,
                     raggedright: style.raggedright,
@@ -1242,7 +1228,7 @@ impl Engine<'_> {
         if let Some(m) = heading_mark {
             self.node(&m);
         }
-        // \nobreak \vskip afterskip \@afterheading
+        // keep: \nobreak \vskip afterskip \@afterheading
         self.vpush(LNode::Penalty(10_000));
         let after = match &spacing {
             Some((_, _, a)) => self.glue_of(&a.0),
@@ -1302,7 +1288,7 @@ impl Engine<'_> {
         self.page_marker(PageMarker::NoTopFloats);
         self.anchor(anchor);
         if level == -1 {
-            // \part: \null\vfil, centred "Part I" \\ title, \vfil\newpage; \null is an
+            // keep: \part: \null\vfil, centred "Part I" \\ title, \vfil\newpage; \null is an
             // empty \hbox (\topskip above it, interline glue below), not a rule
             let bs = self.baselineskip();
             self.append_box(hbox_nat(Vec::new()), bs);
@@ -1324,13 +1310,13 @@ impl Engine<'_> {
             self.nodes(title);
             self.par_end();
             self.pop_state();
-            // \@endpart: \vfil\newpage (whose \vskip-\prevdepth comes before its \vfil)
+            // keep: \@endpart: \vfil\newpage (whose \vskip-\prevdepth comes before its \vfil)
             self.vskip(Glue::fil());
             self.newpage_depth_skip();
             self.vskip(Glue::fil());
             self.vpush(LNode::Penalty(-10_000));
             if self.doc.class.twoside && self.doc.class.openright {
-                // \@endpart: in a two-sided openright document (book's default) the back
+                // keep: \@endpart: in a two-sided openright document (book's default) the back
                 // of the part page is empty
                 self.vitem(VItem::Clear(2));
             }
@@ -1342,7 +1328,7 @@ impl Engine<'_> {
             let tw = self.geom.text_width;
             let b = self.top_matter(tw, |e| e.chapter_title(number, title, appendix));
             self.vitem(VItem::Columns(2, Some(b)));
-            // the first paragraph is indented (pdflatex: the `\@afterheading` after
+            // keep: the first paragraph is indented (pdflatex: the `\@afterheading` after
             // `\@topnewpage` does not take), and `\newpage` ended a pending heading's
             // `\if@nobreak` state
             if let Some(c) = self.ctx.last_mut() {
@@ -1373,7 +1359,7 @@ impl Engine<'_> {
             let ams = self.doc.class.family == crate::tree::ClassFamily::Ams;
             let num = number.map(|n| {
                 if ams {
-                    // amsbook's `\chaptermark`: `\chapterrunhead{}{n}`, no name
+                    // keep: amsbook's `\chaptermark`: `\chapterrunhead{}{n}`, no name
                     return format!("{}.\u{a0}", n.trim_end_matches('.'));
                 }
                 let name = if appendix { "Appendix" } else { "Chapter" };
@@ -1414,7 +1400,6 @@ impl Engine<'_> {
             self.titlesec_chapter_title(&t, number, title, appendix);
             return;
         }
-        // \vspace*{50\p@}
         self.vspace_star(Glue::fixed(Scaled::pt(50)));
         self.push_state();
         self.font_decl(FontDecl::Normal);
@@ -1489,7 +1474,6 @@ impl Engine<'_> {
         self.nodes(&t.title);
         self.noindent();
         self.nodes(title);
-        // `\kern\z@\ttl@strut\@@par`
         self.titlesec_strut();
         self.par_override = Some(ParOverride {
             inter_line: 10_000,
@@ -1531,7 +1515,7 @@ impl Engine<'_> {
         let head = Scaled::pt(90);
         let three_pc = Scaled::pt(36);
         let title_bs = Scaled::pt(18);
-        // `\normalbaselineskip` of the size in effect (every size command sets it):
+        // keep: `\normalbaselineskip` of the size in effect (every size command sets it):
         // 12pt in the text, 10pt under a `\footnotesize` contents
         let cur_bs = self.baselineskip().width;
         self.push_state();
@@ -1539,7 +1523,7 @@ impl Engine<'_> {
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().align = ParDecl::Centering;
         if let Some(n) = number {
-            // the empty box at `\topskip`, then the "CHAPTER n" line (baseline 3pc above
+            // keep: the empty box at `\topskip`, then the "CHAPTER n" line (baseline 3pc above
             // the title's) and the title (baseline at 7.5pc)
             self.vspace_star(Glue::fixed(head - three_pc - top - nbs));
             self.noindent();
@@ -1558,7 +1542,7 @@ impl Engine<'_> {
                     .any(|i| matches!(i, VItem::N(LNode::HList(_) | LNode::VList(_))))
             })
         {
-            // at the start of a `multicols` body (`\tableofcontents` in multicols): the
+            // keep: at the start of a `multicols` body (`\tableofcontents` in multicols): the
             // `\topskip` of 7.5pc applies to the columns multicol splits off
             self.multicol_topskip = Some(head);
         } else {
@@ -1626,7 +1610,7 @@ impl Engine<'_> {
         k: &crate::tree::KomaLayout,
     ) {
         let bs = class::size_table(self.doc.class.size)[Size::Normal.index()].1;
-        // \chapterheadstartvskip: a \vbox{} pulled up by a \baselineskip, then the
+        // keep: \chapterheadstartvskip: a \vbox{} pulled up by a \baselineskip, then the
         // 3.3\baselineskip
         self.vspace_star(Glue::fixed(bs.xn_over_d(33, 10) - bs));
         self.push_state();
@@ -1672,8 +1656,6 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ lists
-
     /// `\if@noskipsec \leavevmode \fi` (`\newpage`, `\end{document}`): a run-in
     /// heading still waiting for its text becomes a line of its own.
     pub(crate) fn flush_runin(&mut self) {
@@ -1695,7 +1677,7 @@ impl Engine<'_> {
 
     /// LaTeX's `\list` + `\@trivlist` begin: returns the `\@topsepadd` for the end.
     fn trivlist_begin(&mut self, topsep: Glue, partopsep: Glue) -> Glue {
-        // `\if@noskipsec \leavevmode \fi`: a run-in heading still waiting for its text
+        // keep: `\if@noskipsec \leavevmode \fi`: a run-in heading still waiting for its text
         // becomes a line of its own (the list starts in horizontal mode)
         if self.cur_par().is_none() && self.ctx.last().is_some_and(|c| c.runin.is_some()) {
             self.ensure_par();
@@ -1760,7 +1742,6 @@ impl Engine<'_> {
     #[allow(clippy::too_many_lines)]
     fn list(&mut self, kind: ListKind, depth: (u8, u8), items: &[Item], opts: &ListOpts) {
         if opts.inline {
-            // enumerate*: labels and items inline
             for (i, it) in items.iter().enumerate() {
                 if i > 0 {
                     self.space();
@@ -1799,11 +1780,10 @@ impl Engine<'_> {
         if let Some(s) = &opts.top_sep {
             topsep = self.glue_of(s);
         }
-        // IEEEtran's own itemize/enumerate/description (its "IED lists")
         let ied = self.doc.class.name == "IEEEtran" && *opts == ListOpts::default();
         let ied_compsoc = ied && self.doc.class.options.iter().any(|o| o == "compsoc");
         if ied {
-            // \IEEEiedtopsep; \partopsep, \parsep, \itemsep 0ex
+            // keep: \IEEEiedtopsep; \partopsep, \parsep, \itemsep 0ex
             topsep = if ied_compsoc {
                 Glue::new(Scaled::pt(6), Scaled::pt(3), Scaled::pt(3))
             } else {
@@ -1815,18 +1795,17 @@ impl Engine<'_> {
         }
         let labelsep = match &opts.label_sep {
             Some(s) => self.dimen_of(s),
-            // \IEEEiednormlabelsep: 0.6em (compsoc 1.2em)
+            // keep: \IEEEiednormlabelsep: 0.6em (compsoc 1.2em)
             None if ied => em.xn_over_d(if ied_compsoc { 12 } else { 6 }, 10),
-            // `\labelsep`: the class's or the document's value, else the kernel's .5em
+            // keep: `\labelsep`: the class's or the document's value, else the kernel's .5em
             None => self.register("labelsep").map_or(em.div_int(2), |g| g.width),
         };
         let mut leftmargin = self
             .list_left_margin(total_depth)
             .unwrap_or_else(|| em.xn_over_d(lp.left_margin_em, 1000));
-        // label boxes (typeset first, for leftmargin=*)
+        // keep: label boxes (typeset first, for leftmargin=*)
         let mut label_font: Vec<Node> = Vec::new();
         if kind == ListKind::Description && ied {
-            // \@IEEEiedmakelabel: `\normalfont #1`
             label_font.push(Node::Font(FontDecl::Normal));
         } else if kind == ListKind::Description {
             label_font.push(Node::Font(FontDecl::Normal));
@@ -1838,7 +1817,7 @@ impl Engine<'_> {
                 }
             }
         }
-        // revtex's `\descriptionlabel`: `\bfseries #1\unskip:`
+        // keep: revtex's `\descriptionlabel`: `\bfseries #1\unskip:`
         let colon = kind == ListKind::Description && self.doc.class.name == "revtex4-2";
         let labels: Vec<folio_layout::BoxNode> = items
             .iter()
@@ -1856,7 +1835,7 @@ impl Engine<'_> {
             .collect();
         let mut labelwidth = leftmargin - labelsep;
         if ied {
-            // \settowidth{\labelwidth}{..}: the level's bullet, `9)`, `Hello`; then
+            // keep: \settowidth{\labelwidth}{..}: the level's bullet, `9)`, `Hello`; then
             // \IEEEcalcleftmargin{\IEEElabelindent}: \parindent times the level's
             // \IEEElabelindentfactor (1, .75, then 0) + \labelwidth + \labelsep
             labelwidth = match kind {
@@ -1876,7 +1855,7 @@ impl Engine<'_> {
                         .width
                 }
             };
-            // (\IEEEilabelindent.. are the class's `\parindent`, 1em, set at load)
+            // keep: (\IEEEilabelindent.. are the class's `\parindent`, 1em, set at load)
             let indent = em;
             let factor = match total_depth {
                 1 => 100,
@@ -1892,7 +1871,7 @@ impl Engine<'_> {
                 leftmargin = widest + labelsep;
             } else if let Some(v) = Some(self.dimen_of(lm)) {
                 leftmargin = v;
-                // never negative: a `trivlist` (`\leftmargin\z@`) has `\labelwidth\z@`,
+                // keep: never negative: a `trivlist` (`\leftmargin\z@`) has `\labelwidth\z@`,
                 // so an empty `\item[]` label takes no room
                 labelwidth = (leftmargin - labelsep).max(Scaled::ZERO);
             }
@@ -1902,7 +1881,7 @@ impl Engine<'_> {
             labelwidth = Scaled::ZERO;
             itemindent = -leftmargin;
         }
-        // `\if@inlabel`: the list starts an item whose label is still waiting (`\item
+        // keep: `\if@inlabel`: the list starts an item whose label is still waiting (`\item
         // \begin{enumerate}`): `\@noparitem` puts that label on the first item's line
         // and `\@noparlist` adds no skip above or below the list (SPEC §5.3)
         let outer_label = if self.cur_par().is_none() {
@@ -1929,7 +1908,6 @@ impl Engine<'_> {
             c.list_depth += 1;
             r
         };
-        // the extra margin of the item in progress (`Item::indent`)
         let mut extra = Scaled::ZERO;
         for (i, it) in items.iter().enumerate() {
             self.par_end();
@@ -1945,12 +1923,12 @@ impl Engine<'_> {
             extra = indent;
             let nobreak = self.ctx.last().is_some_and(|c| c.nobreak);
             if i == 0 && outer_label.is_some() {
-                // \@donoparitem: `\vskip-\lastskip \vskip(\lastskip + \@outerparskip
+                // keep: \@donoparitem: `\vskip-\lastskip \vskip(\lastskip + \@outerparskip
                 // - \parskip)`
                 self.adjust_lastskip(add(outer_parskip, neg(parsep)));
             } else if i == 0 {
                 if nobreak {
-                    // \@nbitem: \addvspace{\@outerparskip - \parskip}
+                    // keep: \@nbitem: \addvspace{\@outerparskip - \parskip}
                     self.addvspace(add(outer_parskip, neg(parsep)));
                 } else {
                     self.addpenalty(self.list_penalty("#beginparpenalty"));
@@ -1963,11 +1941,11 @@ impl Engine<'_> {
                 self.addpenalty(self.list_penalty("#itempenalty"));
                 self.addvspace(itemsep);
             }
-            // \@labels: \hskip\itemindent \hskip-\labelwidth \hskip-\labelsep
+            // keep: \@labels: \hskip\itemindent \hskip-\labelwidth \hskip-\labelsep
             //           \hbox to\labelwidth{\hfil label} \hskip\labelsep
             let lb = labels[i].clone();
             let label_box = if ied {
-                // \makebox[\labelwidth][l] (description) or [r]: a wider label sticks
+                // keep: \makebox[\labelwidth][l] (description) or [r]: a wider label sticks
                 // out of its box
                 let hss = LNode::glue(Glue {
                     stretch: Scaled::pt(1),
@@ -1982,7 +1960,6 @@ impl Engine<'_> {
                     hbox_to(vec![hss, lb.into_hlist()], labelwidth)
                 }
             } else if kind == ListKind::Description {
-                // \descriptionlabel: \hspace\labelsep label
                 let mut l = vec![LNode::glue(Glue::fixed(labelsep))];
                 l.push(lb.into_hlist());
                 hbox_nat(l)
@@ -1994,7 +1971,6 @@ impl Engine<'_> {
             let mut row = Vec::new();
             if i == 0 {
                 if let Some(outer) = outer_label.clone() {
-                    // `\hbox{\hskip-\leftmargin \unhbox\@labels \hskip\leftmargin}`
                     row.push(LNode::glue(Glue::fixed(-leftmargin)));
                     row.push(outer);
                     row.push(LNode::glue(Glue::fixed(leftmargin)));
@@ -2014,7 +1990,6 @@ impl Engine<'_> {
                 c.endpe = false;
             }
             if opts.next_line && kind == ListKind::Description {
-                // style=nextline: the label is on its own line
                 self.ensure_par();
                 self.push_node(LNode::Penalty(10_000));
                 self.push_node(LNode::glue(fil()));
@@ -2026,7 +2001,7 @@ impl Engine<'_> {
             }
             self.nodes(&it.body);
             if self.ctx.last().is_some_and(|c| c.label.is_some()) {
-                // an item without text still shows its label
+                // keep: an item without text still shows its label
                 self.ensure_par();
             }
         }
@@ -2038,7 +2013,7 @@ impl Engine<'_> {
             c.list_depth -= 1;
         }
         if outer_label.is_some() {
-            // `\if@noparlist`: no `\parskip` correction and no `\@endparenv`
+            // keep: `\if@noparlist`: no `\parskip` correction and no `\@endparenv`
             self.pop_state();
             self.par_end();
             return;
@@ -2067,11 +2042,9 @@ impl Engine<'_> {
         c.v.items.push(VItem::N(LNode::glue(d)));
     }
 
-    // ------------------------------------------------------------ environments
-
     pub(crate) fn env(&mut self, kind: EnvKind, body: &[Node]) {
         let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
-        // quote/quotation/verse are `\list`s: `\@listi` (reset to the class's `\@listI`
+        // keep: quote/quotation/verse are `\list`s: `\@listi` (reset to the class's `\@listI`
         // by `\normalsize`) sets their skips; center/flush* are trivlists with the
         // current values
         let mut lp = if matches!(kind, EnvKind::Quote | EnvKind::Quotation | EnvKind::Verse) {
@@ -2084,7 +2057,7 @@ impl Engine<'_> {
             EnvKind::Center | EnvKind::FlushLeft | EnvKind::FlushRight
         );
         if trivlist && depth == 1 && self.doc.class.name == "IEEEtran" {
-            // a trivlist outside lists takes the class's own `\topsep` (IEEEtran:
+            // keep: a trivlist outside lists takes the class's own `\topsep` (IEEEtran:
             // 0.5\baselineskip, `\partopsep` 0pt); only `\@listi` sets the lists' 2pt
             // (the class's `\baselineskip` when it set this: no `\linespread`)
             let b = class::sized(
@@ -2098,7 +2071,7 @@ impl Engine<'_> {
         }
         let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
         let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
-        // right after a heading the first `\item` is `\@nbitem`: `\@outerparskip −
+        // keep: right after a heading the first `\item` is `\@nbitem`: `\@outerparskip −
         // \parskip` instead of the top skip and `\addvspace{-\parskip}`
         let nbitem = self.ctx.last().is_some_and(|c| c.nobreak);
         self.trivlist_top(add(tsadd, outer_parskip));
@@ -2116,7 +2089,7 @@ impl Engine<'_> {
                 let lm = self
                     .list_left_margin(depth)
                     .unwrap_or_else(|| em.xn_over_d(lp.left_margin_em, 1000));
-                // verse: `\itemindent -1.5em \listparindent\itemindent \rightmargin
+                // keep: verse: `\itemindent -1.5em \listparindent\itemindent \rightmargin
                 // \leftmargin \advance\leftmargin 1.5em` (a wrapped line hangs 1.5em)
                 let hang = if kind == EnvKind::Verse {
                     em.xn_over_d(15, 10)
@@ -2127,7 +2100,7 @@ impl Engine<'_> {
                 c.width -= lm.mul_int(2) + hang;
                 c.left += lm + hang;
                 c.list_depth += 1;
-                // quotation: `\parsep\z@\@plus\p@`; quote and verse keep the level's
+                // keep: quotation: `\parsep\z@\@plus\p@`; quote and verse keep the level's
                 let parsep = if kind == EnvKind::Quotation {
                     Glue::new(Scaled::ZERO, Scaled::pt(1), Scaled::ZERO)
                 } else {
@@ -2135,7 +2108,7 @@ impl Engine<'_> {
                 };
                 self.st_mut().lengths.insert("parskip".into(), parsep);
                 if kind == EnvKind::Verse {
-                    // `\let\\\@centercr`: `\\` ends the paragraph (each verse line
+                    // keep: `\let\\\@centercr`: `\\` ends the paragraph (each verse line
                     // is a paragraph, with its club and widow penalties)
                     self.st_mut()
                         .lengths
@@ -2163,7 +2136,7 @@ impl Engine<'_> {
             kind,
             EnvKind::Center | EnvKind::FlushLeft | EnvKind::FlushRight
         ) {
-            // \trivlist \item\relax: \parskip is the outer one minus itself (after a
+            // keep: \trivlist \item\relax: \parskip is the outer one minus itself (after a
             // heading `\@nbitem` adds `\@outerparskip − \parskip`, nothing)
             let ps = self.register("parskip").unwrap_or(Glue::ZERO);
             if !nbitem {
@@ -2192,7 +2165,7 @@ impl Engine<'_> {
         let lp = self.list_params_at(depth);
         let ams = self.doc.settings.packages.contains_key("amsthm")
             || matches!(self.doc.class.name.as_str(), "amsart" | "amsbook");
-        // the kernel's \@begintheorem (no amsthm): `\trivlist \item[\hskip\labelsep
+        // keep: the kernel's \@begintheorem (no amsthm): `\trivlist \item[\hskip\labelsep
         // {\bfseries #1\ #2}]\itshape`, which starts in the current mode (no \partopsep
         // after text); amsthm's \@thm and proof begin with \par
         let kernel = !ams && t.style != "proof";
@@ -2202,7 +2175,7 @@ impl Engine<'_> {
             self.par_end();
         }
         let outer_parskip = self.register("parskip").unwrap_or(Glue::ZERO);
-        // \trivlist: \@topsep = \topsep (+ \partopsep in vertical mode) + \parskip, and
+        // keep: \trivlist: \@topsep = \topsep (+ \partopsep in vertical mode) + \parskip, and
         // \@topsepadd for the end without the \parskip; amsthm's \@thm then sets both to
         // \thm@preskip and \thm@postskip (`\topsep`), and its proof uses
         // `\topsep 6pt plus 6pt` (SPEC §5.8); IEEEtran's theorems set \topsep to 0pt
@@ -2236,7 +2209,7 @@ impl Engine<'_> {
             let tsadd = self.trivlist_begin(ts, lp.par_top_sep);
             (add(tsadd, outer_parskip), tsadd)
         } else if let (true, Some(cs)) = (ams, &t.custom) {
-            // `\newtheoremstyle`: its space above and below, empty for `\topsep`
+            // keep: `\newtheoremstyle`: its space above and below, empty for `\topsep`
             let _ = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
             let skip = |s: &str, b: &mut Self| {
                 if s.trim().is_empty() {
@@ -2248,7 +2221,7 @@ impl Engine<'_> {
             (skip(&cs.above, self), skip(&cs.below, self))
         } else if ams {
             let _ = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
-            // the remark style's \thm@preskip and \thm@postskip are 0.5\topsep
+            // keep: the remark style's \thm@preskip and \thm@postskip are 0.5\topsep
             let ts = if t.style == "remark" {
                 let h = |x: Scaled| x.div_int(2);
                 Glue::new(
@@ -2264,11 +2237,11 @@ impl Engine<'_> {
             let tsadd = self.trivlist_begin(lp.top_sep, lp.par_top_sep);
             (add(tsadd, outer_parskip), tsadd)
         };
-        // right after a heading the first `\item` is `\@nbitem` (`\@outerparskip −
+        // keep: right after a heading the first `\item` is `\@nbitem` (`\@outerparskip −
         // \parskip`, nothing for a trivlist), not `\addvspace{-\parskip}`
         let nbitem = self.ctx.last().is_some_and(|c| c.nobreak);
         self.trivlist_top(pre);
-        // amsthm's proof is `\item[\hskip\labelsep\itshape Proof.]`: no indentation
+        // keep: amsthm's proof is `\item[\hskip\labelsep\itshape Proof.]`: no indentation
         // (amsbook's own proof indents it)
         let proof_indent = t.style == "proof" && self.doc.class.name == "amsbook";
         if let Some(c) = self.ctx.last_mut() {
@@ -2281,7 +2254,6 @@ impl Engine<'_> {
         }
         self.ensure_par();
         if t.style == "proof" {
-            // \proofname. in italics, indented by \parindent
             self.push_state();
             self.font_decl(FontDecl::Shape(Shape::Italic));
             self.text_with_spaces(&t.head);
@@ -2295,7 +2267,7 @@ impl Engine<'_> {
                     Glue::fixed(em.div_int(2)).with_stretch(Scaled::ZERO),
                 ));
             } else {
-                // `\hskip\labelsep` after the label (.5em of the normal size)
+                // keep: `\hskip\labelsep` after the label (.5em of the normal size)
                 self.push_state();
                 self.font_decl(FontDecl::Size(Size::Normal));
                 let e = self.em();
@@ -2303,7 +2275,7 @@ impl Engine<'_> {
                 self.push_node(LNode::glue(Glue::fixed(e.div_int(2))));
             }
         } else if ieee {
-            // IEEEtran: `\item[]\textit{\indent #1\ #2:} ` (compsoc: `\textit{\bfseries
+            // keep: IEEEtran: `\item[]\textit{\indent #1\ #2:} ` (compsoc: `\textit{\bfseries
             // \noindent #1\ #2.} ` and \hangindent\parindent), the body upright
             self.push_state();
             self.font_decl(FontDecl::Shape(Shape::Italic));
@@ -2330,7 +2302,7 @@ impl Engine<'_> {
             self.pop_state();
             self.space();
         } else if kernel {
-            // `{\bfseries #1\ #2\ (#3)}` (elsarticle and llncs: with a period), then
+            // keep: `{\bfseries #1\ #2\ (#3)}` (elsarticle and llncs: with a period), then
             // \labelsep (.5em of the class's normal size)
             // the head is the `\item` label: a box, its spaces do not stretch
             let mut v = vec![
@@ -2358,7 +2330,7 @@ impl Engine<'_> {
             self.push_node(LNode::glue(Glue::fixed(labelsep)));
             self.font_decl(FontDecl::Shape(Shape::Italic));
         } else if let Some(cs) = &t.custom {
-            // a `\newtheoremstyle` head: `\thm@indent`, the body font, then
+            // keep: a `\newtheoremstyle` head: `\thm@indent`, the body font, then
             // `{\the\thm@headfont #1 #2 (#3)}\thm@headpunct \hskip\thm@headsep`
             for d in &cs.body_font {
                 self.font_decl(*d);
@@ -2390,7 +2362,7 @@ impl Engine<'_> {
             if sep == "\\newline" {
                 self.line_break(None, false);
             } else if sep.is_empty() || sep == "\\space" || sep == "\\ " {
-                // `\fontdimen2\font` of the body font: its interword space, fixed
+                // keep: `\fontdimen2\font` of the body font: its interword space, fixed
                 let f = self.font();
                 let w = self.fonts.get(f).space();
                 self.push_node(LNode::glue(Glue::fixed(w)));
@@ -2399,7 +2371,7 @@ impl Engine<'_> {
                 self.push_node(LNode::glue(g));
             }
         } else {
-            // amsthm's head is `\unhbox\@labels`: its spaces stretch with the line
+            // keep: amsthm's head is `\unhbox\@labels`: its spaces stretch with the line
             self.push_state();
             match t.style.as_str() {
                 "remark" => self.font_decl(FontDecl::Shape(Shape::Italic)),
@@ -2417,7 +2389,7 @@ impl Engine<'_> {
             }
             self.text(".");
             self.pop_state();
-            // \thm@headsep 5pt plus 1pt minus 1pt (the remark style: .5em)
+            // keep: \thm@headsep 5pt plus 1pt minus 1pt (the remark style: .5em)
             let sep = if t.style == "remark" {
                 self.push_state();
                 self.font_decl(FontDecl::Size(Size::Normal));
@@ -2432,7 +2404,7 @@ impl Engine<'_> {
                 self.font_decl(FontDecl::Shape(Shape::Italic));
             }
         }
-        // a blank line right after `\begin{thm}` is a `\par` in vertical mode, before
+        // keep: a blank line right after `\begin{thm}` is a `\par` in vertical mode, before
         // the run-in head's paragraph starts (`\@inlabel`): the body still runs in
         // after the head (SPEC §5.8)
         let lead = t
@@ -2442,7 +2414,7 @@ impl Engine<'_> {
             .count();
         self.nodes(&t.body[lead..]);
         if t.style == "proof" {
-            // \qed: \leavevmode\unskip\penalty9999 \hbox{}\nobreak\hfill\quad
+            // keep: \qed: \leavevmode\unskip\penalty9999 \hbox{}\nobreak\hfill\quad
             // \hbox{\qedsymbol} (\openbox): the last word and the symbol share a line
             // unless a break at the 9999 penalty is better
             self.ensure_par();
@@ -2461,7 +2433,7 @@ impl Engine<'_> {
             }));
             let em = self.em();
             self.push_node(LNode::glue(Glue::fixed(em)));
-            // newtxmath and newpxmath make `\openbox` their `\textsquare`: glyph 131 of
+            // keep: newtxmath and newpxmath make `\openbox` their `\textsquare`: glyph 131 of
             // U/ntxsym or U/npxsym at the current size
             let sym = match crate::math::math_setup(self.doc).map(|s| s.name) {
                 Some(n) if n.starts_with("newpx") => Some("npxsym"),
@@ -2476,14 +2448,14 @@ impl Engine<'_> {
         self.pop_state();
         self.trivlist_end(tsadd);
         if !kernel {
-            // amsthm's `\@endtheorem` and proof end with `\@endpefalse`: the next
+            // keep: amsthm's `\@endtheorem` and proof end with `\@endpefalse`: the next
             // paragraph is indented
             if let Some(c) = self.ctx.last_mut() {
                 c.endpe = false;
             }
         }
         if compsoc {
-            // compsoc's \@endtheorem: \endtrivlist \vskip 0.25\baselineskip plus ..
+            // keep: compsoc's \@endtheorem: \endtrivlist \vskip 0.25\baselineskip plus ..
             self.vskip(ieee_skip(25, 26, 5));
         }
     }
@@ -2535,8 +2507,6 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ title, abstract
-
     fn title(&mut self, t: &TitleData) {
         self.par_end();
         if self.class_title(t) {
@@ -2572,7 +2542,7 @@ impl Engine<'_> {
             if !top {
                 self.page_marker(PageMarker::NoTopFloats);
             }
-            // \null \vskip 2em
+            // keep: \null \vskip 2em
             self.append_box(folio_layout::BoxNode::default(), Glue::ZERO);
             let em = {
                 self.push_state();
@@ -2589,7 +2559,6 @@ impl Engine<'_> {
         }
         let lp = class::list_params(self.doc.class.size, 1);
         let ps = self.register("parskip").unwrap_or(Glue::ZERO);
-        // center environment
         if !titlepage {
             self.addvspace(add(lp.top_sep, ps));
             self.addvspace(neg(ps));
@@ -2616,7 +2585,7 @@ impl Engine<'_> {
         }));
         self.push_state();
         self.font_decl(FontDecl::Size(Size::Large1));
-        // authors: tabular[t]{c} boxes side by side; a \thanks note leaves the box (the
+        // keep: authors: tabular[t]{c} boxes side by side; a \thanks note leaves the box (the
         // mark stays, the text goes to the foot of the page, as \@maketitle's
         // \footnotemark/\footnotetext)
         self.noindent();
@@ -2672,7 +2641,7 @@ impl Engine<'_> {
                 self.page_marker(PageMarker::SetPage(1));
             }
         } else {
-            // end of center (`\@topsepadd`: it began in vertical mode, so with
+            // keep: end of center (`\@topsepadd`: it began in vertical mode, so with
             // `\partopsep`) + \vskip 1.5em
             self.addvspace(add(lp.top_sep, lp.par_top_sep));
             self.vskip(Glue::fixed(em_n.xn_over_d(15, 10)));
@@ -2682,7 +2651,6 @@ impl Engine<'_> {
             });
         }
         self.pop_state();
-        // \thanks footnotes
         if let Some(c) = self.ctx.last_mut() {
             c.no_indent_next = false;
         }
@@ -2709,7 +2677,7 @@ impl Engine<'_> {
                 }
             }
         }
-        // a `\\` at the end adds no row
+        // keep: a `\\` at the end adds no row
         if rows.len() > 1
             && rows
                 .last()
@@ -2769,7 +2737,6 @@ impl Engine<'_> {
             return;
         }
         if self.doc.class.titlepage {
-            // report: own page, "Abstract" centred in bold
             if self.is_main() {
                 self.vitem(VItem::Clear(0));
             }
@@ -2796,7 +2763,7 @@ impl Engine<'_> {
             return;
         }
         if self.cols == 2 {
-            // article in two columns: \section*{\abstractname} and the text
+            // keep: article in two columns: \section*{\abstractname} and the text
             self.heading(
                 1,
                 None,
@@ -2809,7 +2776,7 @@ impl Engine<'_> {
             self.nodes(body);
             return;
         }
-        // article: \small \begin{center}\bfseries\abstractname\vspace{-.5em}\vspace{\z@}\end{center}\quotation
+        // keep: article: \small \begin{center}\bfseries\abstractname\vspace{-.5em}\vspace{\z@}\end{center}\quotation
         self.push_state();
         self.font_decl(FontDecl::Size(Size::Small));
         let em = self.em();
@@ -2820,13 +2787,11 @@ impl Engine<'_> {
                 Node::Text("Abstract".into()),
             ],
         );
-        // \vspace{-.5em} inside the center env comes before its end skip; approximate
+        // keep: \vspace{-.5em} inside the center env comes before its end skip; approximate
         self.vskip(Glue::fixed(-em.div_int(2)));
         self.env(EnvKind::Quotation, body);
         self.pop_state();
     }
-
-    // ------------------------------------------------------------ TOC, LOF, LOT
 
     #[allow(clippy::too_many_lines)]
     fn list_of(&mut self, call: &crate::tree::ListCall) {
@@ -2845,7 +2810,7 @@ impl Engine<'_> {
         let anchor = format!("@listof{which:?}");
         let mark = title.to_uppercase();
         if !call.heading {
-            // `\@starttoc`: the caller set the heading
+            // keep: `\@starttoc`: the caller set the heading
         } else if is_book {
             self.chapter_head(0, None, &title_nodes, &mark, &anchor, false, false);
         } else {
@@ -2864,7 +2829,7 @@ impl Engine<'_> {
             self.pop_state();
             e
         };
-        // `\@pnumwidth`, `\@tocrmarg` and `\l@x` as `\@dottedtocline{l}{indent}{numwidth}`
+        // keep: `\@pnumwidth`, `\@tocrmarg` and `\l@x` as `\@dottedtocline{l}{indent}{numwidth}`
         // as a class redefines them (SPEC §5.8 "Redefinitions"), at \normalsize
         let kernel_len = |e: &mut Self, name: &str| -> Option<Scaled> {
             let v = e.doc.settings.names.get(name)?.clone();
@@ -2900,14 +2865,14 @@ impl Engine<'_> {
                 continue;
             }
             if which != ListOf::Contents && is_book {
-                // \addtocontents{lof}{\protect\addvspace{10\p@}} at each chapter
+                // keep: \addtocontents{lof}{\protect\addvspace{10\p@}} at each chapter
                 if last_chapter.is_some() {
                     self.par_end();
                     self.addvspace(Glue::fixed(Scaled::pt(10)));
                     last_chapter = None;
                 }
             }
-            // \c@tocdepth when the list is read (figures and tables: level 1)
+            // keep: \c@tocdepth when the list is read (figures and tables: level 1)
             if i64::from(e.level) > call.depth {
                 continue;
             }
@@ -2929,9 +2894,8 @@ impl Engine<'_> {
             };
             let line = dotted.get(entry).copied();
             if which == ListOf::Contents && e.level <= top_level && line.is_none() {
-                // \l@chapter / \l@section
                 if e.level == -1 {
-                    // \l@part: \addpenalty{-\@highpenalty}
+                    // keep: \l@part: \addpenalty{-\@highpenalty}
                     self.addpenalty(-301);
                     self.addvspace(Glue::new(
                         em.mul_int(2) + em.div_int(4),
@@ -2942,7 +2906,7 @@ impl Engine<'_> {
                     self.addpenalty(if is_book { -301 } else { -300 });
                     let g = Glue::new(em, Scaled::pt(1), Scaled::ZERO);
                     if doc.class.family == crate::tree::ClassFamily::Memoir {
-                        // memoir's \l@chapter: \vskip\cftbeforechapterskip
+                        // keep: memoir's \l@chapter: \vskip\cftbeforechapterskip
                         self.vskip(g);
                     } else {
                         self.addvspace(g);
@@ -2966,7 +2930,7 @@ impl Engine<'_> {
                 if e.level == -1 {
                     self.font_decl(FontDecl::Size(Size::Large1));
                 }
-                // hyperref's `linktoc=section`: the number and title link to the heading
+                // keep: hyperref's `linktoc=section`: the number and title link to the heading
                 let (link, page_link) = self.toc_links();
                 if link {
                     self.link_open(&format!("#{}", e.anchor), super::links::LinkKind::Internal);
@@ -2998,12 +2962,11 @@ impl Engine<'_> {
                 self.par_end_with_fill(-pnum);
                 self.pop_state();
                 if is_book && e.level <= 0 {
-                    // \penalty\@highpenalty after a chapter/part line
+                    // keep: \penalty\@highpenalty after a chapter/part line
                     self.vpush(LNode::Penalty(301));
                 }
                 continue;
             }
-            // \@dottedtocline{level}{indent}{numwidth}
             let (indent, numw) = match (is_book, which, e.level) {
                 _ if line.is_some() => line.unwrap_or_default(),
                 (_, ListOf::Figures | ListOf::Tables | ListOf::Listings, _) => {
@@ -3032,7 +2995,7 @@ impl Engine<'_> {
                 c.no_indent_next = true;
             }
             self.ensure_par();
-            // \null\nobreak\hskip -\leftskip {#4}
+            // keep: \null\nobreak\hskip -\leftskip {#4}
             self.push_node(LNode::empty_hbox(Scaled::ZERO));
             self.push_node(LNode::Penalty(10_000));
             self.push_node(LNode::glue(Glue::fixed(-(indent + numw) + indent)));
@@ -3053,7 +3016,7 @@ impl Engine<'_> {
                 self.link_close(super::links::LinkKind::Internal);
             }
             self.push_node(LNode::Penalty(10_000));
-            // dot leaders: \leaders\hbox{$\m@th\mkern4.5mu\hbox{.}\mkern4.5mu$}\hfill
+            // keep: dot leaders: \leaders\hbox{$\m@th\mkern4.5mu\hbox{.}\mkern4.5mu$}\hfill
             self.leaders_marker();
             self.push_node(LNode::Penalty(10_000));
             let pb = self.toc_page_number(&e.anchor, page_link);
@@ -3082,7 +3045,7 @@ impl Engine<'_> {
     /// previous run's `.aux`; folio knows every heading).
     fn ams_contents(&mut self, depth: i64) {
         let doc = self.doc;
-        // `\tocsection`/`\tocappendix`: `#1 #2.` (the name only for parts and chapters)
+        // keep: `\tocsection`/`\tocappendix`: `#1 #2.` (the name only for parts and chapters)
         let label = |e: &crate::tree::TocEntry| -> Option<String> {
             if e.number.is_empty() {
                 return None;
@@ -3096,7 +3059,7 @@ impl Engine<'_> {
                 _ => format!("{}.", e.number),
             })
         };
-        // `\r@tocindentN`: the widest `label\quad` of each level, in the normal font
+        // keep: `\r@tocindentN`: the widest `label\quad` of each level, in the normal font
         let mut widest: std::collections::BTreeMap<i32, Scaled> = std::collections::BTreeMap::new();
         self.push_state();
         self.font_decl(FontDecl::Normal);
@@ -3118,7 +3081,6 @@ impl Engine<'_> {
             if e.list != ListOf::Contents || i64::from(e.level) > depth {
                 continue;
             }
-            // \l@part, \l@chapter, \l@section, \l@subsection, \l@subsubsection
             let (skip, indent, hang, bold) = match e.level {
                 -1 => (
                     Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::ZERO),
@@ -3175,7 +3137,6 @@ impl Engine<'_> {
             }
             self.push_node(LNode::Penalty(10_000));
             self.push_node(LNode::glue(fil()));
-            // \hbox to\@pnumwidth{\hss{\mdseries #7}}
             self.push_state();
             self.font_decl(FontDecl::Series(Series::Medium));
             let pb = self.toc_page_number(&e.anchor, page_link);
@@ -3189,7 +3150,7 @@ impl Engine<'_> {
             self.pop_state();
             self.vpush(LNode::Penalty(10_000));
         }
-        // `\@starttoc` ends with `\newpage` (in `multicols` the columns end there
+        // keep: `\@starttoc` ends with `\newpage` (in `multicols` the columns end there
         // unbalanced)
         if self.in_multicol > 0 {
             self.par_end();
@@ -3226,7 +3187,7 @@ impl Engine<'_> {
 
     /// A contents line's page number, a link to the heading when `link`.
     fn toc_page_number(&mut self, anchor: &str, link: bool) -> NodeList {
-        // the number sits in a box of `\@pnumwidth`: it is typeset after pagination
+        // keep: the number sits in a box of `\@pnumwidth`: it is typeset after pagination
         // (ADR-0018), so the contents read no page value (SPEC §7)
         let k = self.deferred.len();
         self.deferred.push(super::Deferred::Page {
@@ -3239,7 +3200,6 @@ impl Engine<'_> {
 
     /// A leaders placeholder: glue that the line post-processing fills with dots.
     fn leaders_marker(&mut self) {
-        // record the dot box width (4.5mu + "." + 4.5mu) for the post-pass
         let f = self.font();
         let fnt = self.fonts.get(f);
         let dot_w = fnt.char(46).map_or(Scaled::ZERO, |m| m.width);
@@ -3262,7 +3222,6 @@ impl Engine<'_> {
         self.par_end();
         self.pending_parfill = None;
         if let Some((f, w, _pad, id)) = self.leader_box.take() {
-            // the last line box: replace leaders glue by dots aligned to multiples of w
             let n = self.ctx.len() - 1;
             let fonts = &self.fonts;
             for it in self.ctx[n].v.items.iter_mut().rev() {
@@ -3274,10 +3233,8 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ floats
-
     fn float(&mut self, kind: FloatKind, placement: &str, body: &[Node], wide: bool) {
-        // \@xfloat: \hsize\columnwidth; \@xdblfloat: \textwidth (floats.md §F.9)
+        // keep: \@xfloat: \hsize\columnwidth; \@xdblfloat: \textwidth (floats.md §F.9)
         let wide = wide && self.cols == 2;
         let width = if wide {
             self.geom.text_width
@@ -3287,14 +3244,14 @@ impl Engine<'_> {
         let here = placement.contains('H');
         self.push_state();
         self.font_decl(FontDecl::Normal);
-        // \@floatboxreset: \reset@font\normalsize; llncs's is `\small`
+        // keep: \@floatboxreset: \reset@font\normalsize; llncs's is `\small`
         let size = if self.doc.settings.class_style.module == Some("llncs") {
             Size::Small
         } else {
             Size::Normal
         };
         self.font_decl(FontDecl::Size(size));
-        // amsart's `\@floatboxreset` (which acmart and aamas inherit) adds `\centering`
+        // keep: amsart's `\@floatboxreset` (which acmart and aamas inherit) adds `\centering`
         self.st_mut().align = if matches!(
             self.doc.settings.class_style.module,
             Some("acmart" | "aamas")
@@ -3313,7 +3270,7 @@ impl Engine<'_> {
         };
         let mut b = vbox_nat(list);
         b.width = width;
-        // hyperref with the caption package (hypcap): a link to the float goes to its
+        // keep: hyperref with the caption package (hypcap): a link to the float goes to its
         // top, not to the caption (SPEC §8)
         let pk = &self.doc.settings.packages;
         if self.doc.settings.hyperref
@@ -3329,10 +3286,9 @@ impl Engine<'_> {
             }
         }
         if here || !self.is_main() {
-            // [H] (float.sty's \float@endH): \vskip\intextsep \box \vskip\intextsep in
+            // keep: [H] (float.sty's \float@endH): \vskip\intextsep \box \vskip\intextsep in
             // the text; the box gets interline glue like any box (SPEC §6.3 item 2)
             self.par_end();
-            // the class's \intextsep (size12.clo: 14pt plus 4pt minus 4pt)
             let sep = super::pages::FloatParams::from_engine(self).in_text_sep;
             self.vskip(sep);
             let bs = self.baselineskip();
@@ -3365,7 +3321,7 @@ impl Engine<'_> {
             vbox: b,
             wide,
             h: letters.contains('h') && !wide,
-            // a double-column float cannot go here: `h` acts as `t` (pdflatex puts a
+            // keep: a double-column float cannot go here: `h` acts as `t` (pdflatex puts a
             // `figure*[!h]` at the top of the next page)
             // (and, with stfloats, `b`; folio does not place it at the bottom, SPEC §5.8)
             t: letters.contains('t')
@@ -3381,7 +3337,7 @@ impl Engine<'_> {
         self.floats.push(fb);
         let id = self.floats.len() - 1;
         if self.cur_par().is_some() {
-            // a float in a paragraph is placed after the line where it ends (its
+            // keep: a float in a paragraph is placed after the line where it ends (its
             // anchor migrates out of that line, floats.md §F.11.2), else after the
             // paragraph
             self.pending_floats.push(id);
@@ -3397,7 +3353,7 @@ impl Engine<'_> {
                 float_cost: i32::try_from(id).unwrap_or(i32::MAX),
             })));
             if after_space {
-                // \@Esphack: \nobreak\hskip\z@skip (the next word can be hyphenated)
+                // keep: \@Esphack: \nobreak\hskip\z@skip (the next word can be hyphenated)
                 self.push_node(LNode::Penalty(10_000));
                 self.push_node(LNode::glue(Glue::ZERO));
             }
@@ -3407,7 +3363,7 @@ impl Engine<'_> {
     }
 
     pub(crate) fn caption(&mut self, c: &Caption) {
-        // \@makecaption: \vskip\abovecaptionskip \sbox{label: text} centred if it fits
+        // keep: \@makecaption: \vskip\abovecaptionskip \sbox{label: text} centred if it fits
         self.par_end();
         let mut above = self
             .register("abovecaptionskip")
@@ -3426,7 +3382,7 @@ impl Engine<'_> {
         for d in &copts.font {
             self.font_decl(*d);
         }
-        // caption.sty's \caption@makecaption: a zero rule between the caption and the
+        // keep: caption.sty's \caption@makecaption: a zero rule between the caption and the
         // float body, next to the skip on that side (so no interline glue), and a box with
         // \strut-high first and \strut-deep last line (SPEC §5.8)
         // a subcaption is caption.sty's too (subcaption loads it): its `skip` (6pt) and
@@ -3459,7 +3415,7 @@ impl Engine<'_> {
             K::Article => {}
         }
         if ck == K::Ieee && is_table && !c.label.is_empty() {
-            // IEEEtran: `TABLE I` and the text in small capitals, centred, over the table
+            // keep: IEEEtran: `TABLE I` and the text in small capitals, centred, over the table
             self.centered_caption_line(&[Node::Text(c.label.to_uppercase())]);
             self.push_state();
             self.font_decl(FontDecl::Shape(crate::tree::Shape::SmallCaps));
@@ -3471,7 +3427,7 @@ impl Engine<'_> {
             self.vskip(below);
             return;
         }
-        // caption.sty ends the caption's paragraph inside `textfont`: a size there sets
+        // keep: caption.sty ends the caption's paragraph inside `textfont`: a size there sets
         // the lines' `\baselineskip` (pdflatex probe: `textfont=small` lines 11pt apart
         // at 10pt)
         let outer_size = self.st().size;
@@ -3501,7 +3457,7 @@ impl Engine<'_> {
                 ]),
                 K::Ieee | K::Revtex => Node::Group(vec![label, Node::Text(".".into())]),
                 K::Article | K::Els => {
-                    // caption package: the label and its separator in `labelfont`
+                    // keep: caption package: the label and its separator in `labelfont`
                     // (pdflatex probe: `Table 1.` in one font); the label keeps the
                     // caption's own size when `textfont` sets the paragraph's below
                     let mut v: Vec<Node> = Vec::new();
@@ -3570,7 +3526,7 @@ impl Engine<'_> {
             }
             self.push_state();
             self.st_mut().align = ParDecl::Justified;
-            // caption.sty's struts: the strut's height before the text, its depth
+            // keep: caption.sty's struts: the strut's height before the text, its depth
             // after it (pdflatex `\showbox`: `\rule(7.69997+*)` .. `\rule(0.0+3.30003)`),
             // so the lines between keep their `\baselineskip`
             let half_strut = |e: &mut Self, top: bool| {
@@ -3601,7 +3557,7 @@ impl Engine<'_> {
             self.pop_state();
         }
         self.pop_state();
-        // a bottom subcaption ends its block: no glue after it, so a `[b]` subfigure
+        // keep: a bottom subcaption ends its block: no glue after it, so a `[b]` subfigure
         // keeps the strut's depth
         if !c.sub || copts.top {
             self.vskip(below);
@@ -3627,10 +3583,8 @@ impl Engine<'_> {
         self.par_end();
     }
 
-    // ------------------------------------------------------------ verbatim
-
     fn verbatim_block(&mut self, text: &str, listing: bool) {
-        // \@verbatim: \trivlist \item\relax, \parskip\z@, \ttfamily, obeylines/obeyspaces
+        // keep: \@verbatim: \trivlist \item\relax, \parskip\z@, \ttfamily, obeylines/obeyspaces
         let size = self.doc.class.size;
         let depth = self.ctx.last().map_or(0, |c| c.list_depth) + 1;
         let lp = class::list_params(size, depth);
@@ -3666,7 +3620,7 @@ impl Engine<'_> {
                 raggedright: false,
                 hang: None,
             });
-            // \@verbatim: \parfillskip\@flushglue (a stretchable typewriter space, as
+            // keep: \@verbatim: \parfillskip\@flushglue (a stretchable typewriter space, as
             // Inconsolata's, must not stretch the line)
             self.pending_parfill = Some(fil());
             self.par_end();
@@ -3676,20 +3630,18 @@ impl Engine<'_> {
         self.trivlist_end(tsadd);
     }
 
-    // ------------------------------------------------------------ display math
-
     fn display_math(&mut self, m: &MathEnv) {
         let in_par = self.cur_par().is_some();
-        // a display right after a display: TeX is still in the (empty) paragraph after the
+        // keep: a display right after a display: TeX is still in the (empty) paragraph after the
         // first one, which is dropped (TeX §1145)
         let resumed = !in_par && std::mem::take(&mut self.resume_after_display);
         if !in_par && !resumed {
-            // display math in vertical mode starts an (empty) paragraph, as TeX does: its
+            // keep: display math in vertical mode starts an (empty) paragraph, as TeX does: its
             // line (the indentation box) comes before the display (SPEC §6.1)
             if let Some(c) = self.ctx.last_mut() {
                 c.no_indent_next = false;
             }
-            // LaTeX's own \[ (amsmath makes it equation*): \ifvmode \nointerlineskip
+            // keep: LaTeX's own \[ (amsmath makes it equation*): \ifvmode \nointerlineskip
             // \makebox[.6\linewidth]{}\fi $$
             let kernel_bracket =
                 matches!(m.name.as_str(), "\\[" | "displaymath") && !self.ams_displays();
@@ -3704,7 +3656,7 @@ impl Engine<'_> {
                 }
             }
         }
-        // hyperref: the anchors of the equations numbered here (`equation.<n>`), in the
+        // keep: hyperref: the anchors of the equations numbered here (`equation.<n>`), in the
         // paragraph before the display, where no page break can come between them; when
         // that paragraph is empty, in the vertical list followed by `\penalty10000`, which
         // adds no breakpoint
@@ -3726,9 +3678,9 @@ impl Engine<'_> {
             targets.dedup();
             eq_dests = targets;
         }
-        // \predisplaysize: the natural width of the last line + 2em (TeX §1146)
+        // keep: \predisplaysize: the natural width of the last line + 2em (TeX §1146)
         let em = self.em();
-        // TeX §1145: only a paragraph with nothing in it (`\noindent$$`) is dropped
+        // keep: TeX §1145: only a paragraph with nothing in it (`\noindent$$`) is dropped
         let empty = resumed
             || self.cur_par().is_some_and(|p| {
                 p.items
@@ -3744,7 +3696,7 @@ impl Engine<'_> {
             }
         } else {
             if let Some(p) = self.cur_par() {
-                // before trailing spaces, which the paragraph end still removes
+                // keep: before trailing spaces, which the paragraph end still removes
                 let mut at = p.items.len();
                 while at > 0
                     && matches!(
@@ -3772,7 +3724,6 @@ impl Engine<'_> {
         if let Some(c) = self.ctx.last_mut() {
             c.no_indent_next = true;
         }
-        // the paragraph continues after the display without indentation
         self.resume_after_display = true;
     }
 
@@ -3790,7 +3741,7 @@ impl Engine<'_> {
         let c = self.ctx.last()?;
         for it in c.v.items.iter().rev() {
             if let VItem::N(LNode::HList(b)) = it {
-                // natural width up to the last box/char (TeX ignores the final glue)
+                // keep: natural width up to the last box/char (TeX ignores the final glue)
                 let mut list = b.list.clone();
                 while matches!(list.last(), Some(LNode::Glue(_) | LNode::Penalty(_))) {
                     list.pop();
@@ -3859,7 +3810,7 @@ impl Engine<'_> {
                 .all(|i| matches!(i, HItem::Node(LNode::Whatsit(_))))
         });
         if empty {
-            // a paragraph with nothing in it before a display (`\noindent$$`, TeX
+            // keep: a paragraph with nothing in it before a display (`\noindent$$`, TeX
             // §1145) contributes only its \parskip
             c.par = None;
             return;
@@ -3868,8 +3819,6 @@ impl Engine<'_> {
         self.par_end();
         self.before_display = false;
     }
-
-    // ------------------------------------------------------------ index
 
     /// `\printindex`: the entries as makeindex's default style writes them, in
     /// `theindex` (a two-column page; typeset in the first column).
@@ -3914,13 +3863,13 @@ impl Engine<'_> {
         let title = vec![Node::Text("Index".into())];
         self.par_end();
         self.push_state();
-        // theindex sets `\columnsep 35\p@` after `\twocolumn`, so the columns keep the
+        // keep: theindex sets `\columnsep 35\p@` after `\twocolumn`, so the columns keep the
         // class's (`\@outputdblcol` puts `\hfil` between them)
         let two_col = self.is_main();
         let restore_one = two_col && self.cols < 2;
         let old_w = self.ctx_last().width;
         if two_col {
-            // \twocolumn[\@makeschapterhead{\indexname}] (book, report), else
+            // keep: \twocolumn[\@makeschapterhead{\indexname}] (book, report), else
             // \twocolumn[\section*{\indexname}] (SPEC §7)
             let tw = self.geom.text_width;
             let chapters = self.doc.class.has_chapters();
@@ -3965,7 +3914,7 @@ impl Engine<'_> {
         );
         let hang = Scaled::pt(40);
         let mut last_initial: Option<char> = None;
-        // hyperref's `hyperindex` (default true): each page number is a `\hyperlink`
+        // keep: hyperref's `hyperindex` (default true): each page number is a `\hyperlink`
         // to its page, coloured as an internal link (SPEC §7, §8)
         let linked = self.doc.settings.hyperref
             && self
@@ -4031,7 +3980,6 @@ impl Engine<'_> {
         for ((low, _), ent) in &root {
             let initial = low.chars().next();
             if last_initial.is_some() && initial != last_initial {
-                // \indexspace
                 self.par_end();
                 self.vskip(Glue::new(Scaled::pt(10), Scaled::pt(5), Scaled::pt(3)));
             }
@@ -4039,7 +3987,7 @@ impl Engine<'_> {
             emit(self, ent, Scaled::ZERO, hang, linked);
         }
         if restore_one {
-            // \if@restonecol\onecolumn\else\clearpage\fi
+            // keep: \if@restonecol\onecolumn\else\clearpage\fi
             self.columns(1, &[]);
         } else if two_col {
             self.par_end();
@@ -4049,8 +3997,6 @@ impl Engine<'_> {
         }
         self.pop_state();
     }
-
-    // ------------------------------------------------------------ bibliography
 }
 
 fn add(a: Glue, b: Glue) -> Glue {
@@ -4119,7 +4065,6 @@ fn fill_leaders(
     if w <= Scaled::ZERO || pos + 1 >= line.list.len() {
         return;
     }
-    // position of the glue: sum of widths before it (with the line's glue setting)
     let gs = line.glue_set;
     let mut x = Scaled::ZERO;
     for n in &line.list[..pos] {
@@ -4132,7 +4077,7 @@ fn fill_leaders(
         return;
     };
     let gw = gs.set_width(&g.spec);
-    // aligned leaders: first box starts at the next multiple of w
+    // keep: aligned leaders: first box starts at the next multiple of w
     let start = Scaled(((x.0 + w.0 - 1).div_euclid(w.0)) * w.0);
     let end = x + gw;
     let n = if end > start {
@@ -4210,7 +4155,7 @@ impl Engine<'_> {
     /// they and the style's `\def\@listi` stay (SPEC §5.8). Trivlists (theorems,
     /// `center`) use [`Self::list_params_at`]: the current, global values.
     pub(crate) fn list_params_of_list(&mut self, depth: u8) -> class::ListParams {
-        // the standard classes and the native class modules end `\normalsize` with
+        // keep: the standard classes and the native class modules end `\normalsize` with
         // `\let\@listi\@listI`; other classes (beamer, the book families) keep the
         // preamble's skips as before
         let keeps = self.doc.settings.normalsize_keeps_listi || !self.standard_lists();
@@ -4251,7 +4196,7 @@ impl Engine<'_> {
             }
         }
         if let Some(g) = self.preamble_length("partopsep") {
-            // \partopsep is not set by \@listI
+            // keep: \partopsep is not set by \@listI
             lp.par_top_sep = g;
         }
         lp
@@ -4317,7 +4262,7 @@ impl Engine<'_> {
                 .iter()
                 .any(|(n, _, _)| n.starts_with(&key("")));
         if has_def {
-            // a package's \@listii..: its assignments over the enclosing level's values
+            // keep: a package's \@listii..: its assignments over the enclosing level's values
             let mut lp = self.list_params_at(depth - 1);
             lp.left_margin_em = class::list_params(self.doc.class.size, depth).left_margin_em;
             let mut vals: Vec<(String, String)> = Vec::new();
@@ -4362,7 +4307,7 @@ impl Engine<'_> {
         let mut lp = class::list_params(self.doc.class.size, depth);
         self.ams_list_params(&mut lp, depth);
         if self.doc.settings.parskip && depth <= 3 {
-            // parskip.sty (v2, a non-zero \parskip): \@listi..\@listiii set \topsep and
+            // keep: parskip.sty (v2, a non-zero \parskip): \@listi..\@listiii set \topsep and
             // \itemsep to 0pt, \parsep to \parskip; \partopsep is 0pt
             let ps = self.parskip_pkg();
             if ps.width > Scaled::ZERO {
@@ -4397,7 +4342,7 @@ impl Engine<'_> {
             return Some(v);
         }
         if self.doc.class.name == "IEEEtran" {
-            // IEEEtran's \leftmargini.. (quote, verse and other `\list`s; its IED
+            // keep: IEEEtran's \leftmargini.. (quote, verse and other `\list`s; its IED
             // lists compute their own): 2em, 1em, 1.5em, 1.5em, 1em, 1em
             let tenths = match depth {
                 1 => 20,
@@ -4446,7 +4391,6 @@ impl Engine<'_> {
             .rev()
             .find(|(n, _, add)| n == name && !add)
             .map(|(_, v, _)| v.0.clone())?;
-        // `\leftmargini\leftmargin`: resolve through the preamble value
         let v = match v.trim() {
             "\\leftmargin" => self.preamble_length("leftmargin").map(|g| g.width)?,
             other => {

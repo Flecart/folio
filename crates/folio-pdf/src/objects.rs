@@ -69,7 +69,7 @@ impl Pool {
                 let rx = Arc::clone(&rx);
                 let tx = tx.clone();
                 std::thread::spawn(move || loop {
-                    // the lock is held only while waiting for the next job
+                    // keep: the lock is held only while waiting for the next job
                     let job = match rx.lock() {
                         Ok(r) => r.recv(),
                         Err(_) => return,
@@ -91,7 +91,7 @@ impl Pool {
 
     fn send(&self, job: Job) {
         if let Some(j) = &self.jobs {
-            // the workers only stop when the sender is dropped (or a worker panicked,
+            // keep: the workers only stop when the sender is dropped (or a worker panicked,
             // which `finish` re-raises)
             let _ = j.send(job);
         }
@@ -126,7 +126,7 @@ pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(item) = items.get(i) else { break };
                 let r = f(item);
-                // a poisoned lock means another worker panicked; that panic
+                // keep: a poisoned lock means another worker panicked; that panic
                 // propagates out of the scope anyway
                 if let Ok(mut v) = results.lock() {
                     v[i] = Some(r);
@@ -343,7 +343,7 @@ impl Objects {
     /// cross-reference entries.
     fn write_objects(&mut self, objs: &BTreeMap<i32, Obj>) -> (Vec<u8>, Xref) {
         let mut out: Vec<u8> = b"%PDF-1.5\n%\xD0\xD4\xC5\xD8\n".to_vec();
-        // (type, field2, field3) per object number
+        // keep: (type, field2, field3) per object number
         let mut xref: Xref = BTreeMap::new();
         let mut packed: Vec<(i32, &[u8])> = Vec::new();
         for (&n, o) in objs {
@@ -359,7 +359,7 @@ impl Objects {
                 out.extend_from_slice(b"endobj\n");
             }
         }
-        // object streams of up to 100 objects each, as pdfTeX does, and of up to
+        // keep: object streams of up to 100 objects each, as pdfTeX does, and of up to
         // `OBJSTM_BYTES`, so that a document's many link annotations are compressed in
         // parallel rather than in one long stream
         let mut chunks: Vec<&[(i32, &[u8])]> = Vec::new();
@@ -415,7 +415,6 @@ impl Objects {
         info: i32,
         id: [u8; 16],
     ) -> Vec<u8> {
-        // cross-reference stream
         let xref_num = self.alloc();
         let xref_off = out.len() as u64;
         xref.insert(xref_num, (1, xref_off, 0));
@@ -432,7 +431,7 @@ impl Objects {
             row[1..5].copy_from_slice(&(a as u32).to_be_bytes());
             row[5..].copy_from_slice(&(b as u16).to_be_bytes());
             if self.compress_level > 0 {
-                // PNG predictor 2 (Up) on each row (`/Predictor 12`): mostly zeros
+                // keep: PNG predictor 2 (Up) on each row (`/Predictor 12`): mostly zeros
                 rows.push(2);
                 rows.extend(row.iter().zip(prev).map(|(x, p)| x.wrapping_sub(p)));
                 prev = row;

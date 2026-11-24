@@ -611,7 +611,6 @@ impl Engine<'_> {
                             out.extend(a);
                         }
                         _ => {
-                            // accents and unknown commands: typeset the last argument
                             let ids = last_arg();
                             let mut a = self.atoms(&ids, size, font);
                             out.append(&mut a);
@@ -619,7 +618,6 @@ impl Engine<'_> {
                     }
                 }
                 NodeKind::Environment(e) => {
-                    // matrices, cases: rows separated, cells side by side
                     let mut rows_v = Vec::new();
                     for &b in &e.body {
                         if let NodeKind::Rows(rs) = ast.kind(b) {
@@ -747,8 +745,6 @@ impl Engine<'_> {
     }
 }
 
-// ------------------------------------------------------------------ folio-math
-
 /// The math font package setup (`folio_math::setup`) the document's class and
 /// packages select (SPEC §6.5): acmart's (and aamas.cls's) libertine +
 /// newtxmath, newtxmath with newtxtext, alone or with its `libertine`
@@ -818,10 +814,9 @@ const TEXT_COMMANDS: &[&str] = &[
 
 impl Engine<'_> {
     /// The math font set for the current text size (loaded once per size).
-    #[allow(clippy::map_entry)] // an entry would borrow `self` across the warning
+    #[allow(clippy::map_entry)] // keep: an entry would borrow `self` across the warning
     fn math_fonts_ready(&mut self) -> Option<i32> {
         let size = self.size_sp();
-        // math sizes follow the normal size of the class for the body text
         if !self.math.fonts.contains_key(&size) {
             let s = &self.doc.settings.packages;
             let ams = s.contains_key("amsmath") || s.contains_key("mathtools");
@@ -834,7 +829,6 @@ impl Engine<'_> {
             };
             let mut mf = folio_math::MathFonts::load(self.resolver, &mut self.fonts, cfg);
             if let (Err(e), true) = (&mf, cfg.setup.is_some()) {
-                // a package setup whose fonts are missing falls back to Computer Modern
                 let msg =
                     format!("math font package fonts missing ({e}); math set in Computer Modern");
                 self.warn_once("math:setup-fonts", msg);
@@ -874,7 +868,7 @@ impl Engine<'_> {
         let mut map = std::collections::HashMap::new();
         for r in reqs {
             let nodes = crate::build::fragment(ast, &r);
-            // an `\xymatrix` is an \hbox: folio-math asks for it at the text size only
+            // keep: an `\xymatrix` is an \hbox: folio-math asks for it at the text size only
             let xy = matches!(r.as_slice(), [n] if ast.command_name(*n) == Some("xymatrix"));
             for s in sizes.into_iter().take(if xy { 1 } else { 3 }) {
                 if map.contains_key(&(r.clone(), s.0)) {
@@ -884,7 +878,7 @@ impl Engine<'_> {
                 self.st_mut().size_sp = Some(s.0);
                 let mut b = self.hbox_of(&nodes);
                 if xy {
-                    // xy-pic in math mode: the matrix's reference point on the axis
+                    // keep: xy-pic in math mode: the matrix's reference point on the axis
                     b = self.xy_on_axis(b);
                 }
                 self.pop_state();

@@ -162,11 +162,11 @@ impl Engine<'_> {
         }
         self.push_state();
         self.st_mut().align = ParDecl::RaggedRight;
-        // \beamer@typesetheadorfoot: `\textwidth=\paperwidth\hsize=\textwidth`
+        // keep: \beamer@typesetheadorfoot: `\textwidth=\paperwidth\hsize=\textwidth`
         for k in ["textwidth", "hsize", "linewidth"] {
             self.st_mut().lengths.insert(k.into(), Glue::fixed(width));
         }
-        // beamer sets a head or foot line in its font (`\tiny` by default)
+        // keep: beamer sets a head or foot line in its font (`\tiny` by default)
         let font: Vec<Node> = self
             .doc
             .settings
@@ -185,7 +185,7 @@ impl Engine<'_> {
         }
         let mut b = vbox_nat(l);
         b.width = width;
-        // the box's height is all of it (TeX's \ht+\dp of the head line)
+        // keep: the box's height is all of it (TeX's \ht+\dp of the head line)
         b.height += b.depth;
         b.depth = Scaled::ZERO;
         Some(b)
@@ -316,17 +316,17 @@ impl Engine<'_> {
         };
         let hh = head.as_ref().map_or(Scaled::ZERO, |b| b.height);
         let fh = foot.as_ref().map_or(Scaled::ZERO, |b| b.height);
-        // \textheight = \paperheight - head - (foot + 4pt) (beamer's \beamer@calculateheadfoot)
+        // keep: \textheight = \paperheight - head - (foot + 4pt) (beamer's \beamer@calculateheadfoot)
         let text_h = if s.plain {
             ph
         } else {
             ph - hh - fh - Scaled::pt(4)
         };
-        // the frame title box: \vbox{\vbox{}{\parskip0pt template \vskip0.25em}}
+        // keep: the frame title box: \vbox{\vbox{}{\parskip0pt template \vskip0.25em}}
         let mut frame: NodeList = Vec::new();
         if !s.title.is_empty() {
             self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
-            // after `\vbox{}`: the title box gets interline glue (\lineskip when taller);
+            // keep: after `\vbox{}`: the title box gets interline glue (\lineskip when taller);
             // it is part of the frame box, at \textwidth after the left margin
             let mut l = self.beamer_vlist(&s.title, tw, true);
             let em = self.dimen_of("0.25em");
@@ -338,7 +338,7 @@ impl Engine<'_> {
             b.shift = g.left;
             frame.push(b.into_vlist());
         }
-        // the body: \vskip-\parskip\vbox{} then the material, at \textwidth
+        // keep: the body: \vskip-\parskip\vbox{} then the material, at \textwidth
         // \unvbox: the body's own \vfill glue takes part in the frame's
         let mut body_list = match chunk {
             Some(c) => c,
@@ -376,7 +376,6 @@ impl Engine<'_> {
         .node;
         fbox.width = frame_w;
         fbox.shift = g.side_left;
-        // the page
         let mut page: NodeList = Vec::new();
         let canvas = s.canvas.filter(|c| *c != Color::Gray(65_536));
         if let Some(c) = canvas {
@@ -404,14 +403,14 @@ impl Engine<'_> {
                     }
                 }
                 if !nodes.is_empty() && w > Scaled::ZERO {
-                    // the template in the sidebar's font (`\usebeamerfont{sidebar right}`)
+                    // keep: the template in the sidebar's font (`\usebeamerfont{sidebar right}`)
                     self.push_state();
                     for d in bd.font(side) {
                         self.font_decl(*d);
                     }
                     let mut sb = self.beamer_vlist(nodes, w, false);
                     self.pop_state();
-                    // `\vbox to\sidebarheight{template \vfil}`: its `\vfill` reaches the
+                    // keep: `\vbox to\sidebarheight{template \vfil}`: its `\vfill` reaches the
                     // bottom of the page
                     sb.push(LNode::glue(fill_glue(Order::Fil, 65_536)));
                     let mut b = vpack(
@@ -499,7 +498,7 @@ impl Engine<'_> {
             o.depth = dd;
             o
         } else {
-            // \@arrayparboxrestore: no indentation, no \parskip
+            // keep: \@arrayparboxrestore: no indentation, no \parskip
             self.push_state();
             self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
             self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
@@ -532,7 +531,6 @@ impl Engine<'_> {
         let mut row: NodeList = Vec::new();
         if let Some(bg) = b.bg {
             if b.shadow {
-                // a soft shadow below and right: two grey layers
                 let off = Scaled::pt(2);
                 for (g, o) in [(58_000, off), (50_000, Scaled(off.0 / 2))] {
                     row.push(fill(
@@ -543,7 +541,6 @@ impl Engine<'_> {
             }
             match b.shade {
                 Some(to) => {
-                    // horizontal shading in strips
                     let n = 24;
                     for k in 0..n {
                         let x0 = w.xn_over_d(k, n);
@@ -564,7 +561,7 @@ impl Engine<'_> {
         hb.width = w;
         hb.height = h;
         hb.depth = d;
-        // a box wider than \textwidth: `\hbox to\textwidth{\hskip0pt minus\beamer@leftmargin
+        // keep: a box wider than \textwidth: `\hbox to\textwidth{\hskip0pt minus\beamer@leftmargin
         // box \hskip0pt minus\beamer@rightmargin}` (rounded: `\hss box \hss`), so a
         // frame-wide title bar reaches into the margins (beamerbasecolor.sty)
         let tw = self.register("textwidth").map_or(w, |g| g.width);
@@ -631,7 +628,6 @@ impl Engine<'_> {
             self.pop_state();
             let dx = Scaled((sz.0 - tb.width.0) / 2);
             let mut tb = tb;
-            // centred on the shape's centre
             let cy = y0 + r;
             tb.shift = -(cy - Scaled((tb.height.0 - tb.depth.0) / 2));
             row.push(LNode::kern(dx));
@@ -879,7 +875,7 @@ impl Engine<'_> {
                 self.push_node(hb.into_hlist());
             }
             Nav::Sections(width) | Nav::Subsections(width) => {
-                // stacked names, right-aligned sections and left-aligned subsections,
+                // keep: stacked names, right-aligned sections and left-aligned subsections,
                 // in a box 2.4375ex per line of the longest list plus 1.825ex high
                 let w = self.dimen_of(&width.0);
                 let subs = matches!(n, Nav::Subsections(_));
@@ -958,7 +954,6 @@ impl Engine<'_> {
                 self.push_node(b.into_vlist());
             }
             Nav::MiniFrames(width) => {
-                // per section: its name over one dot per frame
                 let w = self.dimen_of(&width.0);
                 let (fg, _) = bd.color("section in head/foot");
                 let (mfg, _) = bd.color("mini frame");
@@ -1024,7 +1019,7 @@ impl Engine<'_> {
                 self.push_node(hb.into_hlist());
             }
             Nav::Vertical(width) => {
-                // beamer's \insertverticalnavigation (beamerbasenavigation.sty) with the
+                // keep: beamer's \insertverticalnavigation (beamerbasenavigation.sty) with the
                 // sidebar theme's entry templates: every section and subsection, each a
                 // `beamercolorbox[wd=w, leftskip=3pt|5pt, rightskip=1ex plus1fil, vmode]`
                 // holding `\vbox{} title\par \vbox{} \vskip-1.5ex`, in its font (over the
@@ -1110,7 +1105,7 @@ impl Engine<'_> {
         let bs = self.baselineskip().width;
         let ex = self.dimen_of("1.5ex");
         self.pop_state();
-        // \vbox{} lines \vbox{}: each baseline \baselineskip below the one before
+        // keep: \vbox{} lines \vbox{}: each baseline \baselineskip below the one before
         let mut l: NodeList = Vec::new();
         let mut y = Scaled::ZERO;
         let mut prev = Scaled::ZERO;
@@ -1209,7 +1204,6 @@ fn rounded(
     round: [bool; 2],
 ) -> Vec<PathSeg> {
     if !round[0] || !round[1] {
-        // one rounded side: the other side's corners are square
         let mut v = rounded(x0, y0, x1, y1, r, [true; 2]);
         let (a, b) = if round[0] { (y0, y0 + r) } else { (y1 - r, y1) };
         v.extend(rect(x0, a, x1, b));
@@ -1239,7 +1233,7 @@ struct CoverState {
 
 impl CoverState {
     fn current(&self) -> Option<Cover> {
-        // the most covering of the open regions: invisible wins
+        // keep: the most covering of the open regions: invisible wins
         if self.stack.contains(&Cover::Invisible) {
             Some(Cover::Invisible)
         } else {
@@ -1259,7 +1253,6 @@ fn hide_covered(list: &mut NodeList, e: &Engine<'_>, st: &mut CoverState) {
                 Some(cv) => {
                     st.stack.push(*cv);
                     if let Cover::Transparent(p) = cv {
-                        // the covered text colour, until the region ends
                         list.insert(
                             i + 1,
                             super::color::op(ColorOp::Push(mix_white(Color::BLACK, i32::from(*p)))),
@@ -1287,7 +1280,7 @@ fn hide_covered(list: &mut NodeList, e: &Engine<'_>, st: &mut CoverState) {
                 list[i] = LNode::kern(l.glyph.width);
             }
             LNode::Rule(_) | LNode::Image(_) if cur == Some(Cover::Invisible) => {
-                // a rule in a horizontal list keeps its width; in a vertical list its
+                // keep: a rule in a horizontal list keeps its width; in a vertical list its
                 // height is already in the box: an empty box of its size
                 let (w, h, d) = match &list[i] {
                     LNode::Rule(r) => (

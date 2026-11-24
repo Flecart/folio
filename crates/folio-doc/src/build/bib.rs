@@ -79,7 +79,7 @@ impl Builder<'_> {
                     .collect();
                 let sp = self.ast.span(id);
                 self.settings.bib.span = Some((sp.start, sp.end));
-                // a `\bibliography` whose `.bbl` follows it (speculation) adds nothing
+                // keep: a `\bibliography` whose `.bbl` follows it (speculation) adds nothing
                 if self.opts.bbl_after != self.settings.bib.span {
                     out.push(Node::Bibliography(Vec::new()));
                 }
@@ -206,7 +206,7 @@ fn split_natbib(pieces: Pieces) -> Option<(Pieces, Pieces, Option<Pieces>)> {
     let mut short = Vec::new();
     let mut year = Vec::new();
     let mut long = Vec::new();
-    let mut state = 0; // 0 short, 1 year, 2 long
+    let mut state = 0;
     for p in pieces {
         match p {
             Piece::Opaque(o) => match state {

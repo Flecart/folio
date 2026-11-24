@@ -151,7 +151,6 @@ fn start(bundle: Option<&Path>) -> Option<Session> {
     let (index, from) =
         if let Some(p) = std::env::var_os("FOLIO_PACKS_INDEX").filter(|p| !p.is_empty()) {
             let p = PathBuf::from(p);
-            // the version is the file's own
             let v = folio_data::packs::Index::open(&p).map(|i| i.version);
             match v.and_then(|v| verify_file(&p, &v, &pin).map(|()| v)) {
                 Ok(_) => (p, IndexFrom::Explicit),
@@ -173,7 +172,7 @@ fn start(bundle: Option<&Path>) -> Option<Session> {
                 (cached, IndexFrom::Missing)
             }
         };
-    // No index on disk and no trusted key to verify a downloaded one: the release index
+    // keep: No index on disk and no trusted key to verify a downloaded one: the release index
     // is not published yet (or this build pins none), so the tier is off rather than
     // trying a download that can only fail.
     if matches!(from, IndexFrom::Missing)
@@ -229,7 +228,7 @@ pub fn set_quiet(q: bool) {
 
 /// After a compile: [`RETRY`] when packs are to be fetched first; otherwise the
 /// diagnostics for what is missing are added to `sink`.
-#[allow(clippy::too_many_lines)] // the retry decision, then one report per kind of miss
+#[allow(clippy::too_many_lines)]
 pub fn after_compile(search: &folio_data::Search, sink: &mut DiagSink) -> Option<u8> {
     let mut guard = SESSION.lock().ok()?;
     let s = guard.as_mut()?;
@@ -241,7 +240,7 @@ pub fn after_compile(search: &folio_data::Search, sink: &mut DiagSink) -> Option
         return None;
     }
     let mut misses = search.pack_misses();
-    // a font from a pack has its map line in the generated map, which the next round
+    // keep: a font from a pack has its map line in the generated map, which the next round
     // would ask for: fetch it in the same batch
     if !s.offline
         && misses
@@ -273,7 +272,6 @@ pub fn after_compile(search: &folio_data::Search, sink: &mut DiagSink) -> Option
         s.rounds += 1;
         return Some(RETRY);
     }
-    // report
     if index_missing {
         let why = if s.offline {
             "fetching is off (--offline / FOLIO_OFFLINE=1)".to_string()
@@ -357,7 +355,7 @@ fn discovered_bundle() -> Option<PathBuf> {
         .map(|f| f.0)
 }
 
-#[allow(clippy::cast_precision_loss)] // a size for people
+#[allow(clippy::cast_precision_loss)]
 fn size(b: u64) -> String {
     if b == 0 {
         return "0 bytes".into();
@@ -466,8 +464,6 @@ pub fn print_status(config: Option<&folio_data::PackConfig>) {
         ),
     }
 }
-
-// ---- folio fetch ---------------------------------------------------------------
 
 const FETCH_USAGE: &str =
     "usage: folio fetch [--lock] <doc>.tex..   compile each document, fetching every \
@@ -646,8 +642,6 @@ fn fetch_locked(_pass: &[String]) -> u8 {
     );
     status
 }
-
-// ---- folio cache ---------------------------------------------------------------
 
 const CACHE_USAGE: &str = "usage: folio cache list|verify|dir
        folio cache gc [--all]   remove packs that the index in use does not list (--all: every pack)";

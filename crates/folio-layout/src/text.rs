@@ -157,7 +157,7 @@ impl<'a> HListBuilder<'a> {
 
     /// Appends one character code of the current font.
     pub fn char(&mut self, c: u16) {
-        // §1034: adjust the space factor
+        // keep: §1034: adjust the space factor
         let s = i32::from(self.params.sfcodes.get(c));
         if s == 1000 {
             self.space_factor = 1000;
@@ -250,7 +250,7 @@ impl<'a> HListBuilder<'a> {
     pub fn push(&mut self, node: Node) {
         self.flush();
         if node.is_non_discardable() && !matches!(node, Node::Penalty(_)) && !node.is_char() {
-            // boxes set the space factor to 1000 (§1076)
+            // keep: boxes set the space factor to 1000 (§1076)
             if matches!(
                 node,
                 Node::HList(_) | Node::VList(_) | Node::Rule(_) | Node::Image(_)

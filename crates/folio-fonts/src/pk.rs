@@ -145,7 +145,7 @@ impl Nybbles<'_> {
     }
 }
 
-#[allow(clippy::many_single_char_names)] // w, h, x, y as in the PK format
+#[allow(clippy::many_single_char_names)]
 fn unpack(raster: &[u8], w: u32, h: u32, dyn_f: u32, black: bool) -> Vec<u8> {
     let stride = w.div_ceil(8) as usize;
     let mut rows = vec![0u8; stride * h as usize];
@@ -153,7 +153,7 @@ fn unpack(raster: &[u8], w: u32, h: u32, dyn_f: u32, black: bool) -> Vec<u8> {
         return rows;
     }
     if dyn_f == 14 {
-        // a raw bitmap, rows not padded
+        // keep: a raw bitmap, rows not padded
         for y in 0..h as usize {
             for x in 0..w as usize {
                 let bit = y * w as usize + x;
@@ -183,7 +183,6 @@ fn unpack(raster: &[u8], w: u32, h: u32, dyn_f: u32, black: bool) -> Vec<u8> {
             x += take;
             count -= take as u32;
             if x == w as usize {
-                // the row is complete: write it and its repeats
                 for _ in 0..=repeat {
                     if y >= h as usize {
                         break;
@@ -205,7 +204,7 @@ fn unpack(raster: &[u8], w: u32, h: u32, dyn_f: u32, black: bool) -> Vec<u8> {
 }
 
 /// Parses a PK file.
-#[allow(clippy::many_single_char_names)] // the PK format's field names
+#[allow(clippy::many_single_char_names)]
 pub fn parse(b: &[u8]) -> Result<PkFont, PkError> {
     let mut r = Reader { b, i: 0 };
     if r.u(1)? != 247 || r.u(1)? != 89 {
@@ -313,7 +312,7 @@ mod tests {
     // SPEC §8.2: a raw bitmap character (dyn_f 14).
     #[test]
     fn s8_2_pk_raw_bitmap() {
-        // 3×2 bitmap 101/011, short form: flag = 14<<4, pl = 8 + 1
+        // keep: 3×2 bitmap 101/011, short form: flag = 14<<4, pl = 8 + 1
         let f = pk(&[0xE0, 9, 65, 0, 0, 0, 4, 3, 2, 0, 1, 0b1010_1100]);
         let p = parse(&f).expect("parses");
         assert!((p.dpi() - 600.0).abs() < 0.01);
@@ -328,11 +327,11 @@ mod tests {
     // SPEC §8.2: run counts with a repeated row.
     #[test]
     fn s8_2_pk_packed_runs() {
-        // 4×3: rows 1111 (repeated twice) then 0110. dyn_f = 8, black first.
+        // keep: 4×3: rows 1111 (repeated twice) then 0110. dyn_f = 8, black first.
         // runs: black 4, [repeat 1] ... nybbles: 4 (black 4, ends row 0), with a
         // repeat count of 1 (15) before it; then white 1, black 2, white 1.
         // nybble stream: F 4 1 2 1 0 -> bytes F4 12 10
-        let flag = (8 << 4) | 8; // dyn_f 8, black first, short form
+        let flag = (8 << 4) | 8; // keep: dyn_f 8, black first, short form
         let f = pk(&[flag, 8 + 3, 66, 0, 0, 0, 5, 4, 3, 0, 2, 0xF4, 0x12, 0x10]);
         let p = parse(&f).expect("parses");
         let c = p.char(66).expect("char");

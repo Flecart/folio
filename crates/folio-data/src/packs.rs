@@ -161,7 +161,6 @@ impl Index {
         let mut version = String::new();
         let mut texlive = String::new();
         let mut counts: HashMap<String, usize> = HashMap::new();
-        // header: `key value` lines up to and including `files N`
         loop {
             if !next(&mut line)? {
                 return Err("truncated header".into());
@@ -173,7 +172,7 @@ impl Index {
                 "packs" | "excluded" | "dirs" | "files" => {
                     counts.insert(k.to_string(), num(v, k)?);
                 }
-                _ => {} // later minor versions may add header lines
+                _ => {} // keep: later minor versions may add header lines
             }
             if k == "files" {
                 break;
@@ -248,7 +247,7 @@ impl Index {
             dir_bytes.push_str(d);
             dir_ends.push(dir_bytes.len() as u32);
         }
-        // the file lines, as bytes (most of the file: no UTF-8 check, no `str` split)
+        // keep: the file lines, as bytes (most of the file: no UTF-8 check, no `str` split)
         let dec = |b: &[u8]| -> Option<u32> {
             if b.is_empty() || b.len() > 9 {
                 return None;
@@ -300,7 +299,7 @@ impl Index {
                 entries.len()
             ));
         }
-        // a name's lines are in directory order, and directory ids are sorted
+        // keep: a name's lines are in directory order, and directory ids are sorted
         entries.sort_unstable_by_key(|e| (e.hash, e.dir));
         Ok(Index {
             version,
@@ -551,7 +550,7 @@ impl PackTier {
                         PackRef::Pack(p) => {
                             if self.is_cached(ix, p) {
                                 let f = self.pack_dir(ix, p).join(&path);
-                                // a name-hash collision names a file the pack lacks
+                                // keep: a name-hash collision names a file the pack lacks
                                 if !f.is_file() {
                                     continue;
                                 }
@@ -683,7 +682,6 @@ pub(crate) mod tests {
         assert_eq!(ix.dir(0), "fonts/tfm/public/alpha");
         assert_eq!(ix.dir(2), "tex/latex/beta");
         assert!(Index::parse(b"not an index\n".to_vec()).is_err());
-        // a dangling reference is rejected
         let bad = sample().replace("common.sty\t2\t1", "common.sty\t9\t1");
         assert!(Index::parse(bad.into_bytes()).is_err());
     }

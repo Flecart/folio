@@ -16,7 +16,6 @@ fn ex(src: &str) -> String {
         render(&p.sm, &p.diags),
         render(&p.sm, &d)
     );
-    // drop the inert definition nodes for readability
     let ids: Vec<_> = e
         .ast
         .root_children()
@@ -26,8 +25,6 @@ fn ex(src: &str) -> String {
         .collect();
     folio_syntax::print_nodes(&e.ast, &ids).trim().to_owned()
 }
-
-// ---- §4.1 definition forms --------------------------------------------------------------
 
 #[test]
 fn s4_1_newcommand_with_args_and_default() {
@@ -89,19 +86,16 @@ fn s4_1_def_undelimited() {
 
 #[test]
 fn s4_1_delimited_def_is_unsupported() {
-    // a literal with no parameter, `#{`: still §9.3
     let (p, e, _) = expand(r"\def\x.{[]}\x.");
     assert_eq!(codes(&p.diags), vec!["W0106", "W0001"]);
     assert!(e.needs_fallback);
     let (p, _, _) = expand(r"\def\x#1#{[#1]}\x a{b}");
     assert!(codes(&p.diags).contains(&"W0106"));
-    // a delimiter that comes from an argument at the use: §9.3 only when expanded
     let (p, e, _) = expand(r"\def\m#1/#2{}\def\d#1{\m#1}");
     assert!(p.diags.iter().all(|d| !d.is_error()) && !e.needs_fallback);
-    // inside a `\bgroup` a defined name keeps its meaning (folio does not scope by it)
+    // keep: inside a `\bgroup` a defined name keeps its meaning (folio does not scope by it)
     let (p, _, _) = expand(r"\newcommand\r{R}\bgroup\def\r(#1){#1}\egroup\r");
     assert!(codes(&p.diags).contains(&"W0106"));
-    // an end of line delimits only under `\obeylines` (a catcode trick)
     let (p, _, _) = expand("\\def\\x#1\n{[#1]}");
     assert!(codes(&p.diags).contains(&"W0106"));
 }
@@ -116,7 +110,6 @@ fn s4_1_delimited_def_reads_to_its_delimiter() {
     assert_eq!(ex(r"\def\x#1,#2;{(#2/#1)}\x a,b;"), "(b/a)");
     assert_eq!(ex(r"\def\x[#1]#2{(#1|#2)}\x[a]{b}"), "(a|b)");
     assert_eq!(ex(r"\def\x(#1){<#1>}\x(a)"), "<a>");
-    // a comment and an escaped brace before the delimiter do not end the argument
     assert_eq!(
         ex("\\def\\x#1\\eal{[#1]}\\x a% \\eal\n\\{ \\eal"),
         "[a% \\eal\n\\{ ]"
@@ -125,7 +118,6 @@ fn s4_1_delimited_def_reads_to_its_delimiter() {
 
 #[test]
 fn s4_1_delimited_def_parses_its_argument_in_the_body_mode() {
-    // `\bal..\eal` around an align: `&` and `\\` belong to the alignment (§4.2)
     let src = r"\def\bal#1\eal{\begin{align}#1\end{align}}\bal x&=1\\ y&=2 \eal";
     let (p, _, d) = expand(src);
     assert!(
@@ -141,7 +133,6 @@ fn s4_1_delimited_def_parses_its_argument_in_the_body_mode() {
 
 #[test]
 fn s4_1_nested_def_parameters_are_not_delimiters() {
-    // `##1` is the parameter of a `\def` inside a macro body (TeX's doubled `#`)
     let (p, _, _) = expand(r"\newcommand\x{\def\y##1{[##1]}\y{a}}\x");
     assert!(!codes(&p.diags).contains(&"W0106"));
     assert_eq!(ex(r"\newcommand\x{\def\y##1{[##1]}\y{a}}\x"), "[a]");
@@ -149,12 +140,10 @@ fn s4_1_nested_def_parameters_are_not_delimiters() {
 
 #[test]
 fn s4_1_let_is_a_snapshot() {
-    // \b keeps the old meaning of \a even after \a is redefined
     assert_eq!(
         ex(r"\newcommand\a{old}\let\b\a\renewcommand\a{new}\a\b"),
         "newold"
     );
-    // alias of a built-in
     assert_eq!(ex(r"\let\bold\textbf\bold{x}"), r"\textbf{x}");
     assert_eq!(ex(r"\let\b=\relax\b"), r"\relax");
 }
@@ -206,7 +195,6 @@ fn s4_1_unbalanced_environment_definition() {
 
 #[test]
 fn s4_1_unbalanced_command_body_is_unsupported() {
-    // a body that closes one environment and opens another is token-level behaviour
     let (p, e, _) = expand(r"\newcommand\xmid{\end{itemize}\begin{enumerate}}");
     assert_eq!(codes(&p.diags), vec!["W0111"]);
     assert!(e.needs_fallback);
@@ -214,8 +202,6 @@ fn s4_1_unbalanced_command_body_is_unsupported() {
 
 #[test]
 fn s4_1_command_bodies_open_and_close_environments() {
-    // `\be .. \ee`: the region between is parsed in the environment's mode and moved
-    // into it, its macros expanded in their math version
     let src = r"\newcommand\be{\begin{eqnarray}}\newcommand\ee{\end{eqnarray}}\newcommand\Se{S_{x}}\be a_1 &=& \Se \\ b^2 &=& c\ee after";
     let (p, e, d) = expand(src);
     assert!(
@@ -232,7 +218,6 @@ fn s4_1_command_bodies_open_and_close_environments() {
         tail.ends_with(r"\begin{eqnarray}a_{1}&=&S_{x}\\b^{2}&=&c\end{eqnarray}after"),
         "{tail}"
     );
-    // `\[`..`\]` and an equation with a label argument
     assert_eq!(ex(r"\def\bdm{\[}\def\edm{\]}\bdm x_1\edm y"), r"\[x_{1}\]y");
     let src = r"\newcommand\beq[1]{\begin{equation}\label{#1}}\newcommand\eeq{\end{equation}}\beq{e_1}x^2\eeq";
     let (p, _, d) = expand(src);
@@ -251,7 +236,6 @@ fn s4_1_newenviron_body() {
 
 #[test]
 fn s4_1_urldef() {
-    // url's `\urldef{\cmd}\url{..}` (ACM-Reference-Format's `.bbl`)
     let src = "\\usepackage{url}\\urldef\\tempurl%\n\\url{https://x.org/a_b%20c}\nsee \\tempurl.";
     let (p, _, d) = expand(src);
     assert!(
@@ -273,11 +257,8 @@ fn s4_1_renewcommand_of_counter_representations_d043() {
     assert!(p.diags.is_empty(), "{}", render(&p.sm, &p.diags));
 }
 
-// ---- §4.2 expansion ---------------------------------------------------------------------
-
 #[test]
 fn s4_2_body_parsed_at_definition_with_math_variant() {
-    // the same macro used in text and in math
     let src = r"\newcommand\inv{^{-1}}\newcommand\R{\mathbb{R}}\usepackage{amssymb}$A\inv \R$";
     assert_eq!(ex(src), r"\usepackage{amssymb}$A^{-1}\mathbb{R}$");
     let (_, e, _) = expand(src);
@@ -287,7 +268,6 @@ fn s4_2_body_parsed_at_definition_with_math_variant() {
 
 #[test]
 fn s4_2_argument_mode_follows_parameter_use() {
-    // #1 is only used inside math, so the argument is parsed as math (no E0110)
     let src = r"\newcommand\m[1]{$#1$}\m{x^2}";
     let (p, e, d) = expand(src);
     assert!(
@@ -300,7 +280,6 @@ fn s4_2_argument_mode_follows_parameter_use() {
 
 #[test]
 fn s4_2_label_arguments_are_lenient() {
-    // #1 only reaches label arguments: `_` in it is no mode error
     let src =
         r"\def\sec#1{Section~\ref{#1}}\newcommand\figref[1]{Figure~\ref{#1}}\sec{a_b} \figref{c_d}";
     let (p, _, d) = expand(src);
@@ -309,14 +288,12 @@ fn s4_2_label_arguments_are_lenient() {
         "{}",
         render(&p.sm, &p.diags)
     );
-    // a parameter also used in text stays an ordinary argument
     let (p, _, _) = expand(r"\newcommand\both[1]{\ref{#1} #1}\both{a_b}");
     assert_eq!(codes(&p.diags), vec!["E0110"]);
 }
 
 #[test]
 fn s4_2_command_aliases_take_the_signature() {
-    // `\renewcommand\cite{\citep}`-style aliases read their arguments as the command does
     let src = r"\newcommand\mycite{\cite}\def\m{\mathbf}\mycite{a_b} $\m D_O$";
     let (p, _, d) = expand(src);
     assert!(
@@ -353,7 +330,6 @@ fn s4_2_recursion_limit() {
         d[0].notes
     );
     assert!(!e.needs_fallback);
-    // growing recursion through groups stops without overflowing the stack
     let (_, _, d) = expand(r"\def\a{{\a}}\a");
     assert!(
         codes(&d).contains(&"E0117") || codes(&d).contains(&"E0203"),
@@ -393,7 +369,6 @@ fn s5_8_stopped_expansion_reports_the_text_read() {
     let at = e.stopped_at.expect("stopped") as usize;
     assert!(at > src.find("\\recA x").unwrap_or(0), "{at}");
     assert!(at < src.len(), "{at}");
-    // without the option nothing stops
     let mut sink = folio_diag::DiagSink::new();
     let e = folio_syntax::expand_with(&p.ast, folio_syntax::ExpandOptions::default(), &mut sink);
     assert_eq!(e.stopped_at, None);
@@ -401,7 +376,6 @@ fn s5_8_stopped_expansion_reports_the_text_read() {
 
 #[test]
 fn s4_2_greedy_args_remapped_for_later_definition() {
-    // \b is unknown when \a's body is parsed (greedy), but defined before \a is used
     let src = r"\newcommand\aaa{\bbb{x}{y}}\newcommand\bbb[1]{<#1>}\aaa";
     assert_eq!(ex(src), "<x>{y}");
 }
@@ -414,8 +388,6 @@ fn s4_2_unknown_commands_in_bodies_warn_at_use() {
     assert_eq!(e.unknown_commands.len(), 1);
 }
 
-// ---- §4.3 scope -------------------------------------------------------------------------
-
 #[test]
 fn s4_3_group_and_environment_scope() {
     assert_eq!(
@@ -426,7 +398,6 @@ fn s4_3_group_and_environment_scope() {
         ex(r"\newcommand\x{out}\begin{center}\renewcommand\x{in}\x\end{center}\x"),
         r"\begin{center}\renewcommand{\x}{in}in\end{center}out"
     );
-    // a definition local to a group is unknown afterwards
     let (p, _, _) = expand(r"{\newcommand\y{a}}\y");
     assert_eq!(codes(&p.diags), vec!["W0001"]);
 }
@@ -449,15 +420,12 @@ fn s4_3_later_definition_is_not_visible_earlier() {
     assert!(out.starts_with(r"\x\def"), "{out}");
 }
 
-// ---- §4.4 conditionals ------------------------------------------------------------------
-
 #[test]
 fn s4_4_newif_booleans() {
     assert_eq!(
         ex(r"\newif\ifdraft \ifdraft A\else B\fi \drafttrue \ifdraft C\else D\fi"),
         "BC"
     );
-    // local to groups
     assert_eq!(ex(r"\newif\ifq {\qtrue}\ifq y\else n\fi"), r"{}n");
 }
 
@@ -477,7 +445,6 @@ fn s4_4_class_layout_switches() {
     assert_eq!(doc("[twocolumn,twoside]{article}"), "2TAM");
     assert_eq!(doc("{book}"), "1TRM");
     assert_eq!(doc("[oneside,openany]{book}"), "1OAM");
-    // a later `\@twocolumntrue` switches it as any `\newif` boolean
     assert_eq!(
         ex("\\documentclass{article}\\makeatletter\\@twocolumntrue\\if@twocolumn y\\fi")
             .rsplit('}')
@@ -489,7 +456,6 @@ fn s4_4_class_layout_switches() {
 
 #[test]
 fn s4_4_engine_tests() {
-    // folio answers ifpdf/iftex's tests as pdfTeX producing PDF
     assert_eq!(
         ex(r"\usepackage{ifpdf,ifxetex}\ifpdf P\else D\fi\ifxetex X\else N\fi"),
         r"\usepackage{ifpdf,ifxetex}PN"
@@ -528,7 +494,6 @@ fn s4_4_ifthenelse() {
         )),
         r"\usepackage{ifthen}T"
     );
-    // counters are evaluated later (P3): the conditional stays
     assert_eq!(
         ex(&format!(
             r"{pre}\ifthenelse{{\value{{page}} > 1}}{{T}}{{F}}"
@@ -539,7 +504,6 @@ fn s4_4_ifthenelse() {
 
 #[test]
 fn s4_4_equal_of_material_and_plain_text() {
-    // a formula never equals plain text: algpseudocode's `\ifthenelse{\equal{#2}{}}`
     let src = r"\usepackage{ifthen}\newcommand\call[2]{#1\ifthenelse{\equal{#2}{}}{}{(#2)}}\call{f}{$x$} \call{g}{}";
     assert_eq!(ex(src), r"\usepackage{ifthen}f($x$) g");
 }
@@ -558,7 +522,6 @@ fn s4_4_primitive_conditionals_are_unsupported() {
     let (p, e, _) = expand(r"\ifcat a b x\fi \ifnum 1<2 y\fi");
     assert_eq!(codes(&p.diags).iter().filter(|c| **c == "W0107").count(), 2);
     assert!(e.needs_fallback);
-    // an `\if..` nobody declares is reported when it is expanded
     let (_, e, d) = expand(r"\ifmystery a\fi");
     assert!(codes(&d).contains(&"W0107") && e.needs_fallback);
 }
@@ -575,7 +538,6 @@ fn s4_4_mode_conditionals_follow_the_expansion_mode_d090() {
 
 #[test]
 fn s4_4_ifx_with_an_empty_argument() {
-    // `\ifx\relax#1\relax`: an empty #1 compares `\relax` with the next token (TeX)
     let src = r"\newcommand\e[1]{\ifx\relax#1\relax E\else N\fi}\e{}\e{x}";
     assert_eq!(ex(src), "EN");
     assert_eq!(
@@ -672,8 +634,6 @@ fn s4_4_namedef_nameuse_and_addto() {
     );
 }
 
-// ---- §4.5 lengths and counters (parsed, not evaluated) ------------------------------------
-
 #[test]
 fn s4_5_assignments() {
     let src = r"\newlength{\gap}\setlength{\gap}{1.5pt plus 1fil minus 2pt}\addtolength\gap{0.5\textwidth}\newcounter{c}[section]\setcounter{c}{3}\stepcounter{c}\settowidth{\gap}{abc}";
@@ -718,8 +678,6 @@ fn s4_5_assignments() {
     insta::assert_snapshot!(e.ast.dump(false));
 }
 
-// ---- §9.3 unsupported ------------------------------------------------------------------
-
 #[test]
 fn s9_3_unsupported_constructs_have_specific_codes() {
     let cases = [
@@ -751,13 +709,11 @@ fn s9_3_unsupported_constructs_have_specific_codes() {
 
 #[test]
 fn s9_3_constructs_in_macro_bodies_count_when_expanded() {
-    // an unused definition never needs the fallback
     let (p, e, d) =
         expand(r"\newcommand\x{\expandafter\y\csname z\endcsname}\def\w{\ifnum1>0 a\fi}");
     let all: Vec<_> = codes(&p.diags).into_iter().chain(codes(&d)).collect();
     assert!(all.iter().all(|c| !c.starts_with("W01")), "{all:?}");
     assert!(!e.needs_fallback);
-    // used: reported by the expander, once per construct however often it is used
     let (_, e, d) = expand(r"\newcommand\x{\expandafter\y\z}\x\x");
     assert_eq!(codes(&d).iter().filter(|c| **c == "W0102").count(), 1);
     assert!(e.needs_fallback);
@@ -769,8 +725,6 @@ fn s9_3_plain_documents_do_not_need_fallback() {
     assert!(!e.needs_fallback);
 }
 
-// ---- §5.8 class-author subset ---------------------------------------------------------
-
 /// A package region as the loader splices it (§5.8).
 fn pkg(name: &str, opts: &str, body: &str) -> String {
     format!("\\FolioPackage{{{name}}}{{{opts}}}%\n{body}\n\\FolioEndPackage{{{name}}}")
@@ -778,8 +732,6 @@ fn pkg(name: &str, opts: &str, body: &str) -> String {
 
 #[test]
 fn s5_8_package_macros_have_a_small_budget() {
-    // a package macro that explodes in the document stops at the package budget (§5.8),
-    // far below the document's 4 million nodes
     let p = pkg(
         "sty",
         "",
@@ -790,7 +742,6 @@ fn s5_8_package_macros_have_a_small_budget() {
     assert!(codes(&d).contains(&"E0204"), "{:?}", codes(&d));
     assert!(e.ast.len() < 400_000, "{}", e.ast.len());
     assert!(t.elapsed().as_secs_f64() < 5.0);
-    // the same macros written in the document have the document's budget
     let doc = r"\def\pa{xxxxxxxxxx}\def\pb{\pa\pa\pa\pa\pa\pa\pa\pa\pa\pa}\def\pc{\pb\pb\pb\pb\pb\pb\pb\pb\pb\pb}\def\pd{\pc\pc\pc\pc\pc\pc\pc\pc\pc\pc}\pd";
     let (_, _, d) = expand(doc);
     assert!(!codes(&d).contains(&"E0204"));
@@ -805,7 +756,7 @@ fn s5_8_package_macro_recursion_is_caught_early() {
 
 #[test]
 fn s5_8_package_definitions_with_conditionals_copy_their_tests() {
-    // regression (makecell): a definition copied into the output kept the source
+    // keep: regression (makecell): a definition copied into the output kept the source
     // tree's ids for a conditional's test, which aliased output nodes into a cycle and
     // overflowed the stack when the body was printed (SPEC §5.8: never abort)
     let mut body = String::new();
@@ -818,7 +769,6 @@ fn s5_8_package_definitions_with_conditionals_copy_their_tests() {
     }
     let p = pkg("mc", "", &body);
     let out = expanded_source(&format!("{p}x"));
-    // every definition's tests print as written: `\ifx#1\relax`, `\ifx#1\empty`
     assert_eq!(out.matches(r"\relax").count(), 60, "{out}");
     assert_eq!(out.matches(r"\empty").count(), 60, "{out}");
     assert!(out.contains("a59"));
@@ -837,7 +787,6 @@ fn s5_8_options_are_processed() {
 
 #[test]
 fn s5_8_keyval_options_are_switches() {
-    // kvoptions: boolean options are `\if<prefix><key>`, set by `\ProcessKeyvalOptions`
     let p = pkg(
         "eccv",
         "review,ID=42",
@@ -857,7 +806,6 @@ fn s5_8_keyval_options_are_switches() {
         codes(&d)
     );
     assert!(ex(&p).contains('F'));
-    // xkeyval: `\define@boolkey{fam}[mp]{key}[default]{code}`
     let p = pkg(
         "ccicons",
         "copyright",
@@ -868,17 +816,14 @@ fn s5_8_keyval_options_are_switches() {
 
 #[test]
 fn s4_4_expandafter_idioms_are_structural() {
-    // a negated `\ifcsname`
     let src = r"\expandafter\ifx\csname foo\endcsname\relax U\else D\fi\def\foo{}\expandafter\ifx\csname foo\endcsname\relax U\else D\fi";
     let (_, e, d) = expand(src);
     assert!(!e.needs_fallback, "{:?}", codes(&d));
     assert_eq!(ex(src), "UD");
-    // a definition by a literal `\csname` name
     let src = r"\makeatletter\expandafter\def\csname my@x1\endcsname{X}\expandafter\let\csname my@y\endcsname=\section\@nameuse{my@x1}";
     let (_, e, d) = expand(src);
     assert!(!e.needs_fallback, "{:?}", codes(&d));
     assert_eq!(ex(src), r"\makeatletter X");
-    // appending to a macro
     let src = r"\def\u{a}\expandafter\def\expandafter\u\expandafter{\u b}\u";
     let (_, e, _) = expand(src);
     assert!(!e.needs_fallback);
@@ -932,7 +877,6 @@ fn s5_8_package_constructs_are_skipped_without_fallback() {
     assert!(!e.needs_fallback);
     assert!(codes(&pr.diags).contains(&"W0113"));
     assert!(!codes(&pr.diags).contains(&"W0106"));
-    // `@` is a letter inside the region only
     let (pr, _, _) = expand(&format!("{}\\a@b", pkg("s", "", r"\def\a@b{z}")));
     assert!(codes(&pr.diags).contains(&"W0001"));
 }
@@ -982,7 +926,6 @@ fn s4_5_register_syntax_and_vskip() {
     assert_eq!(a, vec!["topsep=4pt plus 1pt", "textheight=9.0in"]);
     let out = folio_syntax::print(&e.ast, false);
     assert!(
-        // `\vskip` ends the paragraph and keeps its name (no `\vskip\z@skip` after it)
         out.contains(r"\par\vskip{0.1in}") && out.trim_end().ends_with('X'),
         "{out}"
     );
@@ -1006,8 +949,6 @@ fn s3_1_row_end_from_argument_splits_rows() {
     assert_eq!(rows, Some(2));
 }
 
-// ---- §4.4 etoolbox --------------------------------------------------------------------
-
 #[test]
 fn s4_4_etoolbox_tests_are_macros() {
     let src = "\\usepackage{etoolbox}\\newtoggle{d}\\toggletrue{d}\\newbool{flag}\\newcommand\\foo{x}\
@@ -1022,7 +963,6 @@ fn s4_4_etoolbox_tests_are_macros() {
 
 #[test]
 fn s4_4_class_option_booleans() {
-    // a native class's `\newif`s from its options (`@if=` in its signature file)
     let src = |opts: &str| {
         format!(
             "\\documentclass[{opts}]{{IEEEtran}}\
@@ -1044,8 +984,6 @@ fn s4_4_class_option_booleans() {
 
 #[test]
 fn s4_4_ifnextchar_bgroup() {
-    // `\@ifnextchar\bgroup` takes its false branch (D-042): a macro ending the true
-    // branch cannot take the group as its argument yet, and loops (hott-book's `\sm`)
     let src = r"\makeatletter\def\tst{\@ifnextchar\bgroup{G}{N}}\tst{x} \tst y";
     let out = ex(src);
     assert!(out.ends_with("N{x} Ny"), "{out}");
@@ -1053,7 +991,6 @@ fn s4_4_ifnextchar_bgroup() {
 
 #[test]
 fn s4_4_ifnextchar_control_sequence_is_not_expanded() {
-    // hott-book's `\sm` tests `\@ifnextchar\sm` inside `\sm`: comparing, never expanding
     let src = r"\makeatletter\def\sm#1{\@ifnextchar\sm{P}{Q}}\sm{a}\sm{b} z";
     let out = ex(src);
     assert!(out.ends_with("PQz"), "{out}");

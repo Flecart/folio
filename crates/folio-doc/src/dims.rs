@@ -180,7 +180,7 @@ pub fn eval_glue(s: &str, env: &dyn LengthEnv) -> Option<Glue> {
         s: s.as_bytes(),
         i: 0,
     };
-    // a bare register keeps its stretch and shrink
+    // keep: a bare register keeps its stretch and shrink
     {
         let mut q = P {
             s: s.as_bytes(),
@@ -195,7 +195,6 @@ pub fn eval_glue(s: &str, env: &dyn LengthEnv) -> Option<Glue> {
     }
     let (w, _) = dimen(&mut p, env, false)?;
     let mut g = Glue::fixed(w);
-    // calc-style + and - of further terms
     loop {
         p.ws();
         match p.peek() {
@@ -311,7 +310,6 @@ mod tests {
                 "{k}"
             );
             if u.is_absolute() {
-                // the same value through both stages' numbers
                 assert_eq!(
                     eval_dimen(&format!("1.5{k}"), &E),
                     Scaled::parse(&format!("1.5{k}"))

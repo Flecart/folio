@@ -180,7 +180,6 @@ pub fn read(tar: &[u8]) -> Result<Vec<(String, std::ops::Range<usize>)>, String>
 mod tests {
     use super::*;
 
-    // ADR-0013: the canonical tar round-trips and rejects unsafe paths.
     #[test]
     fn s8_1_canonical_tar() {
         let long = format!("tex/latex/{}/x.sty", "d".repeat(120));

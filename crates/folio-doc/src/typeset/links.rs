@@ -62,7 +62,6 @@ pub(crate) fn dest_names(doc: &crate::tree::Document) -> std::collections::HashM
             out.insert(l.target.clone(), name);
         }
     }
-    // headings and captions without a label: from the contents lists
     for e in &doc.toc {
         if e.number.is_empty() || out.contains_key(&e.anchor) {
             continue;
@@ -117,7 +116,7 @@ impl Engine<'_> {
             LinkKind::Url => ("urlcolor", "magenta"),
         };
         let spec = s.pdf_info.get(key).map_or(default, String::as_str);
-        // the document's colours (a class defines its link colours without xcolor:
+        // keep: the document's colours (a class defines its link colours without xcolor:
         // acmart's `ACMPurple`), else the base names
         s.colors
             .eval(spec)

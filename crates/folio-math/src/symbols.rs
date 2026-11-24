@@ -202,7 +202,7 @@ impl SymbolSet {
             }
         }
         let name = match name {
-            // fontmath.ltx: \{ and \} are \lbrace and \rbrace in math
+            // keep: fontmath.ltx: \{ and \} are \lbrace and \rbrace in math
             "{" => "lbrace",
             "}" => "rbrace",
             "lbrack" => return Some(Def::Delim(dc(4, 0, 0x5B, 3, 0x02))),
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(s.delimiter("("), Some(dc(4, 0, 0x28, 3, 0x00)));
         assert_eq!(s.delimiter("."), Some(DelimCode::NULL));
         assert_eq!(s.delimiter("\\{"), Some(dc(4, 2, 0x66, 3, 0x08)));
-        // amsfonts redefines \hbar
+        // keep: amsfonts redefines \hbar
         assert_eq!(s.command("hbar"), Some(Def::Sym(mc(0, 5, 0x7E))));
         assert_eq!(
             SymbolSet {

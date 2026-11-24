@@ -95,7 +95,6 @@ impl SpliceMap {
         }
         let (start, end) = (start as u32, (start + len) as u32);
         if let Some(last) = self.segments.last_mut() {
-            // merge a copy that continues the previous one
             let contiguous = match (last.origin, origin) {
                 (Origin::Parent(a), Origin::Parent(b)) => a + (last.end - last.start) == b,
                 (Origin::File(f, a), Origin::File(g, b)) => {
@@ -140,7 +139,6 @@ impl SpliceMap {
                     out.push(start, len, origin, true);
                 }
                 Origin::Parent(o) => {
-                    // split along `inner`'s segments
                     let mut pos = o;
                     let end = o + len as u32;
                     while pos < end {
@@ -250,7 +248,6 @@ mod tests {
 
     #[test]
     fn s10_spans_map_back_through_composed_splices() {
-        // main "ab\input{x}cd" -> "ab" + X + "cd"; then a package marker is inserted
         let main = "ab\\input{x}cd";
         let x = "XYZ";
         let mut m1 = SpliceMap::default();
@@ -259,7 +256,6 @@ mod tests {
         m1.nested(2, fx, SpliceMap::identity(3));
         m1.copy(5, 2, 11);
         let t1 = "abXYZcd";
-        // second splice: insert "[P]" (synthetic) at offset 3 of t1
         let mut m2 = SpliceMap::default();
         m2.copy(0, 3, 0);
         m2.synthetic(3, 3, 3);

@@ -16,8 +16,8 @@ const SP_PER_BP: f64 = 65_781.76;
 /// Formats a length in bp with at most 4 decimals (deterministic: the
 /// value is rounded from integer sp).
 fn bp(sp: i64) -> String {
-    // 1/10000 bp units, rounded half away from zero
-    #[allow(clippy::cast_precision_loss)] // |sp| < 2^31, exact in f64
+    // keep: 1/10000 bp units, rounded half away from zero
+    #[allow(clippy::cast_precision_loss)] // keep: |sp| < 2^31, exact in f64
     let u = (sp as f64 / SP_PER_BP * 10_000.0).round() as i64;
     let neg = u < 0;
     let u = u.unsigned_abs();
@@ -36,7 +36,7 @@ fn bp(sp: i64) -> String {
 }
 
 /// Formats a 16.16 fixed-point matrix entry with at most 5 decimals.
-#[allow(clippy::many_single_char_names)] // TeX's print_scaled names
+#[allow(clippy::many_single_char_names)] // keep: TeX's print_scaled names
 fn fixed(v: i32) -> String {
     let u = (i64::from(v) * 100_000 + if v < 0 { -32_768 } else { 32_768 }) / 65_536;
     let neg = u < 0;
@@ -81,7 +81,6 @@ pub(crate) struct PageWriter<'a> {
     table: &'a FontTable,
     page_height: i64,
     out: String,
-    // text state
     in_text: bool,
     font: Option<FontId>,
     /// TJ string/array under construction
@@ -218,7 +217,7 @@ impl<'a> PageWriter<'a> {
                     self.vf_packet(vf, ops, h, v, depth);
                 }
             }
-            // a character without a packet is dropped (pdfTeX's missing character)
+            // keep: a character without a packet is dropped (pdfTeX's missing character)
             return;
         }
         self.real_glyph(font, ch, h, v);
@@ -276,7 +275,7 @@ impl<'a> PageWriter<'a> {
         }
     }
 
-    #[allow(clippy::many_single_char_names, clippy::too_many_lines)] // h, v, d, f, b as in TeX §620
+    #[allow(clippy::many_single_char_names, clippy::too_many_lines)] // keep: h, v, d, f, b as in TeX §620
     fn real_glyph(&mut self, font: FontId, ch: u16, h: i64, v: i64) {
         let f = self.fonts.get(font);
         let size = i64::from(f.size.0);
@@ -291,9 +290,9 @@ impl<'a> PageWriter<'a> {
             self.flush_tj();
             let _ = writeln!(self.out, "/F{} {} Tf", base.0 + 1, bp(size));
             self.font = Some(font);
-            self.line_v = i64::MIN; // restart the line so the pen is exact
+            self.line_v = i64::MIN; // keep: restart the line so the pen is exact
         }
-        // pdfTeX's expanded fonts: the text matrix scales x by (1000 + e) / 1000, so
+        // keep: pdfTeX's expanded fonts: the text matrix scales x by (1000 + e) / 1000, so
         // positions in text space are divided by it; a map entry's `ExtendFont` scales it
         // too and its `SlantFont` shears it (SPEC §8.2)
         let (extend, slant) = (tf.extend, tf.slant);
@@ -302,7 +301,7 @@ impl<'a> PageWriter<'a> {
         } else {
             i64::from(1000 + f.expand)
         };
-        // target position in 1/10000 em from the line origin
+        // keep: target position in 1/10000 em from the line origin
         let target = |line_h: i64| ((h - line_h) * 10_000 * 1000 / ex + size / 2).div_euclid(size);
         let restart = v != self.line_v || {
             let d = target(self.line_h) - self.pen;
@@ -345,7 +344,7 @@ impl<'a> PageWriter<'a> {
                 self.tj.push(')');
                 self.in_string = false;
             }
-            // positive TJ numbers move left, in 1/1000 em
+            // keep: positive TJ numbers move left, in 1/1000 em
             let adj = -d;
             let (i, frac) = (adj / 10, (adj % 10).abs());
             if frac == 0 {
@@ -372,13 +371,13 @@ impl<'a> PageWriter<'a> {
                 let _ = write!(self.tj, "\\{b:03o}");
             }
         }
-        // the /Widths written are those of the base font (same TFM, its own size)
+        // keep: the /Widths written are those of the base font (same TFM, its own size)
         let bf = self.fonts.get(base);
         let w = bf.char(ch).map_or(0, |m| m.width.0);
-        // a bitmap (Type 3) font advances by its Type 3 width
+        // keep: a bitmap (Type 3) font advances by its Type 3 width
         let w = FontTable::pk_char_width(&tf, w);
         let u = width_units(w, bf.size.0);
-        #[allow(clippy::cast_precision_loss)] // widths are far below 2^52
+        #[allow(clippy::cast_precision_loss)] // keep: widths are far below 2^52
         let adv = if (extend - 1.0).abs() > 1e-9 {
             (u as f64 / extend).round() as i64
         } else {
@@ -423,7 +422,7 @@ impl<'a> PageWriter<'a> {
             .as_mut()
             .filter(|l| l.depth == depth && l.part.is_none())
         {
-            // a link continued from the previous line starts at this line's left edge
+            // keep: a link continued from the previous line starts at this line's left edge
             l.part = Some((left, base, ht, dp));
         }
         if self.sync.is_some() {
@@ -560,10 +559,10 @@ impl<'a> PageWriter<'a> {
                 }
                 Node::Glue(g) => cur_v += glue.advance(&g.spec),
                 Node::Kern(k) => cur_v += i64::from(k.width.0),
-                // in a vertical list the current point is (left, cur_v); a link
+                // keep: in a vertical list the current point is (left, cur_v); a link
                 // there has no height of its own
                 Node::Whatsit(w) => self.whatsit(w, left, cur_v, 0, 0),
-                // glyphs and the like cannot occur in vlists (TeX's vlist_out
+                // keep: glyphs and the like cannot occur in vlists (TeX's vlist_out
                 // confusion); math nodes and discretionaries neither; penalties,
                 // marks and inserts produce no output
                 Node::Glyph(_)
@@ -579,10 +578,10 @@ impl<'a> PageWriter<'a> {
 
     /// A whatsit at the current point `(h, v)` (`v` is the baseline in an hlist);
     /// `ht`/`dp` are the enclosing line's, for link rectangles.
-    #[allow(clippy::many_single_char_names)] // h, v, a–d as in TeX and PDF
+    #[allow(clippy::many_single_char_names)]
     fn whatsit(&mut self, w: &Whatsit, h: i64, v: i64, ht: i64, dp: i64) {
         match w {
-            // markers are instructions of the stage that created them, not output
+            // keep: markers are instructions of the stage that created them, not output
             Whatsit::Language { .. } | Whatsit::Marker(_) => {}
             Whatsit::LinkStart { target } => {
                 self.open_link = Some(OpenLink {
@@ -594,7 +593,6 @@ impl<'a> PageWriter<'a> {
             Whatsit::LinkEnd => {
                 if let Some(l) = self.open_link.take() {
                     if let Some((h0, v0, ht0, dp0)) = l.part {
-                        // the line part's own baseline and line dimensions
                         self.push_link(l.target, h0, h, v0, ht0, dp0);
                     } else {
                         self.push_link(l.target, h, h, v, ht, dp);
@@ -608,7 +606,7 @@ impl<'a> PageWriter<'a> {
                 self.colors.save();
             }
             Whatsit::SetMatrix { a, b, c, d } => {
-                // pdfTeX's \pdfsetmatrix: about the current point
+                // keep: pdfTeX's \pdfsetmatrix: about the current point
                 self.end_text();
                 let (x, y) = (h, self.page_height - v);
                 let _ = writeln!(
@@ -650,7 +648,7 @@ impl<'a> PageWriter<'a> {
 
     /// A filled path at `(h, v)`: `q`, its colour, the path, `f`/`f*`, `Q`, so the
     /// stream's colour is unchanged afterwards (SPEC §8).
-    #[allow(clippy::many_single_char_names)] // h, v as in TeX; x, y and a–c as in PDF
+    #[allow(clippy::many_single_char_names)]
     fn fill_path(&mut self, p: &FillPath, h: i64, v: i64) {
         if p.segments.is_empty() {
             return;
@@ -726,7 +724,7 @@ impl<'a> PageWriter<'a> {
     fn image(&mut self, id: ImageId, h: i64, v_bottom: i64, w: i64, ht: i64) {
         self.end_text();
         self.images.insert(id);
-        // an image XObject is the unit square; a form is in its own units (bp),
+        // keep: an image XObject is the unit square; a form is in its own units (bp),
         // scaled as pdfTeX does (`w / image_width`, six decimals)
         let (sx, sy) = match self.forms.get(id.0).copied().flatten() {
             Some((nw, nh)) if nw > 0 && nh > 0 => (ratio(w, nw), ratio(ht, nh)),
@@ -895,7 +893,7 @@ pub(crate) fn mark_page(
 /// `a / b` with at most six decimals (pdfTeX's `pdf_print_real(.., 6)`).
 #[allow(clippy::many_single_char_names)]
 fn ratio(a: i64, b: i64) -> String {
-    // round(a * 10^6 / b), half away from zero
+    // keep: round(a * 10^6 / b), half away from zero
     let n = a * 1_000_000;
     let q = (2 * n + b.signum() * b) / (2 * b);
     let neg = q < 0;

@@ -111,7 +111,7 @@ pub fn synctex_text(
             .collect();
         let _ = writeln!(s, "{{{}", n + 1);
         if let Some((_, (tag, line))) = boxes.first() {
-            // the page as one vbox, so every box has a parent
+            // keep: the page as one vbox, so every box has a parent
             let _ = writeln!(
                 s,
                 "[{tag},{line}:0,{h}:{w},{h},0",
@@ -146,11 +146,11 @@ pub fn synctex_text(
 pub fn gzip(data: &[u8]) -> Vec<u8> {
     let raw = miniz_oxide::deflate::compress_to_vec(data, 6);
     let mut out = Vec::with_capacity(raw.len() + 18);
-    // magic, deflate, no flags, no mtime, no extra flags, unknown OS
+    // keep: magic, deflate, no flags, no mtime, no extra flags, unknown OS
     out.extend_from_slice(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]);
     out.extend_from_slice(&raw);
     out.extend_from_slice(&crc32(data).to_le_bytes());
-    #[allow(clippy::cast_possible_truncation)] // ISIZE is the length mod 2^32
+    #[allow(clippy::cast_possible_truncation)] // keep: ISIZE is the length mod 2^32
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out
 }
@@ -202,7 +202,7 @@ mod tests {
                     width: 50,
                     height: 7,
                     depth: 2,
-                    source: 99, // generated text: left out
+                    source: 99, // keep: generated text: left out
                     points: vec![],
                 },
             ],
@@ -252,7 +252,7 @@ mod tests {
             .iter()
             .map(|p| p.boxes.iter().map(|b| (b.v, b.source)).collect())
             .collect();
-        // the writer gives (None, box 3) only when no point precedes it on its page
+        // keep: the writer gives (None, box 3) only when no point precedes it on its page
         assert_eq!(src, vec![vec![(2, 5)], vec![(4, 7)]]);
     }
 }

@@ -208,11 +208,11 @@ pub fn parse_vf(data: &[u8]) -> Result<RawVf, VfError> {
         let (len, cc) = if cmd == 242 {
             let len = r.unsigned(4)?;
             let cc = r.unsigned(4)?;
-            r.signed(4)?; // tfm width
+            r.signed(4)?; // keep: tfm width
             (len, cc)
         } else {
             let cc = u32::from(r.byte()?);
-            r.unsigned(3)?; // tfm width
+            r.unsigned(3)?; // keep: tfm width
             (u32::from(cmd), cc)
         };
         if cc > 255 || len > 10_000 {
@@ -235,12 +235,11 @@ pub fn parse_vf(data: &[u8]) -> Result<RawVf, VfError> {
 }
 
 /// Decodes one packet, resolving `w`/`x`/`y`/`z` and font selection.
-#[allow(clippy::too_many_lines)] // one arm per DVI opcode group
+#[allow(clippy::too_many_lines)]
 fn decode_packet(body: &[u8], fonts: &[VfFontDef]) -> Result<Vec<VfOp>, VfError> {
     let mut r = Reader { data: body, pos: 0 };
     let mut ops = Vec::new();
     let mut font: u16 = 0;
-    // (w, x, y, z) and the stack of saved registers
     let mut reg = [0i32; 4];
     let mut stack: Vec<[i32; 4]> = Vec::new();
     let select = |k: u32| -> Result<u16, VfError> {
@@ -410,15 +409,15 @@ mod tests {
     /// `set_char` 66, pop, w1 -1, w0, `fnt_num_0`, set1 67, `set_rule`.
     fn sample() -> Vec<u8> {
         let mut v = vec![247, 202, 0];
-        v.extend_from_slice(&[0, 0, 0, 0]); // checksum
-        v.extend_from_slice(&(10i32 << 20).to_be_bytes()); // design 10pt (fix_word * 16)
-                                                           // fnt_def1 0
+        v.extend_from_slice(&[0, 0, 0, 0]); // keep: checksum
+        v.extend_from_slice(&(10i32 << 20).to_be_bytes()); // keep: design 10pt (fix_word * 16)
+                                                           // keep: fnt_def1 0
         v.extend_from_slice(&[243, 0, 0, 0, 0, 0]);
         v.extend_from_slice(&(1i32 << 20).to_be_bytes());
         v.extend_from_slice(&(10i32 << 20).to_be_bytes());
         v.extend_from_slice(&[0, 5]);
         v.extend_from_slice(b"cmr10");
-        let eighth = (1i32 << 20) / 8; // 1/8: exact at 10pt (1.25pt)
+        let eighth = (1i32 << 20) / 8; // keep: 1/8: exact at 10pt (1.25pt)
         let mut p = vec![141, 146];
         p.extend_from_slice(&eighth.to_be_bytes());
         p.extend_from_slice(&[66, 142, 148, 0xff, 147, 171, 128, 67, 132]);
@@ -467,7 +466,7 @@ mod tests {
         v.truncate(v.len() - 3);
         assert!(parse_vf(&v).is_err());
         let mut v = sample();
-        // replace the pop (142) by a nop: unbalanced push
+        // keep: replace the pop (142) by a nop: unbalanced push
         if let Some(i) = v.iter().rposition(|&b| b == 142) {
             v[i] = 138;
         }

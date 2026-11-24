@@ -209,7 +209,7 @@ impl Engine<'_> {
         ar: (Scaled, Scaled),
     ) -> BoxNode {
         let mut nodes: Vec<Node> = col.before.clone();
-        // siunitx `S` column: a bare number is formatted like \num
+        // keep: siunitx `S` column: a bare number is formatted like \num
         let plain: Option<String> = if col.numeric && cell.spec.is_none() {
             let mut s = String::new();
             let all_text = cell.content.iter().all(|n| match n {
@@ -236,7 +236,7 @@ impl Engine<'_> {
         let Some(w) = width.filter(|_| para) else {
             return self.hbox_of(&nodes);
         };
-        // \@startpbox: \hsize w, \@arrayparboxrestore, \everypar{\vrule height \ht\@arstrutbox}
+        // keep: \@startpbox: \hsize w, \@arrayparboxrestore, \everypar{\vrule height \ht\@arstrutbox}
         self.push_state();
         self.st_mut().lengths.insert("parindent".into(), Glue::ZERO);
         self.st_mut().lengths.insert("parskip".into(), Glue::ZERO);
@@ -251,7 +251,7 @@ impl Engine<'_> {
         }))]);
         self.ctx.push(c);
         self.nodes(&nodes);
-        // \@endpbox: \@finalstrut\@arstrutbox (\unskip, \nobreak, a strut of the depth)
+        // keep: \@endpbox: \@finalstrut\@arstrutbox (\unskip, \nobreak, a strut of the depth)
         let open = if let Some(p) = self.cur_par() {
             while matches!(
                 p.items.last(),
@@ -288,7 +288,7 @@ impl Engine<'_> {
         match col.align {
             ColAlign::ParaBottom => {}
             ColAlign::ParaMiddle => {
-                // array 2.5 \ar@align@mcell: taller than \strutbox, lowered by
+                // keep: array 2.5 \ar@align@mcell: taller than \strutbox, lowered by
                 // (height - \ht\@arstrutbox + \baselineskip)/2, \baselineskip being 0
                 // in the alignment
                 let (sh, _) = strutbox(self.baselineskip().width);
@@ -299,7 +299,7 @@ impl Engine<'_> {
                 }
             }
             _ => {
-                // \vtop: the height is the first item's (a box or rule), else 0
+                // keep: \vtop: the height is the first item's (a box or rule), else 0
                 let first = match b.list.first() {
                     Some(LNode::HList(x) | LNode::VList(x)) => x.height,
                     Some(LNode::Rule(r)) => r.height.unwrap_or(Scaled::ZERO),
@@ -330,7 +330,7 @@ impl Engine<'_> {
             Some(f) => (self.fonts.get(f).quad(), self.fonts.get(f).x_height()),
             None => (self.em(), self.ex()),
         };
-        // TeX's decimal factors: .08 → 5243, .05 → 3277, .03 → 1966, .4 → 26214,
+        // keep: TeX's decimal factors: .08 → 5243, .05 → 3277, .03 → 1966, .4 → 26214,
         // .65 → 42598, .5 → 32768 (round_decimals); `\defaultaddspace` is .5em
         let reg = |e: &Self, n: &str, d: Scaled| e.register(n).map_or(d, |g| g.width);
         Booktabs {
@@ -367,7 +367,7 @@ impl Engine<'_> {
         let drs = self
             .register("doublerulesep")
             .map_or(Scaled::pt(2), |g| g.width);
-        // \@arstrutbox: \arraystretch × (\ht\strutbox + \extrarowheight) high and
+        // keep: \@arstrutbox: \arraystretch × (\ht\strutbox + \extrarowheight) high and
         // \arraystretch × \dp\strutbox deep (\arraystretch is a scoped pseudo-length,
         // 1pt = 1.0)
         let stretch = self.register("@arraystretch").map_or(65_536, |g| g.width.0);
@@ -376,7 +376,7 @@ impl Engine<'_> {
             .register("extrarowheight")
             .map_or(Scaled::ZERO, |g| g.width);
         let ar = (tex_factor(sh + erh, stretch), tex_factor(sd, stretch));
-        // for \multirow in the cells
+        // keep: for \multirow in the cells
         self.st_mut()
             .lengths
             .insert("@arstrutht".into(), Glue::fixed(ar.0));
@@ -384,7 +384,6 @@ impl Engine<'_> {
             .lengths
             .insert("@arstrutdp".into(), Glue::fixed(ar.1));
         let bt = self.booktabs_dims();
-        // the @{..} material at every boundary
         let mut seps: Vec<Sep> = Vec::new();
         for i in 0..=ncols {
             let sep = match i.cmp(&t.columns.len()) {
@@ -411,7 +410,6 @@ impl Engine<'_> {
             sep_before: None,
             numeric: false,
         };
-        // fixed widths of p/m/b columns
         let mut pw: Vec<Option<Scaled>> = (0..ncols)
             .map(|j| {
                 t.columns
@@ -421,7 +419,7 @@ impl Engine<'_> {
             })
             .collect();
         let target = t.width.as_ref().map(|w| self.dimen_of(&w.0));
-        // tabularx: X = (target - the other templates) / (number of X columns)
+        // keep: tabularx: X = (target - the other templates) / (number of X columns)
         let is_x = |j: usize| t.columns.get(j).is_some_and(|c| c.align == ColAlign::X);
         let nx = (0..ncols).filter(|&j| is_x(j)).count();
         if let (Some(tw), true) = (target, nx > 0) {
@@ -454,7 +452,6 @@ impl Engine<'_> {
                 }
             }
         }
-        // typeset all cells
         let mut typed: Vec<Vec<Typed>> = Vec::new();
         for r in &t.rows {
             let mut row = Vec::new();
@@ -485,7 +482,6 @@ impl Engine<'_> {
             }
             typed.push(row);
         }
-        // column widths: the widest single cell, or the fixed width
         let mut widths: Vec<Scaled> = pw.iter().map(|w| w.unwrap_or(Scaled::ZERO)).collect();
         for row in &typed {
             let mut ci = 0;
@@ -496,14 +492,13 @@ impl Engine<'_> {
                 ci += c.span;
             }
         }
-        // tabular* with \extracolsep{\fill}: the tabskip glue between columns
         let natural_of = |widths: &[Scaled]| {
             widths
                 .iter()
                 .zip(&side_w)
                 .fold(Scaled::ZERO, |a, (w, s)| a + *w + *s)
         };
-        // a \multicolumn wider than its columns widens the last one (TeX §801), shorter
+        // keep: a \multicolumn wider than its columns widens the last one (TeX §801), shorter
         // spans first
         let mut spans: Vec<(usize, usize, Scaled)> = Vec::new();
         for row in &typed {
@@ -519,7 +514,7 @@ impl Engine<'_> {
             }
         }
         spans.sort_by_key(|s| s.1 - s.0);
-        // the tabskip of tabular* is known only after the columns; spans are measured
+        // keep: the tabskip of tabular* is known only after the columns; spans are measured
         // without it, as TeX does (tabskip glue is set after the column widths)
         for &(a, b, need) in &spans {
             let mut avail = Scaled::ZERO;
@@ -538,7 +533,6 @@ impl Engine<'_> {
             _ => Scaled::ZERO,
         };
         let tpl: Vec<Scaled> = (0..ncols).map(|j| widths[j] + side_w[j]).collect();
-        // x of the template start of column j and the width of the templates a..b
         let x_of = |j: usize| -> Scaled {
             let mut x = Scaled::ZERO;
             for k in 0..j {
@@ -557,9 +551,8 @@ impl Engine<'_> {
             w
         };
         let total_w = natural + extra.mul_int(ncols.saturating_sub(1) as i32);
-        // build rows
         let mut row_boxes: Vec<(NodeList, Option<BoxNode>, NodeList)> = Vec::new();
-        let mut rownum = 0u32; // rows with cells, for \rowcolors
+        let mut rownum = 0u32; // keep: rows with cells, for \rowcolors
         let mut rs = RuleState { last: 0 };
         for (ri, r) in t.rows.iter().enumerate() {
             let next_is_row = !r.cells.is_empty();
@@ -611,11 +604,9 @@ impl Engine<'_> {
                 emit(right, arw, &mut h_list);
                 ci = end;
             }
-            // a row that ends early: the remaining columns stay empty (the box has the
-            // table's width)
             let mut rb = hbox_nat(h_list);
             rb.width = total_w;
-            // \\[d]: a strut of \dp\@arstrutbox + d, or \vskip d after the row
+            // keep: \\[d]: a strut of \dp\@arstrutbox + d, or \vskip d after the row
             let mut post = Vec::new();
             if let Some(e) = r.extra.as_ref().map(|e| self.dimen_of(&e.0)) {
                 match e.cmp(&Scaled::ZERO) {
@@ -650,14 +641,14 @@ impl Engine<'_> {
         b.width = total_w;
         let total = b.height + b.depth;
         match t.pos {
-            // \vtop: the first item's height
+            // keep: \vtop: the first item's height
             't' => {
                 b.height = first;
                 b.depth = total - first;
             }
             'b' => {}
             _ => {
-                // \vcenter: centred on the math axis
+                // keep: \vcenter: centred on the math axis
                 let size = self.size_sp();
                 let axis = Scaled(size).xn_over_d(25, 100);
                 b.height = half(total) + axis;
@@ -690,7 +681,7 @@ impl Engine<'_> {
                 depth: Some(Scaled::ZERO),
             })
         };
-        // is the item after k a booktabs rule (booktabs' \@BTendrule look-ahead)?
+        // keep: is the item after k a booktabs rule (booktabs' \@BTendrule look-ahead)?
         let next_bt = |k: usize| {
             matches!(
                 list.get(k + 1),
@@ -732,7 +723,7 @@ impl Engine<'_> {
                     }
                 }
                 HRule::Space(len) => {
-                    // \defaultaddspace is .5em when booktabs is loaded
+                    // keep: \defaultaddspace is .5em when booktabs is loaded
                     let d = if len.0.trim() == "\\defaultaddspace" {
                         self.register("defaultaddspace")
                             .map_or(bt.addspace, |g| g.width)
@@ -780,7 +771,7 @@ impl Engine<'_> {
                     line.depth = Scaled::ZERO;
                     pre.push(line.into_hlist());
                     if *booktabs {
-                        // \@xcmidrule
+                        // keep: \@xcmidrule
                         if matches!(list.get(k + 1), Some(HRule::Partial { booktabs: true, .. })) {
                             pre.push(LNode::kern(-h));
                             rs.last = 1;
@@ -789,7 +780,7 @@ impl Engine<'_> {
                             rs.last = 0;
                         }
                     } else {
-                        // \cline: \noalign{\vskip-\arrayrulewidth}
+                        // keep: \cline: \noalign{\vskip-\arrayrulewidth}
                         pre.push(LNode::kern(-arw));
                     }
                 }
@@ -807,7 +798,7 @@ impl Engine<'_> {
     ) {
         self.par_end();
         let pad_left = Glue::fil();
-        // \LTpre = \bigskipamount
+        // keep: \LTpre = \bigskipamount
         self.vskip(Glue::new(Scaled::pt(12), Scaled::pt(4), Scaled::pt(4)));
         let lw = self.line_width();
         let centred = |n: LNode| {

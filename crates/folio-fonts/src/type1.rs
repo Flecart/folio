@@ -209,7 +209,6 @@ fn int(b: &[u8], t: (usize, usize)) -> Option<usize> {
 fn find_token(b: &[u8], key: &[u8], from: usize) -> Option<usize> {
     let mut i = from;
     while i + key.len() <= b.len() {
-        // the first byte by a plain scan, then the rest (a font program is large)
         let rel = b[i..].iter().position(|&c| c == key[0])?;
         let s = i + rel;
         if !b[s..].starts_with(key) {
@@ -289,7 +288,7 @@ fn split(file: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Type1Error> {
         if enc.is_empty() {
             return Err(Type1Error::NoEexec);
         }
-        // an eexec part written as hex inside a binary segment
+        // keep: an eexec part written as hex inside a binary segment
         if enc.len() >= 4 && enc[..4].iter().all(|&c| hex_val(c).is_some()) {
             enc = hex_decode(&enc);
         }
@@ -346,7 +345,7 @@ fn entries(p: &[u8], from: usize, subrs: bool) -> Result<(Vec<Item>, usize, usiz
         if de > p.len() {
             return Err(Type1Error::Truncated);
         }
-        // the closing token(s): NP, |, ND, |-, or `noaccess put/def`, `put`, `def`
+        // keep: the closing token(s): NP, |, ND, |-, or `noaccess put/def`, `put`, `def`
         let mut end = de;
         if let Some(t2) = token(p, de) {
             let w = tok(p, t2);
@@ -369,7 +368,7 @@ fn entries(p: &[u8], from: usize, subrs: bool) -> Result<(Vec<Item>, usize, usiz
 }
 
 /// The section after `/Subrs` or `/CharStrings`.
-#[allow(clippy::many_single_char_names)] // token spans
+#[allow(clippy::many_single_char_names)]
 fn section(p: &[u8], key: &[u8], subrs: bool) -> Result<Option<Section>, Type1Error> {
     let Some(e) = find_token(p, key, 0) else {
         return Ok(None);
@@ -380,7 +379,6 @@ fn section(p: &[u8], key: &[u8], subrs: bool) -> Result<Option<Section>, Type1Er
     if int(p, count).is_none() {
         return Ok(None);
     }
-    // skip `array` / `dict dup begin`
     let mut i = count.1;
     loop {
         let Some(t) = token(p, i) else { break };
@@ -404,7 +402,7 @@ fn section(p: &[u8], key: &[u8], subrs: bool) -> Result<Option<Section>, Type1Er
 }
 
 /// Parses the built-in `/Encoding` of the clear text: its value and its span.
-#[allow(clippy::many_single_char_names)] // token spans
+#[allow(clippy::many_single_char_names)]
 fn builtin_encoding(clear: &[u8]) -> (BuiltinEncoding, Option<(usize, usize)>) {
     let Some(e) = find_token(clear, b"/Encoding", 0) else {
         return (BuiltinEncoding::Standard, None);
@@ -531,7 +529,7 @@ impl Type1Font {
     /// The font program with only `glyphs` (and what they need), and the built-in
     /// encoding reduced to `codes` (code → glyph name) when the font's own encoding is
     /// used (`builtin`).
-    #[allow(clippy::too_many_lines)] // one pass over the private part
+    #[allow(clippy::too_many_lines)]
     pub fn subset(
         &self,
         glyphs: &BTreeSet<String>,
@@ -560,7 +558,6 @@ impl Type1Font {
             .iter()
             .map(|(&n, it)| (n, self.charstring(it)))
             .collect();
-        // the glyph closure under seac, and the subrs it calls
         let mut keep: BTreeSet<String> = glyphs.clone();
         keep.insert(".notdef".to_string());
         let mut used_subrs: BTreeSet<usize> = (0..4).collect();
@@ -593,14 +590,12 @@ impl Type1Font {
                 }
             }
         }
-        // the private part, rebuilt
         let p = &self.private;
         let mut out: Vec<u8> = Vec::with_capacity(p.len() / 2);
         let cs = &self.charstrings;
         let mut pos = 0;
         if let Some(sub) = &self.subrs {
             if sub.end <= cs.count.0 {
-                // the array ends with the last subr a kept glyph calls
                 let last = sub
                     .items
                     .iter()
@@ -621,7 +616,7 @@ impl Type1Font {
                     if used_subrs.contains(&n) {
                         out.extend_from_slice(&p[it.span.0..it.span.1]);
                     } else {
-                        // a bare `return`, encrypted with the font's lenIV
+                        // keep: a bare `return`, encrypted with the font's lenIV
                         let mut body = vec![0u8; self.len_iv.unwrap_or(0)];
                         body.push(11);
                         let data = if self.len_iv.is_some() {
@@ -653,11 +648,10 @@ impl Type1Font {
             out.push(b'\n');
         }
         out.extend_from_slice(&p[cs.end..]);
-        // four leading bytes (not hex digits once encrypted), then eexec encryption
+        // keep: four leading bytes (not hex digits once encrypted), then eexec encryption
         let mut plain = vec![0u8; 4];
         plain.extend_from_slice(&out);
         let enc = encrypt(&plain, EEXEC_KEY);
-        // the clear text with the encoding reduced
         let mut clear = Vec::with_capacity(self.clear.len());
         match self.enc_span {
             Some((a, b)) => {
@@ -745,7 +739,7 @@ fn analyze(
                 stack.push(i64::from(i32::from_be_bytes(b)));
             }
             10 => {
-                // callsubr
+                // keep: callsubr
                 if let Some(n) = stack.pop() {
                     if let Ok(n) = usize::try_from(n) {
                         used.insert(n);
@@ -761,7 +755,7 @@ fn analyze(
                 i += 1;
                 match op {
                     6 => {
-                        // seac: asb adx ady bchar achar
+                        // keep: seac: asb adx ady bchar achar
                         let n = stack.len();
                         if n >= 2 {
                             for x in [stack[n - 2], stack[n - 1]] {
@@ -773,13 +767,13 @@ fn analyze(
                         stack.clear();
                     }
                     12 => {
-                        // div
+                        // keep: div
                         let b = stack.pop().unwrap_or(1);
                         let a = stack.pop().unwrap_or(0);
                         stack.push(if b == 0 { 0 } else { a / b });
                     }
                     16 => {
-                        // callothersubr: args n othersubr#
+                        // keep: callothersubr: args n othersubr#
                         let _othersubr = stack.pop();
                         let n = usize::try_from(stack.pop().unwrap_or(0)).unwrap_or(0);
                         let k = stack.len().saturating_sub(n);
@@ -787,7 +781,7 @@ fn analyze(
                         ps.extend(args);
                     }
                     17 => {
-                        // pop
+                        // keep: pop
                         if let Some(x) = ps.pop() {
                             stack.push(x);
                         }
@@ -801,7 +795,7 @@ fn analyze(
 }
 
 /// Adobe's `StandardEncoding` (Type 1 specification; PDF Reference, Annex D).
-#[allow(clippy::too_many_lines)] // the table
+#[allow(clippy::too_many_lines)]
 pub fn standard_glyph(code: u8) -> Option<&'static str> {
     const ASCII: [&str; 95] = [
         "space",
@@ -971,17 +965,17 @@ mod tests {
             v.extend_from_slice(body);
             encrypt(&v, CHARSTRING_KEY)
         };
-        // `A`: 0 500 hsbw endchar; `Aacute`: seac with base A (65), accent acute (194)
+        // keep: `A`: 0 500 hsbw endchar; `Aacute`: seac with base A (65), accent acute (194)
         let a = cs(&[139, 248, 136, 13, 14]);
         let seac = cs(&[139, 139, 139, 204, 247, 86, 12, 6]);
         let notdef = cs(&[139, 139, 13, 14]);
         let acute = cs(&[139, 139, 13, 14]);
         let sub0 = cs(&[11]);
         let sub5 = cs(&[11]);
-        // subr 4: hint replacement, `1 3 callothersubr pop callsubr return`
+        // keep: subr 4: hint replacement, `1 3 callothersubr pop callsubr return`
         let sub4 = cs(&[140, 142, 12, 16, 12, 17, 10, 11]);
         let sub7 = cs(&[11]);
-        // `B`: `7 4 callsubr` passes subr 7 through subr 4
+        // keep: `B`: `7 4 callsubr` passes subr 7 through subr 4
         let b = cs(&[139, 139, 13, 146, 143, 10, 14]);
         let mut p = Vec::new();
         p.extend_from_slice(
@@ -1018,7 +1012,7 @@ mod tests {
 
     // SPEC §8.2: Type 1 parsing.
     #[test]
-    #[allow(clippy::float_cmp)] // exact values from the font
+    #[allow(clippy::float_cmp)]
     fn s8_2_type1_parse() {
         let t = Type1Font::parse(&font()).expect("parses");
         assert_eq!(t.font_name, "Test");
@@ -1037,7 +1031,6 @@ mod tests {
         let codes: BTreeMap<u8, String> = [(66, "Aacute".to_string())].into();
         let prog = t.subset(&glyphs, &codes, true);
         assert_eq!(prog.length1 + prog.length2, prog.data.len());
-        // re-read the subset as a PFB-like split
         let mut pfb = vec![0x80, 1];
         pfb.extend_from_slice(&(prog.length1 as u32).to_le_bytes());
         pfb.extend_from_slice(&prog.data[..prog.length1]);
@@ -1050,11 +1043,10 @@ mod tests {
         assert_eq!(names, [".notdef", "A", "Aacute", "acute"].into());
         assert_eq!(s.encoding.glyph(66), Some("Aacute"));
         assert_eq!(s.encoding.glyph(65), None);
-        // subr 5 is unused: the array ends after subr 0, the last one kept
+        // keep: subr 5 is unused: the array ends after subr 0, the last one kept
         let subrs = s.subrs.as_ref().expect("subrs");
         assert_eq!(subrs.items.len(), 1);
         assert_eq!(&s.private[subrs.count.0..subrs.count.1], b"1");
-        // a subr number passed through the hint-replacement subr 4 is kept
         let glyphs: BTreeSet<String> = ["B".to_string()].into();
         let prog = t.subset(&glyphs, &BTreeMap::new(), false);
         let mut pfb = vec![0x80, 1];
@@ -1071,7 +1063,6 @@ mod tests {
             kept,
             [Key::Subr(0), Key::Subr(4), Key::Subr(5), Key::Subr(7)]
         );
-        // subr 5 became a bare `return`
         let five = &subrs.items[2];
         assert_eq!(s.charstring(five), vec![11]);
     }

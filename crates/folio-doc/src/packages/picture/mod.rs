@@ -163,7 +163,7 @@ fn objects(b: &mut Builder<'_>, ids: &[NodeId], at: (f64, f64), items: &mut Vec<
                 });
             }
             _ => {
-                // anything else (`\color`, `\setlength`, ...) acts as in text: at the
+                // keep: anything else (`\color`, `\setlength`, ...) acts as in text: at the
                 // reference point of the picture
                 let mut nodes = Vec::new();
                 b.list(&[id], &mut nodes);
@@ -204,7 +204,7 @@ fn put(b: &mut Builder<'_>, arg: Option<&Arg>, p: (f64, f64), items: &mut Vec<Pi
                 }),
                 "oval" => pair(b, a(0)).map(|(w, h)| PicObj::Oval(w, h)),
                 n @ ("makebox" | "framebox" | "dashbox") => {
-                    // \dashbox{dash}(w,h)[pos]{..}: the dash length comes first
+                    // keep: \dashbox{dash}(w,h)[pos]{..}: the dash length comes first
                     let off = usize::from(n == "dashbox");
                     pair(b, a(off)).map(|size| PicObj::Box {
                         size,
@@ -221,7 +221,6 @@ fn put(b: &mut Builder<'_>, arg: Option<&Arg>, p: (f64, f64), items: &mut Vec<Pi
             }
         }
         if let NodeKind::Group(g) = ast.kind(one) {
-            // `\put(x,y){{\line..}}`
             let g = g.clone();
             let mut inner = Vec::new();
             objects(b, &g, p, &mut inner);

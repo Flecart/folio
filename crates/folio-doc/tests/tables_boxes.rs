@@ -127,8 +127,7 @@ Item & U & N & U & N & U & N\\ \bottomrule
     assert_eq!(head[1], data[1]);
     assert_eq!(head[2], data[3]);
     assert_eq!(head[3], data[5]);
-    // three cmidrule lines, the later ones pulled back by the rule width
-    let cmid = Scaled(19_660); // .03em of cmr10 (TeX factor 1966/2^16)
+    let cmid = Scaled(19_660); // keep: .03em of cmr10 (TeX factor 1966/2^16)
     let lines = t
         .list
         .iter()
@@ -221,7 +220,6 @@ fn s5_8_tcolorbox_standard_skin_paths() {
     };
     let mut fills = Vec::new();
     fill_paths(&p[0].content.list, &mut fills);
-    // frame + titled interior, then frame + interior
     assert_eq!(fills.len(), 4);
     let curves = |f: &folio_layout::FillPath| {
         f.segments
@@ -237,7 +235,6 @@ fn s5_8_tcolorbox_standard_skin_paths() {
     );
     assert_eq!(curves(&fills[2]), 4);
     assert_eq!(curves(&fills[3]), 4);
-    // the frame of the second box is gray 25% (black!75!white)
     assert_eq!(fills[2].color, folio_layout::Color::Gray(16_384));
 }
 

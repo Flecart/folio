@@ -58,7 +58,6 @@ fn s3_2_box_specifications() {
         t.contains(r#"VBox { top: false, to: Some(LengthExpr("1cm")) }"#),
         "{t}"
     );
-    // no stray `to`: the specification is not text
     assert!(!c.plain().contains("to"), "{}", c.plain());
 }
 
@@ -69,7 +68,6 @@ fn s5_3_fontsize_and_setsize_select_an_exact_size() {
         r"{\fontsize{8}{9.5pt}\selectfont small} {\makeatletter\@setsize\normalsize{12pt}\xpt\@xpt x}",
     );
     let t = c.tree();
-    // 8pt on 9.5pt; 10pt on 12pt
     assert!(t.contains("Exact { size: 524288, skip: 622592 }"), "{t}");
     assert!(t.contains("Exact { size: 655360, skip: 786432 }"), "{t}");
     assert!(!c.plain().contains("10"), "{}", c.plain());
@@ -126,7 +124,6 @@ fn s5_7_caption_outside_a_float_is_text() {
     );
     assert!(c.codes().contains(&"W0312"), "{:?}", c.codes());
     assert!(c.plain().contains("Loose words."), "{}", c.plain());
-    // the float's caption is still number 1
     assert!(c.tree().contains("Figure 1"), "{}", c.tree());
 }
 
@@ -183,7 +180,6 @@ fn s6_1_frenchspacing_drops_the_extra_space_after_sentences() {
     assert!(french.doc.settings.french_spacing);
     assert!(french.codes().is_empty(), "{:?}", french.codes());
     if let (Some(a), Some(b)) = (wide.lines(), french.lines()) {
-        // the narrower spaces fit more sentences on the first line
         let words = |l: &str| l.split_whitespace().count();
         assert!(words(&b[0]) > words(&a[0]), "{a:?} {b:?}");
     }
@@ -210,7 +206,6 @@ fn s5_7_ieeetran_tunes_interword_glue_and_penalties() {
         Some([280, 470, 210, 305, 520, 210])
     );
     if let (Some(a), Some(b)) = (tuned.lines(), plain.lines()) {
-        // 0.35em instead of Times' 0.25em: fewer words on the first line
         let words = |l: &str| l.split_whitespace().count();
         assert!(words(&a[0]) < words(&b[0]), "{a:?} {b:?}");
     }
@@ -297,8 +292,6 @@ fn s5_8_titleclass_names_its_upper_level() {
     assert!(!c.codes().contains(&"E0107"), "{:?}", c.codes());
     assert!(c.plain().contains("Text."), "{}", c.plain());
 }
-
-// ---- G1 round: constructs found in the maintainer's papers, as synthetic documents ----
 
 /// The glyphs of every text line of the laid-out pages (an hlist holding glyphs), each
 /// with its x in pt from the left edge of the text block (shifts, and the widths before
@@ -465,7 +458,6 @@ fn s7_1_style_thebibliography_leftmargin_is_the_parindent() {
         );
         let c = compile(&src);
         glyph_lines(&c).map(|l| {
-            // the entry's second line starts at the hang
             let i = l
                 .iter()
                 .position(|g| {

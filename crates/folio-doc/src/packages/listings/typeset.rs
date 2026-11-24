@@ -133,19 +133,18 @@ impl Engine<'_> {
                 } else if let Some(g) = glyph_of(self, c) {
                     self.push_node(LNode::Glyph(g));
                 } else {
-                    // non-ASCII: through the encoding tables
                     self.text(&c.to_string());
                 }
             }
             self.push_item(HItem::Sf(1000));
             return;
         };
-        // fixed columns: an identifier (letters, digits) or a run of other characters
+        // keep: fixed columns: an identifier (letters, digits) or a run of other characters
         // is one output unit of n columns; a space is a column
         let chars: Vec<char> = t.chars().collect();
         let mut i = 0;
         while i < chars.len() {
-            // digits join the unit they are in: letters and digits, or other characters
+            // keep: digits join the unit they are in: letters and digits, or other characters
             // and digits
             let letter = |c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '@');
             let digit = |c: char| c.is_ascii_digit();
@@ -166,7 +165,7 @@ impl Engine<'_> {
             if chars[i] == ' ' {
                 self.push_node(LNode::kern(w));
             } else {
-                // \lst@FillFixed with `[c]`: \hss c1 \hss c2 .. cn \hss
+                // keep: \lst@FillFixed with `[c]`: \hss c1 \hss c2 .. cn \hss
                 let mut inner = vec![LNode::glue(hss())];
                 for c in &chars[i..i + n] {
                     if let Some(g) = glyph_of(self, *c) {
@@ -206,7 +205,7 @@ impl Engine<'_> {
         if l.inline {
             self.push_state();
             self.nodes(&l.basic);
-            // `\lstinline` sets its characters at their natural widths
+            // keep: `\lstinline` sets its characters at their natural widths
             self.lst_cell = None;
             for line in &l.lines {
                 let n = Self::lst_nodes(line);
@@ -223,7 +222,7 @@ impl Engine<'_> {
         self.vskip(above);
         self.vpush(LNode::Penalty(0));
         if let Some(c) = &l.caption {
-            // \lst@MakeCaption{t}: \abovecaptionskip 0pt, the caption, then
+            // keep: \lst@MakeCaption{t}: \abovecaptionskip 0pt, the caption, then
             // \nobreak \belowcaptionskip (\smallskipamount) \nobreak
             self.push_state();
             let lengths = &mut self.st_mut().lengths;
@@ -291,7 +290,7 @@ impl Engine<'_> {
         if sides[0] {
             let mut tb = frame.line_box(true, fm[2], lw);
             tb.shift = left;
-            // listings puts the frame's top 1pt below the previous baseline
+            // keep: listings puts the frame's top 1pt below the previous baseline
             let pd = self.ctx_prev_depth().unwrap_or(Scaled::ZERO);
             self.set_ctx_prev_depth(None);
             self.vskip(Glue::fixed(Scaled::pt(1) - pd));
@@ -430,7 +429,7 @@ impl Engine<'_> {
                 parts.push((full, lead));
                 break;
             }
-            // break points: after a space, or between a letter/digit and other code
+            // keep: break points: after a space, or between a letter/digit and other code
             let alnum = |u: &Unit| u.ch.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
             let cands: Vec<usize> = (1..rest.len())
                 .filter(|&k| {

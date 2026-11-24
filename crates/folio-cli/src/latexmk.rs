@@ -23,7 +23,7 @@ pub const MAX_RUNS: u32 = 5;
 
 /// What one command of the driver is, for the caller's log names.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // the fields name xtask's log files; the CLI only matches the kind
+#[allow(dead_code)] // keep: the fields name xtask's log files; the CLI only matches the kind
 pub enum Step {
     /// The engine's run `n` (from 1).
     Engine(u32),
@@ -159,7 +159,7 @@ pub fn drive(
 /// or references are undefined (early runs only).
 fn wants_rerun(log: &str, ran_tool: bool, run: u32) -> bool {
     const ASKS: &[&str] = &[
-        "Rerun to get", // LaTeX's labels, rerunfilecheck, hyperref's outlines
+        "Rerun to get", // keep: LaTeX's labels, rerunfilecheck, hyperref's outlines
         "Please rerun",
         "Rerun LaTeX",
         "Please (re)run Biber",

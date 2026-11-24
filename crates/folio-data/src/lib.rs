@@ -207,7 +207,7 @@ impl Search {
             }));
         }
         if config.system {
-            // its configuration is found at the first lookup that reaches it
+            // keep: its configuration is found at the first lookup that reaches it
             trees.push(Arc::new(Tree {
                 kind: TreeKind::System,
                 root: None,
@@ -835,7 +835,6 @@ mod tests {
         let d = tmp("lazy");
         let bundle = d.join("bundle");
         tree(&bundle);
-        // a system tree with the bundle's files and more
         let sys = d.join("sys");
         tree(&sys);
         std::fs::create_dir_all(sys.join("fonts/vf/x")).expect("temp dir");
@@ -870,7 +869,6 @@ mod tests {
             })));
         let tfm = s.find("abc10.tfm", FileFormat::Tfm).expect("in the bundle");
         assert_eq!(s.find("foo.sty", FileFormat::Tex).map(|_| ()), Some(()));
-        // a VF beside a bundle TFM: the bundle only (the system's VF is not used)
         assert_eq!(s.find_beside("abc10.vf", FileFormat::Vf, &tfm), None);
         assert!(!s.data_tree_has_pk("abc10", 600));
         assert!(!s.loaded(TreeKind::System), "the system tree was read");
@@ -880,7 +878,6 @@ mod tests {
             .expect("not poisoned")
             .iter()
             .all(|(_, t)| *t != Some(TreeKind::System)));
-        // a miss: the system tree answers
         assert_eq!(
             s.find("sys.sty", FileFormat::Tex),
             Some(sys.join("tex/latex/y/sys.sty"))
@@ -890,7 +887,6 @@ mod tests {
             log.lock().expect("not poisoned").last(),
             Some(&("sys.sty".to_string(), Some(TreeKind::System)))
         );
-        // a VF beside a system file is searched in every tree
         assert_eq!(
             s.find_beside("abc10.vf", FileFormat::Vf, &sys.join("x")),
             Some(sys.join("fonts/vf/x/abc10.vf"))
@@ -907,7 +903,6 @@ mod tests {
         let shared = d.join("share/folio/texmf");
         std::fs::create_dir_all(&shared).expect("temp dir");
         tree(&shared);
-        // flag beats env beats <exe>/../share
         assert_eq!(
             discover(Some(&d), Some(shared.clone().into()), Some(&bin)),
             Ok(Some((d.clone(), Source::Flag)))
@@ -920,7 +915,6 @@ mod tests {
             discover(None, Some(OsString::new()), Some(&bin)),
             Ok(Some((shared.clone(), Source::Relative)))
         );
-        // an explicit path that is not a tree is an error
         let bad = d.join("fonts");
         assert!(discover(Some(&bad), None, None).is_err());
         assert_eq!(tree_info(&d)[1], ("texlive".into(), "2023".into()));
@@ -951,10 +945,8 @@ mod tests {
             }),
         };
         let s = Search::new("pdflatex", &config);
-        // the bundle answers without reading the index
         assert!(s.find("foo.sty", FileFormat::Tex).is_some());
         assert!(!s.loaded(TreeKind::Pack));
-        // a cached pack answers
         assert_eq!(
             s.find("alpha", FileFormat::Tex),
             None,
@@ -965,7 +957,6 @@ mod tests {
             Some(alpha.join("tex/latex/alpha/alpha.sty"))
         );
         assert!(s.in_data_tree(&alpha.join("tex/latex/alpha/alpha.sty")));
-        // an uncached pack is a miss, recorded with the file
         assert_eq!(s.find("beta.sty", FileFormat::Tex), None);
         assert_eq!(s.find("gamma.sty", FileFormat::Tex), None);
         let m = s.pack_misses();
@@ -975,7 +966,6 @@ mod tests {
         assert_eq!(s.packs_used()[0].name, "alpha");
         let x = s.pack_excluded();
         assert_eq!(x[0].package, "gamma");
-        // the bibtex search shares the tier
         let b = s.for_program("bibtex");
         b.find("common.sty", FileFormat::Tex);
         assert_eq!(s.pack_misses()[0].files.len(), 2);

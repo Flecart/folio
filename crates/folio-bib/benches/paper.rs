@@ -13,7 +13,7 @@ fn bench(c: &mut Criterion) {
         return;
     };
     let bst = std::fs::read(&bst_path).expect("bst");
-    // Private (gitignored) inputs: the bench only runs where they exist.
+    // keep: Private (gitignored) inputs: the bench only runs where they exist.
     let (Ok(custom), Ok(zotero)) = (
         std::fs::read(dir.join("bibs/custom.bib")),
         std::fs::read(dir.join("bibs/zotero.bib")),

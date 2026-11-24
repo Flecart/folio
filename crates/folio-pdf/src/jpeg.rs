@@ -33,7 +33,7 @@ pub(crate) fn probe(b: &[u8]) -> Result<JpegInfo, String> {
     };
     let mut i = 2;
     loop {
-        // markers may be preceded by any number of 0xFF fill bytes
+        // keep: markers may be preceded by any number of 0xFF fill bytes
         while i < b.len() && b[i] != 0xFF {
             i += 1;
         }

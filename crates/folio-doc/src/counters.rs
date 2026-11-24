@@ -235,7 +235,7 @@ impl Counters {
         c.within("section", "chapter");
         for n in ["equation", "figure", "table"] {
             c.within(n, "chapter");
-            // `\ifnum \c@chapter>\z@ \thechapter.\fi \@arabic\c@figure`
+            // keep: `\ifnum \c@chapter>\z@ \thechapter.\fi \@arabic\c@figure`
             c.set_format(
                 n,
                 vec![
@@ -244,7 +244,7 @@ impl Counters {
                 ],
             );
         }
-        // \@addtoreset{footnote}{chapter}: reset only, \thefootnote stays arabic
+        // keep: \@addtoreset{footnote}{chapter}: reset only, \thefootnote stays arabic
         c.reset_with("footnote", "chapter");
         c.set("secnumdepth", 2);
         c.set("tocdepth", 2);
@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn s5_4_figure_number_before_the_first_chapter() {
-        // book/report: `\ifnum\c@chapter>\z@ \thechapter.\fi`
+        // keep: book/report: `\ifnum\c@chapter>\z@ \thechapter.\fi`
         let mut c = Counters::report();
         c.step("figure");
         assert_eq!(c.the("figure"), "1");

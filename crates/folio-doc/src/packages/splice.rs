@@ -182,7 +182,7 @@ impl Splice<'_> {
         }
         let mut t = format!("\\FolioPackage{{{file}}}{{}}%\n");
         if outcomes.len() > super::localcopy::MAX_CHANGES {
-            // another version of the file, not a modified copy: folio follows the
+            // keep: another version of the file, not a modified copy: folio follows the
             // distributed one (one warning)
             t.push_str(&format!(
                 "\\FolioNotFollowed{{{file}: {} differing definitions}}\n\\FolioEndPackage{{{file}}}",
@@ -382,7 +382,6 @@ fn splice_rec(
     }
     let mut out = String::with_capacity(text.len());
     let mut map = folio_diag::SpliceMap::default();
-    // the copy run in progress: input offset, output offset
     let mut run = (0usize, 0usize);
     let mut i = 0;
     let mut in_comment = false;
@@ -445,7 +444,6 @@ fn splice_rec(
                     });
                     let body = package_text(&body).to_string();
                     let (inner, imap) = splice_rec(cx, &body, done, depth + 1, false, budget);
-                    // the theme's options, for the themes folio builds natively
                     let head = format!(
                         "\\FolioPackage{{{stem}}}{{{o}}}%\n\\folio@themeoptions{{{stem}}}{{{o}}}%\n",
                         o = u.opts.trim()
@@ -496,10 +494,8 @@ fn splice_rec(
             kw
         };
         let mut native = Vec::new();
-        // native packages required by files that are not executed (§5.8)
         let mut required: Vec<(String, String)> = Vec::new();
         let mut pieces = Vec::new();
-        // the differing definitions of local copies of native files
         let mut copies: Vec<String> = Vec::new();
         for name in &u.names {
             let stem = name.rsplit('/').next().unwrap_or(name).to_string();
@@ -532,7 +528,7 @@ fn splice_rec(
             let text_of = String::from_utf8_lossy(&bytes).into_owned();
             let body = package_text(&text_of);
             if let Some(n) = native_copy(body) {
-                // a renamed copy of a native package (diffyqs' `mywrapfig`): that
+                // keep: a renamed copy of a native package (diffyqs' `mywrapfig`): that
                 // package (SPEC §5.8, D-086)
                 if !native.iter().any(|x| x == n) {
                     native.push(n.to_string());
@@ -544,7 +540,7 @@ fn splice_rec(
                 || bytes.len() > *budget
                 || unsafe_package_text(body)
             {
-                // not executed: ignored, as without a file, but what it requires
+                // keep: not executed: ignored, as without a file, but what it requires
                 // natively is loaded
                 native.push(name.clone());
                 cx.required.borrow_mut().push(stem.clone());
@@ -569,7 +565,7 @@ fn splice_rec(
             ));
         }
         if u.class {
-            // packages a native class loads for an option (revtex's `amsmath`)
+            // keep: packages a native class loads for an option (revtex's `amsmath`)
             let opts: Vec<&str> = u.opts.split(',').map(str::trim).collect();
             for n in &native {
                 let Some(spec) = folio_syntax::manifest::lookup(n) else {
@@ -614,8 +610,6 @@ fn splice_rec(
             map.synthetic(out.len(), t.len(), i);
             out.push_str(&t);
         }
-        // the TeX macro layer of native packages (`Module::preludes`), theirs and their
-        // requirements', once each
         let mut wanted: Vec<&str> = Vec::new();
         let mut queue: Vec<&str> = native.iter().map(String::as_str).collect();
         while let Some(n) = queue.pop() {
@@ -759,8 +753,6 @@ mod tests {
     fn s5_8_unexecuted_files_load_their_native_requirements() {
         let dir = std::env::temp_dir().join(format!("folio-splice-req-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp dir");
-        // unbalanced braces: never executed; its unconditional requirements still load,
-        // through a package without a module, but not those inside option code
         std::fs::write(
             dir.join("big.sty"),
             "\\RequirePackage[hyphens]{url}\\RequirePackage{helper}\n\
@@ -787,7 +779,6 @@ mod tests {
             "\\documentclass{big}\\usepackage{hyperref}\\usepackage{big}\
              \\usepackage[hyphens]{url}\\usepackage{booktabs}\\begin{document}"
         );
-        // a native class's option packages (revtex's `amsmath`)
         let (t, _) = splice_packages(
             "\\documentclass[aps,amsmath]{revtex4-2}\\begin{document}",
             &dirs,
@@ -798,7 +789,6 @@ mod tests {
             t,
             "\\documentclass[aps,amsmath]{revtex4-2}\\usepackage{amsmath}\\begin{document}"
         );
-        // SpliceMode::None executes nothing but still loads the requirements
         std::fs::write(dir.join("ok.sty"), "\\RequirePackage{xcolor}").expect("write");
         let (t, done) = splice_packages("\\usepackage{ok}", &dirs, &none, SpliceMode::None);
         assert!(done.is_empty());

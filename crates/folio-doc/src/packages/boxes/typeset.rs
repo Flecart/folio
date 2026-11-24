@@ -80,7 +80,6 @@ pub(crate) fn scaled_box(b: BoxNode, sx: i32, sy: i32) -> BoxNode {
         return b;
     }
     let (w, h, d) = (b.width, b.height, b.depth);
-    // \rlap{box}: a zero-width box holding the original
     let lap = BoxNode {
         width: Scaled::ZERO,
         height: h,
@@ -88,7 +87,7 @@ pub(crate) fn scaled_box(b: BoxNode, sx: i32, sy: i32) -> BoxNode {
         list: vec![b.into_hlist()],
         ..BoxNode::default()
     };
-    // a negative x factor mirrors about the right edge of the result (\reflectbox)
+    // keep: a negative x factor mirrors about the right edge of the result (\reflectbox)
     let wd = mul(w, sx);
     let mut list = Vec::new();
     if wd < Scaled::ZERO {
@@ -179,7 +178,7 @@ impl Engine<'_> {
             let th = self.dimen_of(&t.0);
             sy = Some(ratio(th, if k.total { total } else { b.height }));
         }
-        // keep the aspect ratio when only one dimension is given
+        // keep: keep the aspect ratio when only one dimension is given
         let (mut sx, mut sy) = match (sx, sy) {
             (Some(x), None) => (x, x),
             (None, Some(y)) => (y, y),
@@ -226,7 +225,7 @@ impl Engine<'_> {
         width: Option<&crate::tree::LengthExpr>,
         body: &[Node],
     ) -> BoxNode {
-        // the \@arstrutbox of the table being set (outside a table: of the current size)
+        // keep: the \@arstrutbox of the table being set (outside a table: of the current size)
         let (sh, sd) = super::table::strutbox(self.baselineskip().width);
         let ar_h = self.register("@arstrutht").map_or(sh, |g| g.width);
         let ar_d = self.register("@arstrutdp").map_or(sd, |g| g.width);
@@ -238,7 +237,7 @@ impl Engine<'_> {
                 depth: Some(d),
             })
         };
-        // the content's total height (box0 is a \vtop to dima filled by \vfill)
+        // keep: the content's total height (box0 is a \vtop to dima filled by \vfill)
         let (content, w) = if let Some(wexpr) = width {
             let w = self.dimen_of(&wexpr.0);
             self.push_state();
@@ -247,7 +246,7 @@ impl Engine<'_> {
             self.pop_state();
             let mut v = vbox_nat(list);
             v.width = w;
-            // \strut at both ends of the paragraph: the first line at least .7, the last
+            // keep: \strut at both ends of the paragraph: the first line at least .7, the last
             // at least .3 \baselineskip
             let first = v
                 .list
@@ -279,9 +278,8 @@ impl Engine<'_> {
             (vbox_nat(vec![h.into_hlist()]), w)
         };
         let total = content.height + content.depth;
-        // \vtop to dima{\vfill text \vfill}: its top gap
+        // keep: \vtop to dima{\vfill text \vfill}: its top gap
         let gap = (dima - total).div_int(2);
-        // the shift up of box0's top above the baseline
         let raise = if rows > 0 { ar_h } else { dima - ar_d };
         let mut c = content;
         c.shift = -raise + gap + c.height;
@@ -318,7 +316,7 @@ impl Engine<'_> {
         let mut prev: Option<Scaled> = None;
         for b in lines {
             if prev.is_some() {
-                // \baselineskip -1pt: always \lineskip
+                // keep: \baselineskip -1pt: always \lineskip
                 list.push(LNode::glue(Glue::fixed(Scaled::pt(3))));
             }
             prev = Some(b.depth);
@@ -365,7 +363,7 @@ impl Engine<'_> {
         };
         let mut position = String::from("auto");
         let opts = self.doc.settings.caption.clone();
-        // `font=` replaces the earlier `font=` (`font+=` adds to it), `labelfont=` and
+        // keep: `font=` replaces the earlier `font=` (`font+=` adds to it), `labelfont=` and
         // `textfont=` the earlier ones of their kind
         let mut main_font: Vec<FontDecl> = Vec::new();
         let sub_kind = format!("sub{kname}");
@@ -395,7 +393,6 @@ impl Engine<'_> {
                             .trim_end_matches('}')
                             .trim();
                         if let Some(c) = f.strip_prefix("color=") {
-                            // caption's `color=name` font option
                             color = self.doc.settings.colors.eval(c.trim()).ok();
                         } else if let Some(d) = caption_font(f) {
                             decls.push(d);
@@ -440,10 +437,10 @@ impl Engine<'_> {
         o.top = match position.as_str() {
             "top" | "above" | "t" => true,
             "bottom" | "below" | "b" => false,
-            // a subcaption first in its block still takes its skip above (pdflatex
+            // keep: a subcaption first in its block still takes its skip above (pdflatex
             // probe: `[t]` subfigure, caption first: height 0, skip, caption, body)
             _ if sub => false,
-            // position=auto: \prevdepth > -1pt means material precedes the caption
+            // keep: position=auto: \prevdepth > -1pt means material precedes the caption
             _ => !self.has_material(),
         };
         o
@@ -490,8 +487,6 @@ impl Engine<'_> {
         self.push_node(b.into_hlist());
     }
 
-    // ------------------------------------------------------------ tcolorbox
-
     /// A `tcolorbox` with the standard skin, unbreakable (SPEC §5.8): the frame and the
     /// interior are filled paths (outer boundary in `colframe`, then the interior in
     /// `colback`, the title area in `colbacktitle` when `title filled`), the title and
@@ -503,7 +498,7 @@ impl Engine<'_> {
             Some(w) => self.dimen_of(&w.0),
             None => self.line_width(),
         };
-        // `oversize`: \linewidth plus the rules, `boxsep` and paddings, moved left by the
+        // keep: `oversize`: \linewidth plus the rules, `boxsep` and paddings, moved left by the
         // left ones (`enlarge left by`), with the box's final values
         let mut shift = Scaled::ZERO;
         if b.oversize {
@@ -516,7 +511,7 @@ impl Engine<'_> {
         let trule = self.dimen_of(&b.titlerule.0);
         let sep = self.dimen_of(&b.boxsep.0);
         let arc = self.dimen_of(&b.arc.0);
-        // auto outer arc: the arc plus the thinnest rule (arc is curved)
+        // keep: auto outer arc: the arc plus the thinnest rule (arc is curved)
         let outer = match &b.outer_arc {
             Some(a) => self.dimen_of(&a.0),
             None => arc + lr.min(rr).min(tr).min(br),
@@ -524,7 +519,6 @@ impl Engine<'_> {
         let pad: Vec<Scaled> = b.pad.iter().map(|p| self.dimen_of(&p.0)).collect();
         let padt: Vec<Scaled> = b.pad_title.iter().map(|p| self.dimen_of(&p.0)).collect();
         let inner = width - lr - rr;
-        // before skip
         self.par_end();
         let bs = self.baselineskip().width;
         let parskip = self.register("parskip").unwrap_or(Glue::ZERO);
@@ -534,7 +528,7 @@ impl Engine<'_> {
         if started {
             let mut g = sub(before, parskip);
             if b.balanced {
-                // \addvspace{#1 + .3\baselineskip - \prevdepth - \parskip} when the
+                // keep: \addvspace{#1 + .3\baselineskip - \prevdepth - \parskip} when the
                 // depth is between 0 and .3\baselineskip
                 let tenth3 = super::table::strutbox(bs).1;
                 if let Some(pd) = self
@@ -545,7 +539,7 @@ impl Engine<'_> {
                 }
             }
             self.addvspace(g);
-            // \nointerlineskip, then \noindent starts a paragraph: \parskip
+            // keep: \nointerlineskip, then \noindent starts a paragraph: \parskip
             self.vskip(parskip);
         }
         // colours (SPEC §5.9)
@@ -555,7 +549,6 @@ impl Engine<'_> {
         let c_title = colour(self, &b.coltitle);
         let c_backtitle = colour(self, &b.colbacktitle).unwrap_or(c_frame);
         let c_text = b.coltext.as_deref().and_then(|x| colour(self, x));
-        // the title and upper parts: minipages of their widths (total height)
         let part = |e: &mut Self, nodes: &[Node], w: Scaled, center: bool| -> BoxNode {
             e.push_state();
             if center {
@@ -627,10 +620,10 @@ impl Engine<'_> {
         }
         let upper = part(self, &b.body, wu, b.center);
         let pic = tcb_pic(&frame, title, upper);
-        // the box is a \noindent paragraph of one line at the left margin
+        // keep: the box is a \noindent paragraph of one line at the left margin
         let line = hbox_nat(vec![LNode::kern(frame.x), pic.into_hlist()]);
         let bskip = self.baselineskip();
-        // \nointerlineskip; right after a heading (LaTeX's \if@nobreak) the box gets the
+        // keep: \nointerlineskip; right after a heading (LaTeX's \if@nobreak) the box gets the
         // usual interline glue, as pdflatex sets it, and the paragraph ends the heading's
         // no-break state
         let after_heading = self.ctx.last().is_some_and(|c| c.nobreak);
@@ -641,7 +634,7 @@ impl Engine<'_> {
             c.nobreak = false;
         }
         self.append_box(line, bskip);
-        // after skip: balanced, the depth of a strut; else `\nointerlineskip`
+        // keep: after skip: balanced, the depth of a strut; else `\nointerlineskip`
         if b.balanced {
             self.set_ctx_prev_depth(Some(super::table::strutbox(bs).1));
         } else {
@@ -649,8 +642,6 @@ impl Engine<'_> {
         }
         self.addvspace(sub(after, parskip));
     }
-
-    // ------------------------------------------------------------ wrapfig
 
     /// `wrapfigure`: typesets the figure and narrows the following lines (SPEC §5.8).
     pub(crate) fn wrap_float(&mut self, w: &WrapFloat) {
@@ -679,7 +670,7 @@ impl Engine<'_> {
         let isep = self
             .register("intextsep")
             .map_or(Scaled::pt(12), |g| g.width);
-        // wrapfig's \WF@startwrapping: `[n]` wraps n lines; otherwise one less than
+        // keep: wrapfig's \WF@startwrapping: `[n]` wraps n lines; otherwise one less than
         // (total + 1.5\baselineskip + 2\intextsep + 1.1\baselineskip) / \baselineskip
         let lines = w.lines.map_or_else(
             || {
@@ -690,12 +681,11 @@ impl Engine<'_> {
                     1
                 }
             },
-            // `\c@WF@wrappedlines` is n + 1, and wrapfig's empty `\@@par` before the
+            // keep: `\c@WF@wrappedlines` is n + 1, and wrapfig's empty `\@@par` before the
             // first wrapped paragraph uses one of them: n lines are narrowed
             |n| n,
         );
         if !self.is_main() {
-            // inside a box: set in place
             self.vpush(b.into_vlist());
             return;
         }
@@ -723,7 +713,6 @@ impl Engine<'_> {
         let mut shape: Vec<(Scaled, Scaled)> = (0..ws.lines).map(|_| (indent, narrowed)).collect();
         shape.push((left, hsize));
         let fig = ws.figure.take().map(|f| {
-            // a zero-size line holding the figure, its top at the next line's top
             let x = if ws.left {
                 left
             } else {
@@ -815,7 +804,7 @@ impl TcbBreak {
         let avail = room - self.overhead();
         let (brk, _) = folio_layout::page::vert_break(&self.rows, avail, Scaled::MAX_DIMEN);
         let mut at = brk.unwrap_or(self.rows.len());
-        // `lines before break=2`: a first part needs two lines (or all there are)
+        // keep: `lines before break=2`: a first part needs two lines (or all there are)
         let need = if self.first {
             self.rows.iter().filter(|n| is_box(n)).count().min(2)
         } else {
@@ -825,7 +814,7 @@ impl TcbBreak {
             if !page_empty {
                 return None;
             }
-            // nothing fits even on an empty page: the first box anyway
+            // keep: nothing fits even on an empty page: the first box anyway
             at = self
                 .rows
                 .iter()
@@ -869,7 +858,7 @@ fn tcb_pic(f: &TcbFrame, title: Option<BoxNode>, upper: BoxNode) -> BoxNode {
     let inner_h = height - tr - br - h_padtitle;
     let [nw, ne, sw, se] = f.rounded;
     let pick = |on: bool, r: Scaled| if on { r } else { Scaled::ZERO };
-    // the frame, the interior and the title area (`frame hidden`, `interior hidden`:
+    // keep: the frame, the interior and the title area (`frame hidden`, `interior hidden`:
     // not drawn; a frame around a hidden interior is the ring between the two)
     let mut list = Vec::new();
     if !f.frame_hidden {
@@ -900,7 +889,6 @@ fn tcb_pic(f: &TcbFrame, title: Option<BoxNode>, upper: BoxNode) -> BoxNode {
         )))));
     }
     if f.interior_hidden {
-        // nothing under the text
     } else if title.is_some() {
         list.push(fill(
             c_back,
@@ -930,7 +918,6 @@ fn tcb_pic(f: &TcbFrame, title: Option<BoxNode>, upper: BoxNode) -> BoxNode {
             ),
         ));
     }
-    // the text boxes, top-aligned at their places
     let placed = |bx: BoxNode, x: Scaled, fg: Option<Color>| -> LNode {
         let mut row = Vec::new();
         if let Some(c) = fg {
@@ -988,7 +975,6 @@ pub(crate) fn rounded_rect(
     let (x0, y0, x1, y1) = (a.0, a.1, b.0, b.1);
     let [nw, ne, sw, se] = r;
     let mut v = vec![PathSeg::MoveTo(x0, y0 + sw)];
-    // a corner at c, coming in along `din` and leaving along `dout` (unit directions)
     let mut corner = |c: (Scaled, Scaled), din: (i32, i32), dout: (i32, i32), r: Scaled| {
         let p = |d: (i32, i32), s: Scaled| (c.0 + s.mul_int(d.0), c.1 + s.mul_int(d.1));
         let start = p((-din.0, -din.1), r);

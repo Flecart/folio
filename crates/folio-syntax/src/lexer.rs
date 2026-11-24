@@ -77,7 +77,7 @@ pub struct Token<'s> {
 
 /// The complete lexer state. `Copy`, so it can be snapshotted per token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[allow(clippy::struct_excessive_bools)] // independent lexical switches, snapshotted per token
+#[allow(clippy::struct_excessive_bools)]
 pub struct LexState {
     /// `@` is a letter (inside `.sty`/`.cls`, or between `\makeatletter` and
     /// `\makeatother`; §2.3).
@@ -337,7 +337,7 @@ impl<'s> Lexer<'s> {
                         .map_or(self.src.len(), |i| self.pos + i);
                     self.pos = line_end;
                     let tok = self.tok(TokenKind::Comment(&self.src[body_start..line_end]), start);
-                    // §2.2: the comment eats the line end and the next line's leading
+                    // keep: §2.2: the comment eats the line end and the next line's leading
                     // whitespace.
                     if self.eat_newline() {
                         self.state.line_has_content = false;
@@ -348,7 +348,7 @@ impl<'s> Lexer<'s> {
                     return tok;
                 }
                 _ => {
-                    // All special characters are ASCII, so scanning bytes stays on char
+                    // keep: All special characters are ASCII, so scanning bytes stays on char
                     // boundaries: a non-ASCII byte is never special.
                     let b = self.src.as_bytes();
                     while self.pos < b.len() {
@@ -375,11 +375,11 @@ impl<'s> Lexer<'s> {
                 if !is_letter(n, self.state) {
                     break;
                 }
-                self.pos += 1; // letters are ASCII
+                self.pos += 1; // keep: letters are ASCII
             }
             let name = &self.src[name_start..self.pos];
             match name {
-                // package code is read with `@` a letter throughout: its `\makeatother`s
+                // keep: package code is read with `@` a letter throughout: its `\makeatother`s
                 // sit in macro bodies (quantumarticle's `\@maketitle`) and take effect
                 // only when expanded, never while the file is read (§2.3, D-121)
                 "makeatletter" | "makeatother" if self.state.pkg_depth > 0 => {}
@@ -398,7 +398,7 @@ impl<'s> Lexer<'s> {
                     st.at_letter = st.pkg_saved & 1 == 1;
                     st.pkg_saved >>= 1;
                     st.pkg_depth -= 1;
-                    // a region's lexical switches never leak into the document (§10)
+                    // keep: a region's lexical switches never leak into the document (§10)
                     st.expl = false;
                 }
                 _ => {}
@@ -462,7 +462,7 @@ impl<'s> Lexer<'s> {
             while i < b.len() {
                 match b[i] {
                     b'\\' => i += 1,
-                    // a blank line ends an unterminated argument: no verbatim argument
+                    // keep: a blank line ends an unterminated argument: no verbatim argument
                     // spans paragraphs, so the damage stays local (§10)
                     b'\n' if blank_line_after(b, i + 1) => {
                         return RawArg {
@@ -669,7 +669,6 @@ mod tests {
 
     #[test]
     fn s2_3_makeatother_in_package_code_is_not_read_while_lexing() {
-        // D-121: `\makeatother` in a package region (in a macro body) leaves `@` a letter
         let k = kinds("\\FolioPackage{p}{}\\def\\x{\\makeatother}\\a@b\\FolioEndPackage{p}\\a@b");
         assert!(k.contains(&K::ControlWord("a@b")));
         assert_eq!(k.last(), Some(&K::Text("@b")));
@@ -703,7 +702,6 @@ mod tests {
             kinds("\\foo\n bar"),
             vec![K::ControlWord("foo"), K::Text("bar")]
         );
-        // but not after a control symbol
         assert_eq!(
             kinds("\\, a"),
             vec![K::ControlSymbol(','), K::Space, K::Text("a")]

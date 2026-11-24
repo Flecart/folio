@@ -104,7 +104,7 @@ fn range(s: &str) -> Option<Range> {
             to: None,
         });
     }
-    // a `-` that is not inside `(..)` (offsets may be negative: `+(-1)`)
+    // keep: a `-` that is not inside `(..)` (offsets may be negative: `+(-1)`)
     let mut depth = 0;
     let mut dash = None;
     for (i, c) in s.char_indices() {
@@ -271,7 +271,7 @@ impl Overlay {
         for p in &spec.parts {
             let applies = match &p.mode {
                 Some(m) => self.mode.matches(m),
-                // unprefixed parts are beamer mode's
+                // keep: unprefixed parts are beamer mode's
                 None => presentation,
             };
             if !applies || p.ranges.is_empty() {
@@ -283,7 +283,7 @@ impl Overlay {
                 None => vis = Some(vis.unwrap_or(false) || hit),
             }
         }
-        // no part for this mode: shown (handout shows every overlay on one slide)
+        // keep: no part for this mode: shown (handout shows every overlay on one slide)
         ev.on = vis.unwrap_or(true);
         if spec.has_plus() {
             self.pauses += 1;
@@ -328,15 +328,12 @@ mod tests {
 
     #[test]
     fn s5_10_2_plus_and_dot() {
-        // \item<+-> three times: slides 1, 2, 3
         let mut o = Overlay::new(2, Mode::Beamer);
         let r: Vec<bool> = (0..3).map(|_| on(&mut o, "+-")).collect();
         assert_eq!(r, vec![true, true, false]);
         assert_eq!(o.max, 3);
-        // `.` is the last `+` (3 here)
         assert!(!on(&mut o, ".-"));
         assert!(on(&mut o, "-."));
-        // offsets
         let mut o = Overlay::new(3, Mode::Beamer);
         assert!(on(&mut o, "+(2)-"));
         assert_eq!(o.pauses, 2);
@@ -345,7 +342,6 @@ mod tests {
     #[test]
     fn s5_10_2_modes() {
         let mut o = Overlay::new(1, Mode::Handout);
-        // handout shows overlays unless a handout part says otherwise
         assert!(on(&mut o, "3-"));
         assert!(!on(&mut o, "2-| handout:0"));
         assert!(!on(&mut o, "beamer"));

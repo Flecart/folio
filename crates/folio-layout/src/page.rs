@@ -9,7 +9,7 @@
 //! placer can read [`PageBuilder::page_goal`]/[`PageBuilder::page_total`] and
 //! shrink the goal with [`PageBuilder::reserve`].
 
-// Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
+// keep: Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
 // can be checked against the WEB source section by section.
 #![allow(
     clippy::many_single_char_names,
@@ -289,7 +289,7 @@ impl PageBuilder {
             return;
         }
         let page = std::mem::take(&mut self.page);
-        // `\@reinserts`: the page's insertions of a class (its footnotes) come back as
+        // keep: `\@reinserts`: the page's insertions of a class (its footnotes) come back as
         // one insertion after the held material (`\insert\footins{\unvbox\footins}`),
         // so they are weighed (and split) where the float was read
         let mut merged: BTreeMap<u8, Insert> = BTreeMap::new();
@@ -339,7 +339,7 @@ impl PageBuilder {
         {
             self.fire_up();
             if self.pause {
-                // the caller acts as \output first (the next column's \vsize, its
+                // keep: the caller acts as \output first (the next column's \vsize, its
                 // floats), then resumes: the material after the break must not be
                 // frozen into a page with the old goal
                 self.paused = true;
@@ -455,7 +455,7 @@ impl PageBuilder {
                 Node::HList(_) | Node::VList(_) | Node::Rule(_) | Node::Image(_) => {
                     let (h, d) = box_hd(&p);
                     if self.contents != Contents::BoxThere {
-                        // §1001: initialize the page, insert \topskip glue
+                        // keep: §1001: initialize the page, insert \topskip glue
                         if self.contents == Contents::Empty {
                             self.freeze(Contents::BoxThere);
                         } else {
@@ -483,7 +483,7 @@ impl PageBuilder {
                 }
                 Node::Glue(_) => {
                     if self.contents != Contents::BoxThere {
-                        continue; // discarded
+                        continue; // keep: discarded
                     }
                     if self.page.last().is_some_and(Node::is_non_discardable) {
                         pi = 0;
@@ -499,7 +499,7 @@ impl PageBuilder {
                     }
                     match self.contrib.front() {
                         None => {
-                            // wait until the successor is known
+                            // keep: wait until the successor is known
                             self.contrib.push_front(p);
                             return;
                         }
@@ -522,10 +522,9 @@ impl PageBuilder {
                     self.contribute_node(p);
                     continue;
                 }
-                // Horizontal material in a vertical list: ignore it.
                 _ => continue,
             }
-            // §1005: check if node p is a new champion breakpoint
+            // keep: §1005: check if node p is a new champion breakpoint
             if pi < INF_PENALTY {
                 let b = self.page_badness();
                 let mut c = if b < AWFUL_BAD {
@@ -543,7 +542,7 @@ impl PageBuilder {
                     c = AWFUL_BAD;
                 }
                 if crate::debug_var("FOLIO_DBG_PAGETRACE") {
-                    // like `\tracingpages=1`
+                    // keep: like `\tracingpages=1`
                     eprintln!(
                         "% t={} plus {} minus {} g={} b={b} p={pi} c={c}",
                         self.total, self.stretch[0], self.shrink, self.goal
@@ -558,7 +557,7 @@ impl PageBuilder {
                     }
                 }
                 if c == AWFUL_BAD || pi <= EJECT_PENALTY {
-                    // p is not yet on the page
+                    // keep: p is not yet on the page
                     self.contrib.push_front(p);
                     self.fire_up();
                     if self.pause {
@@ -591,7 +590,7 @@ impl PageBuilder {
     }
 
     fn contribute_node(&mut self, p: Node) {
-        // §1003: make sure that page_max_depth is not exceeded
+        // keep: §1003: make sure that page_max_depth is not exceeded
         if self.depth > self.max_depth {
             self.total += self.depth - self.max_depth;
             self.depth = self.max_depth;
@@ -600,7 +599,7 @@ impl PageBuilder {
     }
 
     /// §1008: append an insertion to the current page.
-    #[allow(clippy::map_entry)] // the insert path also updates self.goal
+    #[allow(clippy::map_entry)] // keep: the insert path also updates self.goal
     fn append_insert(&mut self, p: &Node) {
         let Node::Insert(ins) = p else { return };
         if self.contents == Contents::Empty {
@@ -620,7 +619,7 @@ impl PageBuilder {
             }
         };
         if !self.ins.contains_key(&n) {
-            // §1009: the insertion box starts empty on every page
+            // keep: §1009: the insertion box starts empty on every page
             let mut q = class.skip;
             self.goal -= q.width;
             self.add_glue(&mut q);
@@ -656,7 +655,7 @@ impl PageBuilder {
             r.height += ins.height;
             return;
         }
-        // §1010: find the best way to split the insertion
+        // keep: §1010: find the best way to split the insertion
         let mut w = if class.count <= 0 {
             Scaled::MAX_DIMEN
         } else {
@@ -702,7 +701,7 @@ impl PageBuilder {
         let mut page = std::mem::take(&mut self.page);
         let rest: Vec<Node> = page.split_off(best);
         let mut rest = rest;
-        // §1013: the break node, if a penalty, becomes \penalty10000 (it may
+        // keep: §1013: the break node, if a penalty, becomes \penalty10000 (it may
         // still be on the contribution list when it was the forcing node)
         let break_node = if rest.is_empty() {
             self.contrib.front_mut()
@@ -717,7 +716,6 @@ impl PageBuilder {
             }
             _ => INF_PENALTY,
         };
-        // marks
         let mut marks: BTreeMap<u16, PageMarks> = BTreeMap::new();
         for (class, m) in &self.marks {
             marks.insert(
@@ -729,7 +727,7 @@ impl PageBuilder {
                 },
             );
         }
-        // §1014–§1022: insertions and marks
+        // keep: §1014–§1022: insertions and marks
         let mut boxes: BTreeMap<u8, NodeList> = BTreeMap::new();
         let mut held: NodeList = Vec::new();
         let mut body: NodeList = Vec::with_capacity(page.len());
@@ -817,7 +815,7 @@ impl PageBuilder {
             cost: self.least_cost,
             goal: self.best_size,
         });
-        // §1017/§1023: start a new page; held-over insertions and the rest
+        // keep: §1017/§1023: start a new page; held-over insertions and the rest
         // of the page go back to the front of the contributions.
         self.contents = Contents::Empty;
         self.applied = Scaled::ZERO;
@@ -870,7 +868,7 @@ pub fn vert_break(list: &[Node], h: Scaled, d: Scaled) -> (Option<usize>, Scaled
     let mut i = 0usize;
     loop {
         let node = list.get(i);
-        // §973
+        // keep: §973
         let pi: Option<i32> = match node {
             None => Some(EJECT_PENALTY),
             Some(n @ (Node::HList(_) | Node::VList(_) | Node::Rule(_) | Node::Image(_))) => {
@@ -895,7 +893,7 @@ pub fn vert_break(list: &[Node], h: Scaled, d: Scaled) -> (Option<usize>, Scaled
         };
         if let Some(pi) = pi {
             if pi < INF_PENALTY {
-                // §974–§975
+                // keep: §974–§975
                 let b = if cur_height < h {
                     if stretch[1] != Scaled::ZERO
                         || stretch[2] != Scaled::ZERO
@@ -931,7 +929,7 @@ pub fn vert_break(list: &[Node], h: Scaled, d: Scaled) -> (Option<usize>, Scaled
                 }
             }
         }
-        // §976: update heights for glue and kern
+        // keep: §976: update heights for glue and kern
         match node {
             Some(Node::Glue(g)) => {
                 stretch[g.spec.stretch_order.index()] += g.spec.stretch;
@@ -973,7 +971,7 @@ pub fn prune_page_top(list: NodeList, split_top_skip: Glue) -> NodeList {
                 break;
             }
             Node::Whatsit(_) | Node::Mark(_) | Node::Insert(_) => out.push(n),
-            _ => {} // glue, kern, penalty: discarded
+            _ => {} // keep: glue, kern, penalty: discarded
         }
     }
     out.extend(iter);

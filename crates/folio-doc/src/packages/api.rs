@@ -26,7 +26,7 @@
 //! reachable for what the facade does not cover; reaching into it is the escape hatch,
 //! and a sign the facade should grow (ADR-0016).
 
-// The facade is the whole surface a module may use; not every item has a user yet.
+// keep: The facade is the whole surface a module may use; not every item has a user yet.
 #![allow(dead_code)]
 
 use crate::build::Builder;
@@ -40,7 +40,7 @@ use super::{Call, EnvCall, Load};
 
 /// Everything a package module imports: `use super::api::prelude::*;` (or
 /// `use crate::packages::api::prelude::*;` from a module directory's `build.rs`).
-#[allow(unused_imports)] // the whole surface, whether or not today's modules use each item
+#[allow(unused_imports)] // keep: the whole surface, whether or not today's modules use each item
 pub(crate) mod prelude {
     pub(crate) use super::super::{ignore, Call, CmdFn, EnvCall, EnvFn, Load, LoadFn, Module};
     pub(crate) use super::{
@@ -55,8 +55,6 @@ pub(crate) mod prelude {
     pub(crate) use folio_diag::{codes, Span};
     pub(crate) use folio_syntax::ast::{Arg, ArgShape, ArgValue};
 }
-
-// ------------------------------------------------------------------- arguments
 
 /// Argument `i` of `args`, by signature position.
 #[inline]
@@ -261,8 +259,6 @@ impl Load<'_> {
     }
 }
 
-// ---------------------------------------------------------------------- output
-
 /// The nodes of a run of plain words (spaces between them become inter-word glue).
 #[inline]
 pub(crate) fn words(s: &str) -> Vec<Node> {
@@ -394,8 +390,6 @@ pub(crate) fn list(
     }
 }
 
-// ------------------------------------------------------------------- numbering
-
 /// `\newcounter{name}[within]`: a counter, reset when `within` steps. A no-op if it
 /// exists.
 pub(crate) fn new_counter(b: &mut Builder<'_>, name: &str, within: Option<&str>) {
@@ -418,8 +412,6 @@ pub(crate) fn the(b: &Builder<'_>, counter: &str) -> String {
     b.counters.the(counter)
 }
 
-// ----------------------------------------------------------------- diagnostics
-
 /// W0301 ("not supported by the document stage"), once per `key` per document: for a
 /// feature of the package that folio leaves out (`"todonotes"`, `"acronym:withpage"`).
 #[inline]
@@ -432,8 +424,6 @@ pub(crate) fn warn(b: &mut Builder<'_>, code: Code, span: Span, msg: impl Into<S
     b.sink
         .emit(Diagnostic::new(code, msg.into()).with_primary(span, "here"));
 }
-
-// ----------------------------------------------------------------------- state
 
 /// Typed per-package state, keyed by its type: a module declares
 /// `#[derive(Default)] struct MyState { .. }` and reaches it as
@@ -471,8 +461,6 @@ impl std::fmt::Debug for Ext {
         write!(f, "Ext({} states)", self.0.len())
     }
 }
-
-// ----------------------------------------------------------------------- scans
 
 /// Every use of the commands `names` in the whole document, in source order, after
 /// expansion: for a package whose commands need a definition made later in the

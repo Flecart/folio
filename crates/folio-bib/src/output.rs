@@ -56,7 +56,7 @@ impl Output {
                 p -= 1;
             }
             if p == MIN_PRINT_LINE - 1 {
-                // no white space up to max_print_line: break at the first one after it
+                // keep: no white space up to max_print_line: break at the first one after it
                 p = max + 1;
                 while p < end && !is_white(self.buf[p]) {
                     p += 1;

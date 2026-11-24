@@ -156,7 +156,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
         if !b.counters.exists("algorithm") {
             b.counters.new_counter("algorithm", None);
         }
-        // algorithm2e's default style is `plain`; `ruled`/`algoruled` set the
+        // keep: algorithm2e's default style is `plain`; `ruled`/`algoruled` set the
         // caption between rules (`boxed` and the others: an ordinary captioned float)
         let ruled = l.options.iter().any(|o| o == "ruled" || o == "algoruled");
         b.pkg.alg.style = Some(if ruled { "ruled2e" } else { "plain" }.to_string());
@@ -248,7 +248,6 @@ fn algorithmic(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) -> 
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0);
     let has = |b: &Builder<'_>, p: &str| b.settings.packages.contains_key(p);
-    // algorithmicx's single list, or algorithmic.sty's nested lists
     let algx = ["algorithmicx", "algpseudocode", "algcompatible"]
         .iter()
         .any(|p| has(b, p));
@@ -398,7 +397,7 @@ pub(super) fn emit(b: &Builder<'_>, lines: Vec<Line>, st: &Emit) -> Node {
                         label.push(Node::Group(g));
                     }
                     if st.first_line && l.depth > 0 {
-                        // algorithmicx: \hskip\ALG@tlm on the line's first line only
+                        // keep: algorithmicx: \hskip\ALG@tlm on the line's first line only
                         body.push(Node::HSpace {
                             len: LengthExpr(format!("{}*{}", st.indent, l.depth)),
                             star: true,
@@ -526,11 +525,11 @@ fn ruled(body: Vec<Node>, colon: bool) -> Vec<Node> {
         out.push(Node::ParBreak);
         out.extend([kern(), rule("0.4pt"), kern()]);
     }
-    // the body starts right after the rule (`\@parboxrestore`: no indentation)
+    // keep: the body starts right after the rule (`\@parboxrestore`: no indentation)
     while matches!(rest.first(), Some(Node::ParBreak | Node::Space)) {
         rest.remove(0);
     }
-    // the body is a box of its own, in minipage mode: a list at its top has no \topsep
+    // keep: the body is a box of its own, in minipage mode: a list at its top has no \topsep
     let first = rest.iter_mut().find(|n| {
         !matches!(
             n,

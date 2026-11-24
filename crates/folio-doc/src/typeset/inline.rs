@@ -207,7 +207,6 @@ impl Engine<'_> {
         if let Some(p) = self.cur_par() {
             if p.left_protrude {
                 match &it {
-                    // zero-width material before the first character (colour, anchors)
                     HItem::Sf(_)
                     | HItem::Skips(..)
                     | HItem::Space(_)
@@ -320,7 +319,7 @@ impl Engine<'_> {
             return;
         }
         let Some(par) = c.par.take() else {
-            // `\par` ends the empty paragraph TeX resumes after a display
+            // keep: `\par` ends the empty paragraph TeX resumes after a display
             self.resume_after_display = false;
             return;
         };
@@ -356,7 +355,7 @@ impl Engine<'_> {
             }
         }
         let mut items = par.items;
-        // TeX §1096: a paragraph ending in glue loses it; anchors folio records at the end
+        // keep: TeX §1096: a paragraph ending in glue loses it; anchors folio records at the end
         // (a `\refstepcounter` of the environment that ends it) are not material LaTeX
         // has there, so the space before them goes too
         let mut anchors = Vec::new();
@@ -370,7 +369,7 @@ impl Engine<'_> {
             items.pop();
         }
         items.extend(anchors.into_iter().rev());
-        // floats met in a paragraph of the main list wait for its end, not for the end of
+        // keep: floats met in a paragraph of the main list wait for its end, not for the end of
         // a paragraph inside the next float's body or a footnote
         let main = self.is_main();
         let mut pending_floats = if main {
@@ -394,7 +393,7 @@ impl Engine<'_> {
                 params.par_shape = shape;
                 wrapped = true;
                 if let Some((f, size, min_room)) = fig {
-                    // wrapfig's \WF@putfigmaybe: the page builder breaks the page here
+                    // keep: wrapfig's \WF@putfigmaybe: the page builder breaks the page here
                     // if the figure does not fit and little room is left (pages.rs)
                     let m = self.marker(super::PageMarker::WrapFigure { size, min_room });
                     self.vpush(m);
@@ -426,7 +425,7 @@ impl Engine<'_> {
                         self.vpush(super::margin_box(*i, depth));
                     }
                     LNode::Insert(i) if i.class == super::pages::FLOAT_ANCHOR => {
-                        // the float ended in this line: it is placed here (§F.11.2)
+                        // keep: the float ended in this line: it is placed here (§F.11.2)
                         let f = usize::try_from(i.float_cost).unwrap_or(usize::MAX);
                         if let Some(k) = pending_floats.iter().position(|&g| g == f) {
                             pending_floats.remove(k);
@@ -434,7 +433,7 @@ impl Engine<'_> {
                         }
                     }
                     LNode::Insert(i) if i.class == super::pages::VADJUST => {
-                        // \vadjust material: after the line, \prevdepth unchanged
+                        // keep: \vadjust material: after the line, \prevdepth unchanged
                         let pd = self.ctx_prev_depth();
                         for n in i.list {
                             self.vpush(n);
@@ -468,7 +467,7 @@ impl Engine<'_> {
         let enc = self.enc;
         for ch in s.chars() {
             if ch == '\u{a0}' {
-                // a no-break space is `~` (\nobreak\ ), not the slot-32 glyph
+                // keep: a no-break space is `~` (\nobreak\ ), not the slot-32 glyph
                 self.push_item(HItem::Tie(font));
                 continue;
             }
@@ -499,12 +498,12 @@ impl Engine<'_> {
     fn encoded_char(&mut self, ch: char, font: FontId, enc: Encoding) {
         match encode(ch, enc) {
             Glyphs::Code(g) => {
-                // drop a pending italic correction before `.` and `,`
+                // keep: drop a pending italic correction before `.` and `,`
                 if matches!(g, 46 | 44) {
                     self.drop_icr();
                 }
                 if enc == Encoding::OT1 && ch == '\u{F05F}' {
-                    // \_ in OT1: \kern.06em \vbox{\hrule width.3em}
+                    // keep: \_ in OT1: \kern.06em \vbox{\hrule width.3em}
                     let em = self.fonts.get(font).quad();
                     self.push_node(LNode::kern(em.xn_over_d(6, 100)));
                     self.push_node(LNode::Rule(Rule {
@@ -628,7 +627,7 @@ impl Engine<'_> {
         let ex = self.fonts.get(font).x_height();
         if latex {
             push(self, b'L');
-            // \kern-.36em {\sbox\z@ T\vbox to\ht\z@{\hbox{\check@mathfonts\fontsize\sf@size..A}\vss}}
+            // keep: \kern-.36em {\sbox\z@ T\vbox to\ht\z@{\hbox{\check@mathfonts\fontsize\sf@size..A}\vss}}
             self.push_node(LNode::kern(-em.xn_over_d(36, 100)));
             self.push_state();
             let sz = self.size_sp();
@@ -690,7 +689,7 @@ impl Engine<'_> {
         }
         self.italic_corr();
         if !held.is_empty() {
-            // a correction before a space is no `\check@icr` (`.` cannot drop it)
+            // keep: a correction before a space is no `\check@icr` (`.` cannot drop it)
             self.icr_pending = false;
         }
         if let Some(p) = self.cur_par() {
@@ -715,14 +714,14 @@ impl Engine<'_> {
 
     pub(crate) fn space(&mut self) {
         let Some(p) = self.cur_par() else { return };
-        // a float's anchor is invisible to spacing (`\@bsphack`..`\@Esphack`: the space
+        // keep: a float's anchor is invisible to spacing (`\@bsphack`..`\@Esphack`: the space
         // after the environment is ignored when one came before it)
         let last = p.items[..float_anchor_start(&p.items)].last();
         if matches!(last, Some(HItem::Space(_)) | None) {
             return;
         }
         let f = self.font();
-        // TeX §1041: a nonzero `\spaceskip` replaces the font's interword glue
+        // keep: TeX §1041: a nonzero `\spaceskip` replaces the font's interword glue
         // (`\xspaceskip` after a sentence); TikZ's `align` sets them in node text
         let set = |g: Option<Glue>| g.filter(|g| *g != Glue::ZERO);
         let (ss, xs) = (
@@ -765,12 +764,12 @@ impl Engine<'_> {
         let here = keys.get(1).and_then(|a| self.page_of(a));
         let page = self.page_of(&format!("L:{key}"));
         if vref {
-            // `\unskip\nobreakspace\ref{key}`
+            // keep: `\unskip\nobreakspace\ref{key}`
             self.unskip_spaces();
             self.node(&Node::Tie);
             self.reference(RefKind::Ref, &[key.clone()], None);
         }
-        // `\@@vpageref`: `\unskip`, then `\vref@maybe@space`
+        // keep: `\@@vpageref`: `\unskip`, then `\vref@maybe@space`
         self.unskip_spaces();
         self.vrcnt += 1;
         let odd = self.vrcnt % 2 == 1;
@@ -827,7 +826,7 @@ impl Engine<'_> {
             return;
         }
         let mut out = String::new();
-        // with several keys, the byte ranges of `out` linked to each key (key index):
+        // keep: with several keys, the byte ranges of `out` linked to each key (key index):
         // cleveref's hyperref links the name and first number, then each number
         let mut marks: Vec<(usize, usize, usize)> = Vec::new();
         let lookup = |k: &str| doc.labels.get(k);
@@ -928,7 +927,7 @@ impl Engine<'_> {
                 }
             }
             RefKind::PageRef if keys.len() > 1 => {
-                // a page list (glossaries' number list): each page once
+                // keep: a page list (glossaries' number list): each page once
                 let mut pages: Vec<String> = Vec::new();
                 for k in keys {
                     if let Some(p) = self.page_of(&format!("L:{k}")) {
@@ -1007,7 +1006,6 @@ impl Engine<'_> {
                     let n = name_of(&l.counter, capital, false);
                     out.push_str(&if capital { cap(&n) } else { n });
                 } else {
-                    // group consecutive labels by counter type
                     let mut groups: Vec<(String, Vec<(usize, String)>)> = Vec::new();
                     for (ki, (_, l)) in infos.iter().enumerate() {
                         let l = l.expect("checked");
@@ -1143,14 +1141,14 @@ impl Engine<'_> {
             .register("footnotesep")
             .map_or_else(|| class::footnote_sep(size), |g| g.width);
         self.push_state();
-        // \footnotesize: also drops a surrounding `\fontsize`/`\@setsize` baselineskip
+        // keep: \footnotesize: also drops a surrounding `\fontsize`/`\@setsize` baselineskip
         self.font_decl(crate::tree::FontDecl::Size(Size::Footnote));
         self.st_mut().align = ParDecl::Justified;
         self.st_mut().family = crate::tree::Family::Roman;
         self.st_mut().series = crate::tree::Series::Medium;
         self.st_mut().shape = crate::tree::Shape::Upright;
         self.parbox_restore();
-        // `\interlinepenalty\interfootnotelinepenalty` (100): the breaks inside a
+        // keep: `\interlinepenalty\interfootnotelinepenalty` (100): the breaks inside a
         // footnote that the page builder may split it at cost that much
         self.st_mut()
             .lengths
@@ -1168,7 +1166,7 @@ impl Engine<'_> {
             .insert("parindent".into(), Glue::fixed(parindent));
         let bskip = self.baselineskip().width;
         let strut_dp = bskip.xn_over_d(3, 10);
-        // \@makefntext: \noindent\hb@xt@1.8em{\hss\@makefnmark}#1
+        // keep: \@makefntext: \noindent\hb@xt@1.8em{\hss\@makefnmark}#1
         let mut inner = vec![
             Node::NoIndent,
             Node::Rule {
@@ -1187,7 +1185,7 @@ impl Engine<'_> {
         c.no_indent_next = true;
         self.ctx.push(c);
         self.ensure_par();
-        // acmart's \@makefntext is \noindent\@makefnmark: the mark is not in a 1.8em box
+        // keep: acmart's \@makefntext is \noindent\@makefnmark: the mark is not in a 1.8em box
         let acm = matches!(
             self.doc.settings.class_style.module,
             Some("acmart" | "aamas")
@@ -1214,7 +1212,7 @@ impl Engine<'_> {
             && !minipage
             && !self.doc.class.options.iter().any(|o| o == "compsoc")
         {
-            // IEEEtran: `\parindent 1em\indent\hbox{\@makefnmark}`
+            // keep: IEEEtran: `\parindent 1em\indent\hbox{\@makefnmark}`
             super::hbox_nat(vec![LNode::glue(Glue::fixed(em)), mark_box.into_hlist()]).into_hlist()
         } else {
             hbox_to(
@@ -1237,7 +1235,7 @@ impl Engine<'_> {
         if !mark.is_empty() {
             self.push_node(mb);
         }
-        // microtype's `footnote` patch: `\ignorespaces\leftprotrusion` before the text
+        // keep: microtype's `footnote` patch: `\ignorespaces\leftprotrusion` before the text
         if let Some(p) = self.cur_par() {
             p.left_protrude = true;
         }
@@ -1282,7 +1280,7 @@ impl Engine<'_> {
             FOOTINS
         };
         if class == FOOTINS_B {
-            // acmart's addresses and copyright notes are manyfoot's `authorsaddresses`
+            // keep: acmart's addresses and copyright notes are manyfoot's `authorsaddresses`
             // and `copyrightpermission` classes, set after the footnotes: the class's
             // \skip\footins (`FOOTINS_B`), then \copyrightpermissionfootnoterule
             // (\kern-3pt \hrule width \columnwidth \kern2.6pt)
@@ -1300,7 +1298,7 @@ impl Engine<'_> {
             list = pre;
         }
         let ins = make_insert(class, list, Glue::fixed(fsep), strut_dp, 20_000);
-        // in vertical mode (a `\footnotetext` after `\maketitle`: the class's `\@thanks`)
+        // keep: in vertical mode (a `\footnotetext` after `\maketitle`: the class's `\@thanks`)
         // the insertion goes to the vertical list; it starts no paragraph (SPEC §5.4)
         if self
             .ctx
@@ -1314,7 +1312,7 @@ impl Engine<'_> {
     }
 
     fn fn_mark_box(&mut self, mark: &str) -> BoxNode {
-        // \textsuperscript{\normalfont mark}: script size, raised like a superscript
+        // keep: \textsuperscript{\normalfont mark}: script size, raised like a superscript
         self.push_state();
         let size = self.size_sp();
         let script = crate::class::script_size(Scaled(size));
@@ -1324,7 +1322,7 @@ impl Engine<'_> {
         self.st_mut().shape = crate::tree::Shape::Upright;
         let b = self.hbox_of(&[Node::Text(mark.to_string())]);
         self.pop_state();
-        // $^{..}$: the superscript is followed by \scriptspace (0.5pt)
+        // keep: $^{..}$: the superscript is followed by \scriptspace (0.5pt)
         let mut outer = hbox_nat(vec![
             b.into_hlist(),
             LNode::kern(Scaled::from_decimal(0, "5")),
@@ -1352,7 +1350,7 @@ impl Engine<'_> {
         match self.raw_font(name, size) {
             Some(f) => {
                 let font = self.fonts.get(f);
-                // text style (uncramped) uses sup2 (TeX §758)
+                // keep: text style (uncramped) uses sup2 (TeX §758)
                 let sup2 = font.param(14);
                 let clr = font.x_height().xn_over_d(4, 5);
                 sup2.max(clr)
@@ -1399,7 +1397,7 @@ impl Engine<'_> {
     /// `\includegraphics` (SPEC §8): size from `width`, `height`, `scale`.
     pub(crate) fn image_node(&mut self, path: &str, opts: &[(String, String)]) {
         let get = |k: &str| opts.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
-        // wallpaper.sty (`packages/wallpaper.rs`): `clear`, or `<corner>[*]`
+        // keep: wallpaper.sty (`packages/wallpaper.rs`): `clear`, or `<corner>[*]`
         let wallpaper = get("@wallpaper");
         if wallpaper.as_deref() == Some("clear") {
             self.page_marker(super::PageMarker::ClearWallpaper);
@@ -1408,7 +1406,7 @@ impl Engine<'_> {
         let Some((idx, nw, nh)) = self.image(path, opts) else {
             return;
         };
-        // graphicx `trim={l b r t}` / `viewport={llx lly urx ury}` (bare numbers are bp):
+        // keep: graphicx `trim={l b r t}` / `viewport={llx lly urx ury}` (bare numbers are bp):
         // the box is the trimmed area, the image keeps its size around it (SPEC §5.8)
         let trim = self.image_trim(get("trim"), get("viewport"), nw, nh);
         let (full_w, full_h) = (nw, nh);
@@ -1472,7 +1470,7 @@ impl Engine<'_> {
             return;
         }
         let Some(idx) = idx else {
-            // an image that is not drawn (EPS, D-210): its room only
+            // keep: an image that is not drawn (EPS, D-210): its room only
             let mut b = hbox_nat(Vec::new());
             b.width = w;
             b.height = h;
@@ -1496,7 +1494,6 @@ impl Engine<'_> {
                 height: sy(full_h),
                 depth: Scaled::ZERO,
             }));
-            // the full image, moved left by the left trim and down by the bottom trim
             let mut inner = hbox_nat(vec![img]);
             inner.shift = sy(b);
             let list = vec![
@@ -1548,7 +1545,7 @@ impl Engine<'_> {
             v[k] = self.dimen_of(&p);
         }
         if trim.is_none() {
-            // viewport = {llx lly urx ury}
+            // keep: viewport = {llx lly urx ury}
             let [x0, y0, x1, y1] = v;
             v = [x0, y0, nw - x1, nh - y1];
         }
@@ -1565,7 +1562,7 @@ impl Engine<'_> {
                     pos,
                 };
                 if self.in_vertical() && !self.in_hbox() {
-                    // TeX's `\hbox` in vertical mode: appended with interline glue,
+                    // keep: TeX's `\hbox` in vertical mode: appended with interline glue,
                     // no `\parskip`, indentation or paragraph
                     let b = self.hbox_of(&[Node::Box {
                         kind: make,
@@ -1582,7 +1579,7 @@ impl Engine<'_> {
                 let b = match width {
                     Some(w) => {
                         let w = self.dimen_of(&w.0);
-                        // `\hss`: stretch and shrink, so a box narrower than its content
+                        // keep: `\hss`: stretch and shrink, so a box narrower than its content
                         // (`\makebox[0pt][r]`, `\llap`) lets it stick out
                         let fil = Glue::ZERO.fil_both();
                         let l = match pos {
@@ -1630,7 +1627,7 @@ impl Engine<'_> {
                 let d = self.dimen_of(&d.0);
                 let mut b = self.hbox_of(body);
                 b.shift = -d;
-                // \raisebox: \hbox{\raise d\box}; hpack already counts the shift
+                // keep: \raisebox: \hbox{\raise d\box}; hpack already counts the shift
                 let outer = hbox_nat(vec![b.into_hlist()]);
                 self.push_node(outer.into_hlist());
             }
@@ -1648,7 +1645,7 @@ impl Engine<'_> {
                 self.push_item(HItem::Sf(1000));
             }
             BoxKind::Sup => {
-                // LaTeX's \@textsuperscript: $^{\mbox{\fontsize\sf@size..}}$
+                // keep: LaTeX's \@textsuperscript: $^{\mbox{\fontsize\sf@size..}}$
                 let size = self.size_sp();
                 self.push_state();
                 let script = crate::class::script_size(Scaled(size));
@@ -1668,7 +1665,7 @@ impl Engine<'_> {
                 self.push_node(outer.into_hlist());
             }
             BoxKind::Line(pos) => {
-                // \hbox to\hsize{\hss..\hss} (\leftline: \hss on the right only)
+                // keep: \hbox to\hsize{\hss..\hss} (\leftline: \hss on the right only)
                 let w = self.line_width();
                 let mut l = Vec::new();
                 if *pos != 'l' {
@@ -1692,7 +1689,6 @@ impl Engine<'_> {
                 let w = self.line_width();
                 let list = self.vlist_in(body, w, false);
                 let mut b = match to {
-                    // \vbox to <dim>: the list's glue set to the height
                     Some(h) => {
                         let h = self.dimen_of(&h.0);
                         folio_layout::vpack(
@@ -1712,7 +1708,7 @@ impl Engine<'_> {
                     b.into_vlist()
                 };
                 if self.cur_par().is_none() && !self.in_hbox() {
-                    // vertical mode: appended with \baselineskip, no paragraph
+                    // keep: vertical mode: appended with \baselineskip, no paragraph
                     let bskip = self.baselineskip();
                     self.append_node(b, bskip);
                 } else {
@@ -1759,7 +1755,7 @@ impl Engine<'_> {
             .get("url")
             .is_some_and(|o| o.iter().any(|x| x.trim() == "hyphens"));
         self.push_state();
-        // \urlstyle (url.sty): `tt` by default, `rm`/`sf`, or `same` (the current font)
+        // keep: \urlstyle (url.sty): `tt` by default, `rm`/`sf`, or `same` (the current font)
         let style = style.or_else(|| self.doc.settings.names.get("@urlstyle").map(String::as_str));
         match style {
             Some("same") => {}
@@ -1776,7 +1772,7 @@ impl Engine<'_> {
         let f = self.font();
         let chars: Vec<char> = u.chars().collect();
         let classes = url_atoms(&chars, hyphens);
-        // `\scriptspace` after the characters of `\verbatim@nolig@list`, which url.sty
+        // keep: `\scriptspace` after the characters of `\verbatim@nolig@list`, which url.sty
         // sets as `\mathchar..\sb{\/}` (an empty subscript)
         let script_space = Scaled::pt(1).div_int(2);
         for (i, &c) in chars.iter().enumerate() {
@@ -1788,13 +1784,13 @@ impl Engine<'_> {
                 self.text(&c.to_string());
             }
             if matches!(c, '`' | '<' | '>' | ',' | '\'' | '-') {
-                // the subscript box: `\/` (a zero kern) widened by `\scriptspace`;
+                // keep: the subscript box: `\/` (a zero kern) widened by `\scriptspace`;
                 // protrusion looks through it to the character
                 let mut b = hbox_nat(vec![LNode::kern(Scaled::ZERO)]);
                 b.width = script_space;
                 self.push_node(b.into_hlist());
             }
-            // url.sty sets the string as a formula: \UrlBreaks are Bin atoms
+            // keep: url.sty sets the string as a formula: \UrlBreaks are Bin atoms
             // (\binoppenalty 700 after them), \UrlBigBreaks Rel atoms (\relpenalty 500:
             // `:`, and `-` with the `hyphens` option); TeX's rules 5 and 6 turn a Bin
             // into an Ord at the start, after a Bin/Rel/Open and before a Rel, and no
@@ -1819,12 +1815,12 @@ impl Engine<'_> {
         let f = self.font();
         for c in t.chars() {
             if c == ' ' {
-                // `\@xobeysp` is `\nobreakspace`: verbatim text never breaks at a space
+                // keep: `\@xobeysp` is `\nobreakspace`: verbatim text never breaks at a space
                 self.push_node(LNode::Penalty(10_000));
                 self.push_item(HItem::CtrlSpace(f));
             } else if c.is_ascii() {
                 if self.fonts.get(f).has_char(c as u16) {
-                    // no ligatures in verbatim: each char separately
+                    // keep: no ligatures in verbatim: each char separately
                     if let Some(g) = glyph(&self.fonts, f, c as u16) {
                         self.push_node(LNode::Glyph(g));
                     }
@@ -1883,7 +1879,6 @@ pub fn framed(inner: BoxNode, sep: Scaled, rule: Scaled) -> BoxNode {
         depth: Some(Scaled::ZERO),
     }));
     let mut v = vbox_nat(col);
-    // put the baseline of the content on the baseline: depth = d + rule
     let total = v.height + v.depth;
     v.depth = d + rule;
     v.height = total - v.depth;
@@ -1905,7 +1900,7 @@ pub fn align_vbox(mut b: BoxNode, pos: char) -> LNode {
     let total = b.height + b.depth;
     match pos {
         't' => {
-            // \vtop: the height of the first item if it is a box or rule, else 0 (TeX
+            // keep: \vtop: the height of the first item if it is a box or rule, else 0 (TeX
             // §1087: glue first, as above a subcaption set first, puts the reference
             // point at the top); anchors and marks are not items there
             let first = b
@@ -2024,7 +2019,7 @@ mod url_tests {
         let c: Vec<char> = "https://a.b/c-d.".chars().collect();
         let a = url_atoms(&c, true);
         use UrlAtom::{Bin, Ord, Rel};
-        // `:` Rel; the first `/` after it Ord, the second a Bin; `.` before `b` Bin;
+        // keep: `:` Rel; the first `/` after it Ord, the second a Bin; `.` before `b` Bin;
         // `-` Rel with `hyphens`; the final `.` Ord
         assert_eq!(a[5], Rel);
         assert_eq!(a[6], Ord);
@@ -2032,7 +2027,7 @@ mod url_tests {
         assert_eq!(a[9], Bin);
         assert_eq!(a[13], Rel);
         assert_eq!(a[15], Ord);
-        // a Bin before a Rel is an Ord: `.:`
+        // keep: a Bin before a Rel is an Ord: `.:`
         let c: Vec<char> = "a.:b".chars().collect();
         assert_eq!(url_atoms(&c, false)[1], Ord);
     }

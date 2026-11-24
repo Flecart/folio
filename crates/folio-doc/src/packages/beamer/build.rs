@@ -142,7 +142,7 @@ const OVERLAY_WRAPPED: &[&str] = &[
     "hyperlink",
     "label",
     "footnote",
-    // `\section<article>{..}`: a mode specification (beamerbasesection.sty)
+    // keep: `\section<article>{..}`: a mode specification (beamerbasesection.sty)
     "section",
     "subsection",
     "subsubsection",
@@ -251,8 +251,6 @@ impl Builder<'_> {
         }
     }
 
-    // ------------------------------------------------------------ class setup
-
     /// `\documentclass[opts]{beamer}` (SPEC §5.10.1).
     pub(crate) fn beamer_class(&mut self, options: &[String], article: bool) {
         let mut aspect = "43".to_string();
@@ -293,7 +291,7 @@ impl Builder<'_> {
         self.settings.page_style = "empty".into();
         self.settings.colors.load_options(&[]);
         self.settings.hyperref = true;
-        // beamer's list parameters (beamerbaselocalstructure.sty)
+        // keep: beamer's list parameters (beamerbaselocalstructure.sty)
         for (k, v) in [
             ("topsep", "3pt plus 2pt minus 2.5pt"),
             ("parsep", "0pt"),
@@ -323,8 +321,6 @@ impl Builder<'_> {
         }
     }
 
-    // ------------------------------------------------------------ dispatch
-
     /// The beamer commands; `false` for others (SPEC §5.10).
     #[allow(clippy::too_many_lines)]
     pub(crate) fn beamer_command(
@@ -339,8 +335,6 @@ impl Builder<'_> {
             return false;
         }
         let a = |i: usize| c.args.get(i);
-        // overlay-aware versions of ordinary commands: the specification decides, the
-        // rest of the arguments go to the ordinary command
         if OVERLAY_WRAPPED.contains(&name) && ov_spec(a(0)) {
             let ev = self.eval_arg(a(0));
             let mut c2 = c.clone();
@@ -363,7 +357,6 @@ impl Builder<'_> {
         }
         match name {
             "folio@themeoptions" => {
-                // the options of a theme file (`\useoutertheme[width=2cm]{sidebar}`)
                 let n = self.arg_text(a(0)).unwrap_or_default();
                 let o = self.arg_text(a(1)).unwrap_or_default();
                 self.bm().theme_opts.insert(n, o);
@@ -400,11 +393,10 @@ impl Builder<'_> {
                     }
                 }
             }
-            // ---- class-level settings
             "mode" => {
                 let ok = self.eval_arg(a(1)).on;
                 if !present(a(2)) {
-                    // `\mode<m>` alone: the following material is mode m's
+                    // keep: `\mode<m>` alone: the following material is mode m's
                     self.bm().mode_skip = !ok;
                     return true;
                 }
@@ -419,7 +411,7 @@ impl Builder<'_> {
                 }
             }
             "usetheme" | "usecolortheme" | "usefonttheme" | "useoutertheme" => {
-                // shipped and local theme files are spliced in front of the command
+                // keep: shipped and local theme files are spliced in front of the command
                 // (`beamer/themes.rs`); what is left here is a theme folio does not have
                 let t = self.arg_text(a(1)).unwrap_or_default();
                 for t in t.split(',').map(str::trim).filter(|t| !t.is_empty()) {
@@ -572,7 +564,6 @@ impl Builder<'_> {
                     .unwrap_or_default();
                 self.bm().background = Some(ids);
             }
-            // ---- title data
             "title" | "subtitle" | "author" | "institute" | "date" => {
                 self.beamer_title(name, c);
             }
@@ -597,7 +588,7 @@ impl Builder<'_> {
                     return false;
                 }
                 if self.bm().frame_cx.is_none() {
-                    // outside a frame: a frame of its own (plain and unnumbered with
+                    // keep: outside a frame: a frame of its own (plain and unnumbered with
                     // metropolis)
                     self.bm().title_frame = true;
                     self.frame(&[], &[], out);
@@ -607,7 +598,6 @@ impl Builder<'_> {
             }
             "folio@maketitleframe" => self.bm().title_frame_plain = true,
             "sectionpage" | "subsectionpage" => {
-                // a theme's own `subsection page` template, else the section page's
                 if name == "subsectionpage"
                     && matches!(
                         self.bm().templates.get("subsection page"),
@@ -629,7 +619,6 @@ impl Builder<'_> {
                     out.push(Node::ParBreak);
                 }
             }
-            // ---- frames and overlays
             "frame" => {
                 let body = a(3)
                     .and_then(Arg::nodes)
@@ -686,7 +675,7 @@ impl Builder<'_> {
                 }
             }
             "onslide" => {
-                // \onslide+<..> (visible), \onslide*<..> (only), \onslide<..> (uncover)
+                // keep: \onslide+<..> (visible), \onslide*<..> (only), \onslide<..> (uncover)
                 let plus = matches!(a(0).map(|x| &x.value), Some(ArgValue::Bool(true)));
                 let star = matches!(a(1).map(|x| &x.value), Some(ArgValue::Bool(true)));
                 let ev = self.eval_arg(a(2));
@@ -746,7 +735,6 @@ impl Builder<'_> {
                 out.extend(self.conv_arg(a(if ev.on { 1 } else { 2 })));
             }
             "temporal" => {
-                // before, during, after the specification's slides
                 let s = self.spec_of(a(0));
                 let i = match (s, self.bm().frame_cx.as_ref().map(|c| c.ov.slide)) {
                     (Some(sp), Some(slide)) => {
@@ -754,7 +742,6 @@ impl Builder<'_> {
                         if ev.on {
                             2
                         } else {
-                            // before or after: compare with the first matching slide
                             let mut probe = Overlay::new(1, Mode::Beamer);
                             let first = (1..=64).find(|&k| {
                                 probe.slide = k;
@@ -867,7 +854,7 @@ impl Builder<'_> {
                 });
             }
             "translate" => out.extend(self.conv_arg(a(1))),
-            // beamerbasecompatibility.sty: `{\usebeamercolor[fg]{example text}Example: #1}`
+            // keep: beamerbasecompatibility.sty: `{\usebeamercolor[fg]{example text}Example: #1}`
             // (`\translate{Example}`: the document's language)
             "ExampleInline" | "BeispielInline" => {
                 let word = if name == "BeispielInline" {
@@ -891,7 +878,6 @@ impl Builder<'_> {
                 out.push(Node::Group(g));
             }
             "lecture" => {
-                // \lecture[short]{title}{label}: \insertlecture
                 let t = self.conv_arg(a(1));
                 let sh = if present(a(0)) {
                     self.conv_arg(a(0))
@@ -916,7 +902,6 @@ impl Builder<'_> {
                     ),
                 );
             }
-            // ---- sectioning and navigation
             "section" | "subsection" | "subsubsection" if !self.bm().article => {
                 self.beamer_section(name, c, out);
             }
@@ -947,7 +932,6 @@ impl Builder<'_> {
                 out.push(Node::Beamer(Box::new(BNode::Toc(toc))));
             }
             "appendix" => {}
-            // ---- inserts (template material)
             n if n.starts_with("insert") => {
                 if !self.insert(n, c, out) {
                     return false;
@@ -955,7 +939,6 @@ impl Builder<'_> {
             }
             "strut" if self.bm().depth > 0 => out.push(strut()),
             "leavevmode" => out.push(Node::NoIndent),
-            // ---- helpers of the shipped theme files (`beamer/themes/`)
             "folio@framesubtitle" | "folio@framesubtitlebox" => {
                 let t = self
                     .bm()
@@ -1005,13 +988,13 @@ impl Builder<'_> {
                 self.settings
                     .names
                     .insert("@beamer@serif".into(), "1".into());
-                // the serif font theme: `\renewcommand\familydefault{\rmdefault}`
+                // keep: the serif font theme: `\renewcommand\familydefault{\rmdefault}`
                 self.settings
                     .names
                     .insert("familydefault".into(), "\\rmdefault".into());
             }
             "column" => {
-                // \column[pos]{width} as a command: handled by the columns environment
+                // keep: \column[pos]{width} as a command: handled by the columns environment
             }
             _ => return false,
         }
@@ -1030,7 +1013,7 @@ impl Builder<'_> {
         }
         let article = self.bm().article;
         if matches!(name, "pgfpicture" | "overlayarea") {
-            // a picture folio does not draw: its overlay specifications still count
+            // keep: a picture folio does not draw: its overlay specifications still count
             // slides (SPEC §5.10.2)
             self.beamer_scan_raw(e);
             return false;
@@ -1038,7 +1021,7 @@ impl Builder<'_> {
         match name {
             "frame" => {
                 if article {
-                    // beamerarticle: the frame title as `\paragraph*`, then the body
+                    // keep: beamerarticle: the frame title as `\paragraph*`, then the body
                     if present(e.args.get(3)) {
                         let t = self.conv_arg(e.args.get(3));
                         self.article_frametitle(t, out);
@@ -1130,7 +1113,6 @@ impl Builder<'_> {
                 self.columns(e, out);
             }
             "column" => {
-                // a column environment outside `columns`: its body
                 self.list(&e.body.clone(), out);
             }
             "beamercolorbox" => {
@@ -1195,7 +1177,6 @@ impl Builder<'_> {
             }
             "note" => {}
             "overprint" => {
-                // the regions between `\onslide<..>` commands, each only on its slides
                 let mut on = true;
                 let mut region = Vec::new();
                 let body = e.body.clone();
@@ -1220,7 +1201,7 @@ impl Builder<'_> {
                 }
             }
             "figure" | "table" | "figure*" | "table*" if self.bm().frame_cx.is_some() => {
-                // beamer's figures and tables do not float
+                // keep: beamer's figures and tables do not float
                 let kind = if name.starts_with("figure") {
                     "Figure"
                 } else {
@@ -1230,7 +1211,7 @@ impl Builder<'_> {
                     .bm()
                     .long
                     .insert("@caption", vec![Node::Text(kind.into())]);
-                // beamer's figure and table are a `center` environment
+                // keep: beamer's figure and table are a `center` environment
                 // (beamerbaselocalstructure.sty)
                 let mut inner = Vec::new();
                 self.list(&e.body, &mut inner);
@@ -1269,7 +1250,7 @@ impl Builder<'_> {
         let text = self.conv_arg(c.args.iter().rev().find(|x| x.shape == ArgShape::Brace));
         let mut v = vec![Node::ParBreak, Node::Font(FontDecl::Size(Size::Small))];
         let mut name = kind;
-        // `\setbeamertemplate{caption}[numbered]`: `\insertcaptionname~\insertcaptionnumber`
+        // keep: `\setbeamertemplate{caption}[numbered]`: `\insertcaptionname~\insertcaptionnumber`
         let numbered = self.pkg.beamer.as_ref().is_some_and(
             |b| matches!(b.templates.get("caption"), Some(Tpl::Pre(o)) if o == "numbered"),
         );
@@ -1297,8 +1278,6 @@ impl Builder<'_> {
         out.push(Node::Group(v));
         true
     }
-
-    // ------------------------------------------------------------ colours and fonts
 
     /// A beamer colour resolved now (fg, bg).
     fn bcolor(&mut self, name: &str) -> (Option<Color>, Option<Color>) {
@@ -1351,8 +1330,6 @@ impl Builder<'_> {
         v.extend(body);
         Node::Group(v)
     }
-
-    // ------------------------------------------------------------ themes
 
     /// `\useinnertheme[opts]{name}` (SPEC §5.10.5).
     fn inner_theme(&mut self, name: &str, opts: &str) {
@@ -1432,7 +1409,7 @@ impl Builder<'_> {
     }
 
     fn sidebar_head(&mut self, w: &str, out: &mut Vec<Node>) {
-        // the sidebar theme's head line: the frame title on the frame title
+        // keep: the sidebar theme's head line: the frame title on the frame title
         // colour, centred in the head's height, and the logo square over the
         // sidebar
         let w = w.to_string();
@@ -1626,7 +1603,7 @@ impl Builder<'_> {
     fn beamer_size(&mut self, keys: &str) {
         for (k, v) in crate::keyval::pairs(keys) {
             let len = Scaled::parse(v.trim()).or_else(|| {
-                // `1em`: of the class's normal size
+                // keep: `1em`: of the class's normal size
                 let em = v.trim().strip_suffix("em")?.trim().parse::<f64>().ok()?;
                 let size = f64::from(crate::class::font_size(self.class.size, Size::Normal).0);
                 Some(Scaled((em * size).round() as i32))
@@ -1706,8 +1683,6 @@ impl Builder<'_> {
         out
     }
 
-    // ------------------------------------------------------------ title data
-
     fn beamer_title(&mut self, name: &str, c: &Command) {
         let short = if present(c.args.first()) {
             Some(self.conv_arg(c.args.first()))
@@ -1744,7 +1719,7 @@ impl Builder<'_> {
         if lazy {
             self.bm().lazy.insert(key, c.clone());
         }
-        // `\and` separates authors (and institutes)
+        // keep: `\and` separates authors (and institutes)
         let mut parts: Vec<Vec<NodeId>> = Vec::new();
         let mut cur = Vec::new();
         for id in &ids {
@@ -1763,11 +1738,11 @@ impl Builder<'_> {
                 o
             })
             .collect();
-        // the long form: parts joined by a quad-like space (beamer's \and is \quad)
+        // keep: the long form: parts joined by a quad-like space (beamer's \and is \quad)
         let mut long = Vec::new();
         for (i, p) in parts.iter().enumerate() {
             if i > 0 && key == "institute" {
-                // institutes are set one under the other
+                // keep: institutes are set one under the other
                 long.push(Node::ParBreak);
                 long.push(Node::VSkip {
                     len: LengthExpr("1ex".into()),
@@ -1778,7 +1753,7 @@ impl Builder<'_> {
             }
             long.extend(p.iter().cloned());
         }
-        // the short form: given, else the parts joined by `, `, without \inst marks
+        // keep: the short form: given, else the parts joined by `, `, without \inst marks
         let sh = short.unwrap_or_else(|| {
             let mut v = Vec::new();
             for (i, p) in parts.iter().enumerate() {
@@ -1852,7 +1827,7 @@ impl Builder<'_> {
                 self.settings.today,
             ))]
         });
-        // \vbox{}\vfill, then the centred boxes
+        // keep: \vbox{}\vfill, then the centred boxes
         let mut v = vec![
             Node::Box {
                 kind: BoxKind::VBox {
@@ -1921,8 +1896,6 @@ impl Builder<'_> {
         out.push(Node::Group(v));
     }
 
-    // ------------------------------------------------------------ frames
-
     /// One frame: its slides (SPEC §5.10.2). `args` are the frame's overlay
     /// specification, the two optional arguments and the title and subtitle.
     #[allow(clippy::too_many_lines)]
@@ -1934,7 +1907,6 @@ impl Builder<'_> {
                 return;
             }
         }
-        // the optional arguments: `[<+->]` (default overlay) or options
         let mut default = self.bm().default_spec.clone();
         let mut opts = String::new();
         for a in args.iter().skip(1).take(2) {
@@ -1975,7 +1947,7 @@ impl Builder<'_> {
                 "allowframebreaks" => breaks = true,
                 "noframenumbering" => numbered = false,
                 "label" => label = Some(v.trim().to_string()),
-                // metropolis' `standout` frames: plain, unnumbered, vertically
+                // keep: metropolis' `standout` frames: plain, unnumbered, vertically
                 // centred, on the `palette primary` background in its foreground
                 // colour and the `standout` font, centred (SPEC §5.10)
                 "standout" => {
@@ -2058,7 +2030,7 @@ impl Builder<'_> {
             if self.bm().frame_cx.as_ref().is_some_and(|c| c.onslide) {
                 nodes.push(Node::Beamer(Box::new(BNode::Cover(None))));
             }
-            // templates are built after the body: \frametitle may come anywhere in it
+            // keep: templates are built after the body: \frametitle may come anywhere in it
             let st = self.bm();
             let geom = st.geom;
             let title_nodes = if st.frame_cx.as_ref().is_some_and(|c| !c.title.is_empty()) {
@@ -2082,7 +2054,7 @@ impl Builder<'_> {
                 self.list(&ids, &mut background);
             }
             let canvas = if standout {
-                // `bg=palette primary.bg` (metropolis' palettes have one)
+                // keep: `bg=palette primary.bg` (metropolis' palettes have one)
                 self.bcolor("palette primary")
                     .1
                     .or(self.bcolor("background canvas").1)
@@ -2127,7 +2099,6 @@ impl Builder<'_> {
             }
             slide += 1;
         }
-        // the navigation: the frame is in the current (sub)section
         let (s, ss) = self.bm().cur;
         if numbered {
             let st = self.bm();
@@ -2224,14 +2195,12 @@ impl Builder<'_> {
         }
     }
 
-    // ------------------------------------------------------------ local structure
-
     /// A block (`block`, `alertblock`, `exampleblock`, theorems): beamer's `block begin`
     /// and `block end` templates, two colour boxes (title, body) of the inner theme's
     /// shape (SPEC §5.10.3).
     fn block(&mut self, kind: &str, title: Vec<Node>, body: Vec<Node>) -> Node {
         if self.bm().article {
-            // beamerarticle's `block begin`: the title in bold (alerted: bold italic,
+            // keep: beamerarticle's `block begin`: the title in bold (alerted: bold italic,
             // example: italic) on its own line
             let mut t = match kind {
                 " example" => vec![Node::Font(FontDecl::Shape(FShape::Italic))],
@@ -2311,7 +2280,7 @@ impl Builder<'_> {
                 v.push(Node::Beamer(Box::new(BNode::ColorBox(Box::new(bb)))));
             }
             BlockStyle::Rounded { shadow } => {
-                // beamerboxesrounded: 4bp beyond the text on both sides, rounded corners
+                // keep: beamerboxesrounded: 4bp beyond the text on both sides, rounded corners
                 let has_title = !title.is_empty();
                 v.push(Node::VSkip {
                     len: l("4bp"),
@@ -2373,7 +2342,6 @@ impl Builder<'_> {
                 _ => {}
             }
         }
-        // the columns: `column` environments, or the material after each `\column`
         let mut cols: Vec<(char, String, Vec<Node>)> = Vec::new();
         let mut pending: Option<(char, String, Vec<NodeId>)> = None;
         let body = e.body.clone();
@@ -2777,8 +2745,6 @@ impl Builder<'_> {
         }
     }
 
-    // ------------------------------------------------------------ boxes
-
     fn colorbox(&mut self, opts: &str, col: &str, body: Vec<Node>) -> ColorBox {
         let (fg, bg) = self.bcolor(col);
         let mut b = ColorBox::new(body);
@@ -2832,7 +2798,7 @@ impl Builder<'_> {
                 "shadow" => b.shadow = v.is_empty() || v == "true",
                 "ignorebg" => ignore_bg = true,
                 "shade" => {
-                    // folio's key (shipped themes): a horizontal shading to this colour
+                    // keep: folio's key (shipped themes): a horizontal shading to this colour
                     let (_, sb) = self.bcolor(&v);
                     b.shade = sb.or_else(|| self.settings.colors.eval(&v).ok());
                 }
@@ -2866,8 +2832,6 @@ impl Builder<'_> {
         b.round = [rounded; 2];
         Node::Beamer(Box::new(BNode::ColorBox(Box::new(b))))
     }
-
-    // ------------------------------------------------------------ sections
 
     fn beamer_section(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) {
         let star = matches!(c.args.first().map(|x| &x.value), Some(ArgValue::Bool(true)));
@@ -2966,7 +2930,6 @@ impl Builder<'_> {
                 "hideallsubsections" => t.hide_all_subsections = true,
                 "hideothersubsections" => t.hide_other_subsections = true,
                 "sectionstyle" | "subsectionstyle" => {
-                    // show/shaded/hide per level: shaded others as currentsection does
                     if v.contains("shaded") {
                         if k.trim() == "sectionstyle" {
                             t.shade_other_sections = true;
@@ -3013,7 +2976,7 @@ impl Builder<'_> {
         for &id in self.ast.root_children() {
             self.ast.walk(id, |x| {
                 if let folio_syntax::NodeKind::Command(c) = self.ast.kind(x) {
-                    // `\section<mode>*`: the star follows the overlay specification
+                    // keep: `\section<mode>*`: the star follows the overlay specification
                     let star = c
                         .args
                         .iter()
@@ -3027,8 +2990,6 @@ impl Builder<'_> {
         }
         n.max(1)
     }
-
-    // ------------------------------------------------------------ inserts
 
     /// `\insert...`: the current frame, section and title data (SPEC §5.10.4).
     fn insert(&mut self, name: &str, c: &Command, out: &mut Vec<Node>) -> bool {
@@ -3163,7 +3124,7 @@ impl Builder<'_> {
             self.pkg.beamer = Some(st);
             return;
         }
-        // the slides, also those of frames in groups (`{\setbeamertemplate..\begin{frame}..}`)
+        // keep: the slides, also those of frames in groups (`{\setbeamertemplate..\begin{frame}..}`)
         fn slides(nodes: Vec<Node>, out: &mut Vec<Node>) {
             for n in nodes {
                 match n {

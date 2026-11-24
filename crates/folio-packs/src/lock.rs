@@ -62,7 +62,6 @@ impl Lock {
 mod tests {
     use super::*;
 
-    // ADR-0013: the lock file round-trips.
     #[test]
     fn s8_1_lock_round_trip() {
         let h = "a".repeat(64);

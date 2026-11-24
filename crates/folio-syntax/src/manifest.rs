@@ -160,16 +160,14 @@ pub const PACKAGES: &[PackageSpec] = &[
         module: false,
         execute: Execute::Never,
     },
-    // ---- classes
     class("article", None, &[], true),
     class("report", sig!("report"), &[], true),
     class("book", sig!("book"), &["report"], true),
     class("amsart", sig!("amsart"), &["amsmath", "amsthm"], true),
-    // amsproc.cls is amsart with proceedings defaults: laid out as amsart
+    // keep: amsproc.cls is amsart with proceedings defaults: laid out as amsart
     class("amsproc", sig!("amsart"), &["amsmath", "amsthm"], true),
-    // native conference and journal class modules (folio-doc classes.rs), never executed
     class("IEEEtran", sig!("ieeetran"), &[], true),
-    // IEEE variants laid out by the IEEEtran module: ieeeconf.cls (conference
+    // keep: IEEE variants laid out by the IEEEtran module: ieeeconf.cls (conference
     // proceedings) and ieeecolor.cls (Transactions colour template)
     class("ieeeconf", sig!("ieeetran"), &[], true),
     class("ieeecolor", sig!("ieeetran"), &[], true),
@@ -193,7 +191,7 @@ pub const PACKAGES: &[PackageSpec] = &[
         ],
         true,
     ),
-    // AAMAS's acmart fork (aamas.cls), laid out as acmart sigconf
+    // keep: AAMAS's acmart fork (aamas.cls), laid out as acmart sigconf
     class(
         "aamas",
         sig!("aamas"),
@@ -226,8 +224,6 @@ pub const PACKAGES: &[PackageSpec] = &[
         ("amssymb", "amssymb"),
         ("amsfonts", "amsfonts"),
     ]),
-    // no class support (built as article, DOC_UNKNOWN_CLASS) and never executed
-    // beamer: a native class module (folio-doc `beamer/`, ADR-0014), never executed
     class(
         "beamer",
         sig!("beamer"),
@@ -239,7 +235,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     // book-class families (folio-doc packages/bookclass/, SPEC §5.7), laid out as book /
     // report / article plus their own data; never executed
     class("memoir", sig!("memoir"), &["book", "report"], true),
-    // tufte-latex (folio-doc packages/tufte.rs): book/article plus the margin layout
     class(
         "tufte-book",
         sig!("tufte"),
@@ -258,9 +253,7 @@ pub const PACKAGES: &[PackageSpec] = &[
     class("scrreprt", sig!("koma"), &["report"], true),
     class("scrartcl", sig!("koma"), &[], true),
     class("amsbook", sig!("amsbook"), &["report"], true),
-    // exam: article plus its question lists (folio-doc packages/exam.rs)
     class("exam", sig!("exam"), &[], true),
-    // ---- AMS
     native("amsmath", sig!("amsmath"), &["amstext"]),
     native("amstext", sig!("amstext"), &[]),
     native("amssymb", sig!("amssymb"), &["amsfonts"]),
@@ -270,7 +263,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("amsbsy"),
     module("amsopn"),
     module("amscd"),
-    // ---- graphics, colour, boxes
     native("graphicx", sig!("graphicx"), &[]),
     native("graphics", sig!("graphicx"), &[]),
     native("xcolor", sig!("xcolor"), &[]),
@@ -279,14 +271,11 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("tcolorbox", sig!("tcolorbox"), &["xcolor", "graphicx"]),
     native("adjustbox", sig!("adjustbox"), &["graphicx"]),
     native("tikz", sig!("tikz"), &["xcolor", "graphicx"]),
-    // ---- links
     native("hyperref", sig!("hyperref"), &["url"]),
     native("url", sig!("url"), &[]),
     module("nameref"),
     native("bookmark", sig!("bookmark"), &["hyperref"]),
-    // ocgx2's `ocgcolorlinks`: coloured link text (folio-doc packages/hyperref)
     native("ocgx2", None, &["hyperref"]),
-    // ---- floats
     native("wrapfig", sig!("wrapfig"), &[]),
     native("subfigure", sig!("subfigure"), &[]),
     native("algorithm", sig!("algorithm"), &["float"]),
@@ -295,23 +284,22 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("algpseudocode", None, &["algorithmicx"]),
     native("algcompatible", None, &["algorithmicx"]),
     native("algorithm2e", sig!("algorithm2e"), &["xspace"]),
-    // physics notation: TeX preludes over amsmath (folio-doc packages/physics)
     native("physics", None, &["amsmath"]),
-    // soul: TeX preludes, the text without its decoration (folio-doc packages/soul, D-092)
+    // keep: soul: TeX preludes, the text without its decoration (folio-doc packages/soul, D-092)
     native("soul", None, &[]),
     native("mathpartir", sig!("mathpartir"), &["amsmath"]),
     module("braket"),
     module("stfloats"),
     native("todonotes", sig!("todonotes"), &["xcolor", "tikz"]),
     native("caption", sig!("caption"), &[]),
-    // capt-of: only `\captionof`, which the caption module implements
+    // keep: capt-of: only `\captionof`, which the caption module implements
     native("capt-of", sig!("caption"), &[]),
     native("subcaption", sig!("subcaption"), &["caption"]),
     native("float", sig!("float"), &[]),
     module("subfig"),
     module("afterpage"),
     native("placeins", sig!("placeins"), &[]),
-    // double-column floats may take `b` (floats.md §F.9; the page loop reads them)
+    // keep: double-column floats may take `b` (floats.md §F.9; the page loop reads them)
     native("dblfloatfix", None, &[]),
     native("nextpage", sig!("nextpage"), &[]),
     native("marginnote", sig!("marginnote"), &[]),
@@ -319,7 +307,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("glossaries-extra", sig!("glossaries"), &["glossaries"]),
     native("acronym", sig!("acronym"), &[]),
     module("flafter"),
-    // ---- tables
     native("booktabs", sig!("booktabs"), &[]),
     native("array", sig!("array"), &[]),
     native("tabularx", sig!("tabularx"), &["array"]),
@@ -327,7 +314,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("multirow", sig!("multirow"), &[]),
     native("makecell", sig!("makecell"), &[]),
     module("dcolumn"),
-    // ---- lists, page style, sectioning, spacing
     native("enumitem", sig!("enumitem"), &[]),
     native("enumerate", sig!("enumerate"), &[]),
     native("geometry", sig!("geometry"), &[]),
@@ -339,7 +325,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     module("parskip"),
     module("ragged2e"),
     module("lastpage"),
-    // ---- references, bibliography, index, units
     native("natbib", sig!("natbib"), &[]),
     native("cite", sig!("cite"), &[]),
     // ICML's style: a package module with class data (folio-doc classes.rs, SPEC §5.7)
@@ -362,25 +347,21 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("imakeidx", sig!("imakeidx"), &[]),
     module("fullpage"),
     native("nicefrac", sig!("nicefrac"), &[]),
-    // ---- verbatim and code
     native("listings", sig!("listings"), &[]),
     native("comment", sig!("comment"), &[]),
     module("verbatim"),
-    // ---- programming
     native("ifthen", sig!("ifthen"), &[]),
-    // engine tests: declared booleans set as for pdfTeX (expand/kernel.rs, §4.4)
+    // keep: engine tests: declared booleans set as for pdfTeX (expand/kernel.rs, §4.4)
     module("iftex"),
     module("ifpdf"),
     module("ifxetex"),
     module("ifluatex"),
-    // beamer's article mode (ADR-0014): the beamer commands, frames unwrapped
     native("beamerarticle", sig!("beamer"), &["xcolor", "amsthm"]),
     ignored("beamerbasearticle"),
     ignored("pgfpages"),
     module("xparse"),
     native("environ", sig!("environ"), &[]),
     module("calc"),
-    // a module (no runtime effect beyond the expander, §4.4) with a signature file
     PackageSpec {
         sig: sig!("etoolbox"),
         ..module("etoolbox")
@@ -392,7 +373,6 @@ pub const PACKAGES: &[PackageSpec] = &[
     },
     native("xspace", sig!("xspace"), &[]),
     module("fixltx2e"),
-    // ---- fonts and encodings
     native("textcomp", sig!("textcomp"), &[]),
     native("babel", sig!("babel"), &[]),
     native("microtype", sig!("microtype"), &[]),
@@ -436,13 +416,12 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("pxfonts", sig!("mathfonts"), &[]),
     native("kpfonts", sig!("mathfonts"), &[]),
     native("libertinust1math", sig!("mathfonts"), &[]),
-    // ---- packages added with `cargo xtask new-package` (ADR-0016); its rows go here
+    // keep: ---- packages added with `cargo xtask new-package` (ADR-0016); its rows go here
     native("dirtytalk", sig!("dirtytalk"), &[]),
     native("footnote", sig!("footnote"), &[]),
     native("wallpaper", sig!("wallpaper"), &["graphicx"]),
-    // biblatex: signatures; the bibliography from the document's `.bbl` (D-211)
+    // keep: biblatex: signatures; the bibliography from the document's `.bbl` (D-211)
     native("biblatex", sig!("biblatex"), &[]),
-    // hologo, mflogo: logos without executing the packages (folio-doc packages/logos)
     native("hologo", sig!("logos"), &[]),
     native("mflogo", sig!("logos"), &[]),
     native("blindtext", sig!("blindtext"), &[]),
@@ -450,9 +429,10 @@ pub const PACKAGES: &[PackageSpec] = &[
     native("aliascnt", sig!("aliascnt"), &[]),
     native("varioref", sig!("varioref"), &[]),
     native("tasks", sig!("tasks"), &[]),
-    // ---- never executed: unwanted (line numbers) or far outside the subset (§5.8)
+    // keep: new-package inserts above this line. Never executed: unwanted (line numbers) or far
+    // outside the subset (§5.8)
     ignored("lineno"),
-    // programming-layer libraries: loading one is silent (the code using them is
+    // keep: programming-layer libraries: loading one is silent (the code using them is
     // judged on its own, §5.8)
     module("expl3"),
     ignored("l3keys2e"),
@@ -491,29 +471,29 @@ pub const PACKAGES: &[PackageSpec] = &[
     ignored("hyperxmp"),
     ignored("tikzpagenodes"),
     ignored("forest"),
-    // accsupp: PDF accessibility (`/ActualText`) only; its `.sty` exceeds the package
+    // keep: accsupp: PDF accessibility (`/ActualText`) only; its `.sty` exceeds the package
     // expansion limits, which dropped every package executed with it (eccv.sty)
     PackageSpec {
         sig: sig!("accsupp"),
         ..ignored("accsupp")
     },
-    // axessibility: the math source as PDF `/ActualText`, nothing visible; executing it
+    // keep: axessibility: the math source as PDF `/ActualText`, nothing visible; executing it
     // redefined `equation` and friends (their bodies were read as text)
     ignored("axessibility"),
-    // scrlayer-scrpage: KOMA-Script's head and foot fields; executing it exceeded the
+    // keep: scrlayer-scrpage: KOMA-Script's head and foot fields; executing it exceeded the
     // expansion limits (with cleanthesis.sty, which then lost its colours and fonts). Its
     // `scrheadings`/`scrplain` styles are KOMA-Script's `headings`/`plain`
     PackageSpec {
         sig: sig!("scrlayer-scrpage"),
         ..ignored("scrlayer-scrpage")
     },
-    // tocloft: the contents lists' layout; folio sets the lists natively, and executing
+    // keep: tocloft: the contents lists' layout; folio sets the lists natively, and executing
     // tocloft's redefined `\tableofcontents`/`\listoffigures` printed their titles twice
     PackageSpec {
         sig: sig!("tocloft"),
         ..ignored("tocloft")
     },
-    // silence: filters LaTeX warnings, nothing visible; its `\WarningFilter`s from a
+    // keep: silence: filters LaTeX warnings, nothing visible; its `\WarningFilter`s from a
     // style (eccv.sty) blew the expansion limits of the packages executed with it
     PackageSpec {
         sig: sig!("silence"),
@@ -552,7 +532,7 @@ mod tests {
     #[test]
     fn s5_8_native_packages_are_never_executed() {
         for p in PACKAGES {
-            // a native package is never executed; a listed non-native one is listed
+            // keep: a native package is never executed; a listed non-native one is listed
             // only to be ignored (unlisted names are executed)
             assert_eq!(p.execute, Execute::Never, "`{}`", p.name);
             if p.kind == Kind::Package && !p.is_native() {

@@ -201,7 +201,7 @@ fn prepare_run(
         if m.severity == folio_bib::Severity::Info {
             continue;
         }
-        // Every folio-bib code is registered in folio-diag (tested in folio-bib's
+        // keep: Every folio-bib code is registered in folio-diag (tested in folio-bib's
         // tests/codes.rs); an unknown one is a folio bug, reported rather than dropped.
         let mut d = match codes::lookup(m.code) {
             Some(code) => Diagnostic::new(code, m.text.clone()),
@@ -260,7 +260,7 @@ pub fn guess(text: &str) -> Option<Guess> {
     let b = text.as_bytes();
     let mut g = Guess::default();
     let mut class: Option<(String, Vec<String>)> = None;
-    // the first style of the document text, else of package code (acl.sty sets one)
+    // keep: the first style of the document text, else of package code (acl.sty sets one)
     let (mut style, mut pkg_style) = (None, None);
     let mut pkg = 0usize;
     let mut i = 0;
@@ -279,7 +279,7 @@ pub fn guess(text: &str) -> Option<Guess> {
                     i += 1;
                 }
                 if i == n0 {
-                    i += 1; // a control symbol
+                    i += 1;
                     continue;
                 }
                 let name = &text[n0..i];
@@ -333,7 +333,7 @@ pub fn guess(text: &str) -> Option<Guess> {
                         None if pkg == 0 => return None,
                         None => {}
                     },
-                    // a citation in a definition is made where the macro is used
+                    // keep: a citation in a definition is made where the macro is used
                     "def"
                     | "gdef"
                     | "edef"
@@ -387,7 +387,6 @@ pub fn guess(text: &str) -> Option<Guess> {
 /// name, then everything up to and including its first balanced group (two for an
 /// environment).
 fn skip_definition(b: &[u8], mut i: usize, env: bool) -> usize {
-    // the name: a control sequence, or a braced one
     while i < b.len() && b[i].is_ascii_whitespace() {
         i += 1;
     }
@@ -412,7 +411,6 @@ fn skip_definition(b: &[u8], mut i: usize, env: bool) -> usize {
         _ => {}
     }
     for _ in 0..if env { 2 } else { 1 } {
-        // parameters and options up to the body
         while i < b.len() && b[i] != b'{' {
             if b[i] == b'\\' {
                 i += 1;
@@ -561,7 +559,7 @@ const APS_DEFS: &str = "\\def\\BibitemOpen{}\\def\\BibitemShut#1{}\\def\\bibinfo
 pub fn sanitize(bbl: &str) -> String {
     let mut out = String::with_capacity(bbl.len());
     let mut skipping = false;
-    // apsrev4-2 (revtex): a `\makeatletter` preamble of token-level helper macros up
+    // keep: apsrev4-2 (revtex): a `\makeatletter` preamble of token-level helper macros up
     // to `%</preamble>`, replaced by the definitions the entries need
     let mut aps = false;
     for line in bbl.lines() {
@@ -579,7 +577,7 @@ pub fn sanitize(bbl: &str) -> String {
             }
             continue;
         }
-        // IEEEtran.bst: `\csname url@samestyle\endcsname` (url's internals)
+        // keep: IEEEtran.bst: `\csname url@samestyle\endcsname` (url's internals)
         if t.starts_with("\\csname url@samestyle\\endcsname") {
             continue;
         }
@@ -589,7 +587,7 @@ pub fn sanitize(bbl: &str) -> String {
         if skipping {
             if t.ends_with("\\fi") {
                 skipping = false;
-                // natbib's `\doi` (`doi: \Url` in roman) is folio's built-in `\doi`, whose
+                // keep: natbib's `\doi` (`doi: \Url` in roman) is folio's built-in `\doi`, whose
                 // argument is verbatim like `\url`'s (SPEC §7.1)
             }
             continue;
@@ -597,7 +595,7 @@ pub fn sanitize(bbl: &str) -> String {
         out.push_str(line);
         out.push('\n');
     }
-    // `\penalty0` (a break point the styles put in volume/number/pages) is
+    // keep: `\penalty0` (a break point the styles put in volume/number/pages) is
     // `\allowbreak`: folio has no `\penalty` with an unbraced number
     out.replace("\\penalty0", "\\allowbreak")
 }
@@ -611,7 +609,6 @@ mod tests {
         let bbl = "\\begin{thebibliography}{1}\n\\providecommand{\\natexlab}[1]{#1}\n\\expandafter\\ifx\\csname urlstyle\\endcsname\\relax\n  \\providecommand{\\doi}[1]{doi: #1}\\else\n  \\providecommand{\\doi}{doi: \\begingroup \\urlstyle{rm}\\Url}\\fi\n\n\\bibitem{a}\nA.\n\\end{thebibliography}\n";
         let s = sanitize(bbl);
         assert!(!s.contains("expandafter"));
-        // \doi is built in (a verbatim argument), not a macro of the .bbl
         assert!(!s.contains("\\doi"));
         assert!(s.contains("\\bibitem{a}\nA."));
         assert_eq!(sanitize("9\\penalty0 (7)"), "9\\allowbreak (7)\n");

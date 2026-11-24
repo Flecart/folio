@@ -32,7 +32,7 @@ impl FontMt {
     }
 }
 
-#[allow(clippy::many_single_char_names)] // x, n, d as in tex.web
+#[allow(clippy::many_single_char_names)] // keep: x, n, d as in tex.web
 /// TeX's `round_xn_over_d` (pdftex.web §: `x * n / d` rounded, with half up).
 pub fn round_xn_over_d(x: i32, n: i32, d: i32) -> i32 {
     if d == 0 {
@@ -135,7 +135,7 @@ pub fn node_ex(fonts: &FontStore, list: &[Node], i: usize) -> (i64, i64) {
             };
             kern_ex(fonts, l.0, r.0, k.width.0)
         }
-        // the replacement text of a discretionary is part of the line unless it breaks
+        // keep: the replacement text of a discretionary is part of the line unless it breaks
         // there (pdfTeX's `line_break` adds the stretch of the `replace_count` nodes)
         Node::Disc(d) => list_ex(fonts, &d.replace),
         _ => (0, 0),
@@ -148,7 +148,6 @@ pub fn node_ex(fonts: &FontStore, list: &[Node], i: usize) -> (i64, i64) {
 /// only between two characters that are its immediate neighbours in that order (a kern
 /// at the end of a replacement text sees the character after the discretionary).
 pub fn flat_ex(fonts: &FontStore, list: &[Node]) -> Vec<(i64, i64)> {
-    // the flat sequence: (node, index of the main-list node it belongs to)
     let mut flat: Vec<(&Node, usize)> = Vec::with_capacity(list.len());
     for (i, n) in list.iter().enumerate() {
         flat.push((n, i));
@@ -195,7 +194,7 @@ fn kern_ex(fonts: &FontStore, lf: FontId, rf: FontId, w: i32) -> (i64, i64) {
     let Some(m) = ex(fonts, lf) else {
         return (0, 0);
     };
-    // signed: a negative kern gets more negative in the stretched font
+    // keep: signed: a negative kern gets more negative in the stretched font
     // (`kern_stretch` = kern in the stretched font − width, `kern_shrink`
     // = width − kern in the shrunk font)
     let s = if m.stretch > 0 {
@@ -246,7 +245,7 @@ fn skippable(n: &Node) -> bool {
         Node::Disc(d) => d.pre.is_empty() && d.post.is_empty() && d.replace.is_empty(),
         Node::Math(m) => m.width.0 == 0,
         Node::Kern(k) => k.width.0 == 0 || k.kind == KernKind::Font,
-        // TeX's `zero_glue` itself (a parameter never set, like `\leftskip`); an
+        // keep: TeX's `zero_glue` itself (a parameter never set, like `\leftskip`); an
         // `\hskip0pt` is a glue of its own and stops the search
         Node::Glue(g) => {
             g.spec.is_zero()
@@ -281,7 +280,7 @@ fn scan<'a>(nodes: &'a [Node], right: bool) -> Result<&'a Node, ()> {
 /// `find_protchar_left` from position `l` (a line's first node), at most to `end`:
 /// the index of the top-level node that holds the candidate, and the candidate.
 pub fn prot_left(list: &[Node], mut l: usize, end: usize) -> Option<(usize, &Node)> {
-    // an empty box (the paragraph indentation) is skipped once
+    // keep: an empty box (the paragraph indentation) is skipped once
     if l < end && matches!(&list[l], Node::HList(b) if b.list.is_empty() && b.width.0 == 0) {
         l += 1;
     }
@@ -308,7 +307,7 @@ pub fn protchar_right(list: &[Node], start: usize, end: usize) -> Option<&Node> 
 /// `do_subst_font` for one glyph: the font of `f` expanded by `ratio` thousandths of
 /// its limit (rounded to the step, `fix_expand_value`).
 pub fn subst_font(fonts: &mut FontStore, f: FontId, ratio: i32) -> FontId {
-    // the three numbers, not the settings (whose protrusion tables are 512 codes):
+    // keep: the three numbers, not the settings (whose protrusion tables are 512 codes):
     // this is asked for every character of an expanded line
     let Some((stretch, shrink, step)) = ex(fonts, f).map(|m| (m.stretch, m.shrink, m.step)) else {
         return f;
@@ -317,7 +316,7 @@ pub fn subst_font(fonts: &mut FontStore, f: FontId, ratio: i32) -> FontId {
     if lim == 0 || ratio == 0 {
         return f;
     }
-    // ext_xn_over_d(ratio * ef_code, limit, 1000000), ef_code = 1000
+    // keep: ext_xn_over_d(ratio * ef_code, limit, 1000000), ef_code = 1000
     let mut e = ext_xn_over_d(ratio * 1000, lim, 1_000_000);
     let neg = e < 0;
     e = e.abs();

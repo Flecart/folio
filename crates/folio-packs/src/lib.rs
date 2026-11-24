@@ -94,7 +94,6 @@ pub fn open_pack(pack: &Pack, gz_bytes: &[u8]) -> Result<Opened, PackError> {
 mod tests {
     use super::*;
 
-    // ADR-0013: the URL scheme.
     #[test]
     fn s8_1_pack_urls() {
         let h = "ab".repeat(32);

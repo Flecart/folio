@@ -252,7 +252,7 @@ fn blind_list(
     };
     let eng = english(b);
     let item_word = if eng { "item in a list" } else { "itemtext" };
-    // the Latin `\blindtext@count` counts First, Second, Last, First, ..
+    // keep: the Latin `\blindtext@count` counts First, Second, Last, First, ..
     let mut latin_item = 1usize;
     let mut ordinal = |i: usize| -> &'static str {
         if eng {

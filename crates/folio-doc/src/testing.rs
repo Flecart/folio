@@ -198,7 +198,7 @@ impl<R: FileResolver> Drop for RecordingResolver<R> {
 }
 
 /// A compiled snippet: its tree and diagnostics, and its layout on demand.
-#[allow(missing_debug_implementations)] // the tree and AST have their own dumps
+#[allow(missing_debug_implementations)]
 pub struct Compiled {
     /// The document tree.
     pub doc: Document,

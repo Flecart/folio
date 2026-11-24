@@ -90,7 +90,6 @@ fn scaled_size(size: i32, scale: &str) -> i32 {
 /// functions; control sequences are replaced by `macros` (unknown ones vanish, like
 /// `\Hv@@scale` when `helvet` has no `scaled` option).
 fn parse_size_function(body: &str, macros: &BTreeMap<String, String>) -> Vec<SizeEntry> {
-    // expand control sequences, drop whitespace
     let mut flat = String::with_capacity(body.len());
     let mut chars = body.chars().peekable();
     while let Some(c) = chars.next() {
@@ -131,7 +130,6 @@ fn parse_size_function(body: &str, macros: &BTreeMap<String, String>) -> Vec<Siz
             pending.push(entry);
             continue;
         }
-        // a target: up to the next '<'
         let end = rest.find('<').unwrap_or(rest.len());
         let tok = &rest[..end];
         rest = &rest[end..];
@@ -143,7 +141,7 @@ fn parse_size_function(body: &str, macros: &BTreeMap<String, String>) -> Vec<Siz
             Some((sc, a)) => (Some(sc.to_string()), a),
             None => (None, arg),
         };
-        // the silent variants (`s*`, `ssub*`, `sgen*`, ...) are the same functions
+        // keep: the silent variants (`s*`, `ssub*`, `sgen*`, ...) are the same functions
         let func = match func {
             "s" => "",
             "sgen" => "gen",
@@ -167,7 +165,7 @@ fn parse_size_function(body: &str, macros: &BTreeMap<String, String>) -> Vec<Siz
                     (Target::Name(arg.to_string()), None)
                 }
             }
-            // `fixed*[size]`: the bracket is a size, not a scale
+            // keep: `fixed*[size]`: the bracket is a size, not a scale
             "fixed" => (
                 Target::Fixed(arg.to_string(), scale.as_deref().and_then(size_sp)),
                 None,
@@ -233,7 +231,6 @@ pub fn parse_fd(src: &str) -> FamilyDefs {
 /// Parses a `.fd` file; `macros` gives the expansion of control sequences that may
 /// appear in size functions (`Hv@@scale` → `s*[0.95]`).
 pub fn parse_fd_with(src: &str, size_macros: &BTreeMap<String, String>) -> FamilyDefs {
-    // strip comments
     let mut clean = String::with_capacity(src.len());
     for line in src.lines() {
         let l = match line.find('%') {
@@ -244,7 +241,7 @@ pub fn parse_fd_with(src: &str, size_macros: &BTreeMap<String, String>) -> Famil
         clean.push('\n');
     }
     let src = clean;
-    // the file's own defaults for the macros of its size functions (t1zi4.fd:
+    // keep: the file's own defaults for the macros of its size functions (t1zi4.fd:
     // `\ifdefined\zifour@opt\else\def\zifour@opt{0}..\fi`): plain `\def\name{text}`
     // definitions, used where the caller gives no value
     let mut local = size_macros.clone();
@@ -268,7 +265,7 @@ pub fn parse_fd_with(src: &str, size_macros: &BTreeMap<String, String>) -> Famil
     }
     let size_macros = &local;
     let mut defs = FamilyDefs::default();
-    // shape macros such as \EC@family / \EC@ttfamily (t1cmr.fd, t1cmtt.fd, ...):
+    // keep: shape macros such as \EC@family / \EC@ttfamily (t1cmr.fd, t1cmtt.fd, ...):
     // `\providecommand{\NAME}[5]{\DeclareFontShape{#1}{#2}{#3}{#4}{SIZES}{}}`
     let mut macros: Vec<(String, String)> = Vec::new();
     let mut search = 0;
@@ -372,7 +369,7 @@ impl Nfss {
     fn family(&mut self, resolver: &dyn FileResolver, enc: &str, fam: &str) -> Option<&FamilyDefs> {
         let key = (enc.to_string(), fam.to_string());
         if !self.families.contains_key(&key) {
-            // LaTeX tries `<enc><family>.fd` as given, then lowercased
+            // keep: LaTeX tries `<enc><family>.fd` as given, then lowercased
             // (`T1LinuxLibertineT-TLF.fd`, `t1ptm.fd`)
             let exact = format!("{enc}{fam}.fd");
             let file = format!("{}{}.fd", enc.to_lowercase(), fam);
@@ -416,7 +413,6 @@ impl Nfss {
                     }
                 });
             let Some(entries) = entries else {
-                // fallback: drop the shape, then the series
                 if shape != "n" {
                     shape = "n".into();
                     continue;
@@ -602,7 +598,7 @@ mod tests {
         let scaled = parse_fd_with(src, &m);
         let e = &scaled.shapes[&("m".into(), "n".into())];
         assert_eq!(e[0].scale.as_deref(), Some("0.92"));
-        // 0.92 × 10pt as TeX computes it: xn_over_d(10pt, 60293, 65536) = 9.19998pt
+        // keep: 0.92 × 10pt as TeX computes it: xn_over_d(10pt, 60293, 65536) = 9.19998pt
         assert_eq!(scaled_size(Scaled::pt(10).0, "0.92"), 602_930);
     }
 }

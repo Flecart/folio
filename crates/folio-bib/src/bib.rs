@@ -330,7 +330,7 @@ impl Parser<'_> {
         let ty = self.s.token().to_vec();
         match lowered(&ty).as_slice() {
             b"comment" => {
-                // flushed: everything up to the next `@` is ignored anyway
+                // keep: flushed: everything up to the next `@` is ignored anyway
                 self.at_command = true;
                 Ok(())
             }
@@ -360,7 +360,7 @@ impl Parser<'_> {
                 let r = self.s.scan_identifier(b'=', b'=', b'=');
                 self.id_check(r, "a string name")?;
                 let name = self.s.token().to_vec();
-                // the macro exists from here on (defined as its own name on error)
+                // keep: the macro exists from here on (defined as its own name on error)
                 let idx = self.items.len();
                 self.items.push(Item::String(StringDef {
                     name,
@@ -643,7 +643,7 @@ mod tests {
             "t.bib",
             "@misc{a, title = {x}} junk}\n@misc{b, title = {y}}} @misc{c, note = {z}}\n",
         );
-        // the stray `}` after entry b is ignored (outside entries); entry c on the last
+        // keep: the stray `}` after entry b is ignored (outside entries); entry c on the last
         // line is not read, as in BibTeX (eof is tested after each entry)
         let keys: Vec<_> = f.entries().filter_map(|e| e.key.clone()).collect();
         assert_eq!(keys, vec![b"a".to_vec(), b"b".to_vec()]);

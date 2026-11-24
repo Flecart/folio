@@ -113,7 +113,7 @@ impl Cache {
             if !dest.is_dir() {
                 return Err(cache_err(e, &dest));
             }
-            // another process installed it first
+            // keep: another process installed it first
         }
         Ok(dest)
     }
@@ -220,7 +220,6 @@ mod tests {
         (p, crate::gz::compress(&t, 6))
     }
 
-    // ADR-0013: install, verify, reject a corrupted pack, gc.
     #[test]
     fn s8_1_cache_install_verify_gc() {
         let root = tmp("cache");
@@ -231,14 +230,12 @@ mod tests {
         ]);
         let dir = c.install_pack(&p, &gz).expect("installs");
         assert!(dir.join("tex/latex/t/t.sty").is_file());
-        // installing again (a second process) keeps the first copy
         c.install_pack(&p, &gz).expect("idempotent");
         let l = c.list();
         assert_eq!(l.len(), 1);
         c.verify(&l[0]).expect("verifies");
         std::fs::write(dir.join("tex/latex/t/t.sty"), b"tampered").expect("write");
         assert!(c.verify(&l[0]).is_err());
-        // a corrupted download is rejected and leaves nothing behind
         let mut bad = gz.clone();
         let n = bad.len() / 2;
         bad[n] ^= 0xff;
@@ -256,7 +253,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // ADR-0013: concurrent installs of one pack.
     #[test]
     fn s8_1_cache_concurrent_install() {
         let root = tmp("conc");

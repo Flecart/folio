@@ -68,7 +68,7 @@ fn s6_5_corpus_math_commands_are_mapped() {
             continue;
         };
         let (_sm, parsed, _d) = folio_syntax::parse_str(&src);
-        // the document layer hands math the expanded AST (user macros resolved)
+        // keep: the document layer hands math the expanded AST (user macros resolved)
         let mut sink = folio_diag::DiagSink::new();
         let ast = folio_syntax::expand(&parsed, &mut sink).ast;
         let mut bs = Vec::new();
@@ -93,6 +93,5 @@ fn s6_5_corpus_math_commands_are_mapped() {
             / f64::from(u32::try_from(used.len().max(1)).unwrap_or(1))
     );
     println!("unhandled: {unknown:?}");
-    // every corpus math command that is not a document-level macro is mapped
     assert!(mapped * 100 >= used.len() * 90, "{unknown:?}");
 }

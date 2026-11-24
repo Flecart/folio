@@ -289,7 +289,7 @@ impl Engine<'_> {
         self.st_mut()
             .lengths
             .insert("parindent".into(), Glue::fixed(Scaled::ZERO));
-        // the title: `\parbox[t]{\textwidth}{\raggedright\@titlefont\noindent title}`
+        // keep: the title: `\parbox[t]{\textwidth}{\raggedright\@titlefont\noindent title}`
         // (\LARGE\sffamily\bfseries; acmtog \Huge\sffamily), then `\par\bigskip`
         self.push_state();
         self.font_decl(FontDecl::Size(if tog { Size::Huge2 } else { Size::Large3 }));
@@ -303,7 +303,7 @@ impl Engine<'_> {
             self.nodes(title);
         }
         if let Some(sub) = &t.acm.subtitle {
-            // `\par\noindent{\@subtitlefont ..}`: \normalsize\mdseries (acmtog \LARGE)
+            // keep: `\par\noindent{\@subtitlefont ..}`: \normalsize\mdseries (acmtog \LARGE)
             self.par_end();
             self.noindent();
             self.push_state();
@@ -319,7 +319,7 @@ impl Engine<'_> {
         }
         self.par_end();
         self.pop_state();
-        // `\par\bigskip` and `\@mkauthors@i`'s `\par\medskip`; the authors follow the
+        // keep: `\par\bigskip` and `\@mkauthors@i`'s `\par\medskip`; the authors follow the
         // `\unvbox` of the title box, which leaves `\prevdepth` ignored: no interline
         // glue above the first author line
         self.vskip(Glue::fixed(big));
@@ -334,7 +334,7 @@ impl Engine<'_> {
         } else {
             self.acm_author_lines(t, fmt);
         }
-        // the closing `\medskip` in `\@authorfont`: amsart's `\large` and `\Large`
+        // keep: the closing `\medskip` in `\@authorfont`: amsart's `\large` and `\Large`
         // set `\medskipamount` to .35 of their `\baselineskip` (`\@adjustvertspacing`;
         // `\LARGE` keeps it)
         let author_size = Self::acm_author_size(fmt);
@@ -345,7 +345,7 @@ impl Engine<'_> {
         };
         self.vskip(Glue::fixed(author_med));
         if let Some(teaser) = &t.under_authors {
-            // \@mkteasers: \par\bigskip, the figure, \medskip
+            // keep: \@mkteasers: \par\bigskip, the figure, \medskip
             self.vskip(Glue::fixed(big));
             self.push_state();
             self.font_decl(FontDecl::Normal);
@@ -373,7 +373,7 @@ impl Engine<'_> {
             .collect();
         let mut b = vbox_nat(list);
         b.width = w;
-        // `\noindent\box\mktitle@bx\par`: a line of the main list
+        // keep: `\noindent\box\mktitle@bx\par`: a line of the main list
         let bs = self.baselineskip();
         self.append_node(b.into_vlist(), bs);
     }
@@ -453,7 +453,7 @@ impl Engine<'_> {
 
     fn acm_line(&mut self, fmt: &str, names: Vec<Node>, affils: Vec<Vec<Node>>) {
         let name_size = Self::acm_author_size(fmt);
-        // `\@affiliationfont`: \small\normalfont (acmsmall), \large (acmtog: the sans
+        // keep: `\@affiliationfont`: \small\normalfont (acmsmall), \large (acmtog: the sans
         // serif of the names), \normalsize\normalfont
         let affil = match fmt {
             "acmsmall" => (Size::Small, true),
@@ -516,7 +516,6 @@ impl Engine<'_> {
         if authors == 0 {
             return Vec::new();
         }
-        // author groups: authors given before an affiliation
         let mut groups = 0;
         let mut inside = false;
         for a in addrs {
@@ -704,7 +703,7 @@ impl Engine<'_> {
         while matches!(out.last(), Some(Node::LineBreak { .. } | Node::Space)) {
             out.pop();
         }
-        // `\parindent\z@\parskip0.1\baselineskip` (of \footnotesize)
+        // keep: `\parindent\z@\parskip0.1\baselineskip` (of \footnotesize)
         let mut g = vec![
             Node::SetLength {
                 name: "parindent".into(),
@@ -729,7 +728,7 @@ impl Engine<'_> {
         let (big, med) = self.acm_skips();
         let medskip = Glue::new(med, med, Scaled::ZERO);
         if let Some(a) = &t.abstract_body {
-            // `\everypar{\setbox\z@\lastbox\everypar{}}`: the first paragraph (after
+            // keep: `\everypar{\setbox\z@\lastbox\everypar{}}`: the first paragraph (after
             // any blank lines) is not indented
             let start = a
                 .iter()
@@ -765,7 +764,7 @@ impl Engine<'_> {
         if printref {
             self.acm_bibcitation(t, medskip);
         }
-        // \@printendtopmatter: \par\bigskip
+        // keep: \@printendtopmatter: \par\bigskip
         self.par_end();
         self.vskip(Glue::new(big, big, Scaled::ZERO));
     }
@@ -799,7 +798,7 @@ impl Engine<'_> {
                 out.extend([Node::Text(";".into()), Node::Space]);
                 continue;
             }
-            // `\textrightarrow` is `$\rightarrow$`
+            // keep: `\textrightarrow` is `$\rightarrow$`
             out.extend([
                 Node::Space,
                 Node::Symbol {

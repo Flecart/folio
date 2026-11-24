@@ -104,7 +104,7 @@ impl Default for Keys {
             background: String::new(),
             margins: (z(), z()),
             frame_margins: [z(), z(), z(), z()],
-            // \medskipamount
+            // keep: \medskipamount
             skips: (
                 "6pt plus 2pt minus 2pt".into(),
                 "6pt plus 2pt minus 2pt".into(),
@@ -218,7 +218,7 @@ fn delims(v: &str, string: bool) -> Option<Delim> {
             escape: Some(if kind.contains('b') { '\\' } else { '\u{0}' }),
             open: first,
         },
-        // `[l]` is the default for comments
+        // keep: `[l]` is the default for comments
         _ => Delim {
             open: first,
             close: None,
@@ -393,7 +393,6 @@ impl Keys {
                 }
             }
             "language" => {
-                // `language=[dialect]Name`
                 let (_, name) = strip_opt(v);
                 let name = keyval::strip_braces(name).trim().to_ascii_lowercase();
                 self.reset_language();
@@ -565,7 +564,6 @@ fn lex(lines: &[String], keys: &Keys) -> Vec<Vec<(Kind, String)>> {
         while i < b.len() {
             let rest = &b[i..];
             if let Some((kind, d)) = open.clone() {
-                // inside a block comment or string: find its end
                 let close = d.close.clone().unwrap_or_default();
                 let mut j = 0;
                 let mut found = None;
@@ -597,7 +595,7 @@ fn lex(lines: &[String], keys: &Keys) -> Vec<Vec<(Kind, String)>> {
                     push(&mut segs, kind, rest);
                     i = b.len();
                     if kind == Kind::Str {
-                        // `[b]` strings end with the line
+                        // keep: `[b]` strings end with the line
                         open = None;
                     }
                 }
@@ -619,7 +617,6 @@ fn lex(lines: &[String], keys: &Keys) -> Vec<Vec<(Kind, String)>> {
                     continue;
                 }
             }
-            // the longest comment or string delimiter starting here
             let mut best: Option<(Kind, &Delim)> = None;
             for d in &keys.comments {
                 if rest.starts_with(d.open.as_str())
@@ -804,7 +801,7 @@ impl Builder<'_> {
 
     fn listing_with(&mut self, keys: &Keys, text: &str, inline: bool) -> Listing {
         let text = text.strip_prefix('\n').unwrap_or(text);
-        // the rest of the `\begin{lstlisting}[..]` line is ignored
+        // keep: the rest of the `\begin{lstlisting}[..]` line is ignored
         let text = if inline {
             text
         } else {
@@ -937,7 +934,6 @@ impl Builder<'_> {
                 continue;
             }
             if name == "color" {
-                // \color[model]{spec}
                 let mut rest = b[i..].trim_start();
                 let mut model = None;
                 if let Some(r) = rest.strip_prefix('[') {

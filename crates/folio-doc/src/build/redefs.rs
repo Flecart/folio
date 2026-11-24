@@ -126,7 +126,7 @@ impl Builder<'_> {
         };
         let src = self.src(body);
         let followed = match fam {
-            // `\renewenvironment{thebibliography}` is expanded where it is used; the
+            // keep: `\renewenvironment{thebibliography}` is expanded where it is used; the
             // `\def` form is read by `typeset/bib.rs` (size, skips)
             Family::Bibliography => Some(true),
             _ if env => return,
@@ -191,7 +191,7 @@ impl Builder<'_> {
                         .any(|w| names.contains(&w.as_str()))
                 };
                 let lost = if fam == Family::Sectioning {
-                    // `\@startsection` first is the heading table (`native_table_definition`)
+                    // keep: `\@startsection` first is the heading table (`native_table_definition`)
                     !folio_syntax::ast::native_redefinition(self.ast, name, body)
                         && calls(SECTION_INTERNALS)
                 } else {
@@ -232,7 +232,6 @@ impl Builder<'_> {
             .and_then(|r| r.split('}').next())
             .unwrap_or("0pt")
             .to_string();
-        // the number's colour: the `\color` command in the body
         let mut colour = Vec::new();
         let ast = self.ast;
         for &n in body {
@@ -276,7 +275,7 @@ impl Builder<'_> {
                 true
             }
             Family::Bibliography | Family::ItemLabel | Family::Expanded => true,
-            // `\maketitle`'s cleanup (`\let\@maketitle\relax`) after it ran
+            // keep: `\maketitle`'s cleanup (`\let\@maketitle\relax`) after it ran
             Family::MakeTitleInner => empty,
             _ => false,
         };
@@ -325,9 +324,8 @@ impl Builder<'_> {
             return false;
         };
         let rest = rest[w + "width".len()..].trim_start();
-        // the dimension ends at the next keyword or primitive (`height`, `\kern`, `}`)
         let end = rest.find(['\\', '}']).map_or(rest.len(), |i| {
-            // `.4\columnwidth`: a length register after a factor belongs to it
+            // keep: `.4\columnwidth`: a length register after a factor belongs to it
             let tail = &rest[i..];
             if tail.starts_with('\\') && !tail.starts_with("\\kern") && !tail.starts_with("\\vskip")
             {
@@ -357,7 +355,7 @@ impl Builder<'_> {
         let maketitle = self.redefs.iter().any(|r| r.name == "maketitle");
         let mut seen = std::collections::BTreeSet::new();
         let redefs = std::mem::take(&mut self.redefs);
-        // the last redefinition of a name decides (a later style may restore it)
+        // keep: the last redefinition of a name decides (a later style may restore it)
         let mut last: std::collections::BTreeMap<&str, &Redef> = std::collections::BTreeMap::new();
         for r in &redefs {
             last.insert(r.name.as_str(), r);
@@ -435,7 +433,7 @@ pub(crate) fn read_fn_mark(src: &str) -> Option<FnMark> {
     }
     let compact: String = src.chars().filter(|c| !c.is_whitespace()).collect();
     let compact = super::replace_constants(&compact);
-    // `\hbox to\z@{..}` prints as `\hbox{..}{to \z@}` (the keyword is an argument)
+    // keep: `\hbox to\z@{..}` prints as `\hbox{..}{to \z@}` (the keyword is an argument)
     let zero_width = compact.contains("hboxto0pt")
         || compact.contains("{to0pt}")
         || compact.contains("hb@xt@0pt")
@@ -486,7 +484,7 @@ pub(crate) fn read_fn_text(src: &str) -> Option<FnText> {
     });
     let compact: String = s.chars().filter(|c| !c.is_whitespace()).collect();
     let printed_hbox = compact.find("\\hbox{").and_then(|i| {
-        // `\hbox to w{..}` prints as `\hbox{..}{to w}`
+        // keep: `\hbox to w{..}` prints as `\hbox{..}{to w}`
         let r = &compact[i + "\\hbox{".len()..];
         let inner = braced(r)?;
         let w = r[inner.len() + 1..].strip_prefix("{to")?;
@@ -602,7 +600,7 @@ pub(crate) fn read_makecaption(src: &str) -> Option<(Option<crate::tree::Size>, 
     if !compact.contains("\\hfil\\box\\@tempboxa\\hfil") {
         return None;
     }
-    // `\sbox\@tempboxa{..}` prints as `\sbox{\@tempboxa{..}}{..}`
+    // keep: `\sbox\@tempboxa{..}` prints as `\sbox{\@tempboxa{..}}{..}`
     let at = [
         "\\sbox\\@tempboxa{",
         "\\sbox{\\@tempboxa{",
@@ -620,8 +618,6 @@ pub(crate) fn read_makecaption(src: &str) -> Option<(Option<crate::tree::Size>, 
         return None;
     }
     let mut size = None;
-    // size commands before the box and at the start of it; any other command there is
-    // a font the reader does not know
     for w in control_words(&flat[..at])
         .iter()
         .chain(control_words(&inner[..i1]).iter())
@@ -687,7 +683,6 @@ pub(crate) fn read_dottedtocline(src: &str) -> Option<(String, String)> {
         args.push(inner[..e].trim().to_string());
         r = inner[e + 1..].trim_start();
     }
-    // a fourth and fifth argument (`#1#2`) are the entry's
     let tail: String = r.chars().filter(|c| !c.is_whitespace()).collect();
     if !(tail.is_empty() || tail == "#1#2" || tail == "{#1}{#2}") {
         return None;

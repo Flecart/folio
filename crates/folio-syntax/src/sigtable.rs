@@ -392,7 +392,7 @@ pub enum EntryKind {
 
 /// Mode of an environment body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[allow(clippy::struct_excessive_bools)] // independent body flags
+#[allow(clippy::struct_excessive_bools)]
 pub struct BodyMode {
     /// The body is math.
     pub math: bool,
@@ -451,7 +451,7 @@ pub enum Origin {
 
 /// One signature-table entry (a command or an environment).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(clippy::struct_excessive_bools)] // independent signature flags
+#[allow(clippy::struct_excessive_bools)]
 pub struct Entry {
     /// How the parser treats it.
     pub kind: EntryKind,
@@ -652,7 +652,7 @@ fn parse_index_list(v: &str) -> Result<u64, String> {
     Ok(bits)
 }
 
-#[allow(clippy::too_many_lines)] // one arm per flag
+#[allow(clippy::too_many_lines)]
 fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
     for f in flags {
         let (key, val) = f.split_once('=').unwrap_or((f, ""));
@@ -740,7 +740,6 @@ fn parse_flags(entry: &mut Entry, flags: &[&str]) -> Result<(), String> {
                 };
             }
             "@defenv" | "@defcmd" => {
-                // @defenv=N:SIG   @defcmd=N:PREFIX:SIG
                 let mut parts = val.splitn(3, ':');
                 let n: usize = parts
                     .next()
@@ -843,7 +842,7 @@ pub fn parse_sig_file(
         loop {
             rest = rest.trim_start();
             if let Some(r) = rest.strip_prefix('\\') {
-                // command name: letters (and @), or one non-letter character
+                // keep: command name: letters (and @), or one non-letter character
                 let n = r
                     .char_indices()
                     .find(|(_, c)| !(c.is_ascii_alphabetic() || *c == '@'))
@@ -915,7 +914,7 @@ struct Undo {
     frame: usize,
     ns: Ns,
     name: Box<str>,
-    #[allow(clippy::option_option)] // absent vs. present-as-undefined (`None`)
+    #[allow(clippy::option_option)] // keep: absent vs. present-as-undefined (`None`)
     old: Option<Option<Arc<Entry>>>,
 }
 
@@ -969,7 +968,7 @@ impl SignatureTable {
         for req in spec.requires {
             self.load_package(req);
         }
-        // Built-in files are checked by a unit test; a broken one is skipped, not fatal.
+        // keep: Built-in files are checked by a unit test; a broken one is skipped, not fatal.
         if let Some(sig) = spec.sig {
             if let Ok(entries) = parse_sig_file(spec.name, sig.text) {
                 for (ns, n, e) in entries {
@@ -1204,7 +1203,6 @@ mod tests {
         t.pop_scope();
         t.pop_scope();
         assert!(t.command("bar").is_some());
-        // undefine shadows the base
         t.push_scope();
         t.define(Ns::Command, "section", None, false);
         assert!(t.command("section").is_none());

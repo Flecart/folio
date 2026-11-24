@@ -280,7 +280,6 @@ impl NodeGeom {
                     let (dx, dy) = (f64::from(d.0), f64::from(d.1));
                     match self.shape {
                         Shape::Circle | Shape::Ellipse if dx != 0.0 && dy != 0.0 => {
-                            // the border at 45°
                             add(self.c, (dx * hw * FRAC_1_SQRT_2, dy * hh * FRAC_1_SQRT_2))
                         }
                         _ => add(self.c, (dx * hw, dy * hh)),
@@ -478,7 +477,7 @@ impl Engine<'_> {
             }
         }
         if overlay && page.is_none() {
-            // it takes no room; drawn when the page is composed
+            // keep: it takes no room; drawn when the page is composed
             let k = self.tikz_overlays.len();
             self.tikz_overlays.push((p.clone(), self.st().clone()));
             let m = self.marker(super::PageMarker::TikzOverlay(k));
@@ -493,7 +492,6 @@ impl Engine<'_> {
         }
         self.tikz_stmts(&p.body, &gs, &mut pic);
         if page.is_some() {
-            // the paints about the picture's origin, in a box of no size
             let mut b = self.tikz_emit(pic.paints, (0.0, 0.0), (0.0, 0.0), 0.0);
             b.width = Scaled::ZERO;
             b.height = Scaled::ZERO;
@@ -585,8 +583,6 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ values
-
     /// Evaluates an expression: `(value, has a unit)`.
     fn tikz_val(&mut self, s: &str) -> Option<math::Val> {
         let f = self.font();
@@ -613,8 +609,6 @@ impl Engine<'_> {
     fn tikz_num(&mut self, s: &str) -> f64 {
         self.tikz_val(s).map_or(0.0, |v| v.v)
     }
-
-    // ------------------------------------------------------------ options
 
     /// Applies options to a graphics state (`path`: the options of a path, where
     /// `draw`/`fill` switch painting on).
@@ -688,7 +682,6 @@ impl Engine<'_> {
                     });
                 }
                 Opt::ShiftTo(c) => {
-                    // the shift vector in the current frame
                     let local = Gs {
                         tf: Tf::ID,
                         ..gs.clone()
@@ -771,7 +764,7 @@ impl Engine<'_> {
                 Opt::Aspect(a) => gs.aspect = *a,
                 Opt::Clip => gs.clip = true,
                 Opt::BoundingBox => gs.bbox_path = true,
-                // node placement and path-operation keys are read where they apply
+                // keep: node placement and path-operation keys are read where they apply
                 Opt::Place(_)
                 | Opt::Pos(_)
                 | Opt::Sloped
@@ -796,10 +789,8 @@ impl Engine<'_> {
         }
     }
 
-    // ------------------------------------------------------------ statements
-
     fn tikz_stmts(&mut self, stmts: &[Stmt], gs: &Gs, pic: &mut Pic) {
-        // pgf's `\pgf@relevantforpicturesizefalse` after a clip (and after `use as
+        // keep: pgf's `\pgf@relevantforpicturesizefalse` after a clip (and after `use as
         // bounding box`) lasts to the end of the scope: later paths of the scope do
         // not enlarge the picture
         let fixed = pic.bb_fixed;
@@ -809,7 +800,6 @@ impl Engine<'_> {
                     let mut g = gs.clone();
                     self.tikz_apply(&mut g, opts, false, pic);
                     if opts.contains(&Opt::Background) {
-                        // painted behind what the picture painted so far
                         let front = std::mem::take(&mut pic.paints);
                         self.tikz_stmts(body, &g, pic);
                         pic.paints.extend(front);
@@ -835,7 +825,7 @@ impl Engine<'_> {
         match (c.rel, cur) {
             (Rel::Abs, _) | (_, None) => p,
             (_, Some(cur)) => {
-                // relative: the vector of the coordinate without the translation
+                // keep: relative: the vector of the coordinate without the translation
                 let o = gs.tf.apply((0.0, 0.0));
                 add(cur, sub(p, o))
             }
@@ -901,7 +891,7 @@ impl Engine<'_> {
                 let mut g = gs.clone();
                 self.tikz_apply(&mut g, opts, false, pic);
                 let p = self.tikz_point(c, &g, pic, None);
-                // a node's anchor is not transformed: the options' shift moves it
+                // keep: a node's anchor is not transformed: the options' shift moves it
                 if matches!(c.kind, CoordKind::Xy(..) | CoordKind::Polar(..)) {
                     p
                 } else {
@@ -952,8 +942,6 @@ impl Engine<'_> {
         (p, n)
     }
 
-    // ------------------------------------------------------------ paths
-
     #[allow(clippy::too_many_lines)]
     fn tikz_path(&mut self, p: &Path, parent: &Gs, pic: &mut Pic) {
         let covered;
@@ -980,7 +968,7 @@ impl Engine<'_> {
             last: None,
             prev_seg: None,
         };
-        // nodes are drawn after the path; edges are paths of their own
+        // keep: nodes are drawn after the path; edges are paths of their own
         let mut later: Vec<(PNode, Pt)> = Vec::new();
         let mut edges: Vec<(Gs, Vec<Seg>)> = Vec::new();
         let mut pending: Vec<&PNode> = Vec::new();
@@ -1186,7 +1174,7 @@ impl Engine<'_> {
                         let at = pos_on(b.prev_seg, node_pos(n).unwrap_or(1.0));
                         later.push(((**n).clone(), at));
                     } else if i == 0 {
-                        // `\node`: placed now, so that later coordinates can name it
+                        // keep: `\node`: placed now, so that later coordinates can name it
                         let at = b.cur.unwrap_or_else(|| gs.tf.apply((0.0, 0.0)));
                         let name = self.tikz_node(n, &gs, at, p.hidden, pic);
                         if let Some(name) = name {
@@ -1206,7 +1194,6 @@ impl Engine<'_> {
                 }
             }
         }
-        // nodes still waiting (`node` before any coordinate)
         for n in pending {
             let at = b.cur.unwrap_or((0.0, 0.0));
             later.push((n.clone(), at));
@@ -1388,7 +1375,7 @@ impl Engine<'_> {
         }
         let color = mix(gs.stroke.unwrap_or(base), gs.op.0);
         let lw = gs.lw;
-        // a stroked path counts half its line width around its points' box
+        // keep: a stroked path counts half its line width around its points' box
         let mut tmp = Pic {
             nodes: HashMap::new(),
             paints: Vec::new(),
@@ -1430,7 +1417,7 @@ impl Engine<'_> {
                 }
             })
             .collect();
-        // only arrows.meta tips count in the bounding box (pgf)
+        // keep: only arrows.meta tips count in the bounding box (pgf)
         for (fill, meta, v) in &tips {
             if *meta {
                 pic.grow_segs(v);
@@ -1454,7 +1441,7 @@ impl Engine<'_> {
             }
         }
         if !hidden {
-            // tips first in the list would be painted under the line; keep pgf's order
+            // keep: tips first in the list would be painted under the line; keep pgf's order
             let at = pic.paints.len() - tips.len().min(pic.paints.len());
             pic.paints.insert(
                 at,
@@ -1471,8 +1458,6 @@ impl Engine<'_> {
             );
         }
     }
-
-    // ------------------------------------------------------------ nodes
 
     /// Typesets and places a node at `at` (its position on the path), registers
     /// its name and paints it. Returns its name.
@@ -1519,7 +1504,6 @@ impl Engine<'_> {
             }
             return name;
         }
-        // the text boxes (one per part of a `rectangle split`), in the node's font
         self.push_state();
         for f in &gs.font {
             if let Node::Font(d) = f {
@@ -1546,8 +1530,6 @@ impl Engine<'_> {
         let pt = Scaled::to_pt_f64;
         let w = boxes.iter().map(|b| pt(b.width)).fold(0.0, f64::max);
         let (h, d) = (pt(boxes[0].height), pt(boxes[0].depth));
-        // half sizes of the shape around the text (with inner sep); a split shape
-        // stacks its parts, each with its inner sep
         let tall: f64 = boxes
             .iter()
             .map(|b| pt(b.height) + pt(b.depth) + 2.0 * iy)
@@ -1555,7 +1537,6 @@ impl Engine<'_> {
         let (mut wx, mut wy) = (w / 2.0 + ix, tall / 2.0);
         let size = |wx, wy| (wx, wy, minw, minh, ix, iy);
         if let Some(f) = fit {
-            // `fit`: the box of the points and nodes, plus inner sep
             let mut lo = (f64::INFINITY, f64::INFINITY);
             let mut hi = (f64::NEG_INFINITY, f64::NEG_INFINITY);
             for c in f {
@@ -1589,14 +1570,13 @@ impl Engine<'_> {
             }
         }
         let (hw, hh) = shape_half(gs.shape, wx, wy, minw, minh, gs.aspect);
-        // where the node goes and which of its anchors sits there
         let mut anchor = gs.anchor.clone();
         let mut pos = match &n.at {
             Some(c) => self.tikz_point(c, &gs, pic, None),
             None => add(at, shift),
         };
         if let Some(pl) = &place {
-            // an `anchor=` written after the placement wins over the placement's own
+            // keep: an `anchor=` written after the placement wins over the placement's own
             let last = |f: fn(&Opt) -> bool| n.opts.iter().rposition(f);
             let anchor_after =
                 last(|o| matches!(o, Opt::Anchor(_))) > last(|o| matches!(o, Opt::Place(_)));
@@ -1606,7 +1586,6 @@ impl Engine<'_> {
                 anchor = Some(own.into());
             }
         }
-        // the centre such that `anchor` lands on `pos`
         let probe = NodeGeom {
             shape: gs.shape,
             c: (0.0, 0.0),
@@ -1666,7 +1645,6 @@ impl Engine<'_> {
         };
         let nd = self.tikz_node_dist(gs, pl.dist.as_deref());
         let of = of.trim();
-        // `of a`, or `of a.south west` (a point)
         let (target, point) = match pic.nodes.get(of) {
             Some(t) => (Some(t), None),
             None => match of.rsplit_once('.') {
@@ -1685,7 +1663,7 @@ impl Engine<'_> {
         let step = (dx * nd.0 * k, dy * nd.1 * k);
         match (target, point) {
             (Some(t), _) if pl.border => (add(add(t.anchor(side), step), shift), own),
-            // the old `right of=`: centre to centre
+            // keep: the old `right of=`: centre to centre
             (Some(t), _) => (add(add(t.c, step), shift), "center"),
             (None, Some(p)) => (
                 add(add(p, step), shift),
@@ -1719,7 +1697,6 @@ impl Engine<'_> {
         let (wx, wy, minw, minh, _, iy) = size;
         let (hw, hh) = shape_half(gs.shape, wx, wy, minw, minh, gs.aspect);
         let pt = Scaled::to_pt_f64;
-        // each part's text: centred across, from the top down (one part: centred)
         let mut texts = Vec::with_capacity(boxes.len());
         let mut tops = Vec::with_capacity(boxes.len());
         let mut y = if boxes.len() > 1 {
@@ -1747,7 +1724,6 @@ impl Engine<'_> {
             text_x: texts[0].0,
             ex,
         };
-        // the shape: fill and draw
         let mut segs = Vec::new();
         match gs.shape {
             Shape::Circle | Shape::Ellipse => {
@@ -1779,12 +1755,11 @@ impl Engine<'_> {
         if sg.draw_on || sg.fill_on {
             self.tikz_paint(&sg, segs, hidden, pic);
         }
-        // the shape's box without the outer sep (pgf; a drawn border adds its half
+        // keep: the shape's box without the outer sep (pgf; a drawn border adds its half
         // line width)
         pic.grow(sub(c, (hw, hh)));
         pic.grow(add(c, (hw, hh)));
         if gs.shape == Shape::Split && sg.draw_on && !hidden {
-            // the lines between the parts
             let mut v = Vec::new();
             for t in &tops[1..] {
                 v.push(Seg::M((c.0 - hw, *t)));
@@ -1804,7 +1779,7 @@ impl Engine<'_> {
         if let Some(nm) = &name {
             pic.nodes.insert(nm.clone(), geom.clone());
         }
-        // labels and pins: nodes outside the border in their direction (a pin at
+        // keep: labels and pins: nodes outside the border in their direction (a pin at
         // `pin distance`, 3ex, with an edge to it)
         for (l, pos, edge) in labels {
             let deg = match crate::packages::tikz::direction(pos) {
@@ -1907,7 +1882,7 @@ impl Engine<'_> {
         if let Some(tw) = &gs.text_width {
             let w = self.tikz_len(tw);
             let w = Scaled((w * 65536.0).round() as i32);
-            // a `minipage[t]` with TikZ's text action: `align=left`/`right`/`center` are
+            // keep: a `minipage[t]` with TikZ's text action: `align=left`/`right`/`center` are
             // ragged by at most 2em with fixed interword spaces; no `align` justifies
             let mut b = Vec::new();
             let set = |name: &str, value: &str| Node::SetLength {
@@ -1937,7 +1912,6 @@ impl Engine<'_> {
         }
         let has_break = body.iter().any(|n| matches!(n, Node::LineBreak { .. }));
         if has_break {
-            // lines, each aligned, stacked at the baseline skip
             let mut lines: Vec<Vec<Node>> = vec![Vec::new()];
             let mut extra: Vec<Scaled> = vec![Scaled::ZERO];
             let font: Vec<Node> = gs.font.clone();
@@ -1969,7 +1943,7 @@ impl Engine<'_> {
                 let line = hbox_nat(vec![LNode::kern(l), b.into_hlist(), LNode::kern(r)]);
                 list.push(line.into_hlist());
             }
-            // pgf's `\halign` in a `\vbox`: the baseline is the last line's
+            // keep: pgf's `\halign` in a `\vbox`: the baseline is the last line's
             return super::vbox_nat(list);
         }
         self.hbox_of(body)
@@ -1999,7 +1973,7 @@ fn rounded_rect(lo: Pt, hi: Pt, rt: f64, rb: f64) -> Vec<Seg> {
 fn top_aligned(mut v: BoxNode) -> BoxNode {
     let first = first_baseline(&v);
     let total = v.height + v.depth;
-    // the vbox's own baseline is its last line's: move it down to put the first line
+    // keep: the vbox's own baseline is its last line's: move it down to put the first line
     // on the hbox's baseline
     v.shift = v.height - first;
     let w = v.width;
@@ -2144,7 +2118,6 @@ fn end_tip(
     start: bool,
     out: &mut Vec<(bool, bool, Vec<Seg>)>,
 ) {
-    // the end point and the direction the path arrives from
     let Some((idx, end, from)) = endpoint(segs, start) else {
         return;
     };
@@ -2168,7 +2141,6 @@ fn end_tip(
         TipKind::Stealth => length * 0.675,
         TipKind::Latex | TipKind::Disc | TipKind::Circle => length,
     };
-    // move the path's end back
     let new_end = sub(tip_end, mul(d, back));
     set_endpoint(segs, idx, start, new_end);
     let n = (-d.1, d.0);
@@ -2282,7 +2254,6 @@ fn round_corners(segs: &[Seg], r: f64) -> Vec<Seg> {
     let mut out = Vec::with_capacity(segs.len() * 2);
     let mut k = 0;
     while k < segs.len() {
-        // a subpath of moves and lines
         let Seg::M(p0) = segs[k] else {
             out.push(segs[k]);
             k += 1;
@@ -2296,7 +2267,6 @@ fn round_corners(segs: &[Seg], r: f64) -> Vec<Seg> {
         }
         let closed = matches!(segs.get(j), Some(Seg::Z));
         if closed && pts.len() > 2 && len(sub(pts[0], *pts.last().unwrap_or(&pts[0]))) > 1e-6 {
-            // the closing edge is a straight segment too
         } else if closed {
             pts.pop();
         }

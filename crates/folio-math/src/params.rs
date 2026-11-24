@@ -70,7 +70,7 @@ impl MathParams {
             11 => (
                 Glue::new(pt(11), pt(3), pt(6)),
                 Glue::new(pt(0), pt(3), pt(0)),
-                // size1x.clo: `6.5\p@ \@plus3.5\p@ \@minus3\p@`
+                // keep: size1x.clo: `6.5\p@ \@plus3.5\p@ \@minus3\p@`
                 Glue::new(
                     pt(6) + Scaled::from_decimal(0, "5"),
                     pt(3) + Scaled::from_decimal(0, "5"),
@@ -81,7 +81,7 @@ impl MathParams {
             12 => (
                 Glue::new(pt(12), pt(3), pt(7)),
                 Glue::new(pt(0), pt(3), pt(0)),
-                // size1x.clo: `6.5\p@ \@plus3.5\p@ \@minus3\p@`
+                // keep: size1x.clo: `6.5\p@ \@plus3.5\p@ \@minus3\p@`
                 Glue::new(
                     pt(6) + Scaled::from_decimal(0, "5"),
                     pt(3) + Scaled::from_decimal(0, "5"),
@@ -119,7 +119,7 @@ impl MathParams {
             jot: pt(3),
             array_col_sep: pt(5),
             array_stretch: 65536,
-            // \strutbox: .7\baselineskip and .3\baselineskip (TeX's decimal scaling)
+            // keep: \strutbox: .7\baselineskip and .3\baselineskip (TeX's decimal scaling)
             strut_height: baseline.xn_over_d(folio_layout::scaled::round_decimals("7"), 65536),
             strut_depth: baseline.xn_over_d(folio_layout::scaled::round_decimals("3"), 65536),
             display_indent: Scaled::ZERO,

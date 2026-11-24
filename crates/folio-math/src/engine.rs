@@ -5,7 +5,7 @@
 //! each can be checked against the WEB source section by section. All
 //! arithmetic is TeX's integer arithmetic on scaled points.
 
-// Variable names follow TeX: The Program so the code can be checked against
+// keep: Variable names follow TeX: The Program so the code can be checked against
 // the WEB source section by section.
 #![allow(
     clippy::many_single_char_names,
@@ -235,8 +235,6 @@ impl<'a, 'b> Engine<'a, 'b> {
         e
     }
 
-    // ---- §699–§718: parameters and helpers ---------------------------------
-
     /// §703: set `cur_size` and `cur_mu` from `cur_style`.
     pub(crate) fn set_style(&mut self, s: StyleCode) {
         self.cur_style = s;
@@ -411,7 +409,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 }
             }
         }
-        // the list is built bottom-up by prepending, so collect in reverse
+        // keep: the list is built bottom-up by prepending, so collect in reverse
         let mut parts: Vec<u8> = Vec::new();
         if bot != 0 {
             parts.push(bot);
@@ -480,8 +478,6 @@ impl<'a, 'b> Engine<'a, 'b> {
         Bx::v(vpack_nat(list))
     }
 
-    // ---- §719–§721: clean_box ----------------------------------------------
-
     /// `clean_box` (§720): typesets a field in style `s` into a box with zero
     /// shift.
     pub(crate) fn clean_box(&mut self, p: &Field, s: StyleCode) -> Bx {
@@ -510,7 +506,6 @@ impl<'a, 'b> Engine<'a, 'b> {
         let mut x = if q.is_empty() || q[0].is_char() {
             Bx::h(hpack_nat(q))
         } else if q.len() == 1 && box_shift(&q[0]) == Some(Scaled::ZERO) {
-            // it's already clean
             Bx::from_node(
                 q.into_iter()
                     .next()
@@ -522,13 +517,11 @@ impl<'a, 'b> Engine<'a, 'b> {
         };
         let l = &mut x.b.list;
         if l.len() == 2 && l[0].is_char() && matches!(l[1], Node::Kern(_)) {
-            // unneeded italic correction (the width keeps it)
+            // keep: unneeded italic correction (the width keeps it)
             l.pop();
         }
         x
     }
-
-    // ---- §726–§767: mlist_to_hlist -----------------------------------------
 
     /// `mlist_to_hlist` (§726): converts `mlist` in style `style` to an
     /// hlist; with `penalties`, inserts `\binoppenalty`/`\relpenalty`.
@@ -540,7 +533,7 @@ impl<'a, 'b> Engine<'a, 'b> {
     ) -> NodeList {
         self.set_style(style);
         let mut out: Vec<P1> = Vec::with_capacity(mlist.len());
-        // index in `out` of the previous noad (TeX's `r`) and its type
+        // keep: index in `out` of the previous noad (TeX's `r`) and its type
         let mut r: Option<usize> = None;
         let mut r_type = RType::Op;
         let mut max_h = Scaled::ZERO;
@@ -556,7 +549,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                     continue;
                 }
                 Item::Choice(c) => {
-                    // §731: change the choice to a style node + the chosen list
+                    // keep: §731: change the choice to a style node + the chosen list
                     let [d, t, s, ss] = *c;
                     let chosen = match self.cur_style.0 / 2 {
                         0 => d,
@@ -571,7 +564,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                     continue;
                 }
                 Item::Text { nodes, scaled } => {
-                    // amsmath's \text: a \mathchoice of hboxes at the style's size
+                    // keep: amsmath's \text: a \mathchoice of hboxes at the style's size
                     let b = self.text_box(&nodes, scaled);
                     mlist[i] = Item::noad(NoadKind::Ord, Field::Box(b.into_node()));
                     continue;
@@ -626,7 +619,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 }
                 Item::Noad(q) => {
                     let mut q = *q;
-                    // §728: reswitch
+                    // keep: §728: reswitch
                     let mut delta = Scaled::ZERO;
                     let mut done_hlist: Option<NodeList> = None;
                     let mut no_hlist = false;
@@ -696,7 +689,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                                 self.make_math_accent(&mut q, a);
                             }
                             NoadKind::WideAccent { small, large } => {
-                                // amsfonts: \@mathmeasure\z@\textstyle{#1},
+                                // keep: amsfonts: \@mathmeasure\z@\textstyle{#1},
                                 // \ifdim\wd\z@>\tw@ em
                                 let (small, large) = (*small, *large);
                                 let save = self.cur_style;
@@ -722,7 +715,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                     } else if let Some(h) = done_hlist {
                         h
                     } else {
-                        // §754: convert the nucleus and attach scripts
+                        // keep: §754: convert the nucleus and attach scripts
                         let p = self.nucleus_hlist(&q, &mut delta);
                         if q.sub.is_empty() && q.sup.is_empty() {
                             p
@@ -731,12 +724,12 @@ impl<'a, 'b> Engine<'a, 'b> {
                         }
                     };
                     if !no_hlist {
-                        // check_dimensions
+                        // keep: check_dimensions
                         let (_, h, d) = measure(&hlist);
                         max_h = max_h.max(h);
                         max_d = max_d.max(d);
                     }
-                    // done_with_noad
+                    // keep: done_with_noad
                     r_type = RType::of(&q.kind);
                     r = Some(out.len());
                     if r_type == RType::Right {
@@ -751,7 +744,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 }
             }
         }
-        // §729: a final bin becomes ord
+        // keep: §729: a final bin becomes ord
         if r_type == RType::Bin {
             if let Some(P1::Noad { kind, .. }) = r.and_then(|r| out.get_mut(r)) {
                 *kind = NoadKind::Ord;
@@ -773,7 +766,6 @@ impl<'a, 'b> Engine<'a, 'b> {
         let mut r_type: Option<RType> = None;
         self.set_style(style);
         let n = out.len();
-        // the types of the items, for the penalty look-ahead
         let next_types: Vec<Option<RType>> = out
             .iter()
             .map(|p| match p {
@@ -821,7 +813,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 }
                 _ => RType::Ord,
             };
-            // §766: inter-element spacing
+            // keep: §766: inter-element spacing
             if let Some(rt) = r_type {
                 let code = SPACING[rt.index() * 8 + t.index()];
                 let x = match code {
@@ -840,7 +832,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                     list.push(Node::glue_kind(math_glue(&g, self.cur_mu), k));
                 }
             }
-            // §767
+            // keep: §767
             list.extend(hlist);
             if penalties
                 && idx + 1 < n
@@ -880,7 +872,7 @@ impl<'a, 'b> Engine<'a, 'b> {
             },
         };
         if let Some(f) = self.text.as_mut() {
-            // amsmath: \hbox{{..}}
+            // keep: amsmath: \hbox{{..}}
             Bx::h(f(&req, self.store))
         } else {
             self.warnings.push(MathWarning::NoTextCallback);
@@ -936,7 +928,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         }
         let size = self.cur_size;
         let x = if q.sup.is_empty() {
-            // §757
+            // keep: §757
             let mut x = self.clean_box(&q.sub, self.cur_style.sub());
             x.b.width += self.params.script_space;
             if shift_down < self.mathsy(16, size) {
@@ -949,7 +941,7 @@ impl<'a, 'b> Engine<'a, 'b> {
             x.b.shift = shift_down;
             x
         } else {
-            // §758
+            // keep: §758
             let mut x = self.clean_box(&q.sup, self.cur_style.sup());
             x.b.width += self.params.script_space;
             let clr = if self.cur_style.is_cramped() {
@@ -970,7 +962,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 x.b.shift = -shift_up;
                 x
             } else {
-                // §759
+                // keep: §759
                 let mut y = self.clean_box(&q.sub, self.cur_style.sub());
                 y.b.width += self.params.script_space;
                 if shift_down < self.mathsy(17, size) {
@@ -1027,7 +1019,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 let st = self.cur_style;
                 let mut x = self.clean_box(&nuc, st);
                 if !q.sub.is_empty() && limits != Limits::Limits {
-                    x.b.width -= delta; // remove italic correction
+                    x.b.width -= delta; // keep: remove italic correction
                 }
                 x.b.shift =
                     Scaled(half(x.b.height.0 - x.b.depth.0)) - self.axis_height(self.cur_size);
@@ -1039,7 +1031,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         if limits != Limits::Limits {
             return (delta, None);
         }
-        // §750
+        // keep: §750
         let st = self.cur_style;
         let x = self.clean_box(&q.sup, st.sup());
         let y = self.clean_box(&q.nucleus, st);
@@ -1054,7 +1046,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         z.b.shift = -x.b.shift;
         let mut height = y.b.height;
         let mut depth = y.b.depth;
-        // §751
+        // keep: §751
         let mut list = NodeList::new();
         if !q.sup.is_empty() {
             let mut shift_up = self.mathex(11) - x.b.depth;
@@ -1102,7 +1094,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let (left, right) = (fr.left, fr.right);
         let st = self.cur_style;
         let size = self.cur_size;
-        // §744
+        // keep: §744
         let mut x = self.clean_box(&num, st.num());
         let mut z = self.clean_box(&den, st.denom());
         if x.b.width < z.b.width {
@@ -1125,7 +1117,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let axis = self.axis_height(size);
         let drt = self.default_rule_thickness();
         if thickness == Scaled::ZERO {
-            // §745
+            // keep: §745
             let clr = if st < StyleCode::T {
                 drt.mul_int(7)
             } else {
@@ -1137,7 +1129,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 shift_down += Scaled(delta);
             }
         } else {
-            // §746
+            // keep: §746
             let clr = if st < StyleCode::T {
                 thickness.mul_int(3)
             } else {
@@ -1153,7 +1145,7 @@ impl<'a, 'b> Engine<'a, 'b> {
                 shift_down += delta2;
             }
         }
-        // §747
+        // keep: §747
         let height = shift_up + x.b.height;
         let depth = z.b.depth + shift_down;
         let width = x.b.width;
@@ -1180,7 +1172,7 @@ impl<'a, 'b> Engine<'a, 'b> {
             list,
             ..BoxNode::default()
         };
-        // §748
+        // keep: §748
         let delta = if st < StyleCode::T {
             self.mathsy(20, size)
         } else {
@@ -1243,7 +1235,6 @@ impl<'a, 'b> Engine<'a, 'b> {
     /// `make_vcenter` (§736).
     fn make_vcenter(&mut self, q: &mut Noad) {
         if let Field::MList(_) = &q.nucleus {
-            // `\vcenter{..}` of text material (a `TextRequest`): its box in a vbox
             let x = self.clean_box(&q.nucleus, self.cur_style);
             let v = vpack_nat(vec![x.into_node()]);
             q.nucleus = Field::Box(Node::VList(Arc::new(v)));
@@ -1263,7 +1254,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         };
         let mut c = a.ch;
         let mut i = i;
-        // §741: the amount of skew
+        // keep: §741: the amount of skew
         let mut s = Scaled::ZERO;
         if let Field::Char(n) = q.nucleus {
             if let Some((nf, _)) = self.fetch(n) {
@@ -1279,7 +1270,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let mut x = self.clean_box(&q.nucleus, st.cramped());
         let w = x.b.width;
         let mut h = x.b.height;
-        // §740: switch to a larger accent
+        // keep: §740: switch to a larger accent
         let font = self.store.get(f);
         while let Tag::List(y) = i.tag {
             let Some(ni) = font.char(u16::from(y)) else {
@@ -1294,7 +1285,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let x_height = font.x_height();
         let mut delta = if h < x_height { h } else { x_height };
         if (!q.sup.is_empty() || !q.sub.is_empty()) && matches!(q.nucleus, Field::Char(_)) {
-            // §742: swap the scripts into box x
+            // keep: §742: swap the scripts into box x
             let inner = Noad {
                 kind: NoadKind::Ord,
                 nucleus: q.nucleus.clone(),
@@ -1314,7 +1305,7 @@ impl<'a, 'b> Engine<'a, 'b> {
         let mut y = vpack_nat(list);
         y.width = xw;
         if y.height < h {
-            // §739
+            // keep: §739
             y.list.insert(0, kern(h - y.height));
             y.height = h;
         }
@@ -1357,7 +1348,7 @@ struct OrdAction {
 
 /// `make_ord` (§752): ligatures and kerns between adjacent characters of
 /// the same family.
-#[allow(clippy::needless_pass_by_value)] // `next` is TeX's `link(q)`
+#[allow(clippy::needless_pass_by_value)]
 fn make_ord(e: &mut Engine<'_, '_>, q: &mut Noad, next: Option<&mut Item>) -> OrdAction {
     let none = OrdAction::default();
     if !q.sub.is_empty() || !q.sup.is_empty() {
@@ -1402,7 +1393,7 @@ fn make_ord(e: &mut Engine<'_, '_>, q: &mut Noad, next: Option<&mut Item>) -> Or
             ..OrdAction::default()
         };
     }
-    // §753: a ligature
+    // keep: §753: a ligature
     let mut act = OrdAction::default();
     match i.op {
         1 | 5 => q.nucleus = Field::TextChar(MathChar { ch: i.rem, ..a }),

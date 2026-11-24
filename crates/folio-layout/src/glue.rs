@@ -182,7 +182,7 @@ impl GlueSet {
         if self.den == 0 {
             0.0
         } else {
-            #[allow(clippy::cast_precision_loss)] // display only
+            #[allow(clippy::cast_precision_loss)] // keep: display only
             let r = self.num as f64 / self.den as f64;
             r
         }

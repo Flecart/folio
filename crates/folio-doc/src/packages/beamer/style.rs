@@ -166,7 +166,7 @@ impl Styles {
         }
         let e = e.clone();
         if !e.uses.is_empty() {
-            // `\usebeamercolor{u}` leaves `u.fg`/`u.bg` at the current `fg`/`bg` (normal
+            // keep: `\usebeamercolor{u}` leaves `u.fg`/`u.bg` at the current `fg`/`bg` (normal
             // text's) when `u` has none: sidebartab's `sidebar.bg!70!..` mixes with white
             let (nf, nb) = if name == "normal text" {
                 (None, None)
@@ -189,7 +189,6 @@ impl Styles {
             fg = f.or(fg);
             bg = b.or(bg);
         }
-        // `fg`/`bg` in an expression: the colour so far, else normal text's
         let (nf, nb) = if name == "normal text" {
             (None, None)
         } else {
@@ -285,7 +284,6 @@ mod tests {
         let mut t2 = t.clone();
         t2.define("x", tb);
         assert_eq!(bb.1, Some(t2.eval("x!10!white").unwrap()));
-        // fg= empty: no colour
         s.set_color("headline", "fg=", false);
         assert_eq!(s.color("headline", &t), (None, None));
         assert_eq!(s.color("undefined", &t), (None, None));
@@ -310,7 +308,7 @@ mod tests {
         );
         s.set_font("block title", "size={}", false);
         assert!(s.font("block title").is_empty());
-        // beamerbasefont.sty: \Tiny is 4pt on 5pt whatever the class size
+        // keep: beamerbasefont.sty: \Tiny is 4pt on 5pt whatever the class size
         s.set_font("sidebar", "size=\\Tiny", false);
         assert_eq!(
             s.font("sidebar"),

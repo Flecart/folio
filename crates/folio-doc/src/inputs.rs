@@ -191,7 +191,7 @@ impl Splicer<'_> {
                 break;
             };
             let mut end = i + 1 + w.len();
-            // a control word eats the blanks after it
+            // keep: a control word eats the blanks after it
             while s[end..].starts_with(' ') {
                 end += 1;
             }
@@ -210,7 +210,6 @@ impl Splicer<'_> {
             r = r.strip_prefix('*').unwrap_or(r);
         }
         let r0 = r.trim_start();
-        // the name: `{\x}` or `\x`
         let (name, after) = if let Some(inner) = r0.strip_prefix('{').filter(|_| newcmd) {
             let Some(e) = inner.find('}') else { return };
             let n = inner[..e].trim();
@@ -228,8 +227,6 @@ impl Splicer<'_> {
         if newcmd {
             let t = after.trim_start();
             if let Some(o) = t.strip_prefix('[') {
-                // `[n]` arguments: only `[0]` is parameterless; a macro with arguments
-                // whose body is one splicing command is a wrapper
                 let Some(e) = o.find(']') else { return };
                 let n: usize = o[..e].trim().parse().unwrap_or(0);
                 if n > 0 {
@@ -244,7 +241,6 @@ impl Splicer<'_> {
                 after = &o[e + 1..];
             }
         } else if !after.starts_with('{') {
-            // `\def\x#1{..}` (a parameter text)
             return;
         }
         let Some((body, _)) = group(after) else {
@@ -277,7 +273,6 @@ impl Splicer<'_> {
         let w = control_word(x);
         let splice =
             matches!(w, "input" | "include" | "subfile") || IMPORTS.iter().any(|(n, _, _)| *n == w);
-        // the command and its braced arguments make up the whole body
         let mut r = x[w.len()..].strip_prefix('*').unwrap_or(&x[w.len()..]);
         let mut groups = 0;
         while let Some((_, used)) = group(r.trim_start()) {
@@ -397,7 +392,6 @@ impl Splicer<'_> {
     fn written_region(&mut self, w: &str, rest: &str) -> Option<usize> {
         let file = self.writers.get(w)?.clone();
         let body = &rest[1 + w.len()..];
-        // a letter after the name is another command (`\answers`)
         let end_cmd = format!("\\end{w}");
         let mut from = 0;
         let e = loop {
@@ -452,7 +446,7 @@ impl Splicer<'_> {
         depth: u32,
     ) {
         let Some((text, found, path)) = self.read(name, rel) else {
-            // a file the document wrote itself (D-111): the regions written to it
+            // keep: a file the document wrote itself (D-111): the regions written to it
             if let Some(parts) = self.written.remove(name.trim_end_matches(".tex")) {
                 let start = out.len();
                 for p in parts {
@@ -467,7 +461,6 @@ impl Splicer<'_> {
             self.missing.push(name.to_string());
             return;
         };
-        // the body: its range in the file's text
         let (body, rel) = match kind {
             Kind::Subfile => {
                 let dir = found.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -491,7 +484,6 @@ impl Splicer<'_> {
         }
         let (inner, mut inner_map) = self.rec(&text[body.clone()], &rel, depth + 1);
         if body.start > 0 {
-            // offsets in the body are offsets in the file from `body.start` on
             let mut shift = folio_diag::SpliceMap::default();
             shift.copy(0, body.len(), body.start);
             inner_map = inner_map.compose(&shift);
@@ -524,14 +516,12 @@ impl Splicer<'_> {
         }
         let mut out = String::with_capacity(text.len());
         let mut map = folio_diag::SpliceMap::default();
-        // the copy run in progress: output offset, input offset
         let mut run = (0usize, 0usize);
         let b = text.as_bytes();
         let mut i = 0;
         while i < b.len() {
             let c = b[i];
             if c == b'%' {
-                // a comment: copy to the line end
                 let e = text[i..].find('\n').map_or(text.len(), |n| i + n + 1);
                 out.push_str(&text[i..e]);
                 i = e;
@@ -544,7 +534,7 @@ impl Splicer<'_> {
                 continue;
             }
             let rest = &text[i..];
-            // what the branches below splice is not a copy of `text`
+            // keep: what the branches below splice is not a copy of `text`
             map.copy(run.0, out.len() - run.0, run.1);
             run = (out.len(), i);
             if let Some((listing, used)) = self.lst_input(rest) {
@@ -560,7 +550,7 @@ impl Splicer<'_> {
                 run = (out.len(), i);
                 continue;
             }
-            // (not the definition of the wrapper itself)
+            // keep: (not the definition of the wrapper itself)
             let defining = out.ends_with('{') || out.trim_end().ends_with("command");
             let start = out.len();
             if let Some(used) = (!defining && !w.is_empty())
@@ -578,7 +568,7 @@ impl Splicer<'_> {
             if matches!(w, "usepackage" | "RequirePackage") {
                 self.note_package_wrappers(&rest[1 + w.len()..], rel);
             }
-            // (not the name of the definition itself: `\def\answer`)
+            // keep: (not the name of the definition itself: `\def\answer`)
             let defined_here = out.trim_end().ends_with("def") || out.ends_with('{');
             if let Some(used) = (!defined_here)
                 .then(|| self.written_region(w, rest))
@@ -603,7 +593,7 @@ impl Splicer<'_> {
                 self.note_writer(w, rest);
             }
             if w.is_empty() {
-                // a control symbol stays together (`\%` is not a comment)
+                // keep: a control symbol stays together (`\%` is not a comment)
                 out.push('\\');
                 if let Some(n) = rest[1..].chars().next() {
                     out.push(n);
@@ -635,13 +625,11 @@ impl Splicer<'_> {
         at: usize,
     ) -> Option<usize> {
         let after = &rest[1 + w.len()..];
-        // `\import*` and friends: the star changes nothing here
         let (after, star) = match after.strip_prefix('*') {
             Some(a) => (a, 1),
             None => (after, 0),
         };
         let mut head = 1 + w.len() + star;
-        // `\loadglsentries[type]{file}`: the glossary type does not matter here
         let after = match after.strip_prefix('[').filter(|_| w == "loadglsentries") {
             Some(a) => match a.find(']') {
                 Some(e) => {
@@ -653,7 +641,6 @@ impl Splicer<'_> {
             None => after,
         };
         match w {
-            // glossaries' `\loadglsentries{file}` is an `\input` of entry definitions
             "input" | "include" | "subfile" | "loadglsentries" => {
                 let kind = match w {
                     "input" | "loadglsentries" => Kind::Input,
@@ -663,7 +650,7 @@ impl Splicer<'_> {
                 let (raw, used) = if let Some((g, used)) = group(after) {
                     (g.to_string(), used)
                 } else if kind == Kind::Input {
-                    // `\input file`: up to a blank, a command or a brace
+                    // keep: `\input file`: up to a blank, a command or a brace
                     let t = after.trim_start_matches([' ', '\t']);
                     let skipped = after.len() - t.len();
                     let e = t
@@ -674,11 +661,11 @@ impl Splicer<'_> {
                     return None;
                 };
                 let name = self.expand_name(&raw);
-                // a parameter (`#1`): the splice is in a macro body (a wrapper)
+                // keep: a parameter (`#1`): the splice is in a macro body (a wrapper)
                 if name.is_empty() || name.contains('#') {
                     return None;
                 }
-                // `\input{\jobname.exa}`: a file the document writes itself (D-082) stays
+                // keep: `\input{\jobname.exa}`: a file the document writes itself (D-082) stays
                 // a command, which the expander serves when the writer is known
                 if raw.contains("\\jobname") && self.read(&name, rel).is_none() {
                     return None;
@@ -700,14 +687,14 @@ impl Splicer<'_> {
                 } else {
                     PathBuf::from(&dir)
                 };
-                // nested names are relative to the imported file's directory
+                // keep: nested names are relative to the imported file's directory
                 let full = base.join(&file);
                 let fdir = full.parent().map(Path::to_path_buf).unwrap_or(base);
                 let fname = full
                     .file_name()
                     .map(|f| f.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                // import's `\Ginput@path`: the imported file's images are found in its
+                // keep: import's `\Ginput@path`: the imported file's images are found in its
                 // directory (here: one more `\graphicspath` entry, once per directory)
                 let gdir = fdir.to_string_lossy().into_owned();
                 if !gdir.is_empty() && self.graphics_dirs.insert(gdir.clone()) {
@@ -854,8 +841,6 @@ mod tests {
         assert_eq!(m.resolve(at("BBB")), Some((2, 1)));
         assert_eq!(m.resolve(at("PART")), Some((3, 3)), "{t}");
         assert_eq!(m.resolve(at("y")), Some((0, 5)));
-        // the `\\clearpage` of `\\include` stands for the command; the file spliced
-        // twice is named once
         assert_eq!(m.resolve(at("\\clearpage")), Some((0, 4)));
         assert_eq!(m.resolve(at("BBB \\clearpage") + 1), Some((2, 1)));
     }
@@ -943,7 +928,6 @@ mod tests {
             &SearchDirs::single(&dir),
         );
         assert!(missing.is_empty(), "{missing:?}");
-        // an imported file's directory joins the graphics path (D-240)
         assert!(t.contains("\\graphicspath{{ch/sec/}}"), "{t}");
         let t: String = t
             .lines()

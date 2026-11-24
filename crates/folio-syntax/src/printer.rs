@@ -153,13 +153,13 @@ impl Printer<'_> {
         self.depth -= 1;
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per node kind
+    #[allow(clippy::too_many_lines)]
     fn node_inner(&mut self, id: NodeId) {
         let ast = self.ast;
         match ast.kind(id) {
             NodeKind::Root(c) | NodeKind::Cell(c) => self.nodes(c),
             NodeKind::Text(t) => {
-                // inside \ExplSyntaxOn whitespace is ignored, so two text runs need a
+                // keep: inside \ExplSyntaxOn whitespace is ignored, so two text runs need a
                 // separator to stay two runs
                 if self.expl
                     && self
@@ -207,7 +207,7 @@ impl Printer<'_> {
                 };
                 self.raw(o);
                 if m.delim == MathDelim::Dollar && m.body.is_empty() {
-                    // `$$` would start display math
+                    // keep: `$$` would start display math
                     self.out.push(' ');
                 }
                 self.nodes(&m.body);

@@ -221,7 +221,7 @@ impl Scaled {
     }
 }
 
-#[allow(clippy::many_single_char_names)] // TeX §107 names
+#[allow(clippy::many_single_char_names)] // keep: TeX §107 names
 /// `xn_over_d` returning `(quotient, remainder)` (both with the sign of `x`).
 fn xn_over_d_rem(x: i32, n: i32, d: i32) -> (i32, i32) {
     if d == 0 {
@@ -329,7 +329,7 @@ impl fmt::Display for Scaled {
         let mut delta: i64 = 10;
         loop {
             if delta > i64::from(UNITY) {
-                s += 0o100_000 - 50_000; // round the last digit
+                s += 0o100_000 - 50_000; // keep: round the last digit
             }
             write!(f, "{}", s / i64::from(UNITY))?;
             s = 10 * (s % i64::from(UNITY));
@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn s6_1_units_follow_tex_conversion() {
-        // 1in = 72.27pt exactly as TeX computes it.
+        // keep: 1in = 72.27pt exactly as TeX computes it.
         assert_eq!(Scaled::parse("1in"), Some(Scaled(4_736_286)));
         assert_eq!(Scaled::parse("1bp"), Some(Scaled(65_781)));
         assert_eq!(Scaled::parse("345pt"), Some(Scaled::pt(345)));

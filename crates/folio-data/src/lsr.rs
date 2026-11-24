@@ -38,7 +38,7 @@ pub(crate) fn hash(s: &[u8]) -> u64 {
     if !rest.is_empty() {
         h = (h.rotate_left(5) ^ tail(rest)).wrapping_mul(K);
     }
-    // the high bits are kept: fold the low ones into them
+    // keep: the high bits are kept: fold the low ones into them
     (h ^ (h >> 29)).wrapping_mul(K)
 }
 
@@ -215,7 +215,7 @@ impl Builder<'_> {
 /// fixed-size buffer. A read error ends the input.
 fn for_each_line(mut r: impl Read, mut f: impl FnMut(&[u8])) {
     let mut buf = vec![0u8; CHUNK];
-    // `buf[..have]` holds the start of a line not yet complete
+    // keep: `buf[..have]` holds the start of a line not yet complete
     let mut have = 0;
     loop {
         let n = match r.read(&mut buf[have..]) {
@@ -242,7 +242,6 @@ fn for_each_line(mut r: impl Read, mut f: impl FnMut(&[u8])) {
         buf.copy_within(start..have, 0);
         have -= start;
         if have == buf.len() {
-            // a line longer than the buffer
             buf.resize(buf.len() * 2, 0);
         }
     }
@@ -254,7 +253,7 @@ impl Segment {
         let mut b = Builder {
             root: root.as_os_str().as_encoded_bytes(),
             seg: Parts {
-                // more than enough: pages of the capacity that are never written cost
+                // keep: more than enough: pages of the capacity that are never written cost
                 // no memory
                 entries: Vec::with_capacity(size / 16),
                 ..Parts::default()
@@ -431,7 +430,6 @@ mod tests {
         assert_eq!(db.lookup(b"y.tfm").len(), 1);
         assert!(db.lookup(b"z.tfm").is_empty());
         assert_eq!(db.lookup(b"fonts").first(), Some(&&b""[..]));
-        // the last line has no newline; the directory is not `fonts/source`
         assert_eq!(db.lookup(b"last.tfm"), [&b"fonts/sourcex"[..]]);
         let text = b"ab\ncdefghijklmnopq\nr".to_vec();
         assert_eq!(next_newline(&text, 0), 2);

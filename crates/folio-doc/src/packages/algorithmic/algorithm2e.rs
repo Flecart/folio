@@ -172,7 +172,6 @@ impl Walk {
                 Some(("FolioAlgLine", _)) => self.new_line(b, Start::Line),
                 Some(("FolioAlgItem", c)) => {
                     self.flush(b);
-                    // `Input:` starts the line's text (at the algorithm's margin)
                     let label = b.conv_arg(c.args.first());
                     self.new_line(b, Start::Item(Vec::new()));
                     if let Some(l) = self.lines.last_mut() {
@@ -210,7 +209,6 @@ impl Walk {
                 Some((n @ ("tcp" | "tcc"), c))
                     if matches!(c.args.first().map(|a| &a.value), Some(ArgValue::Bool(true))) =>
                 {
-                    // `\tcp*`: `;`, the comment flush right, the end of the line
                     if !self.open {
                         self.new_line(b, Start::Line);
                     }
@@ -227,7 +225,7 @@ impl Walk {
                     self.open = false;
                 }
                 Some(("FolioAlgBlank", _)) => {
-                    // `\BlankLine`: `\vskip 1ex` after the line
+                    // keep: `\BlankLine`: `\vskip 1ex` after the line
                     self.end_line(b, false);
                     if let Some(l) = self.lines.last_mut() {
                         l.body.push(Node::VSkip {
@@ -238,14 +236,13 @@ impl Walk {
                 }
                 Some((n, _)) if setting(b, n) => {}
                 Some(("label", _)) if !self.open && !self.lines.is_empty() => {
-                    // `..\;\label{l}`: the line just ended
+                    // keep: `..\;\label{l}`: the line just ended
                     self.flush(b);
                     if let Some(l) = self.lines.last_mut() {
                         b.list(&[id], &mut l.body);
                     }
                 }
                 Some(("caption" | "label", _)) if !self.open => {
-                    // the float's own caption and label: outside the lines
                     self.flush(b);
                     b.list(&[id], out);
                 }

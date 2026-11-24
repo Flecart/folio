@@ -37,7 +37,6 @@
     clippy::match_same_arms,
     clippy::struct_excessive_bools,
     clippy::fn_params_excessive_bools,
-    // layout code indexes parallel per-column arrays and mirrors TeX's loops
     clippy::needless_range_loop,
     clippy::assigning_clones,
     clippy::bool_to_int_with_if,

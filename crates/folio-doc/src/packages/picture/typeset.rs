@@ -109,7 +109,6 @@ impl Engine<'_> {
                     let end = (ex * u, ey * u);
                     let mut segs = segment((0.0, 0.0), end, thick);
                     if *arrow {
-                        // an arrow head of about 4pt
                         let l = end.0.hypot(end.1).max(1.0);
                         let (ux, uy) = (end.0 / l, end.1 / l);
                         let hl = f64::from(Scaled::pt(4).0).min(l);
@@ -167,7 +166,6 @@ impl Engine<'_> {
                         row.push(LNode::glue(fil));
                     }
                     let line = hbox_to(row, bw);
-                    // vertical: top, bottom, or the text's middle at the box's middle
                     let (th, td) = (line.height, line.depth);
                     let ty = if pos.contains('t') {
                         bh - th
@@ -193,7 +191,7 @@ impl Engine<'_> {
                     }
                 }
                 PicObj::Bezier(pts) => {
-                    // the points are relative to the item's reference point
+                    // keep: the points are relative to the item's reference point
                     let pt = |k: usize| (pts[k].0 * u, pts[k].1 * u);
                     let (a, b, c) = (pt(0), pt(1), pt(2));
                     let mut segs = Vec::new();

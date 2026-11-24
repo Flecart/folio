@@ -262,7 +262,7 @@ impl Tree {
 
     fn build_from(&self, config: &Config) -> Ready {
         let mut cnf = Cnf::new(&self.progname);
-        // a data tree's configuration is self-contained: no `PATH` probing for it
+        // keep: a data tree's configuration is self-contained: no `PATH` probing for it
         if !matches!(config, Config::Lines(_)) {
             cnf.builtins = selfauto();
         }
@@ -477,7 +477,6 @@ impl Tree {
                 None => {}
             }
         }
-        // second pass: elements under a database that may also be searched on disk
         for el in els.iter().copied().filter(|e| !e.db_only) {
             if self.covering(&el.dir).is_some() {
                 if let Some(p) = names.iter().find_map(|n| self.disk(el, n)) {

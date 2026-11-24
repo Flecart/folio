@@ -277,7 +277,6 @@ fn new_entry(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool
             _ => {}
         }
     }
-    // \longnewglossaryentry{label}{keys}{description}
     if call.name == "longnewglossaryentry" {
         e.desc = b.arg_pieces(args.next());
     }
@@ -305,7 +304,7 @@ fn define(b: &mut Builder<'_>, label: &str, mut e: Entry, provide: bool) {
         b.pkg.gls.order.push(label.to_string());
     }
     if e.sort.is_empty() {
-        // makeindex sorts the name's source (`\TeX` before letters)
+        // keep: makeindex sorts the name's source (`\TeX` before letters)
         e.sort = b.kv_text(&e.name);
     }
     if e.sort.is_empty() {
@@ -376,7 +375,7 @@ fn acro(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool {
     };
     define(b, &label, e, false);
     if call.name == "acro" && b.pkg.gls.env_items.is_some() {
-        // the line of the list: printed unless `printonlyused` and never used
+        // keep: the line of the list: printed unless `printonlyused` and never used
         if !b.pkg.gls.only_used || referenced(b).iter().any(|l| *l == label) {
             let (s, l) = {
                 let e = &b.pkg.gls.entries[&label];
@@ -489,7 +488,7 @@ fn reference(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool 
         "acrfullpl" => (Form::First, true, false, true),
         "glsentrytext" => (Form::Text, false, false, false),
         "glsentryplural" => (Form::Text, true, false, false),
-        // acronym package (a star: the use does not count)
+        // keep: acronym package (a star: the use does not count)
         "ac" => (Form::Auto, false, !star, true),
         "acp" => (Form::Auto, true, !star, true),
         "acs" => (Form::Text, false, false, true),
@@ -500,7 +499,6 @@ fn reference(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool 
         "aclu" => (Form::Long, false, true, true),
         "acf" | "acfi" => (Form::First, false, !star, true),
         "acfp" => (Form::First, true, !star, true),
-        // \glslink{label}{text}, \glsdisp{label}{text}
         _ => {
             let text = brace_args(call).nth(1);
             let nodes = b.conv_arg(text);
@@ -530,7 +528,6 @@ fn reference(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool 
         .skip(1)
         .find(|a| matches!(a.shape, ArgShape::Bracket))
     {
-        // \gls{label}[insert]
         nodes.extend(b.conv_arg(Some(insert)));
     }
     if name.starts_with("GLS") {
@@ -554,7 +551,6 @@ fn entry_form(b: &mut Builder<'_>, label: &str, form: Form, plural: bool) -> Vec
         v.push(Piece::Text("s".into()));
         v
     };
-    // (pieces, then " (", pieces, ")" when both are given)
     let (main, paren): (Val, Option<Val>) = if abbrev {
         let short = e.short.clone().unwrap_or_default();
         let long = e.long.clone().unwrap_or_default();

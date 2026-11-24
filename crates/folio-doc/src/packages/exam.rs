@@ -168,7 +168,7 @@ fn answers_off(b: &mut Builder<'_>, _c: &Call<'_>, _o: &mut Vec<Node>) -> bool {
 /// `\fillin`, `\fillwithlines`, `\makeemptybox`: a rule or the space, not the lines.
 fn blank(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     if call.name == "fillin" {
-        // \fillin[answer][width]: an underline of 1in (the answer with \printanswers)
+        // keep: \fillin[answer][width]: an underline of 1in (the answer with \printanswers)
         let args = &call.cmd.args;
         let answer = match args.first().map(|a| &a.value) {
             Some(ArgValue::Nodes(_)) if b.pkg.exam.answers => b.conv_arg(args.first()),
@@ -185,7 +185,6 @@ fn blank(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         if call.name == "makeemptybox" {
             empty_box(h, Vec::new(), out);
         } else {
-            // \fillwithlines{h}: the space
             out.push(Node::VSpace {
                 len: crate::tree::LengthExpr(h),
                 star: false,
@@ -205,7 +204,7 @@ fn empty_box(h: String, body: Vec<Node>, out: &mut Vec<Node>) {
         star: true,
     }];
     if !body.is_empty() {
-        // the solution overlays the box: it takes no room (`\ht`/`\dp` 0)
+        // keep: the solution overlays the box: it takes no room (`\ht`/`\dp` 0)
         inner.insert(
             0,
             Node::Box {
@@ -356,7 +355,7 @@ fn exam_list(
         opts: Box::new(ListOpts {
             left_margin: Some(margin.into()),
             inline: e.name.starts_with("onepar"),
-            // exam.cls: `\topsep=0pt` in the nested lists
+            // keep: exam.cls: `\topsep=0pt` in the nested lists
             top_sep: (e.name != "questions").then(|| "0pt".into()),
             ..ListOpts::default()
         }),
@@ -364,7 +363,6 @@ fn exam_list(
 }
 
 fn questions(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
-    // the list's `\usecounter{question}`
     let outer = std::mem::take(&mut b.pkg.exam.question);
     exam_list(
         b,
@@ -491,9 +489,9 @@ fn choices(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
 /// A solution: framed, after "Solution:", with `\printanswers` (`TheSolution` always);
 /// else the space its optional argument asks for.
 fn solution(b: &mut Builder<'_>, e: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
-    // `TheSolution` is the box the others print through: always printed
+    // keep: `TheSolution` is the box the others print through: always printed
     if !b.pkg.exam.answers && e.name != "TheSolution" {
-        // the optional argument leaves its space: `\vspace*` (`solution`), an empty box
+        // keep: the optional argument leaves its space: `\vspace*` (`solution`), an empty box
         // (`solutionorbox`), or the room of the lines, dots or grid
         if let Some(h) = e
             .env

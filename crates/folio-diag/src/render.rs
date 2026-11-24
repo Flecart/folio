@@ -99,7 +99,7 @@ impl Renderer {
 
     /// Renders one diagnostic.
     pub fn render(self, diag: &Diagnostic, sources: &SourceMap) -> String {
-        // spans into a spliced text are shown where the text was written (A2)
+        // keep: spans into a spliced text are shown where the text was written (A2)
         let remapped;
         let diag = if diag.labels.iter().any(|l| {
             sources
@@ -129,7 +129,6 @@ impl Renderer {
         }
         out.push('\n');
 
-        // Group labels by file, keeping the file of the primary label first.
         let mut files: Vec<crate::FileId> = Vec::new();
         if let Some(p) = diag.primary_span() {
             files.push(p.file);
@@ -225,7 +224,7 @@ impl Renderer {
         self.paint(out, BLUE, "|");
     }
 
-    #[allow(clippy::too_many_lines)] // one linear layout routine; splitting it obscures it
+    #[allow(clippy::too_many_lines)]
     fn render_file_labels(
         self,
         out: &mut String,
@@ -253,7 +252,6 @@ impl Renderer {
             let text = file.line_text(line);
             let line_start = file.line_start(line);
             let (shown, colmap) = expand_tabs(text);
-            // gutter + source
             let no = (line + 1).to_string();
             let p = " ".repeat(gutter.saturating_sub(no.len()));
             out.push_str(&p);
@@ -266,7 +264,6 @@ impl Renderer {
             }
             out.push('\n');
 
-            // labels on this line, as display columns
             let mut on_line: Vec<(usize, usize, &Label)> = labels
                 .iter()
                 .filter(|l| file.line_index(l.span.start) == line)
@@ -281,12 +278,11 @@ impl Renderer {
                 .collect();
             on_line.sort_by_key(|(s, e, _)| (*s, *e));
 
-            // underline row
             let width = on_line.iter().map(|x| x.1).max().unwrap_or(0);
             let mut marks: Vec<Option<bool>> = vec![None; width];
             for (s, e, l) in &on_line {
                 for m in marks.iter_mut().take(*e).skip(*s) {
-                    // primary wins over secondary where they overlap
+                    // keep: primary wins over secondary where they overlap
                     if *m != Some(true) {
                         *m = Some(l.primary);
                     }
@@ -323,14 +319,12 @@ impl Renderer {
             }
             out.push('\n');
 
-            // messages of the other labels, hanging below their start columns
             let pending: Vec<(usize, &Label)> = on_line[..on_line.len().saturating_sub(1)]
                 .iter()
                 .filter(|(_, _, l)| !l.message.is_empty())
                 .map(|(s, _, l)| (*s, *l))
                 .collect();
             for i in (0..pending.len()).rev() {
-                // connector line
                 self.gutter_prefix(out, &pad);
                 out.push(' ');
                 let mut col = 0;
@@ -340,7 +334,6 @@ impl Renderer {
                     col = s + 1;
                 }
                 out.push('\n');
-                // message line
                 self.gutter_prefix(out, &pad);
                 out.push(' ');
                 let mut col = 0;

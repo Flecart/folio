@@ -285,7 +285,7 @@ impl Engine<'_> {
     }
 
     /// The matrix's box (its reference point at the first entry's).
-    #[allow(clippy::too_many_lines)] // the layout steps in order
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn xy_box(&mut self, m: &Matrix) -> BoxNode {
         let set = self.xy_setup(&m.spec);
         let nrows = m.rows.len();
@@ -293,7 +293,6 @@ impl Engine<'_> {
         if nrows == 0 || ncols == 0 {
             return BoxNode::default();
         }
-        // the entries' boxes and edges about their reference points
         let mut boxes: Vec<Vec<(BoxNode, Rect)>> = Vec::with_capacity(nrows);
         for row in &m.rows {
             let mut v = Vec::with_capacity(row.len());
@@ -333,7 +332,6 @@ impl Engine<'_> {
             }
             boxes.push(v);
         }
-        // column widths and row heights (the halign's), then the positions
         let mut wcol = vec![0.0f64; ncols];
         let mut hrow = vec![0.0f64; nrows];
         for (i, row) in boxes.iter().enumerate() {
@@ -374,7 +372,6 @@ impl Engine<'_> {
                 r.c = (xs[j], ys[i]);
                 pic.grow(r.lo(), r.hi());
                 if b.width != Scaled::ZERO || b.height != Scaled::ZERO {
-                    // the formula: its left edge after the margin, its axis on the point
                     let cell = &m.rows[i][j];
                     let mg = if cell.bare { 0.0 } else { set.margin };
                     let x = r.c.0 - r.l + mg;
@@ -391,7 +388,6 @@ impl Engine<'_> {
                 }
             }
         }
-        // the arrows
         let rects: Vec<Vec<Rect>> = boxes
             .iter()
             .map(|row| row.iter().map(|(_, r)| *r).collect())
@@ -419,7 +415,7 @@ impl Engine<'_> {
                 }
             }
         }
-        // the box: its origin at the left edge, its baseline at entry (1,1)'s point
+        // keep: the box: its origin at the left edge, its baseline at entry (1,1)'s point
         let (lo, hi) = (pic.lo, pic.hi);
         let p = |q: Pt| (sp(q.0 - lo.0), sp(q.1));
         let mut list = Vec::new();
@@ -483,7 +479,7 @@ impl Engine<'_> {
     /// A label's box in `\scriptstyle` with its margin.
     fn xy_label(&mut self, body: &[folio_syntax::NodeId], side: Side) -> LabelBox {
         let (b, a) = self.xy_formula(body, folio_math::Style::Script);
-        // a `|` label is an object of its own size; `^`/`_` labels have the margin
+        // keep: a `|` label is an object of its own size; `^`/`_` labels have the margin
         let m = if side == Side::Break { 0.0 } else { MARGIN };
         LabelBox {
             hw: pt(b.width) / 2.0 + m,
@@ -512,7 +508,6 @@ impl Engine<'_> {
         let c = add(p, off);
         let (lo, hi) = ((c.0 - lb.hw, c.1 - lb.d), (c.0 + lb.hw, c.1 + lb.u));
         pic.grow(lo, hi);
-        // the formula: its axis on the reference point
         let axis = lb.d - pt(lb.b.depth) - if side == Side::Break { 0.0 } else { MARGIN };
         let at = (c.0 - pt(lb.b.width) / 2.0, c.1 - axis);
         if lb.b.width != Scaled::ZERO {
@@ -522,7 +517,7 @@ impl Engine<'_> {
     }
 
     /// One `\ar`.
-    #[allow(clippy::too_many_lines)] // straight and curved arrows, their labels and tips
+    #[allow(clippy::too_many_lines)]
     fn xy_arrow(&mut self, a: &Arrow, s: Rect, t: Rect, pic: &mut Pic) {
         let (mut c1, mut c2) = (s.c, t.c);
         let u0 = unit(sub(c2, c1));
@@ -550,14 +545,12 @@ impl Engine<'_> {
             let n = mul(left(u0), if *up { dd } else { -dd });
             let mid = mul(add(c1, c2), 0.5);
             let ctl = add(mid, mul(n, 2.0));
-            // cut at the edges along the tangents
             let start = s
                 .clip(c1, ctl)
                 .map_or(c1, |(_, t1)| add(c1, mul(sub(ctl, c1), t1.clamp(0.0, 1.0))));
             let end = t.clip(ctl, c2).map_or(c2, |(t0, _)| {
                 add(ctl, mul(sub(c2, ctl), t0.clamp(0.0, 1.0)))
             });
-            // the clipped curve keeps the control point (its ends move along the tangents)
             if !a.stem.is_empty() {
                 if double {
                     let sh = |p: Pt, k: f64| add(p, mul(left(u0), k));
@@ -600,7 +593,7 @@ impl Engine<'_> {
             (add(c1, mul(d, t1)), add(c1, mul(d, t0.max(t1))))
         };
         let u = u0;
-        // labels first: a `|` label breaks the line
+        // keep: labels first: a `|` label breaks the line
         let mut gaps: Vec<(f64, f64)> = Vec::new();
         let seg_len = len(sub(end, start));
         for l in &a.labels {
@@ -615,7 +608,6 @@ impl Engine<'_> {
             let lb = self.xy_label(&l.body, l.side);
             let (lo, hi) = Self::xy_place(lb, p, u, l.side, pic);
             if l.side == Side::Break && seg_len > 0.0 {
-                // the line stops a little before the label
                 let g = 1.5;
                 let r = Rect {
                     c: ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0),
@@ -630,7 +622,6 @@ impl Engine<'_> {
             }
         }
         if !a.stem.is_empty() && seg_len > 0.0 {
-            // the visible pieces of the line
             gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
             let mut pieces = Vec::new();
             let mut from = 0.0;
@@ -673,7 +664,6 @@ impl Engine<'_> {
         let k = tc.curvature.unwrap_or(3.5) * 5.0;
         let mid = mul(add(c1, c2), 0.5);
         for (sign, side) in [(1.0, Side::Above), (-1.0, Side::Below)] {
-            // the control point counts in the box
             let ctl = add(mid, mul(n, k * sign));
             pic.grow(ctl, ctl);
             let start = s
@@ -692,7 +682,6 @@ impl Engine<'_> {
                 Self::xy_place(lb, p, u, side, pic);
             }
         }
-        // the 2-cell arrow across the middle, its label on its left
         let (dir, lab) = match &tc.label {
             Some((Side::Above, l)) => (n, Some(l)),
             Some((_, l)) => (mul(n, -1.0), Some(l)),
@@ -739,7 +728,6 @@ fn draw_tip_tail(tail: &str, s: Pt, u: Pt, double: bool, pic: &mut Pic) {
     match tail {
         "" => {}
         "^(" | "_(" | "(" | "^)" | "_)" | ")" => {
-            // a hook: a half circle behind the start, on the `^` or `_` side
             let sign = if tail.starts_with('_') { -1.0 } else { 1.0 };
             let r = 2.0;
             let n = mul(left(u), sign * r);
@@ -765,7 +753,6 @@ fn draw_tip_tail(tail: &str, s: Pt, u: Pt, double: bool, pic: &mut Pic) {
             pic.stroke(segs, &[]);
         }
         t => {
-            // a tail of tips read from the start: `>` points along the arrow
             let mut at = s;
             for c in t.chars() {
                 match c {

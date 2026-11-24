@@ -48,7 +48,7 @@ fn run(dir: &Path, data: &Path, cnf: &Path) -> (Option<i32>, String, String) {
         .env("TEXMFCNF", cnf)
         .env("HOME", dir)
         .env("FOLIO_FALLBACK", "never")
-        .env("FOLIO_PACKS", "never") // no downloads in tests (ADR-0005, ADR-0013)
+        .env("FOLIO_PACKS", "never") // keep: no downloads in tests (ADR-0005, ADR-0013)
         .env_remove("FOLIO_DATA")
         .env_remove("FOLIO_SYSTEM_TEXMF")
         .arg("--data-dir")
@@ -85,7 +85,6 @@ fn s8_1_bundle_satisfied_run_never_reaches_the_system_tree() {
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("doc.tex"), DOC).unwrap();
 
-    // the system tree: every file, plus a VF and a map the data tree does not have
     let sys = d.join("sys");
     let mut sys_files = files.clone();
     sys_files.push(map.clone());
@@ -112,7 +111,6 @@ fn s8_1_bundle_satisfied_run_never_reaches_the_system_tree() {
     )
     .unwrap();
 
-    // the data tree has every file the document needs
     let data = d.join("data");
     let mut data_files = files.clone();
     data_files.push(map.clone());
@@ -121,11 +119,10 @@ fn s8_1_bundle_satisfied_run_never_reaches_the_system_tree() {
     let (code, trace, err) = run(&d, &data, &cnf);
     assert_eq!(code, Some(0), "{err}");
     assert!(trace.contains("\tcmr10.tfm\tbundle\t"), "{trace}");
-    // the VF of a data-tree font is looked up in the data tree only
     assert!(trace.contains("trace\tvf\tcmr10.vf\t-\t-"), "{trace}");
     assert!(!trace.contains("\tsystem\t"), "{trace}");
 
-    // the control: without the outline in the data tree, the system tree supplies it
+    // keep: the control: without the outline in the data tree, the system tree supplies it
     // (so the run above would have shown a system lookup had it made one)
     let _ = std::fs::remove_dir_all(&data);
     let data_files: Vec<_> = data_files

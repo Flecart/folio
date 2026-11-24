@@ -17,10 +17,9 @@ use std::collections::BTreeSet;
 /// `(name, mandatory arguments read by the arm)`.
 #[rustfmt::skip]
 const ARITY: &[(&str, usize)] = &[
-    // ---- Builder::command ----
     ("ldots", 0), ("dots", 0), ("dotsc", 0), ("dotso", 0), ("hdots", 0),
     ("mathellipsis", 0), ("cdots", 0), ("dotsb", 0), ("dotsm", 0), ("dotsi", 0),
-    // [o] {num} {den}
+    // keep: [o] {num} {den}
     ("cfrac", 2),
     ("nicefrac", 2), ("and", 0),
     ("frac", 2), ("dfrac", 2), ("tfrac", 2), ("binom", 2), ("dbinom", 2), ("tbinom", 2),
@@ -45,7 +44,7 @@ const ARITY: &[(&str, usize)] = &[
     ("underrightarrow", 1), ("underleftarrow", 1), ("underleftrightarrow", 1),
     ("xrightarrow", 1), ("xleftarrow", 1), ("xleftrightarrow", 1), ("xRightarrow", 1),
     ("xLeftarrow", 1), ("xLeftrightarrow", 1), ("xmapsto", 1),
-    // {pre} {post} {op}
+    // keep: {pre} {post} {op}
     ("sideset", 3),
     ("dddot", 1), ("ddddot", 1),
     ("overbrace", 1), ("underbrace", 1),
@@ -61,7 +60,7 @@ const ARITY: &[(&str, usize)] = &[
     ("m@th", 0), ("allowdisplaybreaks", 0), ("displaybreak", 0), ("boldmath", 0),
     ("unboldmath", 0), ("normalfont", 0),
     ("nobreak", 0), ("allowbreak", 0), ("nonscript", 0),
-    // the dimension or glue is scanned from the following items, as TeX does
+    // keep: the dimension or glue is scanned from the following items, as TeX does
     ("kern", 0), ("hskip", 0), ("mkern", 0), ("mskip", 0),
     ("hspace", 1), ("mspace", 1), ("vspace", 1),
     ("hfill", 0), ("hfil", 0), ("hss", 0),
@@ -75,7 +74,6 @@ const ARITY: &[(&str, usize)] = &[
     ("textmd", 1), ("emph", 1), ("intertext", 1),
     ("mbox", 1), ("hbox", 1), ("makebox", 1), ("fbox", 1), ("framebox", 1),
     ("xymatrix", 1), ("vcenter", 1),
-    // xy-pic declarations in a formula (no output)
     ("uppercurveobject", 1), ("lowercurveobject", 1), ("twocellhead", 1), ("twocelltail", 1),
     ("entrymodifiers", 1), ("SelectTips", 2), ("UseAllTwocells", 0), ("UseTwocells", 0),
     ("raisebox", 2), ("parbox", 2), ("rule", 2), ("resizebox", 3), ("scalebox", 2),
@@ -102,9 +100,9 @@ fn arm_names(fn_sig: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for line in body[m..].lines().skip(1) {
         if line.starts_with("        }") {
-            break; // end of the match
+            break;
         }
-        // Pattern lines: `"a" | "b" => ...` or a continuation `| "c"`. Arm bodies and
+        // keep: Pattern lines: `"a" | "b" => ...` or a continuation `| "c"`. Arm bodies and
         // nested matches are indented deeper.
         let Some(rest) = line.strip_prefix("            ") else {
             continue;

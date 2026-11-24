@@ -293,9 +293,7 @@ mod tests {
         assert_eq!(f.line_col(0), LineCol { line: 1, col: 1 });
         assert_eq!(f.line_col(2), LineCol { line: 1, col: 3 });
         assert_eq!(f.line_col(3), LineCol { line: 2, col: 1 });
-        // 'é' is two bytes; offset 6 is after it.
         assert_eq!(f.line_col(6), LineCol { line: 2, col: 3 });
-        // inside the multi-byte char rounds down
         assert_eq!(f.line_col(5), LineCol { line: 2, col: 2 });
         assert_eq!(f.line_col(7), LineCol { line: 3, col: 1 });
         assert_eq!(f.line_col(8), LineCol { line: 4, col: 1 });

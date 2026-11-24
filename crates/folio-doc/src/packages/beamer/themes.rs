@@ -373,7 +373,7 @@ mod tests {
         );
         assert!(shipped("usetheme", "focus").is_some());
         assert!(shipped("usetheme", "trigon").is_some());
-        // every file is in the theme language's subset: no TeX conditionals or pgf
+        // keep: every file is in the theme language's subset: no TeX conditionals or pgf
         for (k, t) in FILES {
             for bad in ["\\ifnum", "\\pgf", "\\expandafter", "\\csname"] {
                 assert!(!t.contains(bad), "{k} uses {bad}");

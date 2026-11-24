@@ -10,7 +10,7 @@
 //! the same integers; the active list is a `Vec` kept in TeX's order, so
 //! ties are resolved exactly as in TeX.
 
-// Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
+// keep: Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
 // can be checked against the WEB source section by section.
 #![allow(
     clippy::many_single_char_names,
@@ -301,7 +301,7 @@ struct Active {
 }
 
 /// Line lengths from `\parshape` or `\hangindent` (§847–§850).
-#[allow(clippy::struct_field_names)] // `par_shape` is the TeX name
+#[allow(clippy::struct_field_names)] // keep: `par_shape` is the TeX name
 struct Shape<'a> {
     easy_line: i32,
     last_special_line: i32,
@@ -507,7 +507,7 @@ impl Breaker<'_> {
             if l > old_l {
                 if minimum < i64::from(AWFUL_BAD) && (old_l != self.shape.easy_line || r.is_none())
                 {
-                    // §836: create new active nodes for the best feasible breaks
+                    // keep: §836: create new active nodes for the best feasible breaks
                     if no_break_yet {
                         no_break_yet = false;
                         break_after = self.after_break(pos);
@@ -553,7 +553,7 @@ impl Breaker<'_> {
                     minimum = i64::from(AWFUL_BAD);
                 }
                 let Some(_) = r else { break };
-                // §850: compute the new line width
+                // keep: §850: compute the new line width
                 if l > self.shape.easy_line {
                     line_width = self.shape.second_width;
                     old_l = i32::MAX - 1;
@@ -564,10 +564,10 @@ impl Breaker<'_> {
             }
             let Some(r) = r else { break };
             idx += 1;
-            // §851: consider the demerits for a line from r to cur_p
+            // keep: §851: consider the demerits for a line from r to cur_p
             let cur = cur_width.minus(&r.after);
             let mut shortfall = i64::from(line_width.0) - cur.width;
-            // pdfTeX: protrusion widens the line, expansion absorbs the shortfall
+            // keep: pdfTeX: protrusion widens the line, expansion absorbs the shortfall
             if self.mt.protrude_chars > 1 {
                 shortfall += self.total_pw(r.start, pos);
             }
@@ -640,7 +640,7 @@ impl Breaker<'_> {
             let mut artificial = false;
             let stays_active;
             if b > INF_BAD || pi == EJECT_PENALTY {
-                // §854: prepare to deactivate node r
+                // keep: §854: prepare to deactivate node r
                 if self.final_pass
                     && minimum == i64::from(AWFUL_BAD)
                     && idx == count
@@ -648,7 +648,7 @@ impl Breaker<'_> {
                 {
                     artificial = true;
                 } else if b > self.threshold {
-                    continue; // deactivate
+                    continue; // keep: deactivate
                 }
                 stays_active = false;
             } else {
@@ -658,7 +658,7 @@ impl Breaker<'_> {
                 }
                 stays_active = true;
             }
-            // §855: record a new feasible break
+            // keep: §855: record a new feasible break
             let mut d: i64 = if artificial {
                 0
             } else {
@@ -790,7 +790,7 @@ impl Breaker<'_> {
         if i < n || self.active.is_empty() {
             return None;
         }
-        // §873: try the final line break at the end of the paragraph
+        // keep: §873: try the final line break at the end of the paragraph
         self.try_break(EJECT_PENALTY, true, n, BreakKind::End, self.prefix[n]);
         let best = self
             .active
@@ -803,7 +803,7 @@ impl Breaker<'_> {
         if self.p.looseness == 0 {
             return Some(best);
         }
-        // §875: find the best active node for the desired looseness
+        // keep: §875: find the best active node for the desired looseness
         let mut best = best;
         let best_line = best.line;
         let mut actual: i32 = 0;
@@ -876,7 +876,7 @@ fn break_impl(
     if list.is_empty() {
         return Paragraph::default();
     }
-    // §816: remove a final glue, forbid a break before \parfillskip
+    // keep: §816: remove a final glue, forbid a break before \parfillskip
     if let Some(last) = list.last_mut() {
         if matches!(last, Node::Glue(_)) {
             *last = Node::Penalty(INF_PENALTY);
@@ -885,7 +885,7 @@ fn break_impl(
         }
     }
     list.push(Node::glue_kind(p.par_fill_skip, GlueKind::ParFillSkip));
-    // §826: infinite shrinkability is made finite
+    // keep: §826: infinite shrinkability is made finite
     let mut infinite_shrink = false;
     for n in &mut list {
         if let Node::Glue(g) = n {
@@ -996,7 +996,7 @@ fn break_impl(
             return para;
         }
         if final_pass {
-            // Cannot happen (the final pass always keeps an active node),
+            // keep: Cannot happen (the final pass always keeps an active node),
             // but never loop forever: set everything on one line.
             let brk = Passive {
                 cur_break: list.len(),
@@ -1047,11 +1047,10 @@ fn post_line_break(
 ) -> Paragraph {
     let best_line = breaks.len() as i32 + 1;
     let mut lines = Vec::with_capacity(breaks.len());
-    // Turn the list into options so nodes can be moved out by index.
     let mut nodes: Vec<Option<Node>> = list.into_iter().map(Some).collect();
     let n = nodes.len();
     let mut start = 0usize;
-    let mut carry: NodeList = Vec::new(); // post-break material of a disc
+    let mut carry: NodeList = Vec::new();
     let mut cur_line: i32 = 1;
     let mut prev_end = 0usize;
     for (bi, brk) in breaks.iter().enumerate() {
@@ -1109,7 +1108,7 @@ fn post_line_break(
         if !left_skip.is_zero() {
             line.insert(0, Node::glue_kind(left_skip, GlueKind::LeftSkip));
         }
-        // §889: justify; inserts and marks migrate to the vertical list
+        // keep: §889: justify; inserts and marks migrate to the vertical list
         let (width, indent) = shape.line(cur_line);
         let mut migrated = Vec::new();
         line.retain(|x| {
@@ -1123,12 +1122,12 @@ fn post_line_break(
         if let Some(fs) = fonts.as_deref_mut() {
             line = microtype_line(line, width, mt, fs);
         }
-        // the line is kept until the page is written: no spare capacity
+        // keep: the line is kept until the page is written: no spare capacity
         line.shrink_to_fit();
         let packed = hpack(line, PackSpec::Exactly(width), &p.pack);
         let mut hbox = packed.node;
         hbox.shift = indent;
-        // §890: penalties between lines
+        // keep: §890: penalties between lines
         let mut pen = 0;
         if cur_line + 1 != best_line {
             pen = p.inter_line_penalty;
@@ -1152,7 +1151,7 @@ fn post_line_break(
             penalty_after: pen,
         });
         cur_line += 1;
-        // §879: prune unwanted nodes at the beginning of the next line
+        // keep: §879: prune unwanted nodes at the beginning of the next line
         if bi + 1 < breaks.len() && !post_disc_break {
             let next_break = breaks[bi + 1].cur_break;
             while next_start < n && next_start != next_break {
@@ -1190,7 +1189,7 @@ fn microtype_line(
 ) -> NodeList {
     use crate::microtype as m;
     if mt.protrude_chars > 0 {
-        // the line is [leftskip] .. [rightskip]: protrusion candidates inside
+        // keep: the line is [leftskip] .. [rightskip]: protrusion candidates inside
         let n = line.len();
         let end = if matches!(line.last(), Some(Node::Glue(g)) if g.kind == GlueKind::RightSkip) {
             n - 1
@@ -1200,7 +1199,7 @@ fn microtype_line(
         let start = usize::from(
             matches!(line.first(), Some(Node::Glue(g)) if g.kind == GlueKind::LeftSkip),
         );
-        // the margin kerns go beside the top-level node that holds the character
+        // keep: the margin kerns go beside the top-level node that holds the character
         let right =
             m::prot_right(&line, start, end).map(|(k, c)| (k, m::char_pw(fonts, Some(c), 1)));
         if let Some((r, w)) = right.filter(|x| x.1 != 0) {
@@ -1226,7 +1225,7 @@ fn microtype_line(
     if mt.adjust_spacing == 0 {
         return line;
     }
-    // hpack(.., cal_expand_ratio): natural width, glue, font stretch/shrink
+    // keep: hpack(.., cal_expand_ratio): natural width, glue, font stretch/shrink
     let mut x: i64 = 0;
     let mut st = [0i64; 4];
     let mut sh = [0i64; 4];
@@ -1257,7 +1256,7 @@ fn microtype_line(
     if ratio == 0 {
         return line;
     }
-    // subst_ex_font: every character in its expanded font, font kerns re-read
+    // keep: subst_ex_font: every character in its expanded font, font kerns re-read
     subst_list(fonts, &mut line, ratio);
     line
 }
@@ -1294,7 +1293,7 @@ fn subst_list(fonts: &mut FontStore, line: &mut [Node], ratio: i32) {
             _ => {}
         }
     }
-    // font kerns keep their widths: pdfTeX's `hpack` substitutes the character before
+    // keep: font kerns keep their widths: pdfTeX's `hpack` substitutes the character before
     // a kern first, so `kern_stretch` sees two different fonts and leaves the kern
 }
 

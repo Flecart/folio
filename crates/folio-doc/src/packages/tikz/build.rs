@@ -256,7 +256,7 @@ fn tip(name: &str) -> Option<Tip> {
 fn arrows(spec: &str) -> Option<(Tip, Tip)> {
     let s = spec.trim();
     let mut depth = 0i32;
-    // the separating `-`: the first at depth 0 that has a tip on each side
+    // keep: the separating `-`: the first at depth 0 that has a tip on each side
     for (k, c) in s.char_indices() {
         match c {
             '{' | '[' => depth += 1,
@@ -289,8 +289,6 @@ fn subst_param(toks: &[Tok], arg: &[Tok]) -> Vec<Tok> {
 }
 
 impl Builder<'_> {
-    // ------------------------------------------------------------ tokens
-
     /// A loop variable's or macro's value.
     fn tikz_var(&self, name: &str) -> Option<&str> {
         self.pkg
@@ -329,14 +327,14 @@ impl Builder<'_> {
                 }
                 NodeKind::Command(c) => {
                     let name = self.s(c.name);
-                    // `\the<counter>` of a LaTeX counter: its value (a counter set in
+                    // keep: `\the<counter>` of a LaTeX counter: its value (a counter set in
                     // the picture, `\pgfmathsetcounter`, is read again at each use)
                     let counter = name
                         .strip_prefix("the")
                         .filter(|n| !n.is_empty() && self.counters.exists(n));
                     if let Some(v) = self.tikz_var(name) {
                         out.extend(v.chars().map(Tok::Ch));
-                        // arguments the parser gave the name (`\r` is an accent)
+                        // keep: arguments the parser gave the name (`\r` is an accent)
                         for a in &c.args {
                             if let ArgValue::Nodes(n) = &a.value {
                                 self.tikz_toks(n, out);
@@ -410,8 +408,6 @@ impl Builder<'_> {
         self.tikz_text(t).trim().to_string()
     }
 
-    // ------------------------------------------------------------ commands
-
     /// `\tikzset`, `\tikzstyle`, `\usetikzlibrary`, `\pgfmathsetmacro`, ... outside a
     /// picture's statements.
     pub(crate) fn tikz_command(&mut self, c: &Call<'_>) {
@@ -429,7 +425,7 @@ impl Builder<'_> {
             "pgfmathsetmacro" | "pgfmathtruncatemacro" | "pgfmathsetlengthmacro" => {
                 self.tikz_setmacro(c.name, &c.cmd.args);
             }
-            // \tikzstyle is read with the text after it (`tikz_inline`)
+            // keep: \tikzstyle is read with the text after it (`tikz_inline`)
             _ => {}
         }
     }
@@ -480,13 +476,12 @@ impl Builder<'_> {
             Some(v) if cmd == "pgfmathtruncatemacro" => fmt_num(v.v.trunc()),
             Some(v) if v.dim || cmd == "pgfmathsetlengthmacro" => format!("{}pt", fmt_num(v.v)),
             Some(v) => fmt_num(v.v),
-            // registers: evaluated where the value is used
+            // keep: registers: evaluated where the value is used
             None => format!("({expr})"),
         };
         if name.is_empty() {
             return;
         }
-        // a macro set again (a loop body, a table cell) replaces its value
         match self
             .pkg
             .tikz
@@ -509,7 +504,6 @@ impl Builder<'_> {
         let mut toks = Vec::new();
         let mut j = i + 1;
         let mut rest: Option<String> = None;
-        // the tokens up to the end of the picture or style
         'nodes: while j < ids.len() {
             let id = ids[j];
             j += 1;
@@ -533,7 +527,6 @@ impl Builder<'_> {
             }
         }
         if style {
-            // `\tikzstyle{name}=[keys]`
             let name = match self.ast.kind(ids[i]) {
                 NodeKind::Command(c) => self.arg_text(c.args.first()).unwrap_or_default(),
                 _ => String::new(),
@@ -558,8 +551,6 @@ impl Builder<'_> {
         }
         j
     }
-
-    // ------------------------------------------------------------ pictures
 
     /// A `tikzpicture` environment.
     pub(crate) fn tikz_picture(&mut self, e: &Environment, out: &mut Vec<Node>) {
@@ -642,7 +633,7 @@ impl Builder<'_> {
                     match name.as_str() {
                         "draw" | "fill" | "filldraw" | "path" | "node" | "coordinate" | "clip"
                         | "shade" | "shadedraw" | "pattern" | "useasboundingbox" => {
-                            // beamer: `\draw<2->` is `\only<2->{\draw}`
+                            // keep: beamer: `\draw<2->` is `\only<2->{\draw}`
                             let shown = self.tikz_spec(&mut r);
                             let st = r.statement();
                             if shown {
@@ -778,7 +769,7 @@ impl Builder<'_> {
     /// defaults, 240pt by 207pt) keeps the room it takes.
     fn tikz_axis(&mut self, e: &Environment, out: &mut Vec<Stmt>) {
         let span = e.begin_span;
-        // beamer: its overlay specifications still count slides
+        // keep: beamer: its overlay specifications still count slides
         self.beamer_scan_math(&e.body);
         self.warn_once(
             "tikz:axis",
@@ -840,7 +831,6 @@ impl Builder<'_> {
         let NodeKind::Command(c) = self.ast.kind(id) else {
             return;
         };
-        // the specification and the braced arguments, as the beamer signatures give them
         let mut spec = None;
         let mut bodies: Vec<Vec<NodeId>> = Vec::new();
         for a in &c.args {
@@ -863,7 +853,7 @@ impl Builder<'_> {
             .and_then(|s| self.beamer_tikz_spec(s))
             .unwrap_or(true);
         if bodies.is_empty() && matches!(name, "onslide" | "uncover" | "visible" | "only") {
-            // `\onslide<2->` without braces covers what follows; braces may come as a
+            // keep: `\onslide<2->` without braces covers what follows; braces may come as a
             // separate group
             if let Some(Tok::Group(g)) = r.peek() {
                 r.i += 1;
@@ -887,7 +877,7 @@ impl Builder<'_> {
             "temporal" => Some((usize::from(!on), false)),
             _ => None,
         };
-        // the material not read on this slide still counts slides
+        // keep: the material not read on this slide still counts slides
         for (i, b) in bodies.iter().enumerate() {
             if pick.is_none_or(|(k, _)| k != i) {
                 self.beamer_scan_math(b);
@@ -905,7 +895,6 @@ impl Builder<'_> {
 
     /// `\foreach \x [count=\i] in {list} body`
     fn tikz_foreach(&mut self, r: &mut Rd, out: &mut Vec<Stmt>, iters: &mut usize) {
-        // variables: `\x` or `\x/\y`
         let mut vars = Vec::new();
         while let Some(Tok::Cs(id)) = r.peek() {
             r.i += 1;
@@ -930,7 +919,6 @@ impl Builder<'_> {
                     };
                     count = Some((v.trim_start_matches('\\').to_string(), from));
                 } else if let Some(e) = t.strip_prefix("evaluate") {
-                    // evaluate=\x as \y using expr
                     let e = e.trim_start().trim_start_matches('=').trim();
                     if let Some((src, rest)) = e.split_once(" as ") {
                         let (dst, using) = rest.split_once("using").unwrap_or((rest, ""));
@@ -958,7 +946,6 @@ impl Builder<'_> {
             None => return,
         };
         let items = foreach_items(&list);
-        // the body: a group or one statement
         let body: Vec<Tok> = match r.peek() {
             Some(Tok::Group(g)) => {
                 r.i += 1;
@@ -1016,8 +1003,6 @@ impl Builder<'_> {
         }
     }
 
-    // ------------------------------------------------------------ paths
-
     /// A path command's statement (its tokens up to `;`).
     #[allow(clippy::too_many_lines)]
     fn tikz_path(&mut self, cmd: &str, toks: Vec<Tok>) -> Path {
@@ -1051,7 +1036,6 @@ impl Builder<'_> {
             let n = self.tikz_node(&mut r, true);
             items.push(El::Node(Box::new(n), false));
         }
-        // the operation waiting for its coordinate
         #[derive(Clone, Copy, PartialEq)]
         enum Op {
             Move,
@@ -1190,7 +1174,7 @@ impl Builder<'_> {
                         }
                         "coordinate" => {
                             let n = self.tikz_node(&mut r, true);
-                            // `coordinate[pos=t]` after a segment: on that segment
+                            // keep: `coordinate[pos=t]` after a segment: on that segment
                             let on_seg = n.opts.iter().any(|o| matches!(o, Opt::Pos(_)));
                             if n.at.is_some() || on_seg {
                                 items.push(El::Node(Box::new(n), false));
@@ -1214,7 +1198,6 @@ impl Builder<'_> {
                                     }
                                 }
                             } else if r.eat('(') {
-                                // `plot (\x, {f(\x)})`: sampled, joined by lines
                                 let inner = r.balanced('(', ')');
                                 let mut first = op == Op::Move;
                                 for c in self.tikz_plot(&inner) {
@@ -1405,7 +1388,7 @@ impl Builder<'_> {
     fn tikz_subst_source(&self, ids: &[NodeId]) -> String {
         let mut s = self.src(ids);
         let mut vars: Vec<&(String, String)> = self.pkg.tikz.vars.iter().collect();
-        // longest names first (`\xx` before `\x`)
+        // keep: longest names first (`\xx` before `\x`)
         vars.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
         for (n, v) in vars {
             let pat = format!("\\{n}");
@@ -1422,7 +1405,7 @@ impl Builder<'_> {
                     out.push_str(&pat);
                 } else {
                     out.push_str(v);
-                    // `\x` followed by a space: the space ended the name
+                    // keep: `\x` followed by a space: the space ended the name
                 }
                 rest = after;
             }
@@ -1431,8 +1414,6 @@ impl Builder<'_> {
         }
         s
     }
-
-    // ------------------------------------------------------------ coordinates
 
     /// A coordinate `[+|++](..)` at the reader.
     fn tikz_coord(&mut self, r: &mut Rd) -> Option<Coord> {
@@ -1455,7 +1436,7 @@ impl Builder<'_> {
 
     fn tikz_coord_kind(&mut self, inner: &[Tok]) -> Option<CoordKind> {
         let inner = trim_toks(inner);
-        // calc: `$ .. $` is a formula in the AST
+        // keep: calc: `$ .. $` is a formula in the AST
         if let [Tok::Math(id)] = inner {
             let src = self.src(&[*id]);
             let body = src.trim().trim_start_matches('$').trim_end_matches('$');
@@ -1485,7 +1466,6 @@ impl Builder<'_> {
         let b = s.as_bytes();
         let mut i = 0;
         let paren = |i: &mut usize| -> Option<String> {
-            // at `(`: the balanced content
             let st = *i + 1;
             let mut depth = 0;
             while *i < b.len() {
@@ -1519,7 +1499,6 @@ impl Builder<'_> {
             while i < b.len() && b[i].is_ascii_whitespace() {
                 i += 1;
             }
-            // a factor before `*`
             let mut factor = None;
             if i < b.len() && b[i] != b'(' {
                 let st = i;
@@ -1570,8 +1549,6 @@ impl Builder<'_> {
         (!terms.is_empty()).then_some(terms)
     }
 
-    // ------------------------------------------------------------ options
-
     /// Reads a key list into typed options.
     pub(crate) fn tikz_opts(&mut self, toks: &[Tok], out: &mut Vec<Opt>) {
         if self.pkg.tikz.depth > 20 {
@@ -1583,7 +1560,6 @@ impl Builder<'_> {
             if item.is_empty() {
                 continue;
             }
-            // `key=value` at the first `=` outside brackets
             let mut depth = 0i32;
             let mut eq = None;
             for (k, t) in item.iter().enumerate() {
@@ -1630,7 +1606,6 @@ impl Builder<'_> {
     fn tikz_key(&mut self, key: &str, val: Option<&[Tok]>, out: &mut Vec<Opt>) {
         let vtoks = val.map_or(&[][..], trim_toks);
         let v = val.map(|t| self.tikz_value(t)).unwrap_or_default();
-        // style definitions
         if let Some((name, handler)) = key.split_once("/.") {
             let body: Vec<Tok> = match vtoks {
                 [Tok::Group(g)] => self.tikz_group_toks(*g),
@@ -1665,7 +1640,6 @@ impl Builder<'_> {
             self.tikz_define("every node", &body, true);
             return;
         }
-        // a style named by the key
         if let Some(st) = self.pkg.tikz.styles.get(key).cloned() {
             let arg: Vec<Tok> = if val.is_some() {
                 vtoks.to_vec()
@@ -1976,7 +1950,7 @@ impl Builder<'_> {
                 Opt::Fit(cs)
             }
             "name" => Opt::Name(v),
-            // accepted: no geometric effect folio models
+            // keep: accepted: no geometric effect folio models
             "remember picture"
             | "transform shape"
             | "every picture"
@@ -2029,7 +2003,7 @@ impl Builder<'_> {
                 }
                 Opt::Ignored
             }
-            // a pattern is drawn as a light fill, a shading as a flat fill in its first
+            // keep: a pattern is drawn as a light fill, a shading as a flat fill in its first
             // colour (D-044)
             "pattern" => {
                 self.tikz_approx("pattern", "patterns are drawn as a light fill");
@@ -2064,7 +2038,7 @@ impl Builder<'_> {
                     }
                 }
                 if let Some(d) = key.strip_suffix(" of").and_then(direction) {
-                    // the old `right of=a`: centre to centre at the node distance
+                    // keep: the old `right of=a`: centre to centre at the node distance
                     return out.push(Opt::Place(Place {
                         dir: d,
                         of: Some(v),
@@ -2073,7 +2047,6 @@ impl Builder<'_> {
                     }));
                 }
                 if let Some(d) = direction(key) {
-                    // positioning: `right=of a`, `right=1cm of a`, `above=2pt`
                     let (dist, of) = match v.split_once("of ") {
                         Some((d, o)) if d.trim().is_empty() || d.ends_with(' ') => (
                             (!d.trim().is_empty()).then(|| d.trim().to_string()),
@@ -2199,7 +2172,7 @@ impl Builder<'_> {
         if let Some(every) = self.pkg.tikz.styles.get(every).cloned() {
             self.tikz_opts(&every, &mut opts);
         }
-        // a pin's edge: `every pin edge` (pgf's default: `help lines`)
+        // keep: a pin's edge: `every pin edge` (pgf's default: `help lines`)
         let edge = pin.then(|| {
             let mut e = vec![
                 Opt::Draw(Some(Some(folio_layout::Color::Gray(32_768)))),
@@ -2214,7 +2187,7 @@ impl Builder<'_> {
             self.tikz_opts(&o, &mut opts);
         }
         let rest = r.t[r.i..].to_vec();
-        // `pos:` before the text when it names a position or an angle
+        // keep: `pos:` before the text when it names a position or an angle
         let colon = rest.iter().position(|t| *t == Tok::Ch(':'));
         let (pos, text) = match colon {
             Some(k) => {
@@ -2311,7 +2284,6 @@ fn done_inline(toks: &[Tok], style: bool) -> bool {
             }
             Tok::Ch(';') if !style && depth == 0 => return true,
             Tok::Group(_) if !style && depth == 0 => {
-                // `\tikz[..]{..}`: a group right after the options (or at the start)
                 let before = trim_toks(&toks[..k]);
                 if before.is_empty() || before.last() == Some(&Tok::Ch(']')) {
                     return true;
@@ -2347,7 +2319,7 @@ pub(crate) fn coord_of_text(text: &str) -> CoordKind {
         if let Some(k) = t.find(op) {
             let a = coord(t[..k].trim());
             let b = coord(t[k + 2..].trim());
-            // `(a |- b)`: x of `a`, y of `b`; `(a -| b)`: x of `b`, y of `a`
+            // keep: `(a |- b)`: x of `a`, y of `b`; `(a -| b)`: x of `b`, y of `a`
             return CoordKind::Perp(Box::new(a), Box::new(b), xfirst);
         }
     }
@@ -2364,7 +2336,7 @@ pub(crate) fn coord_of_text(text: &str) -> CoordKind {
     if let Some(k) = colon {
         return CoordKind::Polar(strip(&t[..k]), strip(&t[k + 1..]));
     }
-    // `name.anchor`: the anchor is the part after the last `.` when it is a known
+    // keep: `name.anchor`: the anchor is the part after the last `.` when it is a known
     // anchor or an angle
     if let Some(k) = t.rfind('.') {
         let a = t[k + 1..].trim();
@@ -2441,7 +2413,6 @@ fn foreach_items(list: &str) -> Vec<String> {
                     }
                 }
             } else if let (Some(a), Some(e)) = (last.chars().next(), end.chars().next()) {
-                // letters: `a,...,e`
                 let (a, e) = (a as u32, e as u32);
                 for c in (a + 1)..=e {
                     if let Some(ch) = char::from_u32(c) {

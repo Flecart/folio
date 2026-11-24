@@ -83,7 +83,7 @@ fn address(b: &mut Builder<'_>, call: &Call<'_>, _: &mut Vec<Node>) -> bool {
     };
     let text = b.conv_arg(a.last());
     if blank(&text) {
-        // amsart's \@ifnotempty (an empty \address prints nothing either)
+        // keep: amsart's \@ifnotempty (an empty \address prints nothing either)
         return true;
     }
     let kind = match call.name {
@@ -281,7 +281,7 @@ fn maketitle(b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) -> bool
     let t = b.title.clone();
     let st = st(b);
     st.made = true;
-    // running heads: the uppercased authors (even pages) and short title (odd pages)
+    // keep: running heads: the uppercased authors (even pages) and short title (odd pages)
     let short = st
         .short_title
         .clone()
@@ -295,7 +295,7 @@ fn maketitle(b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) -> bool
         style: "plain".into(),
         this_page: true,
     });
-    // \@adminfootnotes: date, subject classes, keywords, thanks
+    // keep: \@adminfootnotes: date, subject classes, keywords, thanks
     let mut notes = Vec::new();
     if let Some(d) = t.date.as_ref().filter(|d| !blank(d)) {
         let mut v = vec![italic("Date"), Node::Text(":".into()), Node::Space];
@@ -326,7 +326,7 @@ fn maketitle(b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) -> bool
     for th in t.thanks.iter().filter(|t| !blank(t)) {
         notes.push(admin_note(punct(th.clone())));
     }
-    // the title: \begin{center}\baselineskip14pt\bfseries ..\end{center}, below the
+    // keep: the title: \begin{center}\baselineskip14pt\bfseries ..\end{center}, below the
     // first page's 42pt \topskip
     out.push(Node::ParBreak);
     out.push(Node::VSpace {
@@ -347,7 +347,7 @@ fn maketitle(b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) -> bool
         kind: EnvKind::Center,
         body: title,
     });
-    // the authors: \footnotesize, centred, uppercased, \@topsep 30pt less a line
+    // keep: the authors: \footnotesize, centred, uppercased, \@topsep 30pt less a line
     if !t.authors.is_empty() {
         out.push(vskip("8pt"));
         out.push(Node::Group(vec![
@@ -374,7 +374,7 @@ fn maketitle(b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) -> bool
         out.push(vskip("8pt"));
         out.extend(a);
     }
-    // \dimen@ 34pt less a \baselineskip
+    // keep: \dimen@ 34pt less a \baselineskip
     out.push(vskip("22pt"));
     out.push(Node::NoIndent);
     true

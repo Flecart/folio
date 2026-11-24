@@ -6,7 +6,7 @@
 //! into the noads its LaTeX definition would produce, so that spacing,
 //! italic corrections and box structure come out as in pdflatex.
 
-// Variable names follow TeX: The Program and the LaTeX sources.
+// keep: Variable names follow TeX: The Program and the LaTeX sources.
 #![allow(
     clippy::many_single_char_names,
     clippy::similar_names,
@@ -215,7 +215,7 @@ impl<'a> Builder<'a> {
             return;
         }
         let thin = |b: &Builder<'_>, out: &mut MList| out.push(Item::MuGlue(b.params.thin_mu_skip));
-        // \extra@: a right delimiter or `$` (or a \DOTSX macro) asks for \,
+        // keep: \extra@: a right delimiter or `$` (or a \DOTSX macro) asks for \,
         let extra = matches!(next, Next::RightDelim | Next::End(End::Dollar | End::Right));
         let extrap = |b: &mut Builder<'_>, centered: bool, out: &mut MList| {
             b.dots(centered, out);
@@ -238,7 +238,6 @@ impl<'a> Builder<'a> {
                 }
             }
             _ => match next {
-                // \dots
                 Next::Comma => {
                     self.dots(false, out);
                     if extra {
@@ -254,8 +253,6 @@ impl<'a> Builder<'a> {
             },
         }
     }
-
-    // ---- lists and groups ----------------------------------------------------
 
     /// A math list (the contents of a formula, group or argument).
     /// Generalized fractions (`\over`, ...) split it as TeX's
@@ -281,7 +278,6 @@ impl<'a> Builder<'a> {
                     FracRule::Default => None,
                     FracRule::Zero => Some(Scaled::ZERO),
                     FracRule::Read => {
-                        // \above<dimen>
                         let (d, n) = self.scan_dimen_nodes(&ids[i..], false);
                         i += n;
                         Some(d.unwrap_or_default())
@@ -367,14 +363,13 @@ impl<'a> Builder<'a> {
                 self.char_item(ch, out);
             }
             NodeKind::Text(t) => {
-                // math text should be split by the parser; be safe
                 let s = self.ast.str(*t).to_owned();
                 for ch in s.chars() {
                     self.char_item(ch, out);
                 }
             }
             NodeKind::Tilde => {
-                // \nobreakspace: \nobreak\ (the text font's space)
+                // keep: \nobreakspace: \nobreak\ (the text font's space)
                 out.push(Item::Node(Node::Penalty(10000)));
                 out.push(Item::Node(Node::glue(self.text_space())));
             }
@@ -430,7 +425,6 @@ impl<'a> Builder<'a> {
                 self.environment(&name, &e, out);
             }
             NodeKind::Math(m) => {
-                // nested math (recovery): typeset inline
                 let body = m.body.clone();
                 out.extend(self.list(&body));
             }
@@ -514,10 +508,8 @@ impl<'a> Builder<'a> {
         DelimCode::NULL
     }
 
-    // ---- scripts ---------------------------------------------------------------
-
     fn scripts(&mut self, s: &folio_syntax::ast::Scripts, out: &mut MList) {
-        // `\sideset{..}{..}\op_{..}^{..}`: the scripts are the operator's limits
+        // keep: `\sideset{..}{..}\op_{..}^{..}`: the scripts are the operator's limits
         if let Some(b) = s.base {
             if let NodeKind::Command(c) = self.ast.kind(b) {
                 if self.ast.str(c.name) == "sideset" {
@@ -536,7 +528,7 @@ impl<'a> Builder<'a> {
             }
             None => Vec::new(),
         };
-        // the noad the scripts attach to (§1176)
+        // keep: the noad the scripts attach to (§1176)
         let attach = matches!(base.last(), Some(Item::Noad(n))
             if !matches!(n.kind, NoadKind::Left(_) | NoadKind::Right { .. })
                 && n.sub.is_empty() && n.sup.is_empty());
@@ -614,8 +606,6 @@ impl<'a> Builder<'a> {
             limits,
         }))
     }
-
-    // ---- symbols ---------------------------------------------------------------
 
     /// A symbol command: a table entry or one of the composite definitions.
     fn symbol(&mut self, name: &str, class: Option<AtomClass>, out: &mut MList) {
@@ -715,25 +705,24 @@ impl<'a> Builder<'a> {
 
     /// Composite symbol definitions of `fontmath.ltx` and `amsmath.sty`.
     /// Returns `false` if `name` is not one.
-    #[allow(clippy::too_many_lines)] // one arm per LaTeX definition
+    #[allow(clippy::too_many_lines)]
     fn composite(&mut self, name: &str, out: &mut MList) -> bool {
         let ams = self.amsmath;
         match name {
-            // revtex (revsymb): \agt and \alt stacked over a tilde, as amssymb's
+            // keep: revtex (revsymb): \agt and \alt stacked over a tilde, as amssymb's
             "agt" | "alt" => {
                 let sym = if name == "agt" { "gtrsim" } else { "lesssim" };
                 if let Some(m) = self.sym(sym) {
                     out.push(Item::noad(NoadKind::Rel, Field::Char(m)));
                 }
             }
-            // large operators and their limits conventions
             "int" | "oint" => {
                 let op = if name == "int" { "intop" } else { "ointop" };
                 self.op_symbol(op, Limits::NoLimits, out);
             }
             "intop" | "ointop" => self.op_symbol(name, Limits::Normal, out),
             "iint" | "iiint" | "iiiint" | "idotsint" => {
-                // amsmath's \MultiIntegral (with \nolimits): \intop\intkern@
+                // keep: amsmath's \MultiIntegral (with \nolimits): \intop\intkern@
                 // ... \intop\ilimits@, \intkern@ = \mkern-6mu\mathchoice{\mkern-3mu}{}{}{}
                 let n = match name {
                     "iint" => 2,
@@ -755,7 +744,7 @@ impl<'a> Builder<'a> {
                 };
                 out.push(Item::noad(NoadKind::Op(Limits::Normal), Field::Char(m)));
                 if n == 0 {
-                    // \intdots@
+                    // keep: \intdots@
                     let mut l = MList::new();
                     self.dots(true, &mut l);
                     out.extend(l);
@@ -863,7 +852,7 @@ impl<'a> Builder<'a> {
                 out.push(rb);
             }
             "doteq" => {
-                // amsmath: \mathrel{\mathop{\kern0pt =}\limits^{\textstyle.}}
+                // keep: amsmath: \mathrel{\mathop{\kern0pt =}\limits^{\textstyle.}}
                 let eq = self.syms.mathcode('=');
                 let nuc = vec![
                     Item::Node(Node::kern(Scaled::ZERO)),
@@ -883,7 +872,7 @@ impl<'a> Builder<'a> {
             }
             "hbar" if self.syms.setup.is_some_and(|s| s.psnfss_hbar) => self.psnfss_hbar(out),
             "hbar" if !self.syms.ams || self.syms.setup.is_some() => {
-                // {\mathchar'26\mkern-9muh} (mathpazo: \mkern0.8mu first, -6.8mu)
+                // keep: {\mathchar'26\mkern-9muh} (mathpazo: \mkern0.8mu first, -6.8mu)
                 let (a, b) = self
                     .syms
                     .setup
@@ -908,7 +897,7 @@ impl<'a> Builder<'a> {
                 out.push(Item::noad(NoadKind::Ord, Field::MList(l)));
             }
             "colon" if ams => {
-                // \nobreak\mskip2mu\mathpunct{}\nonscript\mkern-\thinmuskip{:}\mskip6muplus1mu
+                // keep: \nobreak\mskip2mu\mathpunct{}\nonscript\mkern-\thinmuskip{:}\mskip6muplus1mu
                 out.push(Item::Node(Node::Penalty(10000)));
                 out.push(Item::MuGlue(Glue::fixed(mu(2))));
                 out.push(Item::noad(NoadKind::Punct, Field::MList(Vec::new())));
@@ -933,7 +922,7 @@ impl<'a> Builder<'a> {
             }
             "ddots" => self.ddots(out),
             "bmod" => {
-                // \nonscript\mskip-\medmuskip\mkern5mu\mathbin{\operator@font mod}
+                // keep: \nonscript\mskip-\medmuskip\mkern5mu\mathbin{\operator@font mod}
                 // \penalty900\mkern5mu\nonscript\mskip-\medmuskip
                 out.push(Item::NonScript);
                 out.push(Item::MuGlue(neg(self.params.med_mu_skip)));
@@ -957,7 +946,7 @@ impl<'a> Builder<'a> {
                     },
                 ));
             }
-            // \let\lbrack[ (amsmath: `\lbrack` is `\delimiter"4..` only
+            // keep: \let\lbrack[ (amsmath: `\lbrack` is `\delimiter"4..` only
             // in the CM table)
             "lbrack" | "rbrack" if self.syms.setup.is_some() => {
                 let m = self.syms.mathcode(if name == "lbrack" { '[' } else { ']' });
@@ -1034,7 +1023,7 @@ impl<'a> Builder<'a> {
     /// mathtools' colon relations (`\vcentcolon`, `\coloneqq`, ...; the
     /// non-legacy definitions).
     fn colon_family(&mut self, name: &str, out: &mut MList) {
-        // \vcentcolon = \mathrel{\mathop\ordinarycolon}
+        // keep: \vcentcolon = \mathrel{\mathop\ordinarycolon}
         let vcent = || {
             Item::noad(
                 NoadKind::Rel,
@@ -1106,7 +1095,7 @@ impl<'a> Builder<'a> {
     /// amsmath's `\ldots`/`\cdots` (`\mathinner{\ldotp\ldotp\ldotp}`), with
     /// the thin space `\extrap@` adds before punctuation.
     fn dots(&mut self, centered: bool, out: &mut MList) {
-        // a package's one-glyph ellipsis (`\mathinner{\unicodeellipsis}`)
+        // keep: a package's one-glyph ellipsis (`\mathinner{\unicodeellipsis}`)
         let one = if centered { "@cdots" } else { "mathellipsis" };
         if let Some(crate::setup::Entry {
             def: Def::Sym(m),
@@ -1135,7 +1124,7 @@ impl<'a> Builder<'a> {
         let dot = |b: &Builder<'_>| b.text_char_box(f, b'.');
         let pt = Scaled::pt;
         let mut l = vec![Item::MuKern(mu(1))];
-        // \raise7\p@\vbox{\kern7\p@\hbox{.}}
+        // keep: \raise7\p@\vbox{\kern7\p@\hbox{.}}
         let h = dot(self);
         let v = crate::engine::vpack_nat(vec![Node::kern(pt(7)), Node::HList(Arc::new(h))]);
         let mut v = v;
@@ -1183,7 +1172,7 @@ impl<'a> Builder<'a> {
         let mut l = MList::new();
         for ch in s.chars() {
             if ch == ' ' {
-                // \, in \liminf etc.
+                // keep: \, in \liminf etc.
                 l.push(Item::MuGlue(self.params.thin_mu_skip));
                 continue;
             }
@@ -1204,8 +1193,6 @@ impl<'a> Builder<'a> {
         l.extend(self.word(text));
         out.push(Item::noad(NoadKind::Op(limits), Field::MList(l)));
     }
-
-    // ---- commands --------------------------------------------------------------
 
     /// If `id` is a generalized fraction command, its parameters.
     fn frac_cmd(&self, id: NodeId) -> Option<FracCmd> {
@@ -1248,7 +1235,7 @@ impl<'a> Builder<'a> {
     }
 
     /// A command node at `ids[i]`.
-    #[allow(clippy::too_many_lines)] // a dispatch table
+    #[allow(clippy::too_many_lines)]
     fn command(
         &mut self,
         name: &str,
@@ -1258,7 +1245,7 @@ impl<'a> Builder<'a> {
         out: &mut MList,
     ) -> usize {
         let ams = self.amsmath;
-        // a math font package's own definition wins over the builder's
+        // keep: a math font package's own definition wins over the builder's
         // composite and special definitions (newtxmath's `\neq`, `\widehat`)
         if let Some(e) = self.syms.package(name) {
             if let (true, Def::Sym(m)) = (e.inner, e.def) {
@@ -1274,9 +1261,8 @@ impl<'a> Builder<'a> {
         match name {
             "ldots" | "dots" | "dotsc" | "dotso" | "hdots" | "mathellipsis" | "cdots" | "dotsb"
             | "dotsm" | "dotsi" => self.dots_cmd(name, ids, i, out),
-            // ---- fractions (amsmath.sty §§ \frac, \genfrac) ----
             "cfrac" => {
-                // {\displaystyle\frac{\strut\ifx r#1\hfill\fi#2\ifx l#1\hfill\fi}{#3}}
+                // keep: {\displaystyle\frac{\strut\ifx r#1\hfill\fi#2\ifx l#1\hfill\fi}{#3}}
                 // \kern-\nulldelimiterspace
                 let pos = c
                     .args
@@ -1332,7 +1318,7 @@ impl<'a> Builder<'a> {
                 out.push(f);
             }
             "genfrac" => {
-                // the signature may declare fewer than six arguments: read the
+                // keep: the signature may declare fewer than six arguments: read the
                 // rest from the following items, as TeX would
                 let mut args: Vec<Vec<NodeId>> = c
                     .args
@@ -1390,7 +1376,7 @@ impl<'a> Builder<'a> {
                 return next;
             }
             "substack" => {
-                // \subarray{c}#1\endsubarray: the argument is an alignment body
+                // keep: \subarray{c}#1\endsubarray: the argument is an alignment body
                 // (`@alignarg`), a single `Rows` node whose rows split at \\
                 let arg = self.marg(c, 0);
                 let mut rows = self.rows_of(arg);
@@ -1410,7 +1396,6 @@ impl<'a> Builder<'a> {
                 };
                 out.push(Item::Deferred(Box::new(Deferred::Array(Box::new(spec)))));
             }
-            // ---- radicals ----
             "sqrt" => {
                 let index = c.args.iter().find(|a| {
                     matches!(a.shape, folio_syntax::ast::ArgShape::Bracket)
@@ -1428,7 +1413,7 @@ impl<'a> Builder<'a> {
                         up: 0,
                     })));
                 } else {
-                    // txfonts' \@x@sqrt: \mkern3mu\hbox{$#1\sqrtsign{#2}$}
+                    // keep: txfonts' \@x@sqrt: \mkern3mu\hbox{$#1\sqrtsign{#2}$}
                     if let Some(k) = self.syms.setup.and_then(|s| s.sqrt_kern) {
                         out.push(Item::MuKern(k));
                     }
@@ -1440,7 +1425,6 @@ impl<'a> Builder<'a> {
                 let f = self.group_field(self.marg(c, 0));
                 out.push(Item::noad(NoadKind::Radical(self.sqrt_delim()), f));
             }
-            // ---- styles ----
             "displaystyle" => out.push(Item::Style(StyleCode::D)),
             "textstyle" => out.push(Item::Style(StyleCode::T)),
             "scriptstyle" => out.push(Item::Style(StyleCode::S)),
@@ -1451,14 +1435,12 @@ impl<'a> Builder<'a> {
                     out.push(Item::Choice(Box::new(arr)));
                 }
             }
-            // ---- math alphabets ----
             "mathrm" | "mathbf" | "mathit" | "mathsf" | "mathtt" | "mathcal" | "mathnormal"
             | "mathbb" | "mathfrak" | "mathscr" | "Bbb" | "frak" | "bold" | "mathbbm" => {
                 let fam = self.fonts.alphabet(name).unwrap_or(Fam::RM);
                 let f = self.fam_field(self.marg(c, 0), fam);
                 out.push(Item::noad(NoadKind::Ord, f));
             }
-            // the old font switches: the family for the rest of the group (`{\bf x}`)
             "rm" | "bf" | "it" | "sf" | "tt" | "cal" | "mit" => {
                 self.fam = Some(self.fonts.alphabet(name).unwrap_or(Fam::MI));
             }
@@ -1496,7 +1478,6 @@ impl<'a> Builder<'a> {
                 };
                 out.push(Item::noad(NoadKind::Op(lim), Field::MList(l)));
             }
-            // ---- atoms ----
             "mathop" | "mathbin" | "mathrel" | "mathopen" | "mathclose" | "mathpunct"
             | "mathord" | "mathinner" => {
                 let kind = match name {
@@ -1523,7 +1504,6 @@ impl<'a> Builder<'a> {
                     }
                 }
             }
-            // ---- accents and over/under ----
             "overline" => {
                 let f = self.group_field(self.marg(c, 0));
                 out.push(Item::noad(NoadKind::Over, f));
@@ -1597,7 +1577,7 @@ impl<'a> Builder<'a> {
                 ));
             }
             "sideset" => {
-                // \sideset{pre}{post}\op; scripts after it attach to the result and are
+                // keep: \sideset{pre}{post}\op; scripts after it attach to the result and are
                 // handled by `scripts`
                 let item = self.sideset_item(c, None);
                 out.push(item);
@@ -1624,7 +1604,7 @@ impl<'a> Builder<'a> {
                 ));
             }
             "nicefrac" => {
-                // nicefrac in math: the numerator raised, a slash, the denominator lowered,
+                // keep: nicefrac in math: the numerator raised, a slash, the denominator lowered,
                 // both in script style (as scripts of empty atoms, SPEC §5.8)
                 let n = c
                     .args
@@ -1665,7 +1645,6 @@ impl<'a> Builder<'a> {
                     Field::MList(vec![Item::Noad(Box::new(op))]),
                 ));
             }
-            // ---- delimiters ----
             "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" | "bigr"
             | "Bigr" | "biggr" | "Biggr" | "bigm" | "Bigm" | "biggm" | "Biggm" => {
                 let text = self.delim_text(self.marg(c, 0));
@@ -1701,7 +1680,6 @@ impl<'a> Builder<'a> {
                     },
                 ));
             }
-            // ---- spacing ----
             "," | "thinspace" => out.push(Item::MuGlue(self.params.thin_mu_skip)),
             ":" | ">" | "medspace" => out.push(Item::MuGlue(self.params.med_mu_skip)),
             ";" | "thickspace" => out.push(Item::MuGlue(self.params.thick_mu_skip)),
@@ -1709,7 +1687,7 @@ impl<'a> Builder<'a> {
             "negmedspace" => out.push(Item::MuGlue(neg(self.params.med_mu_skip))),
             "negthickspace" => out.push(Item::MuGlue(neg(self.params.thick_mu_skip))),
             "quad" => out.push(Item::Node(Node::glue(Glue::fixed(self.text_quad())))),
-            // `\and` only means something in math as mathpartir's rule separator (D-083)
+            // keep: `\and` only means something in math as mathpartir's rule separator (D-083)
             "qquad" | "and" => out.push(Item::Node(Node::glue(Glue::fixed(
                 self.text_quad().mul_int(2),
             )))),
@@ -1722,7 +1700,7 @@ impl<'a> Builder<'a> {
                 out.push(Item::Node(Node::Penalty(10000)));
                 out.push(Item::Node(Node::glue(self.text_space())));
             }
-            // `\vspace` in a display is LaTeX's `\vadjust{\vskip ..}`, not part of the
+            // keep: `\vspace` in a display is LaTeX's `\vadjust{\vskip ..}`, not part of the
             // formula; it is dropped (D-037). amsthm's `\qedhere`: the QED mark stays at
             // the end of the proof (D-041)
             "/" | "@" | "-" | "relax" | "protect" | "nolinebreak" | "m@th"
@@ -1765,7 +1743,6 @@ impl<'a> Builder<'a> {
             "hfill" => out.push(Item::Node(Node::glue(Glue::fill()))),
             "hfil" => out.push(Item::Node(Node::glue(Glue::fil()))),
             "hss" => out.push(Item::Node(Node::glue(MathParams::ss_glue()))),
-            // ---- phantoms and smash ----
             "phantom" | "hphantom" | "vphantom" => {
                 let content = self.list(self.marg(c, 0));
                 out.push(deferred(
@@ -1808,7 +1785,6 @@ impl<'a> Builder<'a> {
                 let l = self.list(self.marg(c, 0));
                 out.push(deferred(NoadKind::Ord, Deferred::Boxed(l)));
             }
-            // ---- text ----
             "text" | "textnormal" | "textrm" | "textbf" | "textit" | "textsf" | "texttt"
             | "textsl" | "textsc" | "textup" | "textmd" | "emph" | "intertext" => {
                 if name == "text" {
@@ -1831,7 +1807,7 @@ impl<'a> Builder<'a> {
                 }
             }
             "vcenter" => {
-                // `\vcenter{..}` (TeX §1167): its material as text, centred on the axis
+                // keep: `\vcenter{..}` (TeX §1167): its material as text, centred on the axis
                 let nodes = self.marg(c, 0).to_vec();
                 out.push(Item::noad(
                     NoadKind::Vcenter,
@@ -1843,7 +1819,6 @@ impl<'a> Builder<'a> {
             }
             "mbox" | "hbox" | "makebox" | "fbox" | "framebox" | "raisebox" | "parbox" | "rule"
             | "resizebox" | "scalebox" | "rotatebox" | "colorbox" | "fcolorbox" | "xymatrix" => {
-                // \mbox and the other text-mode boxes: an hbox at the text size
                 out.push(Item::noad(
                     NoadKind::Ord,
                     Field::MList(vec![Item::Text {
@@ -1852,7 +1827,6 @@ impl<'a> Builder<'a> {
                     }]),
                 ));
             }
-            // ---- tags and labels (displays) ----
             "tag" => {
                 self.tag.tag = Some(self.marg(c, 0).to_vec());
                 self.tag.star = Self::has_star(c);
@@ -1863,9 +1837,7 @@ impl<'a> Builder<'a> {
                     self.tag.labels.push(t);
                 }
             }
-            // ---- operators with a word ----
             "pmod" | "pod" | "mod" => self.mod_cmd(name, c, out),
-            // ---- symbol commands without signature ----
             _ => {
                 if self.composite(name, out) {
                     return i + 1;
@@ -1898,7 +1870,7 @@ impl<'a> Builder<'a> {
             Some(Def::Accent(a)) => {
                 let a = a.with_fam(self.fam);
                 if let Some((codes, nucleus)) = self.accent_chain(a, self.marg(c, 0)) {
-                    // amsmath's \macc@nested: accents over accents
+                    // keep: amsmath's \macc@nested: accents over accents
                     let nucleus = self.list(&nucleus);
                     out.push(Item::Deferred(Box::new(Deferred::NestedAccent {
                         codes,
@@ -2083,7 +2055,6 @@ impl<'a> Builder<'a> {
             return inner;
         }
         match style {
-            // {\relax{..}}: the inner ord is simplified away
             None => inner,
             Some(s) => Item::noad(NoadKind::Ord, Field::MList(vec![Item::Style(s), inner])),
         }
@@ -2092,11 +2063,11 @@ impl<'a> Builder<'a> {
     /// amsmath's `\pmod`, `\pod`, `\mod`.
     fn mod_cmd(&mut self, name: &str, c: &Command, out: &mut MList) {
         let arg = self.list(self.marg(c, 0));
-        out.push(Item::Node(Node::Penalty(0))); // \allowbreak
+        out.push(Item::Node(Node::Penalty(0))); // keep: \allowbreak
         let big = if self.display { mu(18) } else { mu(0) };
         if name == "mod" {
             {
-                // \if@display\mkern18mu\else\mkern12mu\fi{\operator@font mod}\,\,#1
+                // keep: \if@display\mkern18mu\else\mkern12mu\fi{\operator@font mod}\,\,#1
                 out.push(Item::MuKern(if self.display { big } else { mu(12) }));
                 let w = self.word("mod");
                 out.push(Item::noad(NoadKind::Ord, Field::MList(w)));
@@ -2106,7 +2077,7 @@ impl<'a> Builder<'a> {
             }
         } else {
             {
-                // \pod: \if@display\mkern18mu\else\mkern8mu\fi(#1);
+                // keep: \pod: \if@display\mkern18mu\else\mkern8mu\fi(#1);
                 // \pmod: \pod{{\operator@font mod}\mkern6mu#1}
                 out.push(Item::MuKern(if self.display { big } else { mu(8) }));
                 let lp = self.syms.mathcode('(');
@@ -2122,8 +2093,6 @@ impl<'a> Builder<'a> {
             }
         }
     }
-
-    // ---- environments ----------------------------------------------------------
 
     fn environment(&mut self, name: &str, e: &folio_syntax::ast::Environment, out: &mut MList) {
         let rows = self.rows_of(&e.body);
@@ -2184,7 +2153,7 @@ impl<'a> Builder<'a> {
                     vrules: Vec::new(),
                     hlines: Vec::new(),
                 };
-                // \null\,\vcenter\bgroup .. \egroup\,
+                // keep: \null\,\vcenter\bgroup .. \egroup\,
                 out.push(Item::noad(
                     NoadKind::Ord,
                     Field::Box(Node::HList(Arc::default())),
@@ -2194,7 +2163,7 @@ impl<'a> Builder<'a> {
                 out.push(Item::MuGlue(self.params.thin_mu_skip));
             }
             "cases" | "dcases" | "rcases" => {
-                // \left\lbrace\def\arraystretch{1.2}\array{@{}l@{\quad}l@{}}
+                // keep: \left\lbrace\def\arraystretch{1.2}\array{@{}l@{\quad}l@{}}
                 let quad = Node::glue(Glue::fixed(self.text_quad()));
                 let style = if name == "dcases" {
                     StyleCode::D
@@ -2211,7 +2180,7 @@ impl<'a> Builder<'a> {
                     ],
                     rows: self.cells(&rows, style),
                     row_skip: self.row_skips(&e.body),
-                    stretch: 78643, // 1.2
+                    stretch: 78643, // keep: 1.2
                     pos: b'c',
                     vrules: Vec::new(),
                     hlines: Vec::new(),
@@ -2288,7 +2257,7 @@ impl<'a> Builder<'a> {
                     .collect();
                 let mut cells = self.cells(&rows, StyleCode::D);
                 if !gathered {
-                    // the right column of each pair starts with {}: `$\displaystyle{{}##}$`
+                    // keep: the right column of each pair starts with {}: `$\displaystyle{{}##}$`
                     for row in &mut cells {
                         for (k, cell) in row.iter_mut().enumerate() {
                             if k % 2 == 1 {
@@ -2329,7 +2298,7 @@ impl<'a> Builder<'a> {
                     vrules: Vec::new(),
                     hlines: Vec::new(),
                 };
-                // \alignedspace@left: \null (\null\, after a negative skip or kern)
+                // keep: \alignedspace@left: \null (\null\, after a negative skip or kern)
                 let neg_before = matches!(
                     out.last(),
                     Some(Item::Node(Node::Kern(k))) if k.width < Scaled::ZERO
@@ -2347,7 +2316,6 @@ impl<'a> Builder<'a> {
                 out.push(Item::Deferred(Box::new(Deferred::Array(Box::new(spec)))));
             }
             _ => {
-                // other math environments inside a formula: typeset the body
                 let body = e.body.clone();
                 out.extend(self.list(&body));
             }
@@ -2397,7 +2365,7 @@ impl<'a> Builder<'a> {
     /// Rows of cells (node lists) of an alignment body.
     pub(crate) fn rows_of(&self, body: &[NodeId]) -> Vec<Vec<Vec<NodeId>>> {
         let mut rows = self.all_rows(body);
-        // a trailing empty row after a final \\ is not a row (\crcr)
+        // keep: a trailing empty row after a final \\ is not a row (\crcr)
         if rows
             .last()
             .is_some_and(|r: &Vec<Vec<NodeId>>| r.len() <= 1 && r.iter().all(|c| self.blank(c)))
@@ -2543,7 +2511,7 @@ impl<'a> Builder<'a> {
                     seps.push(ColSep::Default);
                 }
                 '@' | '!' => {
-                    // @{text}: only spacing commands are understood
+                    // keep: @{text}: only spacing commands are understood
                     let mut depth = 0;
                     let mut text = String::new();
                     k += 1;
@@ -2575,7 +2543,6 @@ impl<'a> Builder<'a> {
                     }
                 }
                 '*' => {
-                    // *{n}{spec}
                     let rest: String = b[k + 1..].iter().collect();
                     if let Some((n, spec, used)) = parse_star(&rest) {
                         let expanded = spec.repeat(n);
@@ -2597,8 +2564,6 @@ impl<'a> Builder<'a> {
         (cols, seps)
     }
 
-    // ---- dimensions --------------------------------------------------------------
-
     /// Reads a dimension from the `MathChar` nodes after a `\kern`.
     fn scan_dimen_nodes(&mut self, ids: &[NodeId], mu_ok: bool) -> (Option<Scaled>, usize) {
         let (d, _, n) = self.scan_glue_nodes(ids, mu_ok);
@@ -2612,7 +2577,6 @@ impl<'a> Builder<'a> {
         ids: &[NodeId],
         mu_ok: bool,
     ) -> (Option<Scaled>, Option<Glue>, usize) {
-        // collect up to 40 characters
         let mut s = String::new();
         let mut ends = Vec::new();
         for (k, &id) in ids.iter().enumerate().take(60) {

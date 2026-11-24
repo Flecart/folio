@@ -246,10 +246,9 @@ impl Fams {
 
 impl Setup {
     /// Parses a data file (see `tools/gen_mathfonts.py` for the format).
-    #[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one arm per record kind
+    #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
     fn parse(name: &'static str, text: &str) -> Setup {
         let mut probe = String::new();
-        // (phys, name, normal shape, bold shape)
         let mut symfonts: Vec<(u8, String, String, String)> = Vec::new();
         let mut alpha: Vec<(String, AlphaDef)> = Vec::new();
         let mut sizes = Vec::new();
@@ -390,7 +389,6 @@ impl Setup {
             }
         }
 
-        // logical families
         let mut lf = Fams { fams: Vec::new() };
         let mut phys = [None::<Fam>; 16];
         for (n, nm, ..) in &symfonts {
@@ -418,14 +416,13 @@ impl Setup {
                 alphabets.push((a.clone(), fam));
             }
         }
-        // amsfonts' \mathfrak (eufm) and bbm's \mathbbm when the package has none
+        // keep: amsfonts' \mathfrak (eufm) and bbm's \mathbbm when the package has none
         if !alphabets.iter().any(|a| a.0 == "mathfrak") {
             let f = lf.put(Some(10), Source::Cm(Fam::FRAK));
             alphabets.push(("mathfrak".into(), f));
         }
         let f = lf.put(Some(13), Source::Cm(Fam::BBM));
         alphabets.push(("mathbbm".into(), f));
-        // bold versions
         let mut bold: Vec<Fam> = Vec::new();
         let n_normal = lf.fams.len();
         let mut pairs = Vec::new();
@@ -706,7 +703,7 @@ fn delim_of(class: u32, d: u32, lfam: &dyn Fn(u32) -> Fam) -> DelimCode {
     let lf = (d >> 8) & 0xF;
     DelimCode {
         class: u8::try_from(class).unwrap_or(0),
-        // (0, 0) stays "none", whatever logical number family 0 has
+        // keep: (0, 0) stays "none", whatever logical number family 0 has
         small_fam: if sf == 0 && small_ch == 0 {
             Fam(0)
         } else {
@@ -745,7 +742,7 @@ mod tests {
     #[test]
     fn s6_5_newtx_setup_follows_newtxmath() {
         let s = by_name("newtx").expect("newtx");
-        // \DeclareMathSizes{10}{10}{7.3}{5.5}
+        // keep: \DeclareMathSizes{10}{10}{7.3}{5.5}
         assert_eq!(
             s.math_sizes(Scaled::pt(10)),
             [
@@ -757,7 +754,7 @@ mod tests {
         let mi = s.font(Fam::MI, Scaled::pt(10)).expect("letters");
         assert_eq!(mi.tfm, "ntxmi");
         assert_eq!(mi.skew, 127);
-        // \neq is one glyph of lettersA
+        // keep: \neq is one glyph of lettersA
         let neq = s.command("neq").expect("neq");
         assert!(neq.direct);
         let Def::Sym(m) = neq.def else {
@@ -765,7 +762,7 @@ mod tests {
         };
         assert_eq!((m.class, m.ch), (3, 0x3C));
         assert_eq!(s.alphabet("mathfrak"), Some(m.fam));
-        // \sum = \DOTSI\sumop\slimits@
+        // keep: \sum = \DOTSI\sumop\slimits@
         let sum = s.command("sum").expect("sum");
         assert!(!sum.direct);
         assert_eq!(sum.limits, Some(Limits::Normal));

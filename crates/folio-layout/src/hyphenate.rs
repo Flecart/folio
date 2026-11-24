@@ -6,7 +6,7 @@
 //! with TeX's `reconstitute`, so `dif-fi-cult` gets `\discretionary{f-}{fi}{ffi}`
 //! exactly as in TeX.
 
-// Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
+// keep: Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
 // can be checked against the WEB source section by section.
 #![allow(
     clippy::many_single_char_names,
@@ -165,7 +165,7 @@ fn try_hyphenate(
     uc_hyph: bool,
 ) {
     let lc = &hyph.lc_codes;
-    // §896: skip to node ha
+    // keep: §896: skip to node ha
     let mut prev_s = cur_p;
     let mut s = cur_p + 1;
     let hf: FontId;
@@ -215,7 +215,7 @@ fn try_hyphenate(
     if st.l_hyf + st.r_hyf > 63 {
         return;
     }
-    // §897: skip to node hb, putting letters into hu and hc
+    // keep: §897: skip to node hb, putting letters into hu and hc
     let mut hn = 0usize;
     let mut hu: Vec<u16> = vec![0];
     let mut hc: Vec<u32> = Vec::new();
@@ -275,7 +275,7 @@ fn try_hyphenate(
         }
         s += 1;
     }
-    // §899: check the nodes following hb
+    // keep: §899: check the nodes following hb
     if hn < st.l_hyf + st.r_hyf {
         return;
     }
@@ -300,7 +300,7 @@ fn try_hyphenate(
         }
         s += 1;
     }
-    // §923: find hyphen locations
+    // keep: §923: find hyphen locations
     let Some(patterns) = hyph.language(st.lang) else {
         return;
     };
@@ -308,9 +308,9 @@ fn try_hyphenate(
     if !(st.l_hyf..=hn.saturating_sub(st.r_hyf)).any(|j| hyf[j] % 2 == 1) {
         return;
     }
-    hyf.push(0); // hyf[hn + 1]
+    hyf.push(0); // keep: hyf[hn + 1]
 
-    // §903: replace nodes ha..hb by a sequence including discretionaries
+    // keep: §903: replace nodes ha..hb by a sequence including discretionaries
     let bchar = hyf_bchar;
     let mut init_list = Vec::new();
     let mut init_lig = false;
@@ -339,7 +339,7 @@ fn try_hyphenate(
         replace_from = ha;
     } else if is_char_like || matches!(list.get(ha + 1), Some(Node::Ligature(l)) if l.left_boundary)
     {
-        // found2: left boundary reconstruction
+        // keep: found2: left boundary reconstruction
         hu[0] = NON_CHAR;
         j0 = 0;
         replace_from = ha + 1;
@@ -347,7 +347,7 @@ fn try_hyphenate(
         j0 = 1;
         replace_from = ha + 1;
     }
-    hu.push(NON_CHAR); // hu[hn + 1] is never examined
+    hu.push(NON_CHAR); // keep: hu[hn + 1] is never examined
     let mut r = Reconstitutor {
         font,
         fid: hf,
@@ -385,12 +385,12 @@ fn reconstitute_word(
             }
         }
         if r.hyphen_passed > 0 {
-            // §914: create and append a discretionary node
+            // keep: §914: create and append a discretionary node
             loop {
                 let mut replace = std::mem::take(&mut hold);
                 let mut i = r.hyphen_passed;
                 r.hyf[i] = 0;
-                // §915: the characters hu[l..=i] and a hyphen go into pre_break
+                // keep: §915: the characters hu[l..=i] and a hyphen go into pre_break
                 let mut pre = Vec::new();
                 let has_hyphen = r.font.has_char(hyf_char);
                 let mut saved = 0;
@@ -409,7 +409,7 @@ fn reconstitute_word(
                     i -= 1;
                 }
                 let _ = i;
-                // §916: the characters hu[i+1..] go into post_break until synchronized
+                // keep: §916: the characters hu[i+1..] go into post_break until synchronized
                 let mut post = Vec::new();
                 let mut c_loc = 0usize;
                 let mut c_saved = 0u16;
@@ -432,16 +432,16 @@ fn reconstitute_word(
                         }
                     }
                     while l > j {
-                        // §917: append characters of hu[j..] to the replacement
+                        // keep: §917: append characters of hu[j..] to the replacement
                         j = r.reconstitute(j, hn, bchar, NON_CHAR) + 1;
                         replace.append(&mut r.out);
                     }
                 }
-                // §918: forget the discretionary if the replacement is huge
+                // keep: §918: forget the discretionary if the replacement is huge
                 if replace.len() > 127 {
                     major.append(&mut replace);
                 } else {
-                    // a discretionary lives until the page is written: drop the
+                    // keep: a discretionary lives until the page is written: drop the
                     // spare capacity of its (short) lists
                     pre.shrink_to_fit();
                     post.shrink_to_fit();

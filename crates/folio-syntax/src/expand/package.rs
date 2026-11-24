@@ -96,7 +96,7 @@ impl Expander<'_> {
     }
 
     /// The package commands of §5.8. Returns `true` if `c` was consumed.
-    #[allow(clippy::too_many_lines)] // one arm per command
+    #[allow(clippy::too_many_lines)]
     pub(super) fn package_command(
         &mut self,
         nm: &str,
@@ -130,7 +130,7 @@ impl Expander<'_> {
             "FolioEndPackage" => {
                 let frame = self.pkgs.pop();
                 if let Some(start) = self.pkg_out.pop() {
-                    // a package loaded from a hook inside the document (inconsolata's
+                    // keep: a package loaded from a hook inside the document (inconsolata's
                     // `\AtBeginDocument{..\usepackage{upquote}}`): the text that
                     // constructs outside the subset leave behind (`\catcode`'=..`) is
                     // not typeset (§5.8)
@@ -231,7 +231,7 @@ impl Expander<'_> {
     }
 
     /// kvoptions and xkeyval option declarations and processing (SPEC §5.8).
-    #[allow(clippy::too_many_lines)] // one arm per command
+    #[allow(clippy::too_many_lines)]
     fn keyval_option(&mut self, nm: &str, c: &Command, env: &EnvRef, cx: &super::Ctxt) {
         let prefix = {
             let Some(f) = self.pkgs.last() else { return };
@@ -284,7 +284,7 @@ impl Expander<'_> {
                 }
             }
             "define@boolkey" => {
-                // `\define@boolkey[prefix]{fam}[mp]{key}`: `\if<mp><key>`, the macro
+                // keep: `\define@boolkey[prefix]{fam}[mp]{key}`: `\if<mp><key>`, the macro
                 // prefix `<prefix>@<fam>@` by default (`KV`)
                 let (pre, fam, mp, key) = (arg(self, 0), arg(self, 1), arg(self, 2), arg(self, 3));
                 let mp = if !mp.is_empty() {
@@ -302,7 +302,7 @@ impl Expander<'_> {
                 }
             }
             "define@choicekey" => {
-                // `\define@choicekey*[mp]{fam}{key}[\val\nr]{choices}[default]{code}`
+                // keep: `\define@choicekey*[mp]{fam}{key}[\val\nr]{choices}[default]{code}`
                 let (key, choices) = (arg(self, 3), arg(self, 5));
                 let raw = |e: &Self, i: usize| {
                     c.args
@@ -334,7 +334,7 @@ impl Expander<'_> {
                 }
             }
             _ => {
-                // `\ProcessKeyvalOptions*` / `\ProcessOptionsX*`: the class options too;
+                // keep: `\ProcessKeyvalOptions*` / `\ProcessOptionsX*`: the class options too;
                 // `\setkeys[mp]{fam}{keys}`: these keys
                 let star = matches!(c.args.first().map(|a| &a.value), Some(ArgValue::Bool(true)));
                 let setkeys = nm == "setkeys";

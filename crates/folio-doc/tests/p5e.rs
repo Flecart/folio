@@ -63,11 +63,10 @@ fn s5_8_newtcolorbox_substitutes_parameters_into_options() {
     assert_eq!(b.arc.0, "3mm");
     assert_eq!(b.rules[0].0, "0.5mm");
     assert_eq!(b.titlerule.0, "0.5mm");
-    assert_eq!(b.pad[0].0, "1mm"); // from #1
+    assert_eq!(b.pad[0].0, "1mm");
     let title = folio_doc::tree::plain_text(b.title.as_ref().unwrap());
     assert_eq!(title, "Example (42)");
     assert_eq!(boxes[1].colback, "white");
-    // unknown keys warn once
     assert!(sink
         .diagnostics()
         .iter()
@@ -193,7 +192,6 @@ fn s5_1_arraystretch_is_scoped() {
         matches!(n, Node::SetLength { name, value, .. } if name == "@arraystretch" && value.0 == "2pt")
     });
     assert!(set);
-    // not a document-wide setting
     assert!(!doc
         .settings
         .lengths
@@ -232,7 +230,7 @@ U.S. Dept. \newblock Other.
 
 #[test]
 fn s7_1_shipped_bbl_when_the_database_is_missing() {
-    // arXiv sources ship `<jobname>.bbl` without the `.bib`: it is used
+    // keep: arXiv sources ship `<jobname>.bbl` without the `.bib`: it is used
     let dir = std::env::temp_dir().join(format!("folio-s7-1-bbl-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let bbl =
@@ -274,11 +272,9 @@ fn s7_1_speculation_reads_the_request_from_the_source() {
     assert_eq!(g.request.cites, vec!["a", "b", "c", "*"]);
     assert_eq!(g.request.files, vec!["refs", "more"]);
     assert_eq!(g.request.style, None);
-    // the class's default style, its options read past comments
     assert_eq!(g.style.as_deref(), Some("aipnum4-2"));
     let (a, b) = g.request.span.unwrap();
     assert_eq!(&src[a as usize..b as usize], r"\bibliography{refs, more}");
-    // what cannot be read literally gives no guess
     assert!(folio_doc::bib::guess(r"\cite{\k}\bibliography{r}").is_none());
     assert!(folio_doc::bib::guess(r"\bibliography{\jobname}").is_none());
     assert!(folio_doc::bib::guess(r"\cite{a}\printbibliography\bibliography{r}").is_none());
@@ -307,7 +303,6 @@ fn s7_1_speculation_is_confirmed_and_equals_two_builds() {
         folio_doc::build(&ex.ast, opts, &mut sink)
     };
     let check = |src: &str, confirmed: bool| {
-        // two builds: the request, then the `.bbl` in place of `\bibliography`
         let first = build(src, None);
         let s = folio_doc::bib::prepare_job(&first, &dirs, &loc, "paper").unwrap();
         let (a, b) = (s.span.0 as usize, s.span.1 as usize);
@@ -318,7 +313,6 @@ fn s7_1_speculation_is_confirmed_and_equals_two_builds() {
             &src[b..]
         );
         let two = build(&two, None);
-        // one build: the guessed `.bbl` after `\bibliography`
         let g = folio_doc::bib::guess(src).unwrap();
         let s = folio_doc::bib::prepare_guess(&g, &dirs, &loc, "paper").unwrap();
         let at = g.request.span.unwrap().1 as usize;
@@ -345,7 +339,6 @@ More \cite{m}.
 \end{document}",
         true,
     );
-    // a citation made by a macro: the guess misses its key
     check(
         r"\documentclass{article}
 \newcommand{\both}{\cite{k,m}}

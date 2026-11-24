@@ -37,7 +37,7 @@ fn cases() -> Vec<Case> {
         }
         let f: Vec<&str> = line.split_whitespace().collect();
         assert_eq!(f.len(), 4, "bad case line: {line}");
-        // A key file from the maintainer's private papers (gitignored, AGENTS.md
+        // keep: A key file from the maintainer's private papers (gitignored, AGENTS.md
         // "Private data") exists only in the maintainer's checkout: skip its case where
         // it is absent (CI, worktrees), like the private `.bib` inputs below.
         if f[3]
@@ -117,7 +117,7 @@ fn s7_1_oracle_agreement() {
             skipped += 1;
             continue;
         };
-        // Cases built from private data (e.g. the user's paper bibs) are kept
+        // keep: Cases built from private data (e.g. the user's paper bibs) are kept
         // out of git; skip them when their inputs are absent.
         if case
             .bibs

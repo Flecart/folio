@@ -255,10 +255,10 @@ fn register_module(m: &str, id: &str) -> Result<String> {
 
 /// The manifest row, before the `never executed` section.
 fn add_manifest_row(manifest: &str, name: &str) -> Result<String> {
-    const MARK: &str = "    // ---- never executed";
+    const MARK: &str = "    // keep: new-package inserts above this line.";
     let at = manifest
         .find(MARK)
-        .ok_or("manifest.rs: no `// ---- never executed` section")?;
+        .ok_or("manifest.rs: no `// keep: new-package inserts above this line.` marker")?;
     let row = format!("    native(\"{name}\", sig!(\"{name}\"), &[]),\n");
     Ok(format!("{}{row}{}", &manifest[..at], &manifest[at..]))
 }
@@ -381,10 +381,10 @@ mod tests {
             out.contains("pkg_a => \"pkg_a\",\n        pkg_foo => \"pkg_foo\",\n    }"),
             "{out}"
         );
-        let man = "a\n    // ---- never executed: x\n";
+        let man = "a\n    // keep: new-package inserts above this line. Never executed: x\n";
         assert!(add_manifest_row(man, "foo")
             .expect("adds")
-            .contains("    native(\"foo\", sig!(\"foo\"), &[]),\n    // ---- never"));
+            .contains("    native(\"foo\", sig!(\"foo\"), &[]),\n    // keep: new-package"));
         let t = module_template("foo", "foo", "\\fooexample  s m @targ=all\n", true);
         assert!(t.starts_with("//! foo (SPEC §5.8)"));
         assert!(t.contains("fn s5_8_foo_example()"));

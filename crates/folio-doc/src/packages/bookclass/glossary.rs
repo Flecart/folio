@@ -182,7 +182,7 @@ fn print(b: &mut Builder<'_>, out: &mut Vec<Node>) {
         appendix: false,
         star: false,
     })));
-    // the chapter starts in the body's justified upright text (a group left open by
+    // keep: the chapter starts in the body's justified upright text (a group left open by
     // unsupported class-code macros must not reach the list)
     let mut body = vec![
         Node::Par(crate::tree::ParDecl::Justified),
@@ -198,7 +198,7 @@ fn print(b: &mut Builder<'_>, out: &mut Vec<Node>) {
             add: false,
         },
     ];
-    // \begintheglossaryhook (the memoir manual's is `\small`)
+    // keep: \begintheglossaryhook (the memoir manual's is `\small`)
     if let Some(hook) = b.settings.names.get("begintheglossaryhook").cloned() {
         body.extend(b.label_nodes(&hook));
     }
@@ -206,7 +206,7 @@ fn print(b: &mut Builder<'_>, out: &mut Vec<Node>) {
     for it in items {
         let grp = group_of(&it.key);
         if last.is_some_and(|l| l != grp) {
-            // \glossaryspace: \par \vskip 1.0\onelineskip plus 5pt minus 3pt
+            // keep: \glossaryspace: \par \vskip 1.0\onelineskip plus 5pt minus 3pt
             body.push(Node::VSpace {
                 len: LengthExpr("1\\baselineskip plus 5pt minus 3pt".into()),
                 star: false,
@@ -223,7 +223,7 @@ fn print(b: &mut Builder<'_>, out: &mut Vec<Node>) {
         let term = Node::Group(it.term);
         let desc = Node::Group(it.desc);
         if dotted {
-            // \par\hangindent 2em \sbox\@tempboxa{#1 \space #2 #3 \makebox[2em]{#4}}
+            // keep: \par\hangindent 2em \sbox\@tempboxa{#1 \space #2 #3 \makebox[2em]{#4}}
             // \ifdim\wd\@tempboxa<0.8\linewidth #1 \space #2 #3 \dotfill
             // \makebox[2em][r]{#4}\else #1 \dotfill \makebox[2em][r]{#4}\\ #2 #3\fi
             let boxed = |pos| Node::Box {
@@ -257,7 +257,7 @@ fn print(b: &mut Builder<'_>, out: &mut Vec<Node>) {
                 wide,
             })));
         } else {
-            // memoir's \glossitem: #1 #2 #3 #4\par
+            // keep: memoir's \glossitem: #1 #2 #3 #4\par
             body.extend([term, Node::Space, desc, Node::Space, pages]);
         }
         body.push(Node::ParBreak);

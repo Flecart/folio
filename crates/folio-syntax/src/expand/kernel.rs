@@ -122,7 +122,6 @@ impl Expander<'_> {
                 continue;
             }
             self.sigs.load_package(p);
-            // the classes with chapters: report and those built on it (manifest `requires`)
             let chapters = p == "report"
                 || crate::manifest::lookup(p).is_some_and(|s| s.requires.contains(&"report"));
             if matches!(nm, "documentclass" | "LoadClass") && chapters {
@@ -201,7 +200,6 @@ impl Expander<'_> {
             let sym = self.sym(name);
             self.set_bool(sym, v, true);
         }
-        // the class's own option booleans (`@if=` in its signature file)
         for (name, expr) in crate::sigtable::option_booleans(&class) {
             let v = crate::sigtable::option_value(&expr, &self.class_options);
             let sym = self.sym(&name);
@@ -210,7 +208,7 @@ impl Expander<'_> {
     }
 
     /// Executes a kernel command structurally. Returns `true` if `c` was consumed.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one arm per command
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub(super) fn kernel_command(
         &mut self,
         nm: &str,
@@ -239,7 +237,7 @@ impl Expander<'_> {
                 true
             }
             "@ifpackagewith" | "@ifclasswith" => {
-                // loaded, and with every one of the options (§5.8)
+                // keep: loaded, and with every one of the options (§5.8)
                 let (Some(name), Some(want)) =
                     (self.arg_text(c, 0, env, cx), self.arg_text(c, 1, env, cx))
                 else {
@@ -265,7 +263,7 @@ impl Expander<'_> {
                 true
             }
             "@ifnextchar" => {
-                // `\@ifnextchar\bgroup` takes the false branch (D-042): a macro that ends
+                // keep: `\@ifnextchar\bgroup` takes the false branch (D-042): a macro that ends
                 // the true branch would not take the group as its argument, and loops
                 let bgroup = c.args.first().and_then(Arg::nodes).is_some_and(|n| {
                     matches!(n, [id] if matches!(self.src.kind(*id),
@@ -275,7 +273,7 @@ impl Expander<'_> {
                     Self::push_arg(c, 2, env, cx, stack);
                     return true;
                 }
-                // `\@ifnextchar\cs{T}{F}`: compares control sequences; the test token is
+                // keep: `\@ifnextchar\cs{T}{F}`: compares control sequences; the test token is
                 // never expanded (hott's `\@ifnextchar\sm` inside `\sm` would recurse)
                 let cs = c.args.first().and_then(Arg::nodes).and_then(|n| match n {
                     [id] => match self.src.kind(*id) {
@@ -297,7 +295,6 @@ impl Expander<'_> {
                 Self::push_arg(c, if yes { 1 } else { 2 }, env, cx, stack);
                 true
             }
-            // `\detokenize{..}`: the material as text, as written (§4.4)
             "detokenize" => {
                 let Some(n) = c.args.first().and_then(Arg::nodes) else {
                     return false;
@@ -319,10 +316,7 @@ impl Expander<'_> {
                 out.push(self.emit_node(NodeKind::Text(sym), span, cx.origin));
                 true
             }
-            // `\string\cs`: the name `\cs` as text (its parsed arguments follow as
-            // content); `\string c`: the character
             "string" if c.args.is_empty() => {
-                // skip blanks; a macro parameter is replaced by its argument first
                 for _ in 0..16 {
                     let Some(Item::Node(id, e, cx2)) = stack.last() else {
                         break;
@@ -391,7 +385,6 @@ impl Expander<'_> {
                 true
             }
             "@float" | "@dblfloat" => {
-                // `\@float{type}[pos] .. \end@float` in the same list: a float (§5.8)
                 let ty = self.arg_text(c, 0, env, cx).unwrap_or_default();
                 let pos = self.arg_text(c, 1, env, cx);
                 let endname = if nm == "@float" {
@@ -411,7 +404,6 @@ impl Expander<'_> {
                     items.push(it);
                 }
                 if !closed {
-                    // no matching end in this list: leave the material in place
                     for it in items.into_iter().rev() {
                         stack.push(it);
                     }
@@ -501,7 +493,7 @@ impl Expander<'_> {
                     return false;
                 };
                 let code = c.args.get(1).and_then(Arg::nodes).unwrap_or(&[]).to_vec();
-                // appending is charged to the node budget, so a runaway loop of
+                // keep: appending is charged to the node budget, so a runaway loop of
                 // `\g@addto@macro` stops (§4.2)
                 let cost = 1 + self.lookup(name).map_or(0, |m| {
                     if let Meaning::Macro(m) = m {
@@ -543,7 +535,7 @@ impl Expander<'_> {
                         level: 0,
                         extra: vec![(code, env.clone())],
                     },
-                    // a built-in (or an alias): its native meaning stays
+                    // keep: a built-in (or an alias): its native meaning stays
                     _ => return true,
                 };
                 let global =
@@ -615,7 +607,6 @@ impl Expander<'_> {
                 false
             }
             "title" | "author" | "date" | "thanks" => {
-                // the kernel's `\@title`, `\@author`, `\@date` for user title layouts
                 let Some(body) = c.args.iter().rev().find_map(Arg::nodes) else {
                     return false;
                 };
@@ -645,7 +636,7 @@ impl Expander<'_> {
             std::mem::take(&mut self.at_begin)
         };
         for (code, env, cx, pkg) in hooks {
-            // package hooks run with the package's skip rules (§5.8)
+            // keep: package hooks run with the package's skip rules (§5.8)
             if let Some(name) = pkg {
                 self.pkgs.push(super::package::PkgFrame {
                     name,
@@ -662,7 +653,7 @@ impl Expander<'_> {
             if pkg.is_some() {
                 self.pkgs.pop();
                 if !end {
-                    // a package's `\AtBeginDocument` code sets things up; the text that
+                    // keep: a package's `\AtBeginDocument` code sets things up; the text that
                     // constructs outside the subset leave behind (rotating's
                     // `\setkeys{Grot}{units=360}`) is not typeset, as for a package
                     // loaded inside the document (§5.8)

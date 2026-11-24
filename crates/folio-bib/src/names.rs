@@ -164,13 +164,12 @@ impl Interp<'_> {
         };
         let (fmt, which, names) = (fmt.clone(), *which, names.clone());
         let buf: &[u8] = &names;
-        // isolate the desired name
         let mut p = 0usize;
         let mut xptr = 0usize;
         let mut num = 0i32;
         let mut empty = which <= 0 && !buf.is_empty();
         if let Some(bounds) = self.name_bounds(&names) {
-            // a brace-balanced list scanned before: same result, no side effects
+            // keep: a brace-balanced list scanned before: same result, no side effects
             // beyond the brace level (0)
             let k = usize::try_from(which).unwrap_or(0).min(bounds.len());
             if k > 0 {
@@ -203,7 +202,7 @@ impl Interp<'_> {
         if empty {
             p = xptr;
         }
-        // remove trailing junk (TeX Live's bibtex.ch removed the leading-junk loop)
+        // keep: remove trailing junk (TeX Live's bibtex.ch removed the leading-junk loop)
         while p > xptr {
             match lex(buf[p - 1]) {
                 Lex::White | Lex::Sep => p -= 1,
@@ -393,7 +392,7 @@ impl Interp<'_> {
     }
 
     /// `figure_out_the_formatted_name`.
-    #[allow(clippy::too_many_lines)] // a literal port of §411–§427
+    #[allow(clippy::too_many_lines)]
     fn format_parts(&mut self, fmt: &[u8], name: &Name, parts: &Parts) -> Vec<u8> {
         let mut out: Vec<u8> = Vec::new();
         let mut level = 0i32;
@@ -403,7 +402,6 @@ impl Interp<'_> {
             if fmt[sp] == b'{' {
                 level += 1;
                 sp += 1;
-                // first pass: what this group outputs
                 let group = sp;
                 let mut alpha_found = false;
                 let mut double = false;
@@ -457,7 +455,6 @@ impl Interp<'_> {
                     }
                 }
                 if end_of_group && to_be_written {
-                    // second pass: output it
                     self.ex_buf_xptr = out.len();
                     let mut q = group;
                     let mut lvl = 1i32;
@@ -527,7 +524,6 @@ impl Interp<'_> {
                         }
                     }
                     if out.last() == Some(&b'~') {
-                        // a discretionary tie
                         out.pop();
                         if out.last() == Some(&b'~') {
                         } else if !self.enough_text_chars(&out, 3) {

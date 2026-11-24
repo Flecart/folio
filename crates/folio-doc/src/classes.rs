@@ -248,8 +248,6 @@ fn has(o: &[String], k: &str) -> bool {
     o.iter().any(|x| x == k)
 }
 
-// ------------------------------------------------------------------ IEEEtran
-
 /// `IEEEtran` 2015/08/26 (v1.8b), `conference` (and the journal default, which folio
 /// lays out the same way apart from the title block), 10pt, letterpaper.
 fn ieeetran(o: &[String]) -> ClassModule {
@@ -320,7 +318,7 @@ fn ieeetran_compsoc_conference(m: &mut ClassModule) {
         }
     }
     m.style.fig_name = Some("Figure");
-    // `{1\baselineskip plus 0.25\baselineskip minus 0.25\baselineskip}` before and
+    // keep: `{1\baselineskip plus 0.25\baselineskip minus 0.25\baselineskip}` before and
     // after; `\large\bfseries`, `\sublargesize\bfseries`, `\normalsize\bfseries`
     // (run in, 0ex after)
     for (lvl, s) in &mut m.sections {
@@ -382,7 +380,7 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
         ("headsep", "18.56761pt"),
         ("footskip", "40.5821pt"),
         ("parindent", "10pt"),
-        // `\parskip 0ex plus 0.2ex minus 0.1ex` (pdflatex probe)
+        // keep: `\parskip 0ex plus 0.2ex minus 0.1ex` (pdflatex probe)
         ("parskip", "0pt plus 0.89998pt minus 0.45001pt"),
         ("topskip", "12pt"),
         ("maxdepth", "6pt"),
@@ -399,7 +397,7 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
             "dbltextfloatsep",
             "18.60004pt plus 2.39996pt minus 4.79993pt",
         ),
-        // `\topsep 0.5\baselineskip` outside lists (trivlists, amsthm), its `\@listi`
+        // keep: `\topsep 0.5\baselineskip` outside lists (trivlists, amsthm), its `\@listi`
         // `2pt plus 1pt minus 1pt` (the `@listI:topsep` after it wins)
         ("topsep", "6pt"),
         ("@listI:topsep", "2pt plus 1pt minus 1pt"),
@@ -414,11 +412,10 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
         ("belowdisplayskip", "6.74997pt plus 4pt minus 2pt"),
         ("abovedisplayshortskip", "0pt plus 4pt"),
         ("belowdisplayshortskip", "6.74997pt plus 4pt minus 2pt"),
-        // `\lineskip 0pt \lineskiplimit 0pt`
         ("lineskip", "0pt"),
         ("lineskiplimit", "0pt"),
     ]);
-    // the journal layout (the default without `conference`/`technote`/`peerreview`):
+    // keep: the journal layout (the default without `conference`/`technote`/`peerreview`):
     // a taller text block, the header lower and the footer closer (pdflatex probe)
     let journal = !["conference", "technote", "peerreview", "peerreviewca"]
         .iter()
@@ -433,20 +430,20 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
             lengths.push((k, v.into()));
         }
     }
-    // `\hyphenpenalty=750` (500 with compsoc), `\clubpenalty`/`\widowpenalty` 1000
+    // keep: `\hyphenpenalty=750` (500 with compsoc), `\clubpenalty`/`\widowpenalty` 1000
     // (IEEEtran.cls; pdflatex probe)
     let hyphen = if has(o, "compsoc") { "500sp" } else { "750sp" };
     lengths.push(("#hyphenpenalty", hyphen.into()));
     lengths.push(("#clubpenalty", "1000sp".into()));
     lengths.push(("#widowpenalty", "1000sp".into()));
-    // `\displaywidowpenalty` 1000, `\@beginparpenalty`/`\@endparpenalty`/
+    // keep: `\displaywidowpenalty` 1000, `\@beginparpenalty`/`\@endparpenalty`/
     // `\@itempenalty` 0 (lists are not preferred page breaks)
     lengths.push(("#displaywidowpenalty", "1000sp".into()));
     for k in ["#beginparpenalty", "#endparpenalty", "#itempenalty"] {
         lengths.push((k, "0sp".into()));
     }
     if a4 {
-        // IEEEtran's a4paper: the same text block, centred on the A4 sheet
+        // keep: IEEEtran's a4paper: the same text block, centred on the A4 sheet
         lengths.push(("oddsidemargin", "-30.0pt".into()));
         lengths.push(("evensidemargin", "-30.0pt".into()));
         lengths.push(("topmargin", "-31.4pt".into()));
@@ -485,7 +482,7 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
             ("figurename", "Fig."),
             ("tablename", "TABLE"),
             ("refname", "References"),
-            // "The IEEE uses 5) not 5.", a) and iii); its bullets
+            // keep: "The IEEE uses 5) not 5.", a) and iii); its bullets
             ("labelenumi", "\\theenumi)"),
             ("labelenumii", "\\theenumii)"),
             ("labelenumiii", "\\theenumiii)"),
@@ -499,7 +496,7 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
                 1,
                 sec(|s| {
                     s.indent_after = true;
-                    // journals: 3.0ex plus 1.5ex minus 1.5ex
+                    // keep: journals: 3.0ex plus 1.5ex minus 1.5ex
                     s.before = if journal {
                         (3000, 1500, 1500)
                     } else {
@@ -517,7 +514,7 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
                 2,
                 sec(|s| {
                     s.indent_after = true;
-                    // journals: 3.5ex plus 1.5ex minus 1.5ex
+                    // keep: journals: 3.5ex plus 1.5ex minus 1.5ex
                     s.before = if journal {
                         (3500, 1500, 1500)
                     } else {
@@ -539,14 +536,13 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
                     s.size = Size::Normal;
                     s.italic = true;
                     s.run_in = true;
-                    // afterskip 0ex: no space after the title's `:\ \,`
+                    // keep: afterskip 0ex: no space after the title's `:\ \,`
                     s.run_in_space = Some(0);
                     s.num_suffix = ")".into();
                     s.num_sep = 500;
                 }),
             ),
             (
-                // \paragraph: run in at 2\parindent, `a)`
                 4,
                 sec(|s| {
                     s.indent_after = true;
@@ -576,9 +572,9 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
             "headings"
         },
         encoding: None,
-        // "The IEEE does not use extra spacing after punctuation" (IEEEtran.cls)
+        // keep: "The IEEE does not use extra spacing after punctuation" (IEEEtran.cls)
         french_spacing: true,
-        // \@IEEEtunefonts (unless `nofonttune`): Times' interword space widened to the
+        // keep: \@IEEEtunefonts (unless `nofonttune`): Times' interword space widened to the
         // IEEE's; compsoc journals (Palatino) use smaller ratios
         interword: if has(o, "nofonttune") {
             None
@@ -600,8 +596,6 @@ fn ieeetran_base(o: &[String]) -> ClassModule {
     }
 }
 
-// ------------------------------------------------------------------ acmart
-
 /// acmart 2023 (v1.90), `sigconf` (also the default for the conference formats
 /// folio does not distinguish), `nonacm`: Libertine and Biolinum (`libertine`),
 /// inconsolata (`zi4`), newtx math, 9pt on 11pt in two columns.
@@ -613,7 +607,7 @@ fn acmart(o: &[String]) -> ClassModule {
             "acmsmall" | "acmlarge" | "acmtog" | "manuscript" | "sigplan"
         )
     });
-    // the other formats' geometry and sizes (pdflatex probes, TeX Live 2023); the
+    // keep: the other formats' geometry and sizes (pdflatex probes, TeX Live 2023); the
     // journal formats' title block is `typeset/acmtitle.rs`
     let set = |m: &mut ClassModule, v: &[(&'static str, &str)]| {
         for &(k, val) in v {
@@ -642,7 +636,7 @@ fn acmart(o: &[String]) -> ClassModule {
         ("belowdisplayshortskip", "2.09999pt plus 4.19998pt"),
         ("jot", "3pt"),
         ("topsep", "2.09999pt plus 2.09999pt"),
-        // acmart's \@listI sets no \itemsep/\parsep: they stay 0pt
+        // keep: acmart's \@listI sets no \itemsep/\parsep: they stay 0pt
         ("itemsep", "0pt"),
         ("parsep", "0pt"),
         ("footnotesep", "6.72008pt"),
@@ -652,7 +646,7 @@ fn acmart(o: &[String]) -> ClassModule {
         Some("acmsmall" | "acmlarge") => {
             m.size = 10;
             m.twocolumn = false;
-            // the journal formats' headings are \normalsize (\large in sigconf)
+            // keep: the journal formats' headings are \normalsize (\large in sigconf)
             for (_, s) in &mut m.sections {
                 s.size = Size::Normal;
             }
@@ -688,7 +682,7 @@ fn acmart(o: &[String]) -> ClassModule {
             }
         }
         Some("manuscript") => {
-            // sigconf's 9pt fonts on a 1.25 line spread, one column, \normalsize heads
+            // keep: sigconf's 9pt fonts on a 1.25 line spread, one column, \normalsize heads
             m.twocolumn = false;
             for (_, s) in &mut m.sections {
                 s.size = Size::Normal;
@@ -727,7 +721,7 @@ fn acmart(o: &[String]) -> ClassModule {
             );
         }
         Some("acmtog") => {
-            // sigconf's 9pt sizes and columns on its own page (pdflatex probe); the
+            // keep: sigconf's 9pt sizes and columns on its own page (pdflatex probe); the
             // title box spans the columns (`\twocolumn[\box\mktitle@bx]`)
             set(
                 &mut m,
@@ -753,7 +747,7 @@ fn acmart(o: &[String]) -> ClassModule {
                     _ => {}
                 }
             }
-            // sigplan's heads (acmart.cls): \@secfont \bfseries\Large (not uppercased),
+            // keep: sigplan's heads (acmart.cls): \@secfont \bfseries\Large (not uppercased),
             // \@subsecfont and \@subsubsecfont \bfseries, \@parfont \bfseries\itshape;
             // the skips in its 12pt \baselineskip
             for (lvl, s) in &mut m.sections {
@@ -778,7 +772,6 @@ fn acmart(o: &[String]) -> ClassModule {
                     }
                 }
             }
-            // `\captionsetup{labelfont={bf}, textfont={normalfont}, labelsep=period}`
             m.caption = &[
                 ("", "labelfont", "bf"),
                 ("", "textfont", "normalfont"),
@@ -801,9 +794,9 @@ fn acmart(o: &[String]) -> ClassModule {
     }
     if let Some(f @ ("acmsmall" | "acmlarge" | "acmtog" | "manuscript")) = format {
         acm_journal_sections(&mut m, f);
-        // amsart is two-sided (`manuscript`'s margins differ)
+        // keep: amsart is two-sided (`manuscript`'s margins differ)
         m.names.push(("@twoside", "1"));
-        // `\captionsetup{labelfont={sf, small}, textfont={sf, small}, margin=\z@}`,
+        // keep: `\captionsetup{labelfont={sf, small}, textfont={sf, small}, margin=\z@}`,
         // `\captionsetup[figure]{name={Fig.}}`; caption's AMS default separator is a
         // period (pdflatex probe: `Table 1. text`, `Fig. 1. text`)
         m.caption = &[
@@ -824,7 +817,7 @@ fn acmart(o: &[String]) -> ClassModule {
 /// and `\@subsecfont` `\sffamily\bfseries` (acmlarge and acmtog: `\sffamily\large`,
 /// not bold), `\@subsubsecfont` `\sffamily\itshape`, `\@parfont` `\itshape`.
 fn acm_journal_sections(m: &mut ClassModule, format: &str) {
-    // \baselineskip and the 3.5pt run-in space in thousandths of a pt and of an em
+    // keep: \baselineskip and the 3.5pt run-in space in thousandths of a pt and of an em
     let (bs, run_in) = match format {
         "manuscript" => (13_750, 389),
         "acmtog" => (11_000, 389),
@@ -871,7 +864,7 @@ fn acmart_sigconf() -> ClassModule {
             ("textwidth", "506.295pt"),
             ("textheight", "626pt"),
             ("columnsep", "24pt"),
-            // `\lineskiplimit 1pt` (pdflatex probe)
+            // keep: `\lineskiplimit 1pt` (pdflatex probe)
             ("lineskiplimit", "1pt"),
             ("oddsidemargin", "-18.26999pt"),
             ("evensidemargin", "-18.26999pt"),
@@ -881,16 +874,16 @@ fn acmart_sigconf() -> ClassModule {
             ("footskip", "12pt"),
             ("parindent", "10pt"),
             ("parskip", "0pt"),
-            // two columns but not `\sloppy`: acmart is amsart-based, not article's
+            // keep: two columns but not `\sloppy`: acmart is amsart-based, not article's
             // `\if@twocolumn ..\sloppy` (pdflatex probe: \tolerance 200, no emergency stretch)
             ("@sloppy", "0"),
-            // \clubpenalty, \widowpenalty and \brokenpenalty are 10000 (pdflatex probe):
+            // keep: \clubpenalty, \widowpenalty and \brokenpenalty are 10000 (pdflatex probe):
             // no page break after a paragraph's first line, before its last or after a
             // hyphenated line
             ("#clubpenalty", "10000sp"),
             ("#widowpenalty", "10000sp"),
             ("#brokenpenalty", "10000sp"),
-            // amsart's float pages: the floats from the top, without fil between them
+            // keep: amsart's float pages: the floats from the top, without fil between them
             ("@fptop", "0pt"),
             ("@fpsep", "8pt"),
             ("@dblfptop", "0pt"),
@@ -911,7 +904,7 @@ fn acmart_sigconf() -> ClassModule {
             ("itemsep", "0pt"),
             ("parsep", "0pt"),
             ("partopsep", "0pt"),
-            // amsart's 5pt, then acmart's `\AtBeginDocument{\setlength\labelsep{4pt}`
+            // keep: amsart's 5pt, then acmart's `\AtBeginDocument{\setlength\labelsep{4pt}`
             // with `\leftmargini` = `\parindent` + 2`\labelsep` + 6.5pt and the deeper
             // levels .5`\labelsep` + 6.5pt (pdflatex probe in the document)
             ("labelsep", "4pt"),
@@ -932,19 +925,19 @@ fn acmart_sigconf() -> ClassModule {
             ("rmdefault", "LinuxLibertineT-TLF"),
             ("sfdefault", "LinuxBiolinumT-TLF"),
             ("ttdefault", "zi4"),
-            // `\urlstyle{rm}` (acmart.cls; sigplan's `sf` is not modelled)
+            // keep: `\urlstyle{rm}` (acmart.cls; sigplan's `sf` is not modelled)
             ("@urlstyle", "rm"),
-            // amsart's hyphenation exceptions (acmart loads amsart)
+            // keep: amsart's hyphenation exceptions (acmart loads amsart)
             ("@hyphenation", AMS_HYPHENATION),
-            // amsart's enumerate labels `(1)`, `(a)`, `(i)`, `(A)` (sigplan: `1.`)
+            // keep: amsart's enumerate labels `(1)`, `(a)`, `(i)`, `(A)` (sigplan: `1.`)
             ("labelenumi", "(\\theenumi)"),
             ("labelenumiii", "(\\theenumiii)"),
             ("labelenumiv", "(\\theenumiv)"),
-            // its page styles, selected at \begin{document}, set both rules to 0pt; a
+            // keep: its page styles, selected at \begin{document}, set both rules to 0pt; a
             // later `\pagestyle{fancy}` keeps them
             ("headrulewidth", "0pt"),
             ("footrulewidth", "0pt"),
-            // `\def\@textbottom{\vskip \z@ \@plus 1pt}` in every format: the one-column
+            // keep: `\def\@textbottom{\vskip \z@ \@plus 1pt}` in every format: the one-column
             // formats' pages are filled like `\flushbottom` ones (pdflatex probe)
             ("@flushbottom", "1"),
             ("topfraction", ".97"),
@@ -966,7 +959,7 @@ fn acmart_sigconf() -> ClassModule {
                     s.abs = true;
                     s.before = (8250, 2000, 200);
                     s.after = (2750, 0, 0);
-                    // sigconf: \@secfont is \bfseries\Large (serif), \@subsecfont
+                    // keep: sigconf: \@secfont is \bfseries\Large (serif), \@subsecfont
                     // \bfseries\Large, \@subsubsecfont \sffamily\itshape (acmart.cls)
                     s.size = Size::Large2;
                     s.bold = true;
@@ -996,7 +989,7 @@ fn acmart_sigconf() -> ClassModule {
                     s.italic = true;
                     s.run_in = true;
                     s.num_suffix = String::new();
-                    // `\@adddotafter`, then the -3.5pt afterskip (3.5pt at 9pt: 0.389em)
+                    // keep: `\@adddotafter`, then the -3.5pt afterskip (3.5pt at 9pt: 0.389em)
                     s.run_in_punct = true;
                     s.run_in_space = Some(389);
                 }),
@@ -1004,7 +997,6 @@ fn acmart_sigconf() -> ClassModule {
             (
                 4,
                 sec(|s| {
-                    // \paragraph: indented by \parindent, \@parfont (\itshape) with a dot
                     s.abs = true;
                     s.indent = crate::class::pt("10");
                     s.before = (5500, 2000, 200);
@@ -1040,7 +1032,7 @@ fn acmart_sigconf() -> ClassModule {
         ],
         page_style: "empty",
         encoding: Some("T1"),
-        // `\normalsize\normalfont\frenchspacing` ends acmart.cls (and aamas.cls)
+        // keep: `\normalsize\normalfont\frenchspacing` ends acmart.cls (and aamas.cls)
         french_spacing: true,
         interword: None,
         style: ClassStyle {
@@ -1062,7 +1054,7 @@ fn ieeeconf(o: &[String]) -> ClassModule {
     let mut o = o.to_vec();
     o.push("conference".into());
     let mut m = ieeetran(&o);
-    // ieeeconf's 10pt `\LARGE` is 16/20pt (`IEEEtran`'s 17/20pt)
+    // keep: ieeeconf's 10pt `\LARGE` is 16/20pt (`IEEEtran`'s 17/20pt)
     m.sizes[7] = ("16", "20");
     for (k, v) in [
         ("textwidth", "505.89pt"),
@@ -1074,7 +1066,7 @@ fn ieeeconf(o: &[String]) -> ClassModule {
         ("headheight", "0pt"),
         ("headsep", "0pt"),
         ("footskip", "28.90755pt"),
-        // ieeeconf.cls "Definitions for floats", with its \baselineskip of 12pt
+        // keep: ieeeconf.cls "Definitions for floats", with its \baselineskip of 12pt
         ("floatsep", "12pt plus 2.4pt minus 2.4pt"),
         ("textfloatsep", "20.4pt plus 2.4pt minus 4.8pt"),
         ("intextsep", "12pt plus 2.4pt minus 2.4pt"),
@@ -1125,8 +1117,6 @@ fn aamas(o: &[String]) -> ClassModule {
     m
 }
 
-// ------------------------------------------------------------------ icml
-
 /// icml2026.sty (ICML 2026, also 2025): 10pt Times in two columns of 234.88pt,
 /// `\parindent` 0 and `\parskip` 6pt, the title between 1pt rules, the author list
 /// with numbered affiliations in a footnote, the submission ruler unless `accepted`
@@ -1169,7 +1159,6 @@ fn icml(o: &[String]) -> ClassModule {
             ("itemsep", "2pt plus 1pt minus 0.5pt"),
             ("parsep", "2pt plus 1pt minus 0.5pt"),
             ("partopsep", "1pt plus 0.5pt minus 0.5pt"),
-            // `\leftmargin 2em \leftmargini\leftmargin \leftmarginii 2em ..`
             ("leftmargini", "2em"),
             ("leftmarginii", "2em"),
             ("leftmarginiii", "1.5em"),
@@ -1193,7 +1182,7 @@ fn icml(o: &[String]) -> ClassModule {
                     s.bold = true;
                     s.raggedright = true;
                     s.num_suffix = ".".into();
-                    // `\@svsec.~`: the tie is the bold font's interword space
+                    // keep: `\@svsec.~`: the tie is the bold font's interword space
                     s.num_sep = 250;
                 }),
             ),
@@ -1207,7 +1196,7 @@ fn icml(o: &[String]) -> ClassModule {
                     s.bold = true;
                     s.raggedright = true;
                     s.num_suffix = ".".into();
-                    // `\@svsec.~`: the tie is the bold font's interword space
+                    // keep: `\@svsec.~`: the tie is the bold font's interword space
                     s.num_sep = 250;
                 }),
             ),
@@ -1221,7 +1210,7 @@ fn icml(o: &[String]) -> ClassModule {
                     s.small_caps = true;
                     s.raggedright = true;
                     s.num_suffix = ".".into();
-                    // `\@svsec.~`: the tie is the bold font's interword space
+                    // keep: `\@svsec.~`: the tie is the bold font's interword space
                     s.num_sep = 250;
                 }),
             ),
@@ -1232,7 +1221,7 @@ fn icml(o: &[String]) -> ClassModule {
             "xcolor",
             "algorithm",
             "algorithmic",
-            "natbib[round]", // icml2026.sty: \setcitestyle{authoryear,round,citesep={;},..}
+            "natbib[round]", // keep: icml2026.sty: \setcitestyle{authoryear,round,citesep={;},..}
             "url",
             "caption",
         ],
@@ -1275,8 +1264,6 @@ pub struct IcmlState {
     /// The anonymous author was printed.
     pub anon_done: bool,
 }
-
-// ------------------------------------------------------------------ llncs
 
 /// llncs 2018/03/10 (v2.20), 10pt, letterpaper (the class does not change the paper).
 fn llncs(o: &[String]) -> ClassModule {
@@ -1336,7 +1323,7 @@ fn llncs(o: &[String]) -> ClassModule {
                 sec(|s| {
                     s.abs = true;
                     s.before = (18000, 4000, 4000);
-                    // `{12\p@ \@plus 4\p@ \@minus 4\p@}` (llncs.cls; pdflatex probe)
+                    // keep: `{12\p@ \@plus 4\p@ \@minus 4\p@}` (llncs.cls; pdflatex probe)
                     s.after = (12000, 4000, 4000);
                     s.size = Size::Large1;
                     s.bold = true;
@@ -1382,7 +1369,7 @@ fn llncs(o: &[String]) -> ClassModule {
         caption: &[],
         page_style: "empty",
         encoding: None,
-        // `\frenchspacing` after the title-page setup (llncs.cls)
+        // keep: `\frenchspacing` after the title-page setup (llncs.cls)
         french_spacing: true,
         interword: None,
         style: ClassStyle {
@@ -1397,8 +1384,6 @@ fn llncs(o: &[String]) -> ClassModule {
         },
     }
 }
-
-// ------------------------------------------------------------------ elsarticle
 
 /// elsarticle 2020/11/20 (v3.3), `preprint` (one column), 10pt/12pt, letterpaper.
 fn elsarticle(o: &[String]) -> ClassModule {
@@ -1535,8 +1520,6 @@ fn elsarticle(o: &[String]) -> ClassModule {
     }
 }
 
-// ------------------------------------------------------------------ revtex4-2
-
 /// revtex4-2 (2019/01/18, v4.2c), `aps,prl,twocolumn` (other APS journals: their
 /// 10/11.5 `\normalsize`): modelled as a two-column
 /// article with revtex's geometry, sizes and heading style; footnotes stay footnotes
@@ -1546,7 +1529,7 @@ fn revtex(o: &[String]) -> ClassModule {
         size: 10,
         twocolumn: !has(o, "onecolumn")
             && !has(o, "preprint")
-            // AIP's J. Math. Phys. is one column in `reprint` too (pdflatex)
+            // keep: AIP's J. Math. Phys. is one column in `reprint` too (pdflatex)
             && !has(o, "jmp")
             && (has(o, "twocolumn") || has(o, "prl") || has(o, "reprint")),
         paper: "letterpaper",
@@ -1555,7 +1538,7 @@ fn revtex(o: &[String]) -> ClassModule {
             ("7", "8"),
             ("8", "9.5"),
             ("9", "10.5"),
-            // aps10pt4-2.rtx: `\normalsize` 10/11.5; PRL's setup hook makes it 10/12
+            // keep: aps10pt4-2.rtx: `\normalsize` 10/11.5; PRL's setup hook makes it 10/12
             // (aps4-2.rtx `\rtx@apsprl`, pdflatex probe)
             ("10", if has(o, "prl") { "12" } else { "11.5" }),
             ("12", "14"),
@@ -1602,7 +1585,7 @@ fn revtex(o: &[String]) -> ClassModule {
         sections: vec![
             (
                 1,
-                // aps4-2.rtx: `0.8cm \@plus1ex \@minus .2ex` before, `0.5cm` after
+                // keep: aps4-2.rtx: `0.8cm \@plus1ex \@minus .2ex` before, `0.5cm` after
                 // (`natural_sp`: exact cm, stretch and shrink in the normal font's ex)
                 sec(|s| {
                     s.indent_after = true;
@@ -1649,7 +1632,6 @@ fn revtex(o: &[String]) -> ClassModule {
                 }),
             ),
             (
-                // \paragraph: run in at \parindent, italic, no skip before
                 4,
                 sec(|s| {
                     s.indent = folio_layout::Scaled::pt(10);
@@ -1679,7 +1661,7 @@ fn revtex(o: &[String]) -> ClassModule {
             ("subsection", num(NumStyle::AlphUpper, "subsection")),
             ("table", num(NumStyle::RomanUpper, "table")),
         ],
-        // graphicx: revtex loads it at \begin{document} when the document did not
+        // keep: graphicx: revtex loads it at \begin{document} when the document did not
         packages: &["natbib[numbers,square]", "graphicx"],
         caption: &[],
         page_style: "empty",
@@ -1741,7 +1723,6 @@ mod tests {
                 assert!(s >= last && b >= s, "{name} {s}/{b}");
                 last = s;
             }
-            // the IEEE variants are laid out (and cite) as IEEEtran
             let style = if matches!(*name, "ieeeconf" | "ieeecolor") {
                 "IEEEtran"
             } else {

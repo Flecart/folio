@@ -20,7 +20,7 @@
 //! document loaded the package, as LaTeX documents often rely on a class or another
 //! package loading it.
 
-// Handlers have one fn-pointer signature, so those that write no output still take
+// keep: Handlers have one fn-pointer signature, so those that write no output still take
 // the output `Vec`.
 #![allow(clippy::ptr_arg)]
 
@@ -131,9 +131,6 @@ pub(crate) struct EnvCall<'c> {
     pub(crate) env: &'c Environment,
 }
 
-// The `Call`/`EnvCall` argument accessors (`arg`, `star`, `text`, `content`, ...) are
-// the package-author API: `api.rs`.
-
 /// A `\usepackage` (or a class's `\RequirePackage`) of one of a module's packages.
 pub(crate) struct Load<'c> {
     /// The package name.
@@ -182,7 +179,7 @@ pub(crate) struct Module {
     /// SPEC §3.2 format), when the module owns it: the `.sig` is generated from this
     /// (`FOLIO_REGEN_SIGS=1 cargo test -p folio-doc s5_8_module_signatures`) and a test
     /// checks they agree (ADR-0016). Empty: the `.sig` file is maintained by hand.
-    #[cfg_attr(not(test), allow(dead_code))] // the parser reads the generated `.sig`
+    #[cfg_attr(not(test), allow(dead_code))] // keep: the parser reads the generated `.sig`
     pub(crate) signatures: &'static str,
 }
 
@@ -209,7 +206,7 @@ pub(crate) const MODULES: &[&Module] = &[
     &color::MODULE,
     &listings::MODULE,
     &bookclass::MODULE,
-    // before natbib (`\cite`) and misc (`\marginnote`): the tufte classes' own forms
+    // keep: before natbib (`\cite`) and misc (`\marginnote`): the tufte classes' own forms
     &tufte::MODULE,
     &icml::MODULE,
     &algorithmic::MODULE,
@@ -228,7 +225,6 @@ pub(crate) const MODULES: &[&Module] = &[
     &glossaries::MODULE,
     &picture::MODULE,
     &exam::MODULE,
-    // on the package-author API (ADR-0016)
     &natbib::MODULE,
     &cleveref::MODULE,
     &dirtytalk::MODULE,
@@ -371,7 +367,6 @@ mod tests {
         for p in PACKAGES {
             assert_eq!(has_module(p.name), p.module, "{}", p.name);
         }
-        // native names are never executed by the class-author loader
         assert!(is_native("tcolorbox") && is_native("lineno") && is_native("memoir"));
         assert!(!is_native("neurips_2026"));
     }
@@ -499,7 +494,7 @@ mod tests {
         "tikzset",
         "pgfkeys",
         "listofalgorithms",
-        // found by this test: `algorithm.sig` declares `{algorithm}` only, so the `[h]`
+        // keep: found by this test: `algorithm.sig` declares `{algorithm}` only, so the `[h]`
         // of `\begin{algorithm*}[h]` is not an argument (left to the algorithm module)
         "algorithm*",
     ];

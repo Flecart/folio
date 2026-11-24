@@ -251,7 +251,7 @@ fn xymatrix(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
             rows.push(cells);
         }
     }
-    // a last row of one empty entry is the `\\` before the closing brace
+    // keep: a last row of one empty entry is the `\\` before the closing brace
     if rows.len() > 1
         && rows
             .last()
@@ -315,7 +315,6 @@ fn read_cell(b: &mut Builder<'_>, ids: &[NodeId]) -> Cell {
                     let a = read_arrow(b, &toks, &mut i, Some(to));
                     cell.arrows.push(a);
                 } else {
-                    // \save .. \restore, \POS: positions only (W0301)
                     warn_unsupported(
                         b,
                         "xy:pos",
@@ -413,7 +412,7 @@ fn flatten(b: &Builder<'_>, ids: &[NodeId], out: &mut Vec<Tok>) {
                 for (c, v) in ops {
                     out.push(Tok::Ch(c, id));
                     match v.as_slice() {
-                        // `^-`, `^>`, `^f`: one character, read as a token
+                        // keep: `^-`, `^>`, `^f`: one character, read as a token
                         [n] if matches!(
                             ast.kind(*n),
                             NodeKind::MathChar { .. } | NodeKind::Text(_) | NodeKind::Group(_)
@@ -518,7 +517,6 @@ fn read_arrow(b: &Builder<'_>, toks: &[Tok], i: &mut usize, cell2: Option<(i32, 
                 a.labels.push(Label { side, pos, body });
             }
             Tok::Grp(g) if a.twocell.is_some() => {
-                // the 2-cell's own label: `{^\alpha}`, `{\alpha}`
                 let mut inner = Vec::new();
                 if let NodeKind::Group(ch) = b.ast.kind(*g) {
                     flatten(b, ch, &mut inner);
@@ -637,7 +635,6 @@ fn set_style(a: &mut Arrow, src: &str, double: bool) {
                 t.push(c);
                 *i += 1;
             } else if matches!(c, '^' | '_') && bytes.get(*i + 1) == Some(&'{') {
-                // a variant tip: ^{(} (upper hook)
                 t.push(c);
                 *i += 2;
                 while *i < bytes.len() && bytes[*i] != '}' {
@@ -659,7 +656,7 @@ fn set_style(a: &mut Arrow, src: &str, double: bool) {
     }
     let head = tip(&mut i);
     if stem.is_empty() && head.is_empty() && !tail.is_empty() {
-        // `@{>}`: a lone tip is the head
+        // keep: `@{>}`: a lone tip is the head
         a.tail = String::new();
         a.head = tail;
     } else {
@@ -849,7 +846,7 @@ mod tests {
     /// (`\setbox0\hbox{\xymatrix{..}}\showthe\wd0` .. in text mode, xy-pic 3.8, 10pt).
     #[test]
     fn s5_8_xy_box_sizes_match_pdflatex() {
-        // (matrix, wd, ht, dp) measured with pdflatex
+        // keep: (matrix, wd, ht, dp) measured with pdflatex
         let cases: &[(&str, f64, f64, f64)] = &[
             (
                 r"P\ar[r]^h\ar[d]_k & A\ar[d]^f\\ B\ar[r]_g & C",

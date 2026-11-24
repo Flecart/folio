@@ -46,7 +46,7 @@ fn icmltitle(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool 
         this_page: true,
     });
     out.push(Node::ParBreak);
-    // {\center\baselineskip 18pt ..}: the center's \topsep + \partopsep
+    // keep: {\center\baselineskip 18pt ..}: the center's \topsep + \partopsep
     out.push(vs("4.98pt"));
     out.push(rule());
     out.push(vs("0.25in"));
@@ -237,7 +237,7 @@ fn print_affiliations(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>)
 
 fn icmlauthorlist(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
     let e = call.env;
-    // \setlength\topsep{0pt}\setlength\parskip{0pt}\begin{center}
+    // keep: \setlength\topsep{0pt}\setlength\parskip{0pt}\begin{center}
     let mut body = vec![
         Node::Par(ParDecl::Centering),
         Node::SetLength {
@@ -249,7 +249,7 @@ fn icmlauthorlist(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) 
     b.list(&e.body, &mut body);
     body.push(Node::ParBreak);
     out.push(Node::ParBreak);
-    // the `center` trivlist starts and ends in vertical mode: `\addvspace` of `\topsep`
+    // keep: the `center` trivlist starts and ends in vertical mode: `\addvspace` of `\topsep`
     // (0pt) + the style's `\partopsep` (1pt plus .5pt minus .5pt) on both sides
     let partopsep = || Node::VSkip {
         len: LengthExpr("1pt plus 0.5pt minus 0.5pt".into()),
@@ -312,7 +312,7 @@ fn load(b: &mut Builder<'_>, l: &Load<'_>) {
             .to_string()
     };
     b.settings.names.insert("@icmlnotice".into(), notice);
-    // its \hypersetup: colorlinks in mydarkblue, no borders
+    // keep: its \hypersetup: colorlinks in mydarkblue, no borders
     b.settings
         .colors
         .define_model("mydarkblue", "rgb", "0,0.08,0.45");

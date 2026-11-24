@@ -60,7 +60,7 @@ fn fancy(b: &mut Builder<'_>, name: &str, c: &Command) {
         }
         "lhead" | "chead" | "rhead" | "lfoot" | "cfoot" | "rfoot" => {
             let s = name[..1].to_uppercase();
-            // `\lhead[even]{odd}`: the optional argument is the even pages' field
+            // keep: `\lhead[even]{odd}`: the optional argument is the even pages' field
             if let Some(even) = args.first().filter(|_| args.len() > 1) {
                 if matches!(even.value, folio_syntax::ast::ArgValue::Nodes(_)) {
                     let even = b.conv_arg(Some(even));
@@ -133,7 +133,7 @@ fn defaults(b: &mut Builder<'_>) {
 /// `\usepackage{fancyhdr}`: its default head rule, and on the first load its
 /// `\f@nch@initialise` fields.
 fn load(b: &mut Builder<'_>, l: &Load<'_>) {
-    // fancyhdr's defaults: \fancyhead[LE,RO]{\slshape\rightmark} etc. are only used
+    // keep: fancyhdr's defaults: \fancyhead[LE,RO]{\slshape\rightmark} etc. are only used
     // with \pagestyle{fancy}; start from its default head rule
     b.settings
         .fancy

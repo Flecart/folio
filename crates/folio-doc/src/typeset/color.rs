@@ -82,14 +82,14 @@ impl Engine<'_> {
                 if let Some(s) = self.stack.first_mut() {
                     s.color.page = *c;
                 }
-                // from the page this lands on (LaTeX: the next shipout)
+                // keep: from the page this lands on (LaTeX: the next shipout)
                 self.page_marker(super::PageMarker::PageColor(*c));
             }
             ColorDecl::RowColors { start, odd, even } => {
                 self.st_mut().color.rowcolors = Some((*start, *odd, *even));
             }
             ColorDecl::ArrayRule(c) => self.st_mut().color.rule = Some(*c),
-            // read by the table code
+            // keep: read by the table code
             ColorDecl::Cell(_) | ColorDecl::Row(_) | ColorDecl::Column(_) => {}
         }
     }
@@ -117,7 +117,6 @@ impl Engine<'_> {
             depth: inner.depth,
             ..BoxNode::default()
         };
-        // the content placed as inside \fbox, without visible rules
         let content = super::inline::framed(inner, sep + rule, Scaled::ZERO);
         let (w, h, d) = (content.width, content.height, content.depth);
         let mut list = Vec::new();
@@ -198,7 +197,6 @@ impl Engine<'_> {
         let Some(c) = c else {
             return;
         };
-        // a zero-size box at the paper's top-left corner holding the paper-size rule
         let bg = BoxNode {
             list: vec![
                 LNode::kern(-page.x),

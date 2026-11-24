@@ -81,7 +81,7 @@ fn section_format(b: &mut Builder<'_>, call: &Call<'_>) -> bool {
     let format = b.conv_arg(Some(m[1]));
     let label = b.arg_src(Some(m[2])).unwrap_or_default();
     let sep = b.arg_text(Some(m[3])).unwrap_or_default();
-    // a `before` code ending with a one-argument command takes the title as its argument
+    // keep: a `before` code ending with a one-argument command takes the title as its argument
     let before_src = b.arg_src(Some(m[4])).unwrap_or_default();
     let upper = ["\\MakeUppercase", "\\MakeTextUppercase", "\\uppercase"]
         .iter()
@@ -122,7 +122,6 @@ fn titleformat(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
     if m.len() < 5 || !is_chapter(b, m.first().copied()) {
         return false;
     }
-    // the shape is the bracket argument after the command
     let shape = o
         .iter()
         .find(|(i, _)| *i == 1)

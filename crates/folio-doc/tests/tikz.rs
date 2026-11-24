@@ -92,7 +92,6 @@ fn s5_11_picture_box_is_pgfs_bounding_box() {
     };
     let mut v = Vec::new();
     for page in &p {
-        // the undrawn node has no vector whatsit: find every hbox in the paragraph line
         fn walk<'a>(l: &'a [L], out: &mut Vec<&'a BoxNode>) {
             for n in l {
                 if let L::HList(b) | L::VList(b) = n {
@@ -136,7 +135,6 @@ fn s5_11_styles_loops_and_unknown_keys() {
         1,
         "{diags:?}"
     );
-    // four lines 1cm apart plus the diagonal from 0: 4cm wide, plus the line width
     assert!(
         close(pt(pics[0].width), 4.0 * 28.452_74 + 0.8),
         "{}",
@@ -156,16 +154,13 @@ fn s5_11_nodes_and_positioning() {
     };
     let pics = all_pictures(&p);
     assert_eq!(pics.len(), 1);
-    // two node borders, the line and its tip
     assert!(strokes(&pics[0]) >= 3);
-    // the text of both nodes is in the box
     let glyphs = pics[0]
         .list
         .iter()
         .filter(|n| matches!(n, L::HList(_)))
         .count();
     assert_eq!(glyphs, 2);
-    // width: A's box, 1cm, B's box (each text + 2 inner sep + line width)
     let w = pt(pics[0].width);
     assert!(w > 28.4 + 2.0 * 13.0 && w < 28.4 + 2.0 * 15.0, "{w}");
 }
@@ -183,7 +178,6 @@ fn s5_11_beamer_overlays_hide_and_show() {
     let pics = all_pictures(&p);
     let n: Vec<usize> = pics.iter().map(strokes).collect();
     assert_eq!(n, vec![1, 2, 2]);
-    // slide 1 already has the room of the covered 2cm line
     assert!(
         close(pt(pics[0].width), 2.0 * 28.452_74 + 0.4),
         "{}",
@@ -306,7 +300,6 @@ fn s5_11_counters_and_coordinates_on_segments() {
     );
     let pics = all_pictures(&p);
     assert_eq!(pics.len(), 1);
-    // the rotated squares stay inside the first one: 2cm plus the line width
     assert!(
         close(pt(pics[0].width), 2.0 * 28.452_74 + 0.4),
         "{}",

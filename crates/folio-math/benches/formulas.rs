@@ -25,7 +25,6 @@ fn bench(c: &mut Criterion) {
         return;
     };
     let params = MathParams::latex(10);
-    // one document with 1000 formulas
     let mut src = String::from(r"\usepackage{amsmath,amssymb}");
     for i in 0..1000 {
         src.push('$');

@@ -16,7 +16,7 @@ fn folio(dir: &Path, path: &str, args: &[&str]) -> (Option<i32>, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_folio"))
         .current_dir(dir)
         .env("PATH", path)
-        .env("FOLIO_PACKS", "never") // no downloads in tests (ADR-0005, ADR-0013)
+        .env("FOLIO_PACKS", "never") // keep: no downloads in tests (ADR-0005, ADR-0013)
         .env_remove("FOLIO_FALLBACK")
         .env_remove("FOLIO_PDFLATEX")
         .args(args)
@@ -94,7 +94,6 @@ fn s9_3_unsupported_class_needs_the_fallback() {
     assert!(d.join("doc.pdf").is_file());
     let (_, err) = folio(&d, "/nonexistent", &[]);
     assert!(err.contains("W0802") && err.contains("W0114"), "{err}");
-    // a native class is supported: no W0114
     std::fs::write(
         d.join("doc.tex"),
         "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n",
@@ -186,7 +185,7 @@ fn s9_3_driver_runs_makeindex() {
              \\end{{document}}\n"
         ),
     );
-    // a style whose heading letters would fail makeindex if it were not found
+    // keep: a style whose heading letters would fail makeindex if it were not found
     std::fs::write(d.join("doc.ist"), "headings_flag 1\n").unwrap();
     let (code, err) = folio(&d, &path, &["--fallback=pdflatex"]);
     assert_eq!(code, Some(0), "{err}");
@@ -194,7 +193,7 @@ fn s9_3_driver_runs_makeindex() {
         err.contains("makeindex doc.idx") && !err.contains("(failed)"),
         "{err}"
     );
-    // the index starts a page of its own (article's two-column `theindex`)
+    // keep: the index starts a page of its own (article's two-column `theindex`)
     assert_eq!(pages(&d.join("doc.pdf")), 2, "{err}");
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -244,7 +243,7 @@ fn s9_3_driver_runs_makeglossaries() {
         err.contains("makeglossaries") && !err.contains("(failed)"),
         "{err}"
     );
-    // without the tool `\printglossaries` prints nothing and there is one page
+    // keep: without the tool `\printglossaries` prints nothing and there is one page
     assert_eq!(pages(&d.join("doc.pdf")), 2, "{err}");
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -117,10 +117,10 @@ impl Default for FloatParams {
             top_number: 2,
             bottom_number: 1,
             total_number: 3,
-            top_fraction: 45875,        // .7
-            bottom_fraction: 19661,     // .3
-            text_fraction: 13107,       // .2
-            float_page_fraction: 32768, // .5
+            top_fraction: 45875,        // keep: .7
+            bottom_fraction: 19661,     // keep: .3
+            text_fraction: 13107,       // keep: .2
+            float_page_fraction: 32768, // keep: .5
             float_sep: Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)),
             text_float_sep: Glue::new(Scaled::pt(20), Scaled::pt(2), Scaled::pt(4)),
             in_text_sep: Glue::new(Scaled::pt(12), Scaled::pt(2), Scaled::pt(2)),
@@ -148,7 +148,7 @@ impl FloatParams {
     pub(crate) fn from_engine(e: &Engine<'_>) -> FloatParams {
         let mut p = FloatParams::default();
         if e.doc.class.family == crate::tree::ClassFamily::Ams {
-            // amsart.cls/amsbook.cls: four floats of each kind, fractions .97/.03/.9,
+            // keep: amsart.cls/amsbook.cls: four floats of each kind, fractions .97/.03/.9,
             // their own separators, float pages from the top (`\@fptop` 0pt, `\@fpsep`
             // 8pt without the fil) (floats.md §F.1)
             let pt = Scaled::pt;
@@ -194,7 +194,7 @@ impl FloatParams {
         p.bottom_number = count("bottomnumber", p.bottom_number);
         p.total_number = count("totalnumber", p.total_number);
         p.dbl_top_number = count("dbltopnumber", p.dbl_top_number);
-        // size12.clo (bk12.clo, scrsize12pt.clo, mem12.clo): wider separators
+        // keep: size12.clo (bk12.clo, scrsize12pt.clo, mem12.clo): wider separators
         let class = &e.doc.class;
         let family = class.family;
         let standard = matches!(class.name.as_str(), "article" | "report" | "book")
@@ -442,7 +442,7 @@ impl Placer<'_> {
         let fl = &self.floats[f];
         let fl_t = fl.t || self.t_added.contains(&f);
         let only_p = fl.p && !fl.h && !fl_t && !fl.b;
-        // `\@testwrongwidth`: a double-column float never goes into a column
+        // keep: `\@testwrongwidth`: a double-column float never goes into a column
         if only_p || fl.wide {
             return Placed::Deferred;
         }
@@ -474,7 +474,6 @@ impl Placer<'_> {
                     return Placed::Here;
                 }
             }
-            // try_top_or_bottom
             let topnum = self.relax(f, self.s.topnum);
             let mid_bot: Vec<usize> = self
                 .s
@@ -483,7 +482,7 @@ impl Placer<'_> {
                 .chain(&self.s.botlist)
                 .copied()
                 .collect();
-            // flafter's \@addtocurcol tries the bottom only
+            // keep: flafter's \@addtocurcol tries the bottom only
             if fl_t
                 && topnum > 0
                 && (next_col || !self.p.flafter)
@@ -503,7 +502,6 @@ impl Placer<'_> {
                 return Placed::Top(h + sep);
             }
         }
-        // try_bottom
         let botnum = self.relax(f, self.s.botnum);
         if fl.b
             && botnum > 0
@@ -560,7 +558,7 @@ impl Placer<'_> {
         let mut failed: Vec<usize> = Vec::new();
         for (i, &f) in l.iter().enumerate() {
             let ok_p = force || self.floats[f].p;
-            // `\@xtryfc`: `\ht > \@colht` fails even under `\@makefcolumn` (a float
+            // keep: `\@xtryfc`: `\ht > \@colht` fails even under `\@makefcolumn` (a float
             // taller than a column under double-column floats waits for the next page);
             // the box is at most `\textheight` (`\@largefloatcheck`)
             if !ok_p
@@ -594,7 +592,7 @@ impl Placer<'_> {
                 }
             }
             if h > fpmin {
-                // `\@vtryfc`: `\@failedlist\@flfail`, in list order (not by number)
+                // keep: `\@vtryfc`: `\@failedlist\@flfail`, in list order (not by number)
                 self.s.deferlist = failed.iter().chain(&fail).copied().collect();
                 return Some(page);
             }
@@ -607,7 +605,7 @@ impl Placer<'_> {
     /// `\@dblfloatplacement` with `\@colht` = `colht` (at the start of a page).
     pub fn dbl_reset(&mut self) {
         self.s.dbltopnum = self.p.dbl_top_number;
-        // dblfloatfix: \c@dblbotnumber 2
+        // keep: dblfloatfix: \c@dblbotnumber 2
         self.s.dblbotnum = 2;
         self.s.dbltoproom = scale(self.colht, self.p.dbl_top_fraction);
         self.s.dbltextmin = self.colht - self.s.dbltoproom;
@@ -744,7 +742,7 @@ fn page_params(e: &Engine<'_>, g: &Geometry) -> PageParams {
     if let Some(c) = p.inserts.get_mut(&FOOTINS) {
         c.skip = e.footins_skip();
     }
-    // manyfoot's levels (acmart's addresses and copyright notes): each note brings
+    // keep: manyfoot's levels (acmart's addresses and copyright notes): each note brings
     // its own `\skip\footins`
     let mut b = folio_layout::page::InsertClass::latex_footnotes();
     b.skip = Glue::ZERO;
@@ -765,7 +763,7 @@ impl Loop<'_> {
         if !self.fired.is_empty() || !self.pb.pages().is_empty() {
             return Scaled::ZERO;
         }
-        // \@specialoutput: \ht\@holdpg + \@pagedp + \ht\footins + \skip\footins
+        // keep: \@specialoutput: \ht\@holdpg + \@pagedp + \ht\footins + \skip\footins
         self.pb.page_total() + self.pb.page_depth() + self.pb.inserts_height()
     }
 
@@ -790,7 +788,7 @@ impl Loop<'_> {
             if !self.pb.has_pending() {
                 return;
             }
-            // the builder paused after a page, as TeX runs \output there
+            // keep: the builder paused after a page, as TeX runs \output there
             self.pb.resume();
         }
     }
@@ -911,7 +909,7 @@ impl Loop<'_> {
             self.placer.reset();
             self.pb.set_vsize(self.placer.colht);
             if self.reserved != Scaled::ZERO {
-                // the builder has already applied the reservation to the fired page
+                // keep: the builder has already applied the reservation to the fired page
                 self.reserved = Scaled::ZERO;
             }
             if let Some(fp) = self.placer.float_page(false) {
@@ -963,16 +961,16 @@ impl Loop<'_> {
     }
 
     fn float(&mut self, f: usize) {
-        // the float's \penalty-10004 is a breakpoint: an overfull page fires first
+        // keep: the float's \penalty-10004 is a breakpoint: an overfull page fires first
         self.pb.float_point();
         self.check_fired();
         let pageht = self.pageht();
-        // otherwise \output holds the page and puts it back (`\@holdpg`): it is built
+        // keep: otherwise \output holds the page and puts it back (`\@holdpg`): it is built
         // again with the goal the placement leaves
         self.pb.restart();
         let deferred = self.placer.s.deferlist.clone();
         if self.placer.floats[f].wide {
-            // \end@dblfloat: always deferred to a later page (§F.9)
+            // keep: \end@dblfloat: always deferred to a later page (§F.9)
             self.placer.s.deferlist.push(f);
             self.after_float();
             return;
@@ -980,18 +978,18 @@ impl Loop<'_> {
         let res = self.placer.add(f, pageht, false, &deferred);
         match res {
             Placed::Here => {
-                // the float's box does not change `\prevdepth` (`\@specialoutput`
+                // keep: the float's box does not change `\prevdepth` (`\@specialoutput`
                 // restores it)
                 let prev_depth = self.prev_depth;
                 let sep = self.placer.p.in_text_sep;
                 let b = self.placer.floats[f].vbox.clone();
-                // \@addtocurcol: \nobreak after a heading, else \addpenalty\interlinepenalty
+                // keep: \@addtocurcol: \nobreak after a heading, else \addpenalty\interlinepenalty
                 self.output_addpenalty();
                 self.contribute(LNode::glue(sep));
                 self.contribute(b.into_vlist());
                 self.contribute(LNode::Penalty(0));
                 self.contribute(LNode::glue(sep));
-                // \@addtocurcol for a float in vertical mode: \vskip -\parskip (the next
+                // keep: \@addtocurcol for a float in vertical mode: \vskip -\parskip (the next
                 // paragraph adds it again)
                 let ps = if self.placer.floats[f].in_par {
                     Glue::ZERO
@@ -1011,7 +1009,7 @@ impl Loop<'_> {
                 self.reserved += h;
             }
             Placed::Bottom(h) => {
-                // \@addtobot: \global\maxdepth\z@
+                // keep: \@addtobot: \global\maxdepth\z@
                 self.pb.reserve(h);
                 self.pb.bottom_float();
                 self.reserved += h;
@@ -1119,13 +1117,13 @@ impl Loop<'_> {
         self.depth_skip();
         self.contribute(LNode::glue(Glue::fil()));
         self.contribute(LNode::Penalty(-10_000));
-        // `\clearpage`'s `\vbox{}`
+        // keep: `\clearpage`'s `\vbox{}`
         self.prev_depth = Some(Scaled::ZERO);
-        // `\global\@colroom\@colht` of the last `\@doclearpage`: the two-column branch
+        // keep: `\global\@colroom\@colht` of the last `\@doclearpage`: the two-column branch
         // resets `\@colht` to `\textheight` but not `\@colroom`, so the next column's
         // `\vsize` keeps the height the page's double-column floats left
         let mut colroom = self.placer.colht;
-        // the `\@doclearpage`s still to run: one, plus the `\vbox{}\clearpage` of an
+        // keep: the `\@doclearpage`s still to run: one, plus the `\vbox{}\clearpage` of an
         // empty second column, plus the `\clearpage` each one queues while floats wait
         // (bounded: each round empties a column or a page)
         let mut pending = 1;
@@ -1134,11 +1132,10 @@ impl Loop<'_> {
             pending -= 1;
             rounds += 1;
             colroom = self.placer.colht;
-            // floats placed on the (empty) new column go to float columns too
             let mut d = std::mem::take(&mut self.placer.s.toplist);
             d.extend(std::mem::take(&mut self.placer.s.botlist));
             d.extend(std::mem::take(&mut self.placer.s.deferlist));
-            // `\xdef\@deferlist{\@toplist\@botlist\@deferlist}`: not sorted by number,
+            // keep: `\xdef\@deferlist{\@toplist\@botlist\@deferlist}`: not sorted by number,
             // so a top float goes on the float page before earlier deferred ones
             self.placer.s.deferlist = d;
             if self.reserved != Scaled::ZERO {
@@ -1153,7 +1150,7 @@ impl Loop<'_> {
             }
             if self.twocol {
                 if self.left.is_some() {
-                    // the second column is empty: `\vbox{}\clearpage`, whose `\newpage`
+                    // keep: the second column is empty: `\vbox{}\clearpage`, whose `\newpage`
                     // outputs it (`\@startdblcolumn`, `\@startcolumn`) before its own
                     // `\@doclearpage`; this one's `\clearpage` for waiting floats follows
                     let waiting = !self.placer.s.deferlist.is_empty();
@@ -1162,14 +1159,12 @@ impl Loop<'_> {
                     pending += 1 + usize::from(waiting);
                     continue;
                 }
-                // the first column: the double-column floats go to float pages
                 let mut d = std::mem::take(&mut self.placer.s.dbltoplist);
                 d.extend(std::mem::take(&mut self.placer.s.dblbotlist));
                 d.extend(std::mem::take(&mut self.placer.s.deferlist));
                 self.placer.s.deferlist = d;
                 self.placer.colht = self.geom.text_height;
                 if let Some(top) = self.top_box.take() {
-                    // `\twocolumn[..]` followed by nothing: its page alone
                     let colht = self.geom.text_height
                         - top.height.min(self.geom.text_height)
                         - self.placer.p.dbl_text_float_sep.width;
@@ -1182,7 +1177,7 @@ impl Loop<'_> {
                         colht,
                         geom: Box::new(self.geom.clone()),
                     });
-                    // that page is output through `\@outputdblcol` (`\clearpage` adds an
+                    // keep: that page is output through `\@outputdblcol` (`\clearpage` adds an
                     // `\hbox{}` while `\@dbltopnum` is -1), whose `\@startcolumn` takes
                     // the full `\@colht` of the next page
                     colroom = self.geom.text_height;
@@ -1248,7 +1243,7 @@ impl Loop<'_> {
             self.contribute(i);
         }
         let mut rest = folio_layout::page::prune_page_top(rest, top_skip);
-        // a `\newpage` (`\vfil\penalty-\@M`) that ends the body: multicol's output
+        // keep: a `\newpage` (`\vfil\penalty-\@M`) that ends the body: multicol's output
         // routine sets the columns at full height, unbalanced (amsbook's `\@starttoc`)
         let mut balanced = m.balance;
         while matches!(rest.last(), Some(LNode::Glue(g)) if g.spec.stretch_order == Order::Normal) {
@@ -1363,7 +1358,6 @@ impl Loop<'_> {
                 self.newpage(true);
             }
         } else if !empty {
-            // `\pagesofar`: the current column, ended here
             self.pb.contribute([LNode::Penalty(-10_000)]);
             let mut pages: Vec<Page> = self.fired.drain(..).collect();
             pages.extend(self.pb.take_pages());
@@ -1427,7 +1421,7 @@ impl Loop<'_> {
         self.placer.colht = self.geom.text_height;
         if let Some(list) = sofar {
             if two {
-                // the page so far is the top box (`\@topnewpage`'s accounting: the
+                // keep: the page so far is the top box (`\@topnewpage`'s accounting: the
                 // box ends with `\vskip-\dbltextfloatsep`, which the page adds back)
                 let sep = self.placer.p.dbl_text_float_sep;
                 let mut list = list;
@@ -1460,7 +1454,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
     let mut items = main.into_iter().peekable();
     let fparams = FloatParams::from_engine(e);
     let mut twocol = e.doc.class.twocolumn;
-    // the double-clear placeholder `usize::MAX` marks "blank page if needed"
+    // keep: the double-clear placeholder `usize::MAX` marks "blank page if needed"
     while items.peek().is_some() {
         let params = page_params(e, &geom);
         let mut pb = PageBuilder::new(params);
@@ -1495,7 +1489,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
             .any(|p| e.doc.settings.packages.contains_key(*p));
         lp.placer.reset();
         let mut next_geom = None;
-        // material since the last `\clearpage`: the end of the document ships it (an
+        // keep: material since the last `\clearpage`: the end of the document ships it (an
         // explicit `\clearpage` before shipped the rest unbalanced)
         let mut boxes_since_clear = false;
         for it in items.by_ref() {
@@ -1566,7 +1560,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                 }
                 VItem::MultiCol(m) => lp.multicol(*m),
                 VItem::Tcb(mut t) => loop {
-                    // TeX's \vsplit to the room left on the page (tcolorbox's
+                    // keep: TeX's \vsplit to the room left on the page (tcolorbox's
                     // \tcb@split): one framed part per page
                     let total = lp.pb.page_total();
                     let room = lp.pb.page_goal() - total;
@@ -1582,7 +1576,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
                     }
                 },
                 VItem::Enlarge(d) => {
-                    // LaTeX's \@enlargepage: \insert\@kludgeins{\vskip-d} (this page)
+                    // keep: LaTeX's \@enlargepage: \insert\@kludgeins{\vskip-d} (this page)
                     // the kern records the amount: the page the insertion lands on
                     // (not the one being filled when it is read) is enlarged
                     lp.contribute(LNode::Insert(Box::new(folio_layout::Insert {
@@ -1604,7 +1598,6 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
         if next_geom.is_none() {
             lp.clear(0);
         }
-        // \clearpage at the end left pages in the builder
         let pb = std::mem::replace(&mut lp.pb, PageBuilder::new(page_params(e, &geom)));
         let rest: Vec<_> = lp.fired.drain(..).chain(pb.finish()).collect();
         for p in rest {
@@ -1621,7 +1614,7 @@ pub fn paginate(e: &mut Engine<'_>, main: Vec<VItem>) -> (Vec<PageBox>, PageRefs
         }
         if next_geom.is_none() && lp.twocol && e.doc.class.name == "revtex4-2" && boxes_since_clear
         {
-            // ltxgrid balances the last page's columns at the end of the document
+            // keep: ltxgrid balances the last page's columns at the end of the document
             let top_skip = page_params(e, &geom).top_skip;
             let marry = (e.baselineskip().width - top_skip.width).max(Scaled::ZERO);
             if let Some(last) = lp.out.last_mut() {
@@ -1693,11 +1686,10 @@ fn compose(
     let twoside = e.doc.class.twoside;
     let fp = FloatParams::from_engine(e);
     let mut ruler_count = 0i32;
-    // a `\pagecolor`/`\nopagecolor` given before a clearing command's blank page is
+    // keep: a `\pagecolor`/`\nopagecolor` given before a clearing command's blank page is
     // in force on it (it is shipped after the declaration ran), though its marker lands
     // at the top of the next text page: `OutPage::Floats::blank_markers`
     for op in pages {
-        // body and markers
         let (page, geom, is_blank) = match op {
             OutPage::Text {
                 page,
@@ -1706,7 +1698,7 @@ fn compose(
                 mut geom,
                 enlarge,
             } => {
-                // \@makespecialcolbox: the text is set to \@colht + l and sticks
+                // keep: \@makespecialcolbox: the text is set to \@colht + l and sticks
                 // out of a box of \@colht, so the foot stays where it was
                 geom.text_height += enlarge;
                 geom.foot_skip -= enlarge;
@@ -1763,7 +1755,7 @@ fn compose(
                     }
                 }
                 if fl == [usize::MAX] {
-                    // blank page for \cleardoublepage, only if the next page would be even
+                    // keep: blank page for \cleardoublepage, only if the next page would be even
                     // (it has the current page style, as LaTeX's \hbox{}\newpage; memoir's
                     // `cleared` and KOMA-Script's `cleardoublepage=empty` styles are empty)
                     if (counter + 1) % 2 == 0 {
@@ -1773,7 +1765,7 @@ fn compose(
                         continue;
                     }
                 } else if fl == [usize::MAX - 2] {
-                    // nextpage's `\cleartoevenpage`: a blank page if the next page
+                    // keep: nextpage's `\cleartoevenpage`: a blank page if the next page
                     // would be odd
                     if (counter + 1) % 2 != 0 {
                         (empty_page(&geom), geom, false)
@@ -1811,7 +1803,6 @@ fn compose(
                         _ => NumStyle::Arabic,
                     };
                 }
-                // \setcounter{page}{n}: the number of the page it lands on
                 Some(PageMarker::SetPage(n)) => counter = i64::from(*n),
                 Some(PageMarker::PageStyle {
                     style: s,
@@ -1875,7 +1866,7 @@ fn compose(
         };
         let even = twoside && phys % 2 == 0;
         let (head, foot) = e.head_foot(&st, &num, &left_mark, &right_mark, even, &geom);
-        // pdfTeX's media box is its configured default (A4 in TeX Live) unless a
+        // keep: pdfTeX's media box is its configured default (A4 in TeX Live) unless a
         // package (or the document) sets \pdfpagewidth/\pdfpageheight: geometry, hyperref, and the
         // packages that load the pdftex.def driver (graphics, color, tikz, ...) (SPEC §8)
         let sets_media = [
@@ -1886,7 +1877,7 @@ fn compose(
             .iter()
             .any(|p| e.doc.settings.packages.contains_key(*p))
             || e.register("#pdfmedia").is_some()
-            // IEEEtran.cls sets `\pdfpagewidth\paperwidth` (and the height) itself
+            // keep: IEEEtran.cls sets `\pdfpagewidth\paperwidth` (and the height) itself
             || e.doc.class.name == "IEEEtran"
         {
             (geom.paper_width, geom.paper_height)
@@ -1959,7 +1950,6 @@ fn page_wallpapers(page: &mut folio_layout::PageBox, walls: &[&super::Wallpaper]
             ],
             ..BoxNode::default()
         };
-        // the box's baseline is the image's bottom edge, `y0` above the paper's
         let down = page.height - page.y - y0;
         head.extend([LNode::kern(down), img.into_hlist(), LNode::kern(-down)]);
     }
@@ -1993,7 +1983,7 @@ fn attach_floats(
     if top.is_empty() && bot.is_empty() {
         return page;
     }
-    // \@makecol puts the footnotes under box255 before \@combinefloats adds the
+    // keep: \@makecol puts the footnotes under box255 before \@combinefloats adds the
     // bottom floats, so these come below the footnotes (SPEC §6.3)
     let (footnotes, footnotes_b) = if bot.is_empty() {
         (None, None)
@@ -2015,7 +2005,7 @@ fn attach_floats(
     if !top.is_empty() {
         list.push(LNode::glue(p.text_float_sep));
     }
-    // \@combinefloats unboxes \@outputbox: the text keeps its own glue, which the
+    // keep: \@combinefloats unboxes \@outputbox: the text keeps its own glue, which the
     // page box sets (\flushbottom) or leaves natural (\raggedbottom)
     list.extend(body.list);
     if let Some(fn_box) = footnotes {
@@ -2027,7 +2017,7 @@ fn attach_floats(
         list.extend(b.list);
     }
     if !bot.is_empty() {
-        // \@cflb: \textfloatsep, each float followed by \floatsep, then -\floatsep (so
+        // keep: \@cflb: \textfloatsep, each float followed by \floatsep, then -\floatsep (so
         // the last float's depth counts in the height, as the page box needs)
         list.push(LNode::glue(p.text_float_sep));
         for &f in bot {
@@ -2105,7 +2095,7 @@ fn recover_column(page: &Page, keep_tail: bool) -> Option<NodeList> {
     }
     let mut list = page.body.list.clone();
     if keep_tail {
-        // the column that ends the document keeps its last skip (an environment's
+        // keep: the column that ends the document keeps its last skip (an environment's
         // `\@endparenv`): ltxgrid balances it with that skip and the last line's depth
         // (its `\clearpage` adds no `\vskip-\prevdepth`); only the `\vfil` goes
         while matches!(
@@ -2248,8 +2238,6 @@ fn balance_split(all: &[LNode], top_skip: Glue) -> (NodeList, NodeList) {
     }
     let mut h = Scaled(total.0 / 2);
     let mut step = h;
-    // the break at height `h` and the natural heights of the two parts (the second
-    // as `prune_page_top` leaves it), measured without building them
     let split = |h: Scaled| -> (usize, Scaled, Scaled) {
         let (brk, _) = folio_layout::page::vert_break(all, h, Scaled::MAX_DIMEN);
         let at = brk.unwrap_or(all.len());
@@ -2359,7 +2347,6 @@ fn column_box(
         kind: folio_layout::KernKind::Explicit,
     }));
     if e.ragged_bottom() {
-        // \raggedbottom's \@textbottom
         list.push(LNode::glue(Glue {
             stretch: Scaled(7),
             ..Glue::fil()
@@ -2480,7 +2467,7 @@ fn neg_glue(g: Glue) -> Glue {
 }
 
 fn float_page(fl: &[usize], floats: &[FloatBox], p: &FloatParams, g: &Geometry) -> Page {
-    // \@vtryfc: \vbox to\@colht{\vskip\@fptop \vskip-\@fpsep, then \vskip\@fpsep
+    // keep: \@vtryfc: \vbox to\@colht{\vskip\@fptop \vskip-\@fpsep, then \vskip\@fpsep
     // before every float, \vskip\@fpbot}
     let wide = fl.first().is_some_and(|&f| floats[f].wide);
     let (top, sep, bot) = if wide {
@@ -2567,7 +2554,7 @@ impl Engine<'_> {
         let th = layout.text_height;
         let h = th.xn_over_d(frac, 1000);
         let step = Scaled::pt(12);
-        // \cv@tot = h / 12pt + 2 boxes, the loop sets \cv@tot − 1 of them
+        // keep: \cv@tot = h / 12pt + 2 boxes, the loop sets \cv@tot − 1 of them
         let n = h.0 / step.0 + 1;
         let inch = Scaled::parse("1in").unwrap_or_default();
         let text_top = layout.top + layout.head_height + layout.head_sep;
@@ -2583,7 +2570,6 @@ impl Engine<'_> {
             let st = self.st_mut();
             st.size_sp = Some(Scaled::pt(8).0);
         }
-        // \vskip-12pt \vskip1ex, then boxes of height 12pt, depth 0
         let mut list = vec![
             LNode::kern(top - inch - step + ex),
             LNode::Whatsit(Box::new(Whatsit::Color(folio_layout::ColorOp::Push(
@@ -2610,7 +2596,7 @@ impl Engine<'_> {
             shift: layout.left - inch - Scaled::pt(35),
             ..BoxNode::default()
         };
-        // after the page's material, as eso-pic's picture is drawn (pdftotext then reads
+        // keep: after the page's material, as eso-pic's picture is drawn (pdftotext then reads
         // the numbers apart from the text): back up over the page box
         let back = page.content.height + page.content.depth;
         let mut rb = rb;
@@ -2639,7 +2625,7 @@ impl Engine<'_> {
     }
 
     fn mark_nodes(s: &str) -> Vec<Node> {
-        // marks carry `\quad` as U+2003 and `\enskip` as U+2002
+        // keep: marks carry `\quad` as U+2003 and `\enskip` as U+2002
         let mut out = Vec::new();
         for (i, part) in s.split(['\u{2003}', '\u{2002}']).enumerate() {
             if i > 0 {
@@ -2693,10 +2679,10 @@ impl Engine<'_> {
         let koma = self.doc.class.family.koma().is_some();
         let res = match style {
             "empty" => (Vec::new(), Vec::new()),
-            // scrlayer-scrpage's `scrheadings`/`scrplain` (its head and foot fields are not
+            // keep: scrlayer-scrpage's `scrheadings`/`scrplain` (its head and foot fields are not
             // modelled, SPEC §5.8): KOMA-Script's `headings`/`plain`
             "headings" | "plain" | "scrheadings" | "scrplain" if koma => {
-                // KOMA-Script: the slanted mark at the outer edge of the head (`headings`),
+                // keep: KOMA-Script: the slanted mark at the outer edge of the head (`headings`),
                 // the page number at the outer edge of the foot (centred one-sided)
                 let twoside = self.doc.class.twoside;
                 let outer = |v: Vec<Node>| {
@@ -2742,7 +2728,7 @@ impl Engine<'_> {
             "headings" | "myheadings" | "plain" | "firstpage"
                 if self.doc.class.family == crate::tree::ClassFamily::Ams =>
             {
-                // amsart/amsbook (both `twoside`): `\ps@plain`/`\ps@firstpage` the
+                // keep: amsart/amsbook (both `twoside`): `\ps@plain`/`\ps@firstpage` the
                 // number centred in the foot; `\ps@headings` the mark centred in the head,
                 // the number `\rlap`ped at the left (even pages, `\leftmark`) or `\llap`ped
                 // at the right (odd pages, `\rightmark`), all `\scriptsize` (SPEC §6.4)
@@ -2824,7 +2810,7 @@ impl Engine<'_> {
                     subst(&r, num, left, right)
                 };
                 let build = |e: &mut Self, fields: &[(String, Vec<Node>)]| -> NodeList {
-                    // fancyhdr sets each field as \parbox[b]{..}{..\strut}
+                    // keep: fancyhdr sets each field as \parbox[b]{..}{..\strut}
                     let bs = e.baselineskip().width;
                     let strut = || Node::Rule {
                         raise: Some(Box::new(crate::tree::LengthExpr(format!(
@@ -2872,7 +2858,6 @@ impl Engine<'_> {
                     .unwrap_or(hr);
                 let hrw = self.dimen_of(&hr);
                 if hrw > Scaled::ZERO {
-                    // \headrule under the head line: a vbox with the line and the rule
                     let line = hbox_to(std::mem::take(&mut head), g.text_width);
                     let v = vbox_nat(vec![
                         line.into_hlist(),
@@ -2920,7 +2905,7 @@ impl Engine<'_> {
                 (head, foot)
             }
             "pprintTitle" => {
-                // elsarticle's title page: \footnotesize\itshape Preprint submitted to
+                // keep: elsarticle's title page: \footnotesize\itshape Preprint submitted to
                 // Elsevier \hfill \today
                 let lang = self.st().lang_name.clone();
                 let date = crate::build::today(&lang, self.doc.settings.today);
@@ -2948,7 +2933,6 @@ impl Engine<'_> {
                 (Vec::new(), f)
             }
             _ => {
-                // plain
                 let foot = vec![fil(), Node::Text(num.to_string()), fil()];
                 let f = self.hlist_of(&foot);
                 (Vec::new(), f)
@@ -2958,7 +2942,7 @@ impl Engine<'_> {
             && style != "fancy"
             && !res.0.is_empty()
         {
-            // memoir sets the head line with a \strut in a box of \headheight: its
+            // keep: memoir sets the head line with a \strut in a box of \headheight: its
             // baseline is the strut's depth (.3\baselineskip) above the box bottom
             let bs = self.baselineskip().width;
             let mut line = res.0;
@@ -3045,12 +3029,12 @@ mod tests {
 
     #[test]
     fn s6_3_floats_f4_too_big_for_topfraction_goes_bottom_or_defers() {
-        // 400pt > 0.7 × 550pt = 385pt: not on top; 400 > 0.3 × 550: not at the bottom
+        // keep: 400pt > 0.7 × 550pt = 385pt: not on top; 400 > 0.3 × 550: not at the bottom
         let fl = [fb(400, true, true, true, false)];
         let mut p = placer(&fl);
         assert_eq!(p.add(0, Scaled::pt(10), false, &[]), Placed::Deferred);
         p.defer(0);
-        // §F.6: a float page needs more than floatpagefraction × colht = 275pt
+        // keep: §F.6: a float page needs more than floatpagefraction × colht = 275pt
         assert_eq!(p.float_page(false), Some(vec![0]));
     }
 
@@ -3071,7 +3055,7 @@ mod tests {
         assert_eq!(p.add(0, Scaled::pt(10), false, &[]), Placed::Deferred);
         p.defer(0);
         let deferred = p.s.deferlist.clone();
-        // the second figure may not overtake the deferred first one
+        // keep: the second figure may not overtake the deferred first one
         assert_eq!(p.add(1, Scaled::pt(10), false, &deferred), Placed::Deferred);
     }
 
@@ -3081,11 +3065,10 @@ mod tests {
         f.wide = true;
         let fl = [f];
         let mut p = placer(&fl);
-        // never into a column (\@testwrongwidth), never onto a column float page
+        // keep: never into a column (\@testwrongwidth), never onto a column float page
         assert_eq!(p.add(0, Scaled::ZERO, false, &[]), Placed::Deferred);
         p.defer(0);
         assert_eq!(p.float_page(true), None);
-        // at the start of the next page: on top, both columns lose its height + sep
         p.s.deferlist.clear();
         p.dbl_reset();
         assert!(p.add_dbl(0, &[]));
@@ -3095,7 +3078,7 @@ mod tests {
 
     #[test]
     fn s6_3_floats_f9_dblfloatfix_bottom_double_float() {
-        // `table*[b]`: only with dblfloatfix (or stfloats) at the bottom of the next page
+        // keep: `table*[b]`: only with dblfloatfix (or stfloats) at the bottom of the next page
         let mut f = fb(100, false, true, false, false);
         f.wide = true;
         let fl = [f];
@@ -3111,7 +3094,7 @@ mod tests {
 
     #[test]
     fn s6_3_floats_f9_dbltopfraction_and_kind_order() {
-        // too tall for \dbltopfraction × \@colht (0.7 × 550 = 385)
+        // keep: too tall for \dbltopfraction × \@colht (0.7 × 550 = 385)
         let mut f = fb(400, true, false, true, false);
         f.wide = true;
         let mut g = fb(50, true, false, true, false);
@@ -3120,9 +3103,8 @@ mod tests {
         let mut p = placer(&fl);
         p.dbl_reset();
         assert!(!p.add_dbl(0, &[]));
-        // a deferred figure* blocks a later figure of its kind (one \@deferlist)
+        // keep: a deferred figure* blocks a later figure of its kind (one \@deferlist)
         assert_eq!(p.add(1, Scaled::ZERO, false, &[0]), Placed::Deferred);
-        // a page of double-column floats takes it (\@dblfloatpagefraction)
         p.s.deferlist = vec![0];
         assert_eq!(p.dbl_float_page(false, Scaled::pt(550)), Some(vec![0]));
     }
@@ -3145,7 +3127,6 @@ mod tests {
         let (cols, rest, h) = balance(&list, 3, Scaled::pt(500), Glue::fixed(Scaled::pt(10)));
         assert!(rest.is_empty());
         assert_eq!(cols.len(), 3);
-        // three lines of 10pt with 2pt between them per column
         assert!(h >= Scaled::pt(34) && h <= Scaled::pt(36), "{h}");
         let n: Vec<usize> = cols
             .iter()
@@ -3165,19 +3146,18 @@ mod tests {
 
     #[test]
     fn s6_3_floats_f6_makefcolumn_keeps_the_colht_test_and_list_order() {
-        // a column shortened to 200pt: the 300pt float cannot go on its float column
         let mut fl = [
             fb(300, true, false, true, false),
             fb(100, true, false, true, false),
         ];
-        fl[1].kind = 1; // a table: not blocked by the figure that waits
+        fl[1].kind = 1; // keep: a table: not blocked by the figure that waits
         let mut p = placer(&fl);
         p.colht = Scaled::pt(200);
         p.defer(0);
         p.defer(1);
         assert_eq!(p.float_page(true), Some(vec![1]));
         assert_eq!(p.s.deferlist, vec![0]);
-        // the rest keeps the list's order, not the numbers
+        // keep: the rest keeps the list's order, not the numbers
         let fl = [
             fb(400, true, false, true, false),
             fb(400, true, false, true, false),
@@ -3210,7 +3190,7 @@ mod tests {
 
     #[test]
     fn s6_3_floats_f4_resethfps_h_becomes_ht() {
-        // floats.md §F.11.9: a deferred `h`-only float gets `t`
+        // keep: floats.md §F.11.9: a deferred `h`-only float gets `t`
         let fl = [fb(300, false, false, false, true)];
         let mut p = placer(&fl);
         assert_eq!(p.add(0, Scaled::pt(400), false, &[]), Placed::Deferred);
@@ -3226,7 +3206,7 @@ mod tests {
 
     #[test]
     fn s6_3_floats_f1_fractions_scale_like_tex() {
-        // floats.md §F.11.8: 0.85\@colht with TeX's decimal scanning
+        // keep: floats.md §F.11.8: 0.85\@colht with TeX's decimal scanning
         let f = crate::keyval::parse_factor("0.85").unwrap_or_default();
         assert_eq!(f, 55_706);
         assert_eq!(

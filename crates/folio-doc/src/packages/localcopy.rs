@@ -106,7 +106,6 @@ pub(crate) fn definitions(text: &str) -> Vec<Definition> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let (mut i, mut depth, mut cond) = (0usize, 0i32, 0i32);
-    // the start of the current statement (its prefixes included)
     let mut start: Option<usize> = None;
     while i < b.len() {
         match b[i] {
@@ -132,7 +131,7 @@ pub(crate) fn definitions(text: &str) -> Vec<Definition> {
                         continue;
                     }
                     "newif" => {
-                        // `\newif\ifx..`: a name, not a conditional
+                        // keep: `\newif\ifx..`: a name, not a conditional
                         let j = skip_space(b, next);
                         i = control_sequence(text, j).1;
                     }
@@ -194,7 +193,6 @@ fn control_sequence(text: &str, at: usize) -> (&str, usize) {
         e += 1;
     }
     if e == s {
-        // a control symbol
         let n = text[s..].chars().next().map_or(0, char::len_utf8);
         return (&text[s..s + n], s + n);
     }
@@ -286,7 +284,6 @@ fn definition_end(text: &str, cmd: &str, i: usize) -> Option<(String, usize)> {
     match cmd {
         "def" | "gdef" | "edef" | "xdef" => {
             let (name, mut j) = defined_name(text, i, false)?;
-            // the parameter text, up to the body's `{`
             while j < b.len() && b[j] != b'{' {
                 if b[j] == b'\\' {
                     j += 1;
@@ -326,7 +323,7 @@ fn definition_end(text: &str, cmd: &str, i: usize) -> Option<(String, usize)> {
         }
         "let" => {
             let (name, j) = defined_name(text, i, false)?;
-            // `\let\csname x\endcsname..`: a computed name, not read
+            // keep: `\let\csname x\endcsname..`: a computed name, not read
             if name == "csname" {
                 return None;
             }
@@ -427,7 +424,6 @@ mod tests {
             !t.contains("\\def\\x"),
             "identical definitions are not spliced: {t}"
         );
-        // no distributed file: the copy is ignored
         let missing = |_: &str| None;
         let (t, _, _) = super::super::splice::splice_packages_installed(
             "\\documentclass{amsbook}\n",

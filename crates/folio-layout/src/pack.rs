@@ -1,7 +1,7 @@
 //! Packaging: `hpack` and `vpack` with badness and glue setting
 //! (SPEC §6.1; TeX: The Program §644–§679).
 
-// Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
+// keep: Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
 // can be checked against the WEB source section by section.
 #![allow(
     clippy::many_single_char_names,
@@ -200,7 +200,7 @@ fn set_glue(
         }
     };
     if total < -x && o == Order::Normal && nonempty {
-        // overfull: use all the shrink (glue ratio 1.0)
+        // keep: overfull: use all the shrink (glue ratio 1.0)
         gs = GlueSet {
             sign: GlueSign::Shrinking,
             order: o,
@@ -298,7 +298,7 @@ fn vmeasure<'a>(
                 x += d + k.width;
                 d = Scaled::ZERO;
             }
-            // Characters do not belong in vertical lists; TeX would call
+            // keep: Characters do not belong in vertical lists; TeX would call
             // `confusion`. We ignore them rather than panic.
             _ => {}
         }

@@ -13,8 +13,6 @@ fn first(src: &str) -> (common::Parsed, folio_syntax::NodeId) {
     (p, id)
 }
 
-// ---- §2 ---------------------------------------------------------------------------------
-
 #[test]
 fn s2_3_sty_files_have_at_letters() {
     let mut sm = SourceMap::new();
@@ -24,7 +22,6 @@ fn s2_3_sty_files_have_at_letters() {
     let (ast, diags) = folio_syntax::parse(&sm, f);
     assert!(diags.is_empty(), "{diags:?}");
     assert_eq!(ast.command_name(ast.root_children()[1]), Some("my@cmd"));
-    // in a .tex file, `@` is not a letter
     let p = parse(r"\def\my@cmd{x}");
     assert!(
         codes(&p.diags).contains(&"W0106"),
@@ -36,7 +33,6 @@ fn s2_3_sty_files_have_at_letters() {
 #[test]
 fn s2_3_makeatletter_is_lexical() {
     let p = parse(r"\makeatletter\newcommand\a@b{x}\makeatother\a@b");
-    // after \makeatother, `\a@b` is `\a` followed by text `@b`
     let names: Vec<_> = p
         .ast
         .root_children()
@@ -135,8 +131,6 @@ fn s2_6_spans_cover_source() {
     );
 }
 
-// ---- §3.1 -------------------------------------------------------------------------------
-
 #[test]
 fn s3_1_end_must_match_and_cites_both_spans() {
     let p = parse(r"\begin{itemize}\item ok\end{enumerate}");
@@ -156,7 +150,6 @@ fn s3_1_end_must_match_and_cites_both_spans() {
 fn s3_1_unclosed_inner_environment_recovers_at_outer_end() {
     let p = parse(r"\begin{center}\begin{itemize}\item x\end{center} after");
     assert_eq!(codes(&p.diags), vec!["E0105"]);
-    // `after` is outside both environments
     assert_eq!(p.ast.root_children().len(), 3);
     insta::assert_snapshot!(render(&p.sm, &p.diags));
 }
@@ -188,8 +181,6 @@ fn s3_1_inline_math_ends_at_paragraph() {
     let p = parse("$x\n\ny$");
     assert_eq!(codes(&p.diags), vec!["E0109", "E0109"]);
 }
-
-// ---- §3.2 -------------------------------------------------------------------------------
 
 #[test]
 fn s3_2_signatures_drive_arguments() {
@@ -223,7 +214,6 @@ fn s3_2_xparse_signature_types() {
 
 #[test]
 fn s3_2_definitions_are_visible_from_their_position() {
-    // §4.3: before the definition, \foo is unknown (greedy); after it, it has 2 args
     let p = parse(r"\foo{a}\newcommand\foo[2]{#1#2}\foo{a}{b}");
     assert_eq!(codes(&p.diags), vec!["W0001", "W0006"]);
     let ids = p.ast.root_children();
@@ -236,8 +226,6 @@ fn s3_2_definitions_are_visible_from_their_position() {
     };
     assert!(c.known && c.args.len() == 2);
 }
-
-// ---- §3.3 -------------------------------------------------------------------------------
 
 #[test]
 fn s3_3_unknown_command_is_greedy_with_one_warning() {
@@ -260,25 +248,20 @@ fn s3_3_unknown_command_suggests_similar_name() {
 #[test]
 fn s3_3_unknown_environment_warns_and_keeps_body() {
     let p = parse(r"\begin{foo}[x]{y} a^b & c \end{foo}");
-    // body of an unknown environment is lenient (no mode errors)
     assert_eq!(codes(&p.diags), vec!["W0002"]);
 }
-
-// ---- §3.4 -------------------------------------------------------------------------------
 
 #[test]
 fn s3_4_single_token_arguments() {
     assert_eq!(dump(r"$\frac12$"), dump(r"$\frac{1}{2}$"));
     assert_eq!(dump(r"$\frac\alpha\beta$"), dump(r"$\frac{\alpha}{\beta}$"));
     assert_eq!(dump(r"\textbf x"), dump(r"\textbf{x}"));
-    // a control sequence argument takes its own arguments
     assert_eq!(dump(r"$\sqrt\frac{1}{2}$"), dump(r"$\sqrt{\frac{1}{2}}$"));
 }
 
 #[test]
 fn s3_4_whitespace_skipped_before_mandatory_not_optional_d003() {
     assert_eq!(dump("\\section {A}"), dump("\\section{A}"));
-    // D-003: `\\ [1pt]` is a line break followed by the text "[1pt]"
     let d = dump(r"a\\ [1pt]");
     assert!(d.contains("Text \"[1pt]\""), "{d}");
     let d = dump(r"a\\[1pt]");
@@ -302,7 +285,7 @@ fn s3_4_bracket_inside_optional_needs_braces() {
 
 #[test]
 fn s3_4_unclosed_optional_ends_at_the_first_bracket_d033() {
-    // ICML's `\twocolumn[ .. % ]`: TeX ends the argument at the first `]` outside
+    // keep: ICML's `\twocolumn[ .. % ]`: TeX ends the argument at the first `]` outside
     // braces, here the one of `[1]`; the `\newcommand` cut there is broken, as in LaTeX
     let p = parse("\\twocolumn[{a}\\newcommand{\\x}[1]{y}\n% ]\nrest");
     let w: Vec<_> = p.diags.iter().filter(|d| d.code.id == "E0108").collect();
@@ -318,7 +301,6 @@ fn s3_4_unclosed_optional_ends_at_the_first_bracket_d033() {
     let Some(nodes) = c.args[0].nodes() else {
         panic!()
     };
-    // `{a}` and the `\newcommand` up to its `[1`; `rest` is outside
     assert!(nodes.len() >= 2 && nodes.len() < 5, "{nodes:?}");
     assert!(p.ast.root_children().len() > 1);
 }
@@ -328,8 +310,6 @@ fn s3_4_missing_argument() {
     let p = parse(r"\textbf}");
     assert_eq!(codes(&p.diags), vec!["E0107", "E0101"]);
 }
-
-// ---- math sub-AST (§3.1, §5.6) ------------------------------------------------------------
 
 #[test]
 fn s3_1_math_scripts_and_primes() {
@@ -411,7 +391,6 @@ fn s4_4_conditionals_parse_structurally() {
 
 #[test]
 fn s4_4_unknown_if_is_conditional() {
-    // parsed as a conditional; reported by the expander when undecidable (§4.4)
     let p = parse(r"\ifpdfx a\else b\fi c");
     assert!(codes(&p.diags).is_empty());
     assert!(matches!(
@@ -434,7 +413,6 @@ fn nesting_limit_does_not_overflow() {
 
 #[test]
 fn s3_2_amsmath_fraction_and_sideset_arities() {
-    // \genfrac{ldelim}{rdelim}{thickness}{style}{num}{den}; \sideset{pre}{post}\op
     let p = parse(r"\usepackage{amsmath}$\genfrac{(}{)}{0pt}{1}{a}{b}\sideset{_a}{'}\sum_{n}$");
     assert!(p.diags.is_empty(), "{}", render(&p.sm, &p.diags));
     let NodeKind::Math(m) = p.ast.kind(p.ast.root_children()[1]) else {
@@ -445,7 +423,6 @@ fn s3_2_amsmath_fraction_and_sideset_arities() {
     };
     assert_eq!(p.ast.str(g.name), "genfrac");
     assert_eq!(g.args.len(), 6);
-    // the scripts after \sideset{..}{..}\sum attach to the whole \sideset
     let NodeKind::Scripts(s) = p.ast.kind(m.body[1]) else {
         panic!("{}", p.ast.dump(false))
     };
@@ -458,7 +435,6 @@ fn s3_2_amsmath_fraction_and_sideset_arities() {
 
 #[test]
 fn s3_2_substack_argument_is_an_alignment() {
-    // `@alignarg`: `\\` inside \substack separates rows
     let p = parse(r"\usepackage{amsmath}$\sum_{\substack{i<n\\j<m}}$");
     assert!(p.diags.is_empty(), "{}", render(&p.sm, &p.diags));
     let mut rows = None;
@@ -469,8 +445,6 @@ fn s3_2_substack_argument_is_an_alignment() {
     });
     assert_eq!(rows, Some(2));
 }
-
-// ---- §10 error containment ---------------------------------------------------------------
 
 /// The names of the root-level environments of a parse.
 fn root_envs(p: &common::Parsed) -> Vec<String> {
@@ -486,7 +460,6 @@ fn root_envs(p: &common::Parsed) -> Vec<String> {
 
 #[test]
 fn s10_begin_document_ends_open_preamble_constructs() {
-    // an unclosed definition body, group and conditional end at \begin{document}
     for pre in [
         "\\newcommand{\\x}{oops",
         "{\\bfseries",
@@ -501,7 +474,6 @@ fn s10_begin_document_ends_open_preamble_constructs() {
             "\\documentclass{{article}}\n{pre}\n\\begin{{document}}\nBody.\n\\end{{document}}\n"
         );
         let p = parse(&src);
-        // (an unclosed verbatim environment ends before it)
         assert_eq!(
             root_envs(&p).last().map(String::as_str),
             Some("document"),
@@ -509,7 +481,6 @@ fn s10_begin_document_ends_open_preamble_constructs() {
             p.ast.dump(false)
         );
     }
-    // a commented-out document inside a closed \iffalse is not a synchronisation point
     let p = parse(
         "\\iffalse\n\\begin{document}old\\end{document}\n\\fi\n\\begin{document}new\\end{document}",
     );
@@ -524,16 +495,13 @@ fn s10_package_region_with_unclosed_construct_is_dropped() {
     assert_eq!(root_envs(&p), vec!["document"]);
     assert_eq!(codes(&p.diags), vec!["W0113", "W0001"]);
     assert!(p.diags[0].message.contains("package `bad` cannot be read"));
-    // the package's definitions were undone: `\good` is unknown in the document
     assert!(p.diags[1].message.contains("\\good"));
-    // a balanced package keeps its definitions and is not reported
     let p = parse("\\FolioPackage{ok}{}%\n\\newcommand\\good{x}\n\\FolioEndPackage{ok}\n\\good");
     assert!(p.diags.is_empty(), "{:?}", codes(&p.diags));
 }
 
 #[test]
 fn s10_package_region_terminators_close_nothing_outside() {
-    // a stray `}` / `\end` / `\fi` in a package does not close the group around it
     let src = "{\\FolioPackage{p}{}%\n} \\end{x} \\fi\n\\FolioEndPackage{p}\nafter}";
     let p = parse(src);
     let groups = p
@@ -550,7 +518,6 @@ fn s3_3_unknown_if_without_fi_is_a_command() {
     let p = parse("A \\iftoggle{x}{yes}{no} B \\iftoggle{y}{1}{2}.");
     assert_eq!(codes(&p.diags), vec!["W0001"]);
     assert!(!p.ast.dump(false).contains("If "), "{}", p.ast.dump(false));
-    // an unknown \if.. that a \fi closes stays a conditional
     let p = parse("\\ifmine a\\else b\\fi");
     assert!(p.ast.dump(false).contains("If \\ifmine"));
 }
@@ -572,8 +539,6 @@ fn s2_5_opaque_environments_nest() {
 
 #[test]
 fn s2_5_foreign_bodies_are_their_own_language() {
-    // no mode errors or unknown-command warnings inside a picture; `\path` is TikZ's
-    // there and url's outside; `\c` is a loop variable there, an accent outside
     let p = parse(
         "\\usepackage{url}\\usepackage{tikz}\\begin{tikzpicture}\\path (a_1) -- (b);\
          \\foreach \\c in {1,2} \\draw (\\c,0) -- (\\q,#1);\\end{tikzpicture}\\path{a/b} \\c{c}",
@@ -587,7 +552,6 @@ fn s2_5_foreign_bodies_are_their_own_language() {
 
 #[test]
 fn s2_5_closing_brace_is_a_missing_verbatim_argument() {
-    // `{\href }` keeps its `}`; at the end of a macro body it is not even an error
     let p = parse("\\usepackage{hyperref}{\\href } after");
     assert_eq!(codes(&p.diags), vec!["E0107", "E0107"]);
     let p = parse("\\usepackage{hyperref}\\providecommand\\Eprint[0]{\\href } after");
@@ -606,7 +570,6 @@ fn s4_1_structural_builtins_cannot_be_redefined() {
 
 #[test]
 fn s4_1_let_at_the_end_of_a_body_takes_its_target_later() {
-    // enumerate.sty: `\def\@enSpace{\afterassignment\@enSp@ce\let\@tempa= }`
     let p = parse("\\makeatletter\\def\\@enSpace{\\afterassignment\\x\\let\\@tempa= }\\def\\y{z}\\makeatother after");
     assert!(
         p.diags.iter().all(|d| d.code.id != "E0102"),

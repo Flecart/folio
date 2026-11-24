@@ -11,7 +11,7 @@
 //! [`MathLayout::align_rows`] report `\tag`, `\notag` and `\label` first so
 //! the caller can decide the numbers.
 
-// Variable names follow TeX: The Program and the LaTeX sources.
+// keep: Variable names follow TeX: The Program and the LaTeX sources.
 #![allow(
     clippy::many_single_char_names,
     clippy::similar_names,
@@ -219,11 +219,11 @@ impl MathLayout<'_, '_> {
         let NodeKind::Environment(e) = self.ast.kind(split) else {
             return (tag, Vec::new());
         };
-        // the split: \ialign{\hfil\strut@$\displaystyle{##}$&$\displaystyle{{}##}$\hfill}
+        // keep: the split: \ialign{\hfil\strut@$\displaystyle{##}$&$\displaystyle{{}##}$\hfill}
         let mut l = MList::new();
         b.split_array(&e.body, &mut l);
         let mut warnings = std::mem::take(&mut b.warnings);
-        // \setboxz@h{$\m@th\displaystyle{##}$}: the field
+        // keep: \setboxz@h{$\m@th\displaystyle{##}$}: the field
         let field_list = vec![
             Item::Style(StyleCode::D),
             Item::noad(NoadKind::Ord, Field::MList(l)),
@@ -236,7 +236,7 @@ impl MathLayout<'_, '_> {
         );
         let field = hpack_nat(e.mlist_to_hlist(field_list, StyleCode::T, false));
         warnings.append(&mut e.warnings);
-        // \calc@shift@gather
+        // keep: \calc@shift@gather
         let z = dp.display_width;
         let quad2 = self
             .fonts
@@ -267,7 +267,7 @@ impl MathLayout<'_, '_> {
         row.height = row.height.max(params.strut_height);
         row.depth = row.depth.max(params.strut_depth);
         let row = self.row_with_tag(row, z, number, shift_tag, lineht, dp.tag_side, &params);
-        // \vcenter\bgroup: \@display@init's first \everycr, the row, \penalty\@eqpen
+        // keep: \vcenter\bgroup: \@display@init's first \everycr, the row, \penalty\@eqpen
         let lsl = params.line_skip_limit + params.jot;
         let vb = crate::engine::vpack_nat(vec![
             Node::glue(Glue::fixed(-lsl)),
@@ -300,7 +300,7 @@ impl MathLayout<'_, '_> {
         v: &mut VListBuilder,
     ) {
         let params = self.params;
-        // TeX §1199: `l` is true only for a display that has a `\leqno` number; without
+        // keep: TeX §1199: `l` is true only for a display that has a `\leqno` number; without
         // a number (or with leqno as a class option but no tag here) it is false, so the
         // short skips still apply after a short line (SPEC §5.6)
         let l = dp.tag_side == TagSide::Left && a.is_some();
@@ -322,7 +322,7 @@ impl MathLayout<'_, '_> {
             None => (Scaled::ZERO, Scaled::ZERO),
         };
         if w + q > z {
-            // §1201: squeeze
+            // keep: §1201: squeeze
             let (total_shrink, inf_shrink) = shrink_totals(&p);
             if e != Scaled::ZERO && (w - total_shrink + q <= z || inf_shrink) {
                 b = folio_layout::hpack(
@@ -344,7 +344,7 @@ impl MathLayout<'_, '_> {
             }
             w = b.width;
         }
-        // §1202
+        // keep: §1202
         let mut d = Scaled(crate::engine::half((z - w).0));
         if e > Scaled::ZERO && d < e.mul_int(2) {
             d = Scaled(crate::engine::half((z - w - e).0));
@@ -352,7 +352,7 @@ impl MathLayout<'_, '_> {
                 d = Scaled::ZERO;
             }
         }
-        // §1203
+        // keep: §1203
         v.push(Node::Penalty(params.pre_display_penalty));
         let short = !(d + s <= dp.pre_display_size || l);
         let (g1, g2, k1, k2) = if short {
@@ -383,7 +383,7 @@ impl MathLayout<'_, '_> {
         } else {
             v.push(Node::glue_kind(g1, k1));
         }
-        // §1204
+        // keep: §1204
         if e != Scaled::ZERO {
             let a = a.clone().unwrap_or_default();
             let r = Node::kern(z - w - e - d);
@@ -397,7 +397,7 @@ impl MathLayout<'_, '_> {
         }
         b.shift = s + d;
         v.append_box(b, bs, ls, lsl);
-        // §1205
+        // keep: §1205
         let mut g2 = Some((g2, k2));
         if let Some(a) = a {
             if e == Scaled::ZERO && !l {
@@ -488,7 +488,7 @@ impl MathLayout<'_, '_> {
     ) -> AlignLayout {
         let mut warnings = Vec::new();
         let params = *self.params;
-        // typeset the fields: \setboxz@h{$\displaystyle{##}$} / {{}##}
+        // keep: typeset the fields: \setboxz@h{$\displaystyle{##}$} / {{}##}
         let mut fields: Vec<Vec<BoxNode>> = Vec::with_capacity(rows.len());
         for row in rows {
             let mut fs = Vec::new();
@@ -497,7 +497,7 @@ impl MathLayout<'_, '_> {
                 b.display = true;
                 let inner = b.list(cell);
                 warnings.append(&mut b.warnings);
-                // eqnarray's middle field is `${##}$`: text style
+                // keep: eqnarray's middle field is `${##}$`: text style
                 let style = if kind == AlignKind::EqnArray && k == 1 {
                     StyleCode::T
                 } else {
@@ -538,7 +538,7 @@ impl MathLayout<'_, '_> {
             .font(crate::Fam::SY, crate::Size::Text)
             .map_or(Scaled::pt(10), |f| self.store.get(f).quad());
         let mintagsep = Scaled(quad2.0 / 2);
-        // \spread@equation: \openup\jot
+        // keep: \spread@equation: \openup\jot
         let bs = Glue::fixed(params.baseline_skip.width + params.jot);
         let ls = Glue::fixed(params.line_skip.width + params.jot);
         let lsl = params.line_skip_limit + params.jot;
@@ -546,7 +546,7 @@ impl MathLayout<'_, '_> {
         let mut row_boxes: Vec<BoxNode> = Vec::with_capacity(rows.len());
         match kind {
             AlignKind::EqnArray => {
-                // \halign to\displaywidth: \tabskip\@centering | \hskip\@centering
+                // keep: \halign to\displaywidth: \tabskip\@centering | \hskip\@centering
                 // $\displaystyle##$ | \hskip2\arraycolsep\hfil${##}$\hfil |
                 // \hskip2\arraycolsep$\displaystyle##$\hfil \tabskip\@centering |
                 // \hb@xt@\z@{\hss##} (the number)
@@ -600,7 +600,7 @@ impl MathLayout<'_, '_> {
                         .get(ri)
                         .and_then(Option::as_ref)
                         .map_or(Scaled::ZERO, |t| t.width);
-                    // \calc@shift@gather (not fleqn)
+                    // keep: \calc@shift@gather (not fleqn)
                     let mut shift_tag = false;
                     let mut eqnshift = z - w0;
                     if tagw > Scaled::ZERO {
@@ -738,7 +738,7 @@ impl MathLayout<'_, '_> {
                 if eqnshift < Scaled::ZERO {
                     eqnshift = Scaled::ZERO;
                 }
-                // \calc@shift@align (tags right, centered: \x@calc@shift@rc)
+                // keep: \calc@shift@align (tags right, centered: \x@calc@shift@rc)
                 let mut shift = vec![false; fields.len()];
                 if dp.tag_side == TagSide::Right {
                     for ri in (0..fields.len()).rev() {
@@ -749,7 +749,7 @@ impl MathLayout<'_, '_> {
                         if tagw <= Scaled::ZERO {
                             continue;
                         }
-                        // \x@rcalc@width over the row's fields
+                        // keep: \x@rcalc@width over the row's fields
                         let (mut tdb, mut tdc) = (Scaled::ZERO, Scaled::ZERO);
                         let fs = &fields[ri];
                         let mut column = 0usize;
@@ -808,11 +808,11 @@ impl MathLayout<'_, '_> {
                     }
                 }
                 let _ = &mut cnta;
-                // the rows: \tabskip\eqnshift@ | col tabskip0 col tabskip alignsep ...
+                // keep: the rows: \tabskip\eqnshift@ | col tabskip0 col tabskip alignsep ...
                 // The \omit column holds \kern-\alignsep@ and the tag; when some
                 // row has a tag its width makes every row \displaywidth wide.
                 let any_tag = numbers.iter().take(fields.len()).any(Option::is_some);
-                // \lineht@ is reset after each row; before the first row it holds
+                // keep: \lineht@ is reset after each row; before the first row it holds
                 // the deepest field of \measure@'s pass over all rows
                 let all_depth = fields
                     .iter()
@@ -841,7 +841,7 @@ impl MathLayout<'_, '_> {
                         let tab = if k % 2 == 1 { alignsep } else { Scaled::ZERO };
                         list.push(Node::glue(Glue::fixed(tab)));
                     }
-                    // the \omit column: \kern-\alignsep@ + \place@tag
+                    // keep: the \omit column: \kern-\alignsep@ + \place@tag
                     list.push(Node::kern(-alignsep));
                     let b = hpack_nat(list);
                     let tag = numbers.get(ri).cloned().flatten();
@@ -860,7 +860,7 @@ impl MathLayout<'_, '_> {
                 }
             }
         }
-        // the vertical list: \predisplaypenalty, \abovedisplayskip, the
+        // keep: the vertical list: \predisplaypenalty, \abovedisplayskip, the
         // \everycr glue of \@display@init, the rows with \openup'd interline
         // glue and \interdisplaylinepenalty, \postdisplaypenalty, \belowdisplayskip
         v.push(Node::Penalty(params.pre_display_penalty));
@@ -878,9 +878,9 @@ impl MathLayout<'_, '_> {
             (bs, ls, lsl)
         };
         if kind == AlignKind::EqnArray {
-            // `$$\halign`: no \@display@init glue
+            // keep: `$$\halign`: no \@display@init glue
         } else if kind == AlignKind::Multline {
-            // \mmeasure@'s \halign already ran \@display@init's first-row
+            // keep: \mmeasure@'s \halign already ran \@display@init's first-row
             // \everycr, so the real one gets \penalty\@eqpen
             v.push(Node::Penalty(10000));
         } else {
@@ -901,13 +901,13 @@ impl MathLayout<'_, '_> {
                     GlueKind::AboveDisplaySkip,
                 ));
             } else if ri > 0 && kind == AlignKind::EqnArray {
-                // \@eqncr: \noalign{\penalty\@eqpen\vskip\jot}
+                // keep: \@eqncr: \noalign{\penalty\@eqpen\vskip\jot}
                 v.push(Node::Penalty(10000));
                 v.push(Node::glue(Glue::fixed(params.jot)));
             } else if ri > 0 {
                 v.push(Node::Penalty(10000));
             }
-            // `\\[dim]` ends the previous row with `\cr\noalign{\vskip dim}`
+            // keep: `\\[dim]` ends the previous row with `\cr\noalign{\vskip dim}`
             // (`\math@cr@@`, the kernel's `\@yeqncr`): glue after the row's
             // penalty that leaves `\prevdepth` alone, so the next row's
             // interline glue still sees the previous row's depth; amsmath's
@@ -921,7 +921,7 @@ impl MathLayout<'_, '_> {
             v.append_box(b, bs, ls, lsl);
         }
         if kind != AlignKind::EqnArray {
-            // the `\math@cr` that ends the body: `\penalty\@eqpen` (from `\everycr`) and
+            // keep: the `\math@cr` that ends the body: `\penalty\@eqpen` (from `\everycr`) and
             // `\vskip\z@`; the glue puts the last row's depth into the page total at
             // the `\postdisplaypenalty` break
             v.push(Node::Penalty(10000));
@@ -976,7 +976,7 @@ impl MathLayout<'_, '_> {
         let (h, d) = (row.height, row.depth);
         let mut list = Vec::new();
         if side == TagSide::Left {
-            // leqno: the tag \rlap'ped at the left margin (shifted tags go
+            // keep: leqno: the tag \rlap'ped at the left margin (shifted tags go
             // above the row in amsmath; folio keeps them on the row)
             if let Some(t) = tag.clone() {
                 list.push(self.tag_node(t, false, lineht, TagSide::Left, params));
@@ -984,7 +984,7 @@ impl MathLayout<'_, '_> {
         }
         list.push(row.into_hlist());
         if z != Scaled::ZERO && z != w {
-            // the \omit column's width brings the row to \displaywidth, even
+            // keep: the \omit column's width brings the row to \displaywidth, even
             // when the fields stick out
             list.push(Node::kern(z - w));
         }
@@ -1008,7 +1008,7 @@ impl MathLayout<'_, '_> {
         side: TagSide,
         params: &crate::MathParams,
     ) -> Node {
-        // \setboxz@h{\strut@{..tag..}}
+        // keep: \setboxz@h{\strut@{..tag..}}
         let t = {
             let mut b = hpack_nat(vec![strut(params), t.into_hlist()]);
             b.height = b.height.max(params.strut_height);
@@ -1017,7 +1017,7 @@ impl MathLayout<'_, '_> {
         };
         let tw = t.width;
         let content = if shift {
-            // \vtop{\normalbaselines \setbox\@ne\null \dp\@ne\lineht@ \box\@ne \boxz@}
+            // keep: \vtop{\normalbaselines \setbox\@ne\null \dp\@ne\lineht@ \box\@ne \boxz@}
             let mut vb = VListBuilder::new();
             vb.append_box(
                 BoxNode {

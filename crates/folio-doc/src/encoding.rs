@@ -57,7 +57,7 @@ pub const fn licr(c: char) -> char {
 }
 
 fn decompose(c: char) -> Option<(char, char)> {
-    // base + combining mark; the inverse of build::compose for the letters it knows,
+    // keep: base + combining mark; the inverse of build::compose for the letters it knows,
     // plus a few more
     let t: &[(char, char, char)] = &[
         ('à', 'a', '\u{300}'),
@@ -336,15 +336,12 @@ pub fn raw_slot(n: u32) -> char {
 /// Maps a character to glyphs in `enc` (SPEC §5.3).
 pub fn encode(c: char, enc: Encoding) -> Glyphs {
     let u = c as u32;
-    // \char stand-ins
     if (0xF200..0xF300).contains(&u) {
         return Glyphs::Code((u - 0xF200) as u16);
     }
-    // \ding stand-ins
     if (0xF100..0xF200).contains(&u) {
         return Glyphs::Symbol("pzd", (u - 0xF100) as u16);
     }
-    // LICR stand-ins
     if (0xF000..0xF080).contains(&u) {
         let a = (u - 0xF000) as u16;
         return match enc {
@@ -356,7 +353,7 @@ pub fn encode(c: char, enc: Encoding) -> Glyphs {
                 92 => Glyphs::Symbol("cmsy", 110),
                 123 => Glyphs::Symbol("cmsy", 102),
                 125 => Glyphs::Symbol("cmsy", 103),
-                95 => Glyphs::Code(95), // drawn as a rule by the typesetter
+                95 => Glyphs::Code(95), // keep: drawn as a rule by the typesetter
                 126 => Glyphs::Code(126),
                 94 => Glyphs::Code(94),
                 _ => Glyphs::Code(a),
@@ -453,7 +450,6 @@ pub fn lc_entries(enc: Encoding) -> Vec<(u8, char, bool)> {
                 _ => c,
             };
             let ch = ch.or_else(|| {
-                // reverse lookup in the 0x80–0xBF block
                 (0x0100u32..0x0180)
                     .filter_map(char::from_u32)
                     .find(|&x| t1_upper(x) == Some(u as u16))

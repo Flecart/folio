@@ -182,7 +182,6 @@ impl Patterns {
                 .ok()?;
             exceptions.insert(word, h);
         }
-        // every child and output index in range
         let ok = r.is_empty()
             && !nodes.is_empty()
             && nodes.iter().all(|n| {
@@ -265,7 +264,6 @@ impl Patterns {
                 }
             };
         }
-        // trailing zeros are irrelevant
         while values.len() > 1 && values.last() == Some(&0) {
             values.pop();
         }
@@ -335,7 +333,7 @@ impl Patterns {
                 }
             }
         } else {
-            // hc[0] = boundary, hc[1..=n] = word, hc[n+1] = boundary
+            // keep: hc[0] = boundary, hc[1..=n] = word, hc[n+1] = boundary
             let mut hc = Vec::with_capacity(n + 2);
             hc.push(BOUNDARY);
             hc.extend_from_slice(word);
@@ -349,7 +347,7 @@ impl Patterns {
                         Err(_) => break,
                     }
                     if let Some(o) = self.nodes[node].output {
-                        // value v[k] sits before letter k of the pattern,
+                        // keep: value v[k] sits before letter k of the pattern,
                         // i.e. after hc[start + k - 1]
                         for (k, &v) in self.outputs[o as usize].iter().enumerate() {
                             let pos = start + k;
@@ -424,7 +422,7 @@ mod tests {
     // SPEC §6.2: Liang hyphenation with TeX pattern semantics.
     #[test]
     fn s6_2_liang_example_from_texbook() {
-        // Patterns from TeX: The Program §920 / Liang's thesis.
+        // keep: Patterns from TeX: The Program §920 / Liang's thesis.
         let p = Patterns::from_tex(r"\patterns{.hy3p he2n hena4 hen5at 1na n2at 1tio 2io o2n}")
             .expect("patterns");
         assert_eq!(p.show("hyphenation", 2, 3), "hy-phen-ation");

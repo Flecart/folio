@@ -225,12 +225,12 @@ fn every_whatsit() -> Vec<Whatsit> {
             d: 65_536,
         },
         Whatsit::Restore,
-        // balanced: Set replaces the colour pushed just before
+        // keep: balanced: Set replaces the colour pushed just before
         Whatsit::Color(ColorOp::Push(Color::Rgb(65_536, 0, 0))),
         Whatsit::Color(ColorOp::Set(Color::Gray(0))),
         Whatsit::Color(ColorOp::Pop),
         Whatsit::Marker(MarkerId(7)),
-        // a filled quarter disc in its own colour (tcolorbox frames)
+        // keep: a filled quarter disc in its own colour (tcolorbox frames)
         Whatsit::Fill(Box::new(FillPath {
             color: Color::Gray(32_768),
             even_odd: false,
@@ -245,7 +245,7 @@ fn every_whatsit() -> Vec<Whatsit> {
                 PathSeg::Close,
             ],
         })),
-        // a dashed, round-capped stroke in its own colour (TikZ lines, ADR-0015)
+        // keep: a dashed, round-capped stroke in its own colour (TikZ lines, ADR-0015)
         Whatsit::Stroke(Box::new(StrokePath {
             color: Color::Rgb(0, 0, 65_536),
             width: Scaled::pt(2),
@@ -306,7 +306,6 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         b.text("Scaled words");
         b.push(wnode(Whatsit::Restore));
         if i == 3 {
-            // red from here to paragraph 50, across page breaks
             b.push(wnode(Whatsit::Color(ColorOp::Push(red))));
         }
         b.push(wnode(every_whatsit()[0].clone()));
@@ -323,11 +322,9 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         b.push(wnode(every_whatsit()[11].clone()));
         b.push(wnode(every_whatsit()[12].clone()));
         let packed = hpack(b.finish(), PackSpec::Natural, &PackParams::default());
-        // through hpack, then line breaking of the same material
         let list = packed.node.list;
         let p = break_paragraph(list, &par, &fonts, None);
         v.append_paragraph(p, &par);
-        // whatsits directly in the vertical list
         for w in every_whatsit() {
             v.push(wnode(w));
         }
@@ -367,7 +364,7 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         }
         assert_eq!(depth, 0, "page {k}: unbalanced q/Q");
     }
-    // the red region starts on page 1 and ends later; every page in between
+    // keep: the red region starts on page 1 and ends later; every page in between
     // reinstates it before its first text
     let red_ops = "1 0 0 rg 1 0 0 RG";
     let inner = &streams[1];
@@ -382,17 +379,16 @@ fn s6_6_ir_contract_whatsits_through_the_pipeline() {
         last.contains("0 g 0 G"),
         "the colour is popped back to black"
     );
-    // a filled path keeps the stream's colour: it is drawn between q and Q in its own
+    // keep: a filled path keeps the stream's colour: it is drawn between q and Q in its own
     // colour, with the curve operator
     assert!(inner.contains("q 0.5 g 0.5 G\n"), "fill colour inside q");
     assert!(inner.contains(" c\nh\nf\nQ\n"), "path closed and filled");
-    // a stroked path: its colour, width, cap, join and dash inside q, then `S`
     assert!(
         inner.contains("q 0 0 1 rg 0 0 1 RG 1.9925 w 1 J 2 j [2.9888 2.9888] 0 d\n"),
         "stroke state inside q"
     );
     assert!(inner.contains(" l\nS\nQ\n"), "path stroked");
-    // the link resolves through the typed `Dest` (no in-band prefix)
+    // keep: the link resolves through the typed `Dest` (no in-band prefix)
     assert!(text.contains("/S /GoTo"), "links to the anchor `x`");
 }
 
@@ -436,10 +432,8 @@ fn s9_4_synctex_records_leave_the_pdf_unchanged() {
         (0..40).collect::<Vec<_>>(),
         "one point per paragraph"
     );
-    // sources never go back, and every paragraph has a continuation line
     assert!(boxes.windows(2).all(|w| w[0].source <= w[1].source));
     assert!(boxes.len() > 40, "{}", boxes.len());
-    // the first box of the second page continues the last paragraph of the first
     let last = sync[0].boxes.last().unwrap().source;
     assert!(sync[1].boxes[0].source >= last);
 }
@@ -508,7 +502,7 @@ fn s8_jpeg_and_pdf_inclusion() {
     assert_eq!((jinfo.width, jinfo.height, jinfo.form), (120, 80, false));
     let (form, finfo) = images.add(fixture("figure.pdf")).unwrap();
     assert!(finfo.form);
-    // figure.pdf's crop box is 154.005 × 111.542 bp
+    // keep: figure.pdf's crop box is 154.005 × 111.542 bp
     assert_eq!(
         finfo.natural_size().0,
         Scaled((154.005 * 65_781.76f64).round() as i32)
@@ -555,7 +549,6 @@ fn s8_jpeg_and_pdf_inclusion() {
         &pdf,
         b"/Subtype /Form /FormType 1 /BBox [0 0 154.005 111.542]"
     ));
-    // the included page's fonts are copied, embedded font programs and all
     assert!(find(&pdf, b"/BaseFont /FFANCX+CMMI10"));
     assert!(find(&pdf, b"/FontFile"));
     assert!(find(&pdf, b"/Im2 Do"));

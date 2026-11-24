@@ -195,10 +195,9 @@ impl Builder<'_> {
             "tcbsubtitle" => self.tcbsubtitle(id, c, out),
             "tcbuselibrary" | "includecomment" | "excludecomment" | "listofalgorithms" => {}
             "captionsetup" => {
-                // \captionsetup[kind]{keys}
                 let kind = self.arg_text(args.first()).unwrap_or_default();
                 let items = keyval::parse(self.arg_pieces(args.get(1)));
-                // `type=figure` (caption package): `\caption` works outside a float until
+                // keep: `type=figure` (caption package): `\caption` works outside a float until
                 // the group or environment ends (`build.rs` restores `in_float`); the
                 // other keys of such a local setup are not made document-wide
                 if let Some(t) = items.iter().find(|it| it.key == "type") {
@@ -221,7 +220,6 @@ impl Builder<'_> {
                 }
             }
             "DeclareCaptionFont" => {
-                // \DeclareCaptionFont{name}{code}: a font key value of its own
                 let name = self.arg_text(args.first()).unwrap_or_default();
                 let code = self.arg_src(args.get(1)).unwrap_or_default();
                 self.settings
@@ -229,7 +227,6 @@ impl Builder<'_> {
                     .push((format!("#font:{name}"), String::new(), code));
             }
             "captionof" => {
-                // \captionof*{kind}[short]{text}: a caption outside a float
                 let kind = match self.arg_text(args.get(1)).as_deref() {
                     Some("table") => FloatKind::Table,
                     _ => FloatKind::Figure,
@@ -244,14 +241,13 @@ impl Builder<'_> {
                 self.in_float = saved;
             }
             "newblock" => {
-                // natbib/LaTeX \newblock (not openbib): \hskip .11em plus .33em minus .07em
+                // keep: natbib/LaTeX \newblock (not openbib): \hskip .11em plus .33em minus .07em
                 out.push(Node::HSpace {
                     len: LengthExpr(".11em plus .33em minus .07em".into()),
                     star: false,
                 });
             }
             "nicefrac" => {
-                // \nicefrac{a}{b}: raised small numerator, slash, small denominator
                 let num = self.conv_arg(args.get(1));
                 let den = self.conv_arg(args.get(2));
                 out.push(Node::NiceFrac { num, den });
@@ -284,7 +280,7 @@ impl Builder<'_> {
                 "max width" => k.max_width = v.map(LengthExpr),
                 "max height" | "max totalheight" => k.max_height = v.map(LengthExpr),
                 "scale" => {
-                    // scale=f or scale={fx}{fy}: the horizontal factor
+                    // keep: scale=f or scale={fx}{fy}: the horizontal factor
                     let v = v.unwrap_or_default();
                     let first = v
                         .trim_start_matches('{')
@@ -327,7 +323,7 @@ impl Builder<'_> {
             "adjustbox" => {
                 let keys = self.adjust_keys(e.args.first());
                 let mut body = Vec::new();
-                // collectbox's \ignorespaces .. \unskip: a space that follows silent
+                // keep: collectbox's \ignorespaces .. \unskip: a space that follows silent
                 // definitions at the start is kept (the \ignorespaces stopped at them),
                 // a trailing one is removed (SPEC §5.8)
                 self.list(&e.body, &mut body);
@@ -347,7 +343,7 @@ impl Builder<'_> {
                     body,
                 });
             }
-            // without wrapfig the environment is undefined (W0002): its body is text
+            // keep: without wrapfig the environment is undefined (W0002): its body is text
             "wrapfigure" | "wraptable" if !self.settings.packages.contains_key("wrapfig") => {
                 return false;
             }
@@ -397,7 +393,6 @@ impl Builder<'_> {
                 };
                 let mut args: Vec<Vec<Piece<NodeId>>> =
                     e.args.iter().map(|a| self.arg_pieces(Some(a))).collect();
-                // an omitted optional first argument takes the definition's default
                 if let Some(d) = &def.default {
                     let given =
                         matches!(e.args.first().map(|a| &a.value), Some(ArgValue::Nodes(_)));
@@ -606,7 +601,6 @@ impl Builder<'_> {
         let text = self.kv_text(&v);
         let len = || LengthExpr(text.clone());
         let corners = |v: &str| -> [bool; 4] {
-            // NW, NE, SW, SE named by a `sharp corners`/`rounded corners` value
             match v {
                 "northwest" => [true, false, false, false],
                 "northeast" => [false, true, false, false],
@@ -714,7 +708,7 @@ impl Builder<'_> {
             "frame hidden" => b.frame_hidden = true,
             "interior hidden" => b.interior_hidden = true,
             "oversize" => b.oversize = true,
-            // drawing engines and skins do not change the layout of a standard box
+            // keep: drawing engines and skins do not change the layout of a standard box
             "enhanced"
             | "standard"
             | "skin"

@@ -110,7 +110,7 @@ fn revtex_abstract_descriptions(body: &[Node]) -> Vec<Node> {
                 ..
             } => {
                 for it in items {
-                    // \topsep and \itemsep (+ \parsep) of the abstract's \small
+                    // keep: \topsep and \itemsep (+ \parsep) of the abstract's \small
                     out.push(Node::ParBreak);
                     out.push(Node::VSkip {
                         len: crate::tree::LengthExpr("3.2pt".into()),
@@ -252,7 +252,7 @@ impl Engine<'_> {
                 _ => None,
             })
             .collect();
-        // \vtop: the baseline is that of the first line
+        // keep: \vtop: the baseline is that of the first line
         let mut b = vbox_nat(list);
         let first_h = b
             .list
@@ -310,7 +310,7 @@ impl Engine<'_> {
         name: &dyn Fn(&mut Self),
         rest: &dyn Fn(&mut Self),
     ) {
-        // the groups: an author whose entries are only emails joins the next one
+        // keep: the groups: an author whose entries are only emails joins the next one
         let mut groups: Vec<(AuthorBlock, usize)> = Vec::new();
         let mut pending: Option<(AuthorBlock, usize)> = None;
         let is_email = |a: &Vec<Node>| matches!(a.as_slice(), [Node::Url(_)]);
@@ -354,14 +354,13 @@ impl Engine<'_> {
                 if i > 0 {
                     list.push(LNode::kern(sep));
                 }
-                // the block's names are its first lines, in the name style
                 let b = self.author_vtop(who, affil, wd, *names, (name, rest));
                 list.push(b.into_vlist());
             }
             list.push(LNode::glue(Glue::fil()));
             let r = super::hbox_to(list, w);
             if let Some(pd) = prev_d {
-                // \lineskip=1pc between the rows of tall blocks
+                // keep: \lineskip=1pc between the rows of tall blocks
                 let g = bs.width - pd - r.height;
                 self.vpush(LNode::glue(Glue::fixed(if g < Scaled::ZERO {
                     sep
@@ -412,20 +411,19 @@ impl Engine<'_> {
                     lines_of.push((false, l));
                 }
             }
-            // `\IEEEauthorblockN`/`A` end their rows with `\crcr` (a `\\` here) and set
+            // keep: `\IEEEauthorblockN`/`A` end their rows with `\crcr` (a `\\` here) and set
             // the strut; plain author text has the default 2.7ex strut and no extra row
             let last_break = who
                 .iter()
                 .rposition(|n| matches!(n, Node::LineBreak { .. }));
             let crcr = last_break.is_some_and(|i| is_blank(&who[i + 1..]));
-            // material after the last `\crcr` (a `\thanks`, kept as an empty group)
+            // keep: material after the last `\crcr` (a `\thanks`, kept as an empty group)
             // starts one more row, as `\and` does
             let more = last_break.is_some_and(|i| {
                 who[i + 1..]
                     .iter()
                     .any(|n| !matches!(n, Node::Space | Node::Font(_)))
             });
-            // each row: its box and its strut (height, depth)
             let mut rows: Vec<(folio_layout::BoxNode, Scaled, Scaled)> = Vec::new();
             let mut last_strut = (Scaled::ZERO, Scaled::ZERO);
             for (is_name, l) in &lines_of {
@@ -483,14 +481,14 @@ impl Engine<'_> {
                 total = total + last_strut.0 + last_strut.1;
                 list.push(e.into_hlist());
             }
-            // \vtop: the baseline is that of the first row
+            // keep: \vtop: the baseline is that of the first row
             let mut b = vbox_nat(list);
             b.height = first_h;
             b.depth = total - first_h;
             b.width = bw;
             blocks.push(b);
         }
-        // the lines of the paragraph: as many blocks as fit (the `\hfill`s have no width)
+        // keep: the lines of the paragraph: as many blocks as fit (the `\hfill`s have no width)
         let mut rows: Vec<Vec<folio_layout::BoxNode>> = vec![Vec::new()];
         let mut used = Scaled::ZERO;
         for b in blocks {
@@ -505,7 +503,7 @@ impl Engine<'_> {
         }
         let n = rows.len();
         let bs = self.baselineskip();
-        // the paragraph's lines, as one box: `\baselineskip`, else no glue between them
+        // keep: the paragraph's lines, as one box: `\baselineskip`, else no glue between them
         // (pdflatex: the lines of tall blocks touch)
         let mut par: Vec<LNode> = Vec::new();
         let (mut first_h, mut total, mut prev_d) = (Scaled::ZERO, Scaled::ZERO, None);
@@ -565,7 +563,7 @@ impl Engine<'_> {
         self.par_end();
         let two = self.cols == 2 && self.is_main();
         let tw = self.geom.text_width;
-        // revtex: the notes of the title and the authors leave the block (their marks
+        // keep: revtex: the notes of the title and the authors leave the block (their marks
         // stay) and go to the foot of the first column, as `\footnotetext`s
         let mut notes = Vec::new();
         let stripped;
@@ -607,11 +605,10 @@ impl Engine<'_> {
             self.footnotes += 1;
             self.footnote_insert(mark, body, false, None);
         }
-        // what follows the top matter in the first column
         let journal = kind == TitleKind::Acm && self.acm_journal().is_some();
         match kind {
             TitleKind::Acm if journal => {
-                // acmart's journal formats (`typeset/acmtitle.rs`): the first page's
+                // keep: acmart's journal formats (`typeset/acmtitle.rs`): the first page's
                 // notes, then the abstract, concepts, keywords and reference format;
                 // `\global\@topnum\z@`: no float above the text of the first page
                 self.acm_journal_notes(t);
@@ -624,13 +621,13 @@ impl Engine<'_> {
         }
         let acm = kind == TitleKind::Acm;
         if acm && !journal {
-            // acmart's `\@printendtopmatter`: `\par\bigskip` (sigconf's `\bigskipamount`
+            // keep: acmart's `\@printendtopmatter`: `\par\bigskip` (sigconf's `\bigskipamount`
             // 7.69997pt plus 7.69997pt, pdflatex probe)
             self.par_end();
             self.vskip(Glue::new(pt("7.69997"), pt("7.69997"), Scaled::ZERO));
         }
         if let Some(c) = self.ctx.last_mut() {
-            // acmart's `\maketitle` ends with `\@afterindentfalse\@afterheading`: the
+            // keep: acmart's `\maketitle` ends with `\@afterindentfalse\@afterheading`: the
             // next paragraph is not indented and a heading right after it adds no space
             c.no_indent_next = acm;
             if acm {
@@ -653,17 +650,17 @@ impl Engine<'_> {
         let has = |e: &Self, o: &str| e.doc.class.options.iter().any(|x| x == o);
         let conference = ieeeconf || has(self, "conference");
         let transmag = !conference && has(self, "transmag");
-        // transmag sets its authors like a conference (`@IEEEauthorhalign`)
+        // keep: transmag sets its authors like a conference (`@IEEEauthorhalign`)
         let rows = conference || transmag;
         if ieeeconf {
-            // \vskip0.25in after the centre environment's \topsep (pdflatex probe)
+            // keep: \vskip0.25in after the centre environment's \topsep (pdflatex probe)
             self.vskip(Glue::fixed(pt("24.07")));
         } else {
             self.vskip(Glue::fixed(pt("6") + em.xn_over_d(2, 10)));
         }
         if let Some(title) = &t.title {
             self.push_state();
-            // ieeeconf's \LARGE; transmag's \Huge\bfseries\LARGE; compsoc conferences'
+            // keep: ieeeconf's \LARGE; transmag's \Huge\bfseries\LARGE; compsoc conferences'
             // `\normalsize\vskip 2\baselineskip\bfseries\Large` (the class's sans
             // serif is Times there); the skip above the title measured against
             // pdflatex (bare_conf_compsoc)
@@ -683,13 +680,13 @@ impl Engine<'_> {
             self.pop_state();
         }
         self.vskip(Glue::fixed(em));
-        // `\mbox{}\vskip-0.25em`: an empty line before the author row
+        // keep: `\mbox{}\vskip-0.25em`: an empty line before the author row
         self.push_state();
         self.size_cmd(Size::Normal);
         let bs = self.baselineskip();
         self.append_box(folio_layout::BoxNode::default(), bs);
         self.pop_state();
-        // \@IEEEauthorblockconfadjspace: -0.25em, compsoc conferences 0.75 of the
+        // keep: \@IEEEauthorblockconfadjspace: -0.25em, compsoc conferences 0.75 of the
         // unity \baselineskip; their affiliations are italic
         let compsoc_conf = conference && has(self, "compsoc");
         if compsoc_conf {
@@ -714,7 +711,7 @@ impl Engine<'_> {
             self.centered_lines(&a);
         }
         if let Some(text) = &t.under_authors {
-            // transmag: \vspace{0.5\baselineskip}, the abstract and index terms in a
+            // keep: transmag: \vspace{0.5\baselineskip}, the abstract and index terms in a
             // \parbox of \textwidth, \vspace{-1\baselineskip}
             self.vskip(Glue::fixed(pt("6")));
             self.push_state();
@@ -727,18 +724,18 @@ impl Engine<'_> {
             b.width = w;
             let bs = self.baselineskip();
             self.append_node(b.into_vlist(), bs);
-            // `\vspace` is `\vskip..\vskip\z@skip`: the `\addvspace` below still adds
+            // keep: `\vspace` is `\vskip..\vskip\z@skip`: the `\addvspace` below still adds
             self.vskip(Glue::fixed(-pt("12")));
             self.vskip(Glue::ZERO);
         }
         if rows {
-            // `\addvspace{0.5\baselineskip}` (the rows' struts are in the blocks)
+            // keep: `\addvspace{0.5\baselineskip}` (the rows' struts are in the blocks)
             self.addvspace(Glue::fixed(pt("6")));
             if self.doc.class.twocolumn {
                 self.ieee_title_space(ieeeconf, conference);
             }
         } else {
-            // the journal's `\addvspace{0.5\baselineskip}` and quantized title space
+            // keep: the journal's `\addvspace{0.5\baselineskip}` and quantized title space
             self.addvspace(Glue::fixed(pt("6")));
             if self.doc.class.twocolumn {
                 self.ieee_title_space(false, false);
@@ -779,7 +776,7 @@ impl Engine<'_> {
         let topskip = self
             .register("topskip")
             .map_or(Scaled::pt(i32::from(self.doc.class.size)), |g| g.width);
-        // conferences 1 and ¾ `\baselineskip`, journals 2½ and 2
+        // keep: conferences 1 and ¾ `\baselineskip`, journals 2½ and 2
         let (norm, min) = if conference {
             (u, u.xn_over_d(3, 4))
         } else {
@@ -828,7 +825,7 @@ impl Engine<'_> {
         let (mut authors, shared) = Self::authors_with_affils(t);
         let anonymous = self.doc.class.options.iter().any(|o| o == "anonymous");
         if anonymous {
-            // acmart `anonymous`: the authors are hidden; the submission id is a second
+            // keep: acmart `anonymous`: the authors are hidden; the submission id is a second
             // line of the author name (`\@author{Anonymous Author(s)\\Submission Id: ..}`)
             let mut who = words("Anonymous Author(s)");
             if let Some(id) = self.doc.settings.names.get("@acmSubmissionID") {
@@ -840,7 +837,7 @@ impl Engine<'_> {
             }
             authors = vec![(who, Vec::new())];
         }
-        // \@authorfont and \@affiliationfont: sigconf \LARGE and \large, sigplan
+        // keep: \@authorfont and \@affiliationfont: sigconf \LARGE and \large, sigplan
         // \Large and \normalsize
         let sigplan = self.doc.class.options.iter().any(|o| o == "sigplan");
         let (name_size, affil_size) = if sigplan {
@@ -864,7 +861,7 @@ impl Engine<'_> {
             self.pop_state();
         }
         if let Some(teaser) = &t.under_authors {
-            // \@mkteasers: \par\bigskip, the figure (caption type `figure`), \medskip
+            // keep: \@mkteasers: \par\bigskip, the figure (caption type `figure`), \medskip
             self.par_end();
             self.vskip(Glue::new(pt("12"), pt("4"), pt("4")));
             self.push_state();
@@ -924,11 +921,11 @@ impl Engine<'_> {
             e.par_end();
         };
         if let Some(a) = &t.abstract_body {
-            // `\section*{\abstractname}` in the class's section font
+            // keep: `\section*{\abstractname}` in the class's section font
             run(self, if style.upper { "ABSTRACT" } else { "Abstract" }, a);
         }
         if let Some(k) = &t.keywords {
-            // measured against pdflatex (sigconf): 9pt between the abstract and KEYWORDS
+            // keep: measured against pdflatex (sigconf): 9pt between the abstract and KEYWORDS
             self.vskip(Glue::fixed(pt("9")));
             run(self, if style.upper { "KEYWORDS" } else { "Keywords" }, k);
         }
@@ -977,7 +974,7 @@ impl Engine<'_> {
             }
             out
         };
-        let c = &t.acm_conference; // name, date, venue, editors
+        let c = &t.acm_conference; // keep: name, date, venue, editors
         let mut authors = Vec::new();
         if opts.iter().any(|o| o == "anonymous") {
             authors = words("Anonymous Author(s)");
@@ -990,7 +987,7 @@ impl Engine<'_> {
                 authors.extend(flat(a));
             }
         }
-        // \medskip = 6pt plus 2pt minus 2pt
+        // keep: \medskip = 6pt plus 2pt minus 2pt
         self.par_end();
         self.vskip(Glue::new(pt("6"), pt("2"), pt("2")));
         self.push_state();
@@ -1026,7 +1023,6 @@ impl Engine<'_> {
         p.push(Node::Tie);
         p.push(Node::Text("pages.".into()));
         self.nodes(&p);
-        // the copyright block, in the first column's footnotes
         let mut note = vec![italic(comma(&[&c[0], &c[3], &c[1], &c[2]]))];
         note.push(Node::Text(".".into()));
         note.push(Node::Space);
@@ -1048,7 +1044,7 @@ impl Engine<'_> {
     /// affiliations in `\small\itshape`, the collaboration as `(name)`; then `(Dated:
     /// date)` in `\small` and the abstract, narrowed to 400pt.
     fn revtex_title(&mut self, t: &TitleData) {
-        // the skips are measured against pdflatex (revtex's \frontmatter@title@above etc.)
+        // keep: the skips are measured against pdflatex (revtex's \frontmatter@title@above etc.)
         self.vskip(Glue::fixed(pt("1.66")));
         if let Some(title) = &t.title {
             self.push_state();
@@ -1057,7 +1053,6 @@ impl Engine<'_> {
             self.centered_par(title);
             self.pop_state();
         }
-        // the groups: (first author, last author + 1, affiliations, collaboration)
         let n = t.authors.len();
         let mut groups: Vec<RevtexGroup<'_>> = Vec::new();
         let mut start = 0;
@@ -1078,7 +1073,7 @@ impl Engine<'_> {
                 start = i + 1;
             }
         }
-        // aps's \frontmatter@authorformat: \centering with `\@flushglue` 0pt plus
+        // keep: aps's \frontmatter@authorformat: \centering with `\@flushglue` 0pt plus
         // .3\hsize, so the interword spaces stretch too
         self.push_state();
         let flush = Glue::new(
@@ -1100,7 +1095,6 @@ impl Engine<'_> {
         }
         for (gi, (a, z, affils, collab)) in groups.into_iter().enumerate() {
             self.vskip(Glue::fixed(pt(if gi == 0 { "12.47" } else { "12.0" })));
-            // `A, B, and C` (`A and B`)
             let mut names: Vec<Node> = Vec::new();
             for (k, au) in t.authors[a..z].iter().enumerate() {
                 if k > 0 {
@@ -1116,7 +1110,6 @@ impl Engine<'_> {
                 names.extend(au.iter().cloned());
             }
             self.centered_par(&names);
-            // an author's several affiliations are joined by `and`
             let mut joined: Vec<Node> = Vec::new();
             for (k, af) in affils.iter().enumerate() {
                 if k > 0 {
@@ -1145,7 +1138,7 @@ impl Engine<'_> {
             }
         }
         self.pop_state();
-        // (Dated: ..), when a `\date` is given (revtex's default is empty)
+        // keep: (Dated: ..), when a `\date` is given (revtex's default is empty)
         if let Some(x) = t.date.as_ref().filter(|x| !is_blank(x)) {
             self.push_state();
             self.size_cmd(Size::Small);
@@ -1159,7 +1152,7 @@ impl Engine<'_> {
         if let Some(a) = &t.abstract_body {
             self.vskip(Glue::fixed(pt("7.4")));
             self.push_state();
-            // \small \parindent1em, 400pt wide (\frontmatter@abstractwidth)
+            // keep: \small \parindent1em, 400pt wide (\frontmatter@abstractwidth)
             let pi = self.class_size(Size::Small).0;
             self.st_mut()
                 .lengths
@@ -1183,7 +1176,7 @@ impl Engine<'_> {
         for (a, z, affils, _) in groups {
             for i in *a..*z {
                 let mut au = t.authors[i].clone();
-                // the note marks at the end of the name join the affiliation numbers
+                // keep: the note marks at the end of the name join the affiliation numbers
                 let mut notes = Vec::new();
                 while let Some(last) = au.last() {
                     match last {
@@ -1228,7 +1221,7 @@ impl Engine<'_> {
         }
         self.vskip(Glue::fixed(pt("12.47")));
         self.centered_par(&names);
-        // \frontmatter@above@affiliation@script: \addvspace{3.5\p@}
+        // keep: \frontmatter@above@affiliation@script: \addvspace{3.5\p@}
         self.addvspace(Glue::fixed(pt("3.5")));
         self.push_state();
         self.size_cmd(Size::Small);
@@ -1297,7 +1290,7 @@ impl Engine<'_> {
             self.centered_lines(a);
         }
         self.pop_state();
-        // \end{center} and the rest of \maketitle (measured: 18.2pt before the abstract's
+        // keep: \end{center} and the rest of \maketitle (measured: 18.2pt before the abstract's
         // own \topsep)
         self.vskip(Glue::new(pt("18.21"), pt("2"), pt("4")));
         self.vpush(LNode::kern(Scaled::ZERO));
@@ -1335,7 +1328,7 @@ impl Engine<'_> {
             self.centered_lines(a);
         }
         self.pop_state();
-        // 36pt, less what the empty address paragraph does not add (measured)
+        // keep: 36pt, less what the empty address paragraph does not add (measured)
         self.vskip(Glue::fixed(pt("29.86")));
         let w = self.line_width();
         let rule = |e: &mut Self| {
@@ -1390,7 +1383,7 @@ impl Engine<'_> {
                 true
             }
             AbstractKind::Ieee if self.doc.class.options.iter().any(|o| o == "transmag") => {
-                // transmag: no name, `\parindent 1em \small\bfseries\indent`, then
+                // keep: transmag: no name, `\parindent 1em \small\bfseries\indent`, then
                 // \vspace{1.34ex}
                 self.par_end();
                 self.push_state();
@@ -1412,7 +1405,7 @@ impl Engine<'_> {
                 true
             }
             AbstractKind::Ieee => {
-                // \small\bfseries\textit{Abstract}---, then \vspace{0ex}\par
+                // keep: \small\bfseries\textit{Abstract}---, then \vspace{0ex}\par
                 self.par_end();
                 if let Some(c) = self.ctx.last_mut() {
                     c.no_indent_next = false;
@@ -1438,7 +1431,7 @@ impl Engine<'_> {
                 true
             }
             AbstractKind::Icml => {
-                // \centerline{\large\bf Abstract}\vspace{-0.12in}\begin{quote}..\end{quote}
+                // keep: \centerline{\large\bf Abstract}\vspace{-0.12in}\begin{quote}..\end{quote}
                 // \vskip 0.12in
                 self.par_end();
                 self.push_state();
@@ -1446,7 +1439,7 @@ impl Engine<'_> {
                 self.font_decl(FontDecl::Series(Series::Bold));
                 self.centered_par(&[Node::Text("Abstract".into())]);
                 self.pop_state();
-                // \vspace is `\vskip -0.12in \vskip\z@skip`: the quote's \addvspace
+                // keep: \vspace is `\vskip -0.12in \vskip\z@skip`: the quote's \addvspace
                 // adds to it (it does not replace a negative skip)
                 self.vskip(Glue::fixed(-pt("8.67")));
                 self.vskip(Glue::ZERO);
@@ -1455,7 +1448,7 @@ impl Engine<'_> {
                 true
             }
             AbstractKind::Llncs => {
-                // \list{}{\small \leftmargin=1cm \rightmargin\leftmargin
+                // keep: \list{}{\small \leftmargin=1cm \rightmargin\leftmargin
                 //   \advance\topsep by 0.35cm}\item[\bfseries\abstractname]
                 self.par_end();
                 let cm = Scaled::parse("1cm").unwrap_or_default();
@@ -1472,7 +1465,7 @@ impl Engine<'_> {
                         .skip_while(|n| matches!(n, Node::Space | Node::ParBreak))
                         .cloned(),
                 );
-                // a list item: its lines break across pages (an abstract that does not
+                // keep: a list item: its lines break across pages (an abstract that does not
                 // fit on the title page continues on the next, as in pdflatex)
                 self.push_state();
                 self.st_mut()
@@ -1499,7 +1492,7 @@ impl Engine<'_> {
                     c.left = old_l;
                 }
                 self.pop_state();
-                // the list's \topsep and \partopsep below (measured against pdflatex)
+                // keep: the list's \topsep and \partopsep below (measured against pdflatex)
                 self.addvspace(Glue::new(
                     pt("12.2") + cm.xn_over_d(35, 100),
                     pt("2"),

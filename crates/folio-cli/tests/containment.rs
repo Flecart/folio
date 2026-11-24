@@ -7,7 +7,7 @@
 //! papers) and the conformance corpus `tests/corpus/*.tex`. With `FOLIO_ARXIV_INVARIANT=1`
 //! the cached arXiv corpus (`cargo xtask arxiv`, `$FOLIO_ARXIV_CACHE` or
 //! `~/.cache/folio/arxiv`) is checked too.
-#![allow(clippy::unwrap_used, clippy::cast_precision_loss)] // test code; word counts are small
+#![allow(clippy::unwrap_used, clippy::cast_precision_loss)]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -121,7 +121,6 @@ fn body_words(src: &str) -> Option<BTreeSet<String>> {
     let b = src.find("\\begin{document}")? + "\\begin{document}".len();
     let body = &src[b..];
     let body = body.find("\\end{document}").map_or(body, |e| &body[..e]);
-    // comments
     let mut text = String::new();
     for line in body.lines() {
         let mut prev = '\0';
@@ -134,7 +133,6 @@ fn body_words(src: &str) -> Option<BTreeSet<String>> {
         }
         text.push('\n');
     }
-    // environments without text
     for env in NO_TEXT_ENVS {
         let (open, close) = (format!("\\begin{{{env}}}"), format!("\\end{{{env}}}"));
         while let Some(a) = text.find(&open) {
@@ -166,7 +164,6 @@ fn body_words(src: &str) -> Option<BTreeSet<String>> {
                 let name: String = c[i + 1..j].iter().collect();
                 i = j.max(i + 2);
                 if NO_TEXT_ARGS.contains(&name.as_str()) {
-                    // skip `*`, `[..]` and the first `{..}`
                     while i < c.len() && (c[i] == '*' || c[i] == ' ') {
                         i += 1;
                     }
@@ -187,7 +184,6 @@ fn body_words(src: &str) -> Option<BTreeSet<String>> {
                 i = j + 1;
             }
             '[' if i > 0 && c[i - 1] == '}' => {
-                // an optional argument after an environment or command group
                 i = skip_group(&c, i, '[', ']');
             }
             ch if ch.is_ascii_alphabetic() => {
@@ -269,7 +265,7 @@ fn compile(main: &Path) -> Option<Outcome> {
     let _ = std::fs::remove_file(&pdf);
     let out = Command::new(env!("CARGO_BIN_EXE_folio"))
         .current_dir(main.parent().unwrap())
-        .env("FOLIO_PACKS", "never") // no downloads in tests (ADR-0005, ADR-0013)
+        .env("FOLIO_PACKS", "never") // keep: no downloads in tests (ADR-0005, ADR-0013)
         .args(["--fallback=never", "--quiet", "-o"])
         .arg(&pdf)
         .arg(main.file_name().unwrap())
@@ -278,7 +274,6 @@ fn compile(main: &Path) -> Option<Outcome> {
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let (pages, found) = match pdf_text(&pdf) {
         Some((p, w)) => (p, words.intersection(&w).count()),
-        // without poppler: only that a PDF was written
         None => (usize::from(pdf.is_file()), words.len()),
     };
     let o = Outcome {
@@ -340,16 +335,14 @@ fn s10_error_classes_never_lose_the_body() {
 
 #[test]
 fn s10_corpus_documents_have_pages_with_their_words() {
-    // the conformance corpus, natively (§9.3 constructs are skipped, not fatal)
     let docs = tex_files(&root().join("tests/corpus"));
     assert!(!docs.is_empty());
-    // (tiny bodies of a few special words, letterspaced or cited, are not measured)
+    // keep: (tiny bodies of a few special words, letterspaced or cited, are not measured)
     check(&docs, 0.6, 8);
 }
 
 #[test]
 fn s10_arxiv_corpus_documents_have_pages_with_their_words() {
-    // opt-in: the cached arXiv corpus is outside the repository
     if std::env::var_os("FOLIO_ARXIV_INVARIANT").is_none() {
         return;
     }
@@ -364,7 +357,6 @@ fn s10_arxiv_corpus_documents_have_pages_with_their_words() {
         .flatten()
     {
         let info = std::fs::read_to_string(e.path().join(".folio-source.json")).unwrap_or_default();
-        // "main": "x.tex" in the detection record
         if let Some(m) = info
             .split("\"main\": \"")
             .nth(1)

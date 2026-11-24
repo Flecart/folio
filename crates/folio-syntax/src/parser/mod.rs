@@ -63,13 +63,13 @@ pub fn parse_with(
     let mut root = Vec::new();
     loop {
         if p.parse_seq(Ctx::text(), &mut root) == Stop::Eof {
-            // a `\begin{document}` that ended the open constructs of the preamble
+            // keep: a `\begin{document}` that ended the open constructs of the preamble
             if p.lift_root_fence() {
                 continue;
             }
             break;
         }
-        // Only `\end` can stop the top level early (an `\end` nothing handled).
+        // keep: Only `\end` can stop the top level early (an `\end` nothing handled).
         if !p.drop_pending_end() {
             break;
         }
@@ -306,7 +306,7 @@ fn is_word_name(name: &str) -> bool {
 /// decrease, so the result is `cap + 1` either way).
 fn edit_distance(a: &str, b: &str, cap: usize) -> usize {
     const STACK: usize = 48;
-    // byte lengths are char counts for ASCII names (nearly all): reject without counting
+    // keep: byte lengths are char counts for ASCII names (nearly all): reject without counting
     if a.len().abs_diff(b.len()) > cap && a.is_ascii() && b.is_ascii() {
         return cap + 1;
     }
@@ -385,13 +385,11 @@ impl<'s> Parser<'s> {
         }
     }
 
-    // ---- diagnostics -----------------------------------------------------------------
-
     fn emit(&mut self, d: Diagnostic) {
         if self.silent > 0 {
             return;
         }
-        // in executed package code only the subset report is shown (§5.8); the other
+        // keep: in executed package code only the subset report is shown (§5.8); the other
         // problems are counted and summarised at the end of the package
         if d.code != codes::PACKAGE_CONSTRUCT_SKIPPED {
             if let Some(p) = self.pkgs.last_mut() {
@@ -404,7 +402,7 @@ impl<'s> Parser<'s> {
                 .contains(&d.code)
                 {
                     if let Some(span) = d.primary_span() {
-                        // inner constructs are reported first: keep the outermost
+                        // keep: inner constructs are reported first: keep the outermost
                         self.region_unclosed = Some((d.message.clone(), span));
                     }
                 }
@@ -440,7 +438,6 @@ impl<'s> Parser<'s> {
             if let Some(p) = self.pkgs.last_mut() {
                 p.2 += 1;
             }
-            // the first few are reported individually, the rest at the end of the package
             if count < 3 {
                 let line = self
                     .src
@@ -491,7 +488,7 @@ impl<'s> Parser<'s> {
     }
 
     fn record_unknown(&mut self, ns: Ns, name: &str, span: Span) {
-        // package internals are reported when the document uses them (§5.8)
+        // keep: package internals are reported when the document uses them (§5.8)
         if self.in_template() || self.silent > 0 || !self.pkgs.is_empty() {
             return;
         }
@@ -586,8 +583,6 @@ impl<'s> Parser<'s> {
         );
     }
 
-    // ---- tokens -----------------------------------------------------------------------
-
     fn peek(&mut self) -> Token<'s> {
         if let Some((t, _)) = self.peeked {
             return t;
@@ -597,7 +592,7 @@ impl<'s> Parser<'s> {
         if let Some(l) = self.limit {
             let l32 = u32::try_from(l).unwrap_or(u32::MAX);
             if t.start >= l32 {
-                // the delimited end of an optional argument (§3.4)
+                // keep: the delimited end of an optional argument (§3.4)
                 t = Token {
                     kind: TokenKind::Eof,
                     start: l32,
@@ -744,8 +739,6 @@ impl<'s> Parser<'s> {
         }
     }
 
-    // ---- nesting ----------------------------------------------------------------------
-
     fn enter(&mut self, span: Span) -> bool {
         if self.depth >= MAX_NESTING {
             if !self.nesting_reported {
@@ -789,8 +782,6 @@ impl<'s> Parser<'s> {
             .last()
             .is_some_and(|t| self.brace_depth == t.brace_base)
     }
-
-    // ---- lists ------------------------------------------------------------------------
 
     /// Parses items into `out` until a terminator of `ctx` (or of an enclosing construct).
     pub(crate) fn parse_seq(&mut self, ctx: Ctx, out: &mut Vec<NodeId>) -> Stop {
@@ -842,7 +833,7 @@ impl<'s> Parser<'s> {
         Some(f)
     }
 
-    #[allow(clippy::too_many_lines)] // one arm per token kind
+    #[allow(clippy::too_many_lines)]
     fn parse_seq_inner(&mut self, ctx: Ctx, out: &mut Vec<NodeId>) -> Stop {
         loop {
             if self.pending_end.is_some() {
@@ -1111,11 +1102,9 @@ impl<'s> Parser<'s> {
         end
     }
 
-    // ---- control sequences ------------------------------------------------------------
-
     /// Handles a control word/symbol at the head of the stream. `Err(stop)` means the
     /// token terminates the current list and was not consumed.
-    #[allow(clippy::too_many_lines)] // one arm per entry kind
+    #[allow(clippy::too_many_lines)]
     fn control(
         &mut self,
         name: &str,
@@ -1134,13 +1123,12 @@ impl<'s> Parser<'s> {
         if name == "expandafter" && self.pkgs.is_empty() && self.expandafter_idiom(ctx, out) {
             return Ok(());
         }
-        // math delimiters (fixed, §3.1)
         if let TokenKind::ControlSymbol(c @ ('[' | ']' | '(' | ')')) = t.kind {
             return self.math_delim(c, span, ctx, out);
         }
         let entry = self.table.command(name).cloned();
         if entry.is_none() && self.in_template() {
-            // the command form of an environment in a definition (wrapfig's
+            // keep: the command form of an environment in a definition (wrapfig's
             // `\newenvironment{mywrapfig}{\wrapfigure[#1]{r}{#2}..}{..\endwrapfigure}`):
             // `\X` is `\begin{X}` and `\endX` its `\end{X}` (D-002, SPEC §4.2)
             if self.table.environment(name).is_some() {
@@ -1152,7 +1140,6 @@ impl<'s> Parser<'s> {
             if let Some(env) = name.strip_prefix("end") {
                 if self.table.environment(env).is_some() {
                     if self.envs.last().is_some_and(|e| *e.name == *env) {
-                        // the end code's closer of the begin code's open environment
                         self.bump();
                         self.pending_end = Some(PendingEnd {
                             name: env.into(),
@@ -1182,7 +1169,7 @@ impl<'s> Parser<'s> {
                 && !self.not_cond.contains(name)
                 && self.try_unknown_conditional(name, span, ctx, out)
             {
-                // decided by the expander if a `\newif` declares it later (§4.4)
+                // keep: decided by the expander if a `\newif` declares it later (§4.4)
                 return Ok(());
             }
             self.record_unknown(Ns::Command, name, span);
@@ -1407,7 +1394,7 @@ impl<'s> Parser<'s> {
             .and_then(Arg::nodes)
             .and_then(|n| self.ast.plain_text(n))
             .unwrap_or_default();
-        // the package's first line follows the marker's `%` and line end
+        // keep: the package's first line follows the marker's `%` and line end
         let start = self.ast.span(node).end + 2;
         self.pkgs.push((pkg.trim().into(), start, 0, 0));
     }
@@ -1594,7 +1581,7 @@ impl<'s> Parser<'s> {
         let what = std::mem::replace(&mut self.region_unclosed, unclosed);
         if fence.is_some_and(|f| f.deep > 0) {
             self.table.rollback(cp);
-            // what was reported about the package's constructs no longer applies
+            // keep: what was reported about the package's constructs no longer applies
             self.diags.truncate(saved.0);
             self.ast.stats.unsupported.truncate(saved.1);
             if let Some(p) = self.pkgs.last_mut() {
@@ -1758,7 +1745,7 @@ impl<'s> Parser<'s> {
             return None;
         }
         let after = pos + "\\csname".len() + end + "\\endcsname".len();
-        // an environment now, or one a later package defines (amsmath's, starred)
+        // keep: an environment now, or one a later package defines (amsmath's, starred)
         let is_env = |p: &Self, e: &str| {
             p.table.environment(e).is_some()
                 || (p.table.command(e).is_none()
@@ -1772,7 +1759,7 @@ impl<'s> Parser<'s> {
         };
         let env = env.to_owned();
         if self.table.environment(&env).is_none() {
-            // amsmath's environment before amsmath: its signature (math, alignment)
+            // keep: amsmath's environment before amsmath: its signature (math, alignment)
             let entry = crate::manifest::lookup("amsmath")
                 .and_then(|p| p.sig)
                 .and_then(|sig| crate::sigtable::parse_sig_file("amsmath", sig.text).ok())
@@ -1823,14 +1810,14 @@ impl<'s> Parser<'s> {
     ) -> Result<(), Stop> {
         let full = self.sp(span.start, end);
         if self.at_opener_level() && self.openers.last().is_some_and(|o| *o.2 == *name) {
-            // `\be .. \end{eqnarray}`: the environment's own end closes the region
+            // keep: `\be .. \end{eqnarray}`: the environment's own end closes the region
             let sym = self.ast.intern(&name);
             self.region_end = Some(self.push(NodeKind::Closer(sym), full));
             return Err(Stop::Closer);
         }
         if let Some(f) = self.template.last() {
             if self.envs.len() <= f.env_base {
-                // closes an environment opened outside the body (D-002)
+                // keep: closes an environment opened outside the body (D-002)
                 let sym = self.ast.intern(&name);
                 if let Some(f) = self.template.last_mut() {
                     f.closers.push(name.into());
@@ -1914,8 +1901,6 @@ impl<'s> Parser<'s> {
         Some((name, r.end as u32))
     }
 
-    // ---- arguments --------------------------------------------------------------------
-
     pub(crate) fn parse_args(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
         self.arg_depth += 1;
         let user = matches!(entry.origin, crate::sigtable::Origin::User(_));
@@ -1968,7 +1953,7 @@ impl<'s> Parser<'s> {
     }
 
     /// The arguments of `entry`'s signature, in order.
-    #[allow(clippy::too_many_lines)] // one arm per argument kind
+    #[allow(clippy::too_many_lines)]
     fn parse_sig_args(&mut self, entry: &Entry, ctx: Ctx, cmd_span: Span) -> Vec<Arg> {
         let mut args = Vec::with_capacity(entry.sig.args.len());
         let specs = &entry.sig.args;
@@ -2002,7 +1987,7 @@ impl<'s> Parser<'s> {
                 }
                 ArgKind::Optional { .. } => {
                     if entry.opt_space {
-                        self.skip_spaces(); // not a paragraph break
+                        self.skip_spaces(); // keep: not a paragraph break
                     }
                     args.push(self.parse_optional('[', ']', ArgShape::Bracket, actx, scoped));
                 }
@@ -2079,7 +2064,7 @@ impl<'s> Parser<'s> {
         let (pos, st) = self.raw_pos();
         let limit = self.lexer.end();
         let text = self.src.get(pos..limit).unwrap_or("");
-        // the spaces after the command word are not part of the argument (§2.4)
+        // keep: the spaces after the command word are not part of the argument (§2.4)
         let mut start = if st.skip_ws {
             text.len() - text.trim_start_matches([' ', '\t']).len()
         } else {
@@ -2093,7 +2078,7 @@ impl<'s> Parser<'s> {
         }
         let Some(at) = find_delimiter(&text[start..], delim) else {
             if self.in_template() {
-                // in a macro body the delimiter may come from an argument at the use
+                // keep: in a macro body the delimiter may come from an argument at the use
                 // (`\def\do##1{\@match##1}`): §9.3 when the body is expanded
                 let name = self
                     .src
@@ -2179,7 +2164,7 @@ impl<'s> Parser<'s> {
         let after = kw.map_or(0, str::len);
         let rest = &t[after..];
         let brace = rest.find('{');
-        // only a `\bgroup` before the first brace counts: never scan the whole rest
+        // keep: only a `\bgroup` before the first brace counts: never scan the whole rest
         let bgroup = rest[..brace.unwrap_or(rest.len())].find("\\bgroup");
         let stop = match (brace, bgroup) {
             (Some(a), Some(b)) => a.min(b),
@@ -2267,7 +2252,7 @@ impl<'s> Parser<'s> {
                 span: Some(span),
             };
         }
-        // a single-item argument is a scope like a braced one (§4.3)
+        // keep: a single-item argument is a scope like a braced one (§4.3)
         if scoped {
             self.table.push_scope();
         }
@@ -2284,7 +2269,7 @@ impl<'s> Parser<'s> {
             };
         }
         let here = self.here();
-        // `\def\x{\textbf}`: at the end of a macro body the arguments come from the
+        // keep: `\def\x{\textbf}`: at the end of a macro body the arguments come from the
         // text after the use, which is TeX's semantics, not an error
         // In a lenient (key, label, name) argument a command alone in its group is
         // passed on, not called (`\setsecheadstyle{\scshape\MakeUppercase}`: the class
@@ -2433,7 +2418,6 @@ impl<'s> Parser<'s> {
                 span: Some(ospan),
             };
         }
-        // state to come back to if the argument turns out to be unclosed
         let (start_pos, start_st) = self.raw_pos();
         let saved = (
             self.diags.len(),
@@ -2458,7 +2442,7 @@ impl<'s> Parser<'s> {
         let mut delimited = false;
         if stop != Stop::Close && self.limit.is_none() {
             if let Some(p) = self.raw_close(start_pos, close) {
-                // §3.4: an unclosed `[` ends at the first `]` at brace level 0, as TeX
+                // keep: §3.4: an unclosed `[` ends at the first `]` at brace level 0, as TeX
                 // scans a delimited argument (`\twocolumn[..\newcommand{\x}[1]..`)
                 self.diags.truncate(saved.0);
                 self.envs = saved.1;
@@ -2601,9 +2585,9 @@ impl<'s> Parser<'s> {
             Some(crate::lexer::RawError::BadDelimiter) => {
                 let at = self.sp(pos as u32, (pos + 1).min(self.lexer.end()) as u32);
                 if self.at_template_top() && r.open == '}' {
-                    // at the end of a macro body: the argument follows the use (TeX)
+                    // keep: at the end of a macro body: the argument follows the use (TeX)
                 } else if r.open == '}' || r.open == '\0' {
-                    // `{\href }`: the group ends where the argument should be; the `}`
+                    // keep: `{\href }`: the group ends where the argument should be; the `}`
                     // is left for the group (as TeX reports a missing argument there)
                     self.emit(
                         Diagnostic::new(codes::MISSING_ARGUMENT, "missing argument")
@@ -2712,7 +2696,7 @@ impl<'s> Parser<'s> {
         let mut end = n.end;
         if braced {
             self.brace_depth += 1;
-            // the rest of a named command is a name too (`\cmd{\label}`, `\cmd{\x*}`):
+            // keep: the rest of a named command is a name too (`\cmd{\label}`, `\cmd{\x*}`):
             // lenient, so a parameter used here makes a user macro's argument lenient
             let stop = self.parse_seq(ctx.inner().with(Ctx::BRACE | Ctx::LENIENT), &mut nodes);
             self.brace_depth -= 1;
@@ -2778,7 +2762,6 @@ impl<'s> Parser<'s> {
                         .and_then(|t| t.trim().parse::<usize>().ok())
                         .unwrap_or(0)
                         .min(9);
-                    // the default's source text, without its brackets
                     let default = args
                         .get(da)
                         .filter(|a| a.nodes().is_some())
@@ -2808,8 +2791,6 @@ impl<'s> Parser<'s> {
             }
         }
     }
-
-    // ---- environments -----------------------------------------------------------------
 
     fn parse_environment(&mut self, begin: Token<'s>, ctx: Ctx, out: &mut Vec<NodeId>) {
         let bspan = self.tok_span(&begin);
@@ -3066,7 +3047,7 @@ impl<'s> Parser<'s> {
         );
         let mut body = vec![tnode];
         if kind == VerbatimKind::Echo {
-            // the body is written to a file that the end code reads back with `\input`
+            // keep: the body is written to a file that the end code reads back with `\input`
             // (D-082): it is parsed as material too, in a contained region
             self.reset_to(pos, st);
             let envs = std::mem::take(&mut self.envs);
@@ -3163,8 +3144,6 @@ impl<'s> Parser<'s> {
             }
         }
     }
-
-    // ---- math -------------------------------------------------------------------------
 
     fn parse_dollar_math(&mut self, _ctx: Ctx, out: &mut Vec<NodeId>) {
         let open = self.bump();
@@ -3518,7 +3497,7 @@ impl<'s> Parser<'s> {
         let mut segments = Vec::new();
         let mut middles = Vec::new();
         let mut right = None;
-        // math terminators of the enclosing formula still end the segment (recovery)
+        // keep: math terminators of the enclosing formula still end the segment (recovery)
         let keep = Ctx::DOLLAR | Ctx::BRACKET_MATH | Ctx::PAREN_MATH | Ctx::PAR | Ctx::LENIENT;
         let sctx = Ctx {
             flags: (ctx.flags & keep) | Ctx::MATH | Ctx::RIGHT,

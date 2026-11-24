@@ -193,7 +193,7 @@ impl Builder<'_> {
             return false;
         }
         if family == ClassFamily::Memoir && crate::packages::bookclass::is_memoir_layout(name) {
-            // the layout is the preamble's (a manual that shows the commands in its
+            // keep: the layout is the preamble's (a manual that shows the commands in its
             // text does not relayout)
             if self.pkg.boxes.in_body {
                 return true;
@@ -232,7 +232,7 @@ impl Builder<'_> {
         }
         let star = matches!(c.args.first().map(|x| &x.value), Some(ArgValue::Bool(true)));
         match (family, name) {
-            // memoir's lists put themselves in the contents (the starred forms don't)
+            // keep: memoir's lists put themselves in the contents (the starred forms don't)
             (ClassFamily::Memoir, "tableofcontents" | "listoffigures" | "listoftables") => {
                 let (list, title) = match name {
                     "tableofcontents" => (ListOf::Contents, ("contentsname", "Contents")),
@@ -258,7 +258,7 @@ impl Builder<'_> {
                 out.push(self.list_call(list));
                 true
             }
-            // KOMA-Script: unnumbered headings with a contents entry (`\addchap*`: none)
+            // keep: KOMA-Script: unnumbered headings with a contents entry (`\addchap*`: none)
             (ClassFamily::Koma(_), "addchap" | "addsec" | "addpart") => {
                 let level = match name {
                     "addchap" if self.class.has_chapters() => "chapter",
@@ -273,7 +273,7 @@ impl Builder<'_> {
                 self.heading_of(level, true, !star, short, title, out);
                 true
             }
-            // KOMA-Script `\minisec{t}`: a sans bold line, no number, kept with the text
+            // keep: KOMA-Script `\minisec{t}`: a sans bold line, no number, kept with the text
             (ClassFamily::Koma(_), "minisec") => {
                 let mut g = vec![
                     Node::Font(FontDecl::Family(crate::tree::Family::Sans)),
@@ -286,7 +286,7 @@ impl Builder<'_> {
                 out.push(Node::ParBreak);
                 true
             }
-            // KOMA-Script `\dictum[author]{text}`: a small flush-right quotation
+            // keep: KOMA-Script `\dictum[author]{text}`: a small flush-right quotation
             (ClassFamily::Koma(_), "dictum") | (ClassFamily::Memoir, "epigraph") => {
                 let (text, who) = if name == "dictum" {
                     (self.conv_arg(c.args.get(1)), self.conv_arg(c.args.first()))
@@ -305,7 +305,7 @@ impl Builder<'_> {
                 });
                 true
             }
-            // memoir's documentation commands: `\cmd{\x}`/`\cmdprint{\x}` and `\cs{x}` print
+            // keep: memoir's documentation commands: `\cmd{\x}`/`\cmdprint{\x}` and `\cs{x}` print
             // the command name in typewriter type, `\meta{x}` is ⟨x⟩ in italics,
             // `\marg`/`\oarg`/`\parg` put it in `{}`/`[]`/`()`
             (ClassFamily::Memoir, "cmd" | "cmdprint" | "cs") => {
@@ -350,19 +350,17 @@ impl Builder<'_> {
                 }
                 true
             }
-            // memoir `\book`: a part
             (ClassFamily::Memoir, "book") => {
                 let title = self.conv_arg(c.args.get(2));
                 self.heading_of("part", star, !star, None, title, out);
                 true
             }
-            // memoir `\appendixpage`: a part-like page "Appendices"
             (ClassFamily::Memoir, "appendixpage") => {
                 let title = vec![Node::Text("Appendices".into())];
                 self.heading_of("part", true, !star, None, title, out);
                 true
             }
-            // memoir `\clearforchapter`, `\cleartorecto`; `\cleartoverso` as `\clearpage`
+            // keep: memoir `\clearforchapter`, `\cleartorecto`; `\cleartoverso` as `\clearpage`
             (ClassFamily::Memoir, "clearforchapter" | "cleartorecto") => {
                 out.push(Node::ClearPage {
                     double: self.class.openright || name == "cleartorecto",
@@ -373,7 +371,7 @@ impl Builder<'_> {
                 out.push(Node::ClearPage { double: false });
                 true
             }
-            // memoir `\plainbreak{n}`, `\fancybreak{text}`, `\pfbreak`: a blank line
+            // keep: memoir `\plainbreak{n}`, `\fancybreak{text}`, `\pfbreak`: a blank line
             // space between paragraphs (the fancy text centred)
             (ClassFamily::Memoir, "plainbreak" | "pfbreak") => {
                 out.push(Node::ParBreak);
@@ -393,7 +391,6 @@ impl Builder<'_> {
                 out.push(Node::NoIndent);
                 true
             }
-            // memoir `\legend{text}`: an unnumbered caption line
             (ClassFamily::Memoir, "legend") => {
                 let body = self.conv_arg(c.args.first());
                 out.push(Node::Env {
@@ -415,7 +412,7 @@ impl Builder<'_> {
     ) -> bool {
         let family = self.class.family;
         match (family, name) {
-            // memoir `titlingpage`: a title page in the `titlingpage` (empty) style
+            // keep: memoir `titlingpage`: a title page in the `titlingpage` (empty) style
             (ClassFamily::Memoir, "titlingpage") => {
                 let mut body = Vec::new();
                 self.list(&e.body, &mut body);
@@ -430,7 +427,7 @@ impl Builder<'_> {
                 });
                 true
             }
-            // memoir's margin environments and KOMA-Script's `addmargin`: the body
+            // keep: memoir's margin environments and KOMA-Script's `addmargin`: the body
             (ClassFamily::Memoir, "adjustwidth" | "adjustwidth*" | "vplace" | "KeepFromToc")
             | (ClassFamily::Koma(_), "addmargin" | "addmargin*") => {
                 self.list(&e.body, out);

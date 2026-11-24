@@ -72,7 +72,7 @@ fn s6_4_cmr10_metrics() {
         f.char(u16::from(b'a')).unwrap().width.to_string(),
         "5.00002"
     );
-    // ligature f + i -> char 12, kern A V
+    // keep: ligature f + i -> char 12, kern A V
     let fi = f.lig_kern_for(u16::from(b'f'), u16::from(b'i')).unwrap();
     assert!(fi.op < 128);
     assert_eq!(fi.rem, 12);
@@ -124,13 +124,12 @@ fn s6_1_space_factor_after_sentence() {
     assert_eq!(
         glues,
         [
-            "4.44444 plus 4.99997pt minus 0.37036pt", // after '.' (3000)
-            "3.33333 plus 1.66666pt minus 1.11111pt", // after ')' (sf code 0 keeps 1000)
-            "3.33333 plus 1.66666pt minus 1.11111pt", // after 'I.' (999 then 3000 -> 1000)
-            "3.33333 plus 2.08331pt minus 0.88889pt", // after ',' (1250)
+            "4.44444 plus 4.99997pt minus 0.37036pt", // keep: after '.' (3000)
+            "3.33333 plus 1.66666pt minus 1.11111pt", // keep: after ')' (sf code 0 keeps 1000)
+            "3.33333 plus 1.66666pt minus 1.11111pt", // keep: after 'I.' (999 then 3000 -> 1000)
+            "3.33333 plus 2.08331pt minus 0.88889pt", // keep: after ',' (1250)
         ]
     );
-    // \frenchspacing
     let tp = TextParams {
         sfcodes: SfCodes::latex().french(),
         ..TextParams::default()
@@ -162,7 +161,7 @@ fn s6_2_hyphen_tex_patterns() {
 #[test]
 fn s6_2_reconstitution_of_difficult() {
     let Some(e) = env() else { return };
-    // force hyphenation: a very narrow line and no first pass
+    // keep: force hyphenation: a very narrow line and no first pass
     let par = ParParams {
         hsize: Scaled::pt(20),
         pretolerance: -1,
@@ -210,7 +209,7 @@ fn s6_2_matches_pdflatex_breaks() {
     assert_eq!(
         lines,
         [
-            // verified against pdflatex (examples/demo.rs, block 2)
+            // keep: verified against pdflatex (examples/demo.rs, block 2)
             "However little known the feelings or views of such a man may be on his",
             "first entering a neighbourhood, this truth is so well fixed in the minds of the",
             "surrounding families, that he is considered the rightful property of some one or",
@@ -331,7 +330,7 @@ fn s6_3_page_builder_fills_pages() {
         v.append_paragraph(p, &par);
     }
     let pages = build_pages(v.finish(), &PageParams::latex_article_10pt());
-    // 80 lines, 46 lines per page (topskip 10pt + 45 x 12pt = 550pt)
+    // keep: 80 lines, 46 lines per page (topskip 10pt + 45 x 12pt = 550pt)
     assert_eq!(pages.len(), 2);
     let first = &pages[0].body;
     assert!(
@@ -382,7 +381,7 @@ fn s6_3_footnote_insert_reduces_goal() {
         .iter()
         .filter(|n| matches!(n, Node::HList(_)))
         .count();
-    // 9pt skip plus the footnote's height cost one line
+    // keep: 9pt skip plus the footnote's height cost one line
     assert_eq!(n0, 44);
     let composed = compose_page(pages[0].clone(), &PageLayout::default(), vec![], vec![]);
     assert!(composed.content.height + composed.content.depth > Scaled::pt(600));
@@ -502,7 +501,7 @@ fn s6_2_font_stretch_of_kerns_and_discretionaries() {
             depth: m.depth,
         })
     };
-    // A V: a negative kern
+    // keep: A V: a negative kern
     let kern = f.kern_between(u16::from(b'A'), u16::from(b'V')).unwrap();
     assert!(kern < Scaled::ZERO);
     let k = Node::Kern(Kern {
@@ -512,7 +511,7 @@ fn s6_2_font_stretch_of_kerns_and_discretionaries() {
     let list = vec![glyph(b'A'), k.clone(), glyph(b'V')];
     let ex = folio_layout::microtype::flat_ex(&fonts, &list);
     assert!(ex[1].0 < 0 && ex[1].1 < 0, "{ex:?}");
-    // [A] disc(replace: A, kern) V: the kern counts, with the discretionary
+    // keep: [A] disc(replace: A, kern) V: the kern counts, with the discretionary
     let disc = Node::Disc(Box::new(Disc {
         pre: vec![],
         post: vec![],
@@ -562,15 +561,14 @@ fn s6_2_protrusion_looks_into_boxes() {
         width: Scaled::ZERO,
         kind: KernKind::Explicit,
     });
-    // a box of only a zero kern is passed over, the character after it is found
+    // keep: a box of only a zero kern is passed over, the character after it is found
     let list = vec![boxed(vec![zero.clone()]), glyph(b'T'), glyph(b'x')];
     let c = folio_layout::microtype::protchar_left(&list, 0, list.len());
     assert!(matches!(c, Some(Node::Glyph(g)) if g.ch == u16::from(b'T')));
-    // the first character inside a box
     let list = vec![boxed(vec![zero.clone(), glyph(b'W')]), glyph(b'x')];
     let c = folio_layout::microtype::protchar_left(&list, 0, list.len());
     assert!(matches!(c, Some(Node::Glyph(g)) if g.ch == u16::from(b'W')));
-    // glue with a width stops the search: no protrusion (a list item's `\@labels`)
+    // keep: glue with a width stops the search: no protrusion (a list item's `\@labels`)
     let list = vec![
         boxed(vec![
             Node::glue(Glue::fixed(Scaled::pt(-10))),
@@ -580,7 +578,7 @@ fn s6_2_protrusion_looks_into_boxes() {
     ];
     let c = folio_layout::microtype::protchar_left(&list, 0, list.len());
     assert!(matches!(c, Some(Node::Glue(_))));
-    // from the right: the character before a box of a zero kern widened by
+    // keep: from the right: the character before a box of a zero kern widened by
     // \scriptspace (url.sty's empty subscripts)
     let mut sub = hpack(vec![zero], PackSpec::Natural, &PackParams::default()).node;
     sub.width = Scaled::pt(1).div_int(2);

@@ -14,7 +14,6 @@
 //! rule is at the same place and the outer box has the same size; it
 //! *matches within tolerance* if all differences are at most ±2sp (D-008).
 
-// Test harness code: TeX-style names and long table-driven functions.
 #![allow(
     clippy::many_single_char_names,
     clippy::similar_names,
@@ -74,8 +73,6 @@ fn formulas() -> Vec<Formula> {
     }
     out
 }
-
-// ---- a box tree common to both sides ---------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
 enum T {
@@ -163,8 +160,6 @@ fn from_box(b: &BoxNode, vertical: bool, store: &FontStore) -> T {
         list: b.list.iter().map(|n| from_node(n, store)).collect(),
     }
 }
-
-// ---- parsing TeX's \showbox output -------------------------------------------
 
 fn sp(s: &str) -> i64 {
     let s = s.trim().trim_end_matches(',');
@@ -380,7 +375,6 @@ fn parse_dump(text: &str, store: &FontStore, kpse: &folio_layout::KpseResolver) 
             } else {
                 T::Skip
             };
-            // skip unexpected deeper lines (discretionaries etc.)
             while *pos < lines.len() && lines[*pos].depth > depth {
                 *pos += 1;
             }
@@ -440,8 +434,6 @@ fn glue_of(s: &str) -> T {
         sh_o,
     }
 }
-
-// ---- flattening (hlist_out / vlist_out) ----------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
 enum Mark {
@@ -526,7 +518,7 @@ fn natural(list: &[T], vertical: bool) -> (i64, [i64; 4], [i64; 4]) {
 /// The glue setting of a box: (sign, order, num, den).
 fn glue_set(list: &[T], vertical: bool, target: i64, depth: i64) -> (i64, usize, i64, i64) {
     let (nat, st, sh) = natural(list, vertical);
-    // vpack's natural height excludes the last depth
+    // keep: vpack's natural height excludes the last depth
     let nat = if vertical {
         let (_, _, _) = (0, 0, 0);
         nat - last_depth(list)
@@ -736,7 +728,7 @@ fn flatten(t: &T, x: i64, y: i64, out: &mut Vec<Mark>) {
                             adv -= g - cur_g;
                             cur_g = g;
                         }
-                        // TeX §626–§628
+                        // keep: TeX §626–§628
                         if *lw > 0 && adv > 0 {
                             let rule_wd = adv + 10;
                             let edge = cur_h + rule_wd;
@@ -928,8 +920,6 @@ fn compare(ours: &T, tex: &T) -> (Verdict, String) {
     (v, why)
 }
 
-// ---- regeneration with pdflatex ------------------------------------------------
-
 fn regen(fs: &[Formula]) {
     let tmp = std::env::temp_dir().join(format!("folio-math-oracle-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).expect("tmpdir");
@@ -965,7 +955,7 @@ fn regen(fs: &[Formula]) {
             .status()
             .expect("pdflatex");
         let _ = status;
-        // the log is 8-bit: read it as Latin-1 so raw characters survive
+        // keep: the log is 8-bit: read it as Latin-1 so raw characters survive
         let raw = std::fs::read(tmp.join(format!("oracle{size}.log"))).expect("log");
         let log: String = raw.iter().map(|&b| char::from(b)).collect();
         let mut cur: Option<String> = None;
@@ -1114,8 +1104,6 @@ fn s6_5_oracle_agreement() {
 
 /// The minimum percentage of formulas within tolerance (SPEC §6.5).
 const MIN_PERCENT: usize = 100;
-
-// ---- math font packages ----------------------------------------------------------
 
 /// `tests/oracle/setups.txt`: the runs `(setup, size)` and the formulas.
 fn setup_corpus() -> (Vec<(String, u8)>, Vec<Formula>) {
@@ -1296,8 +1284,6 @@ fn s6_5_setup_oracle_agreement() {
 /// The minimum percentage of package-setup formulas within tolerance (SPEC §6.5).
 const MIN_SETUP_PERCENT: usize = 100;
 
-// ---- displays -------------------------------------------------------------------
-
 #[derive(Clone, Debug)]
 struct DisplayCase {
     id: String,
@@ -1430,7 +1416,7 @@ fn typeset_display(env: &common::Env, d: &DisplayCase) -> BoxNode {
         let multline = kind == AlignKind::Multline;
         let n = rows.len();
         for (k, r) in rows.iter().enumerate() {
-            // multline numbers only its last row
+            // keep: multline numbers only its last row
             let numbered = !star && !r.tag.notag && (!multline || k + 1 == n);
             let num = if let Some(t) = &r.tag.tag {
                 Some(number_box(

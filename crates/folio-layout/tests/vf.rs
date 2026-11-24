@@ -34,13 +34,12 @@ fn s6_4_ptmr8t_is_virtual_over_ptmr8r() {
     assert_eq!(base.name, "ptmr8r");
     assert_eq!(base.size, Scaled::pt(10));
     assert!(base.vf.is_none());
-    // 'A' is a plain set_char in ptmr8r
+    // keep: 'A' is a plain set_char in ptmr8r
     let ops = vf.packet(u16::from(b'A')).expect("packet for A");
     assert!(ops
         .iter()
         .any(|o| matches!(o, VfOp::Char { ch, advance: true, .. } if *ch == u16::from(b'A'))));
     assert!(fonts.vf_warnings().is_empty());
-    // OT1 Times too
     let id = fonts
         .load(&kpse, "ptmr7t", FontSize::At(Scaled::pt(10)))
         .expect("ptmr7t loads");

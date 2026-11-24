@@ -118,7 +118,7 @@ fn ding(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
 /// microtype letterspacing: `\textls[amount]{text}`, amount in 1/1000 em.
 fn textls(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let args = &call.cmd.args;
-    // microtype letterspacing: \textls[amount]{text}, amount in 1/1000 em
+    // keep: microtype letterspacing: \textls[amount]{text}, amount in 1/1000 em
     let amount = b
         .arg_text(args.iter().find(|x| matches!(x.shape, ArgShape::Bracket)))
         .and_then(|s| s.parse::<i32>().ok())
@@ -157,7 +157,7 @@ fn float_barrier(_b: &mut Builder<'_>, _call: &Call<'_>, out: &mut Vec<Node>) ->
 
 fn index(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let c = call.cmd;
-    // imakeidx/memoir `\index[name]{entry}`: one index
+    // keep: imakeidx/memoir `\index[name]{entry}`: one index
     let raw = b.arg_src(c.args.last()).unwrap_or_default();
     let anchor = b.new_anchor();
     out.push(Node::Anchor(anchor.clone()));

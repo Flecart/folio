@@ -62,7 +62,6 @@ fn s5_7_acm_journal_title_block() {
     assert!(has("addresses: Ann Author, ann@x.org; Bob Writer"), "{l:?}");
     assert!(has("Permission to make digital"), "{l:?}");
     assert!(has("ACM 0004-5411/2018/8-ART111"), "{l:?}");
-    // the title block is not sigconf's: no ABSTRACT heading
     assert!(!has("ABSTRACT"), "{l:?}");
 }
 

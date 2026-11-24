@@ -121,7 +121,7 @@ impl Doc {
                 continue;
             }
             if c == '}' && in_emph {
-                // \check@icr: italic correction unless followed by . or ,
+                // keep: \check@icr: italic correction unless followed by . or ,
                 let next = chars.get(i + 1).copied();
                 if !matches!(next, Some('.' | ',')) {
                     let ic = self
@@ -190,7 +190,6 @@ fn main() {
     let blocks = blocks(&kpse);
     let t_load = t0.elapsed();
 
-    // ---- layout
     let t1 = std::time::Instant::now();
     let mut v = VListBuilder::new();
     let mut lines_dump: Vec<Vec<String>> = Vec::new();
@@ -204,7 +203,7 @@ fn main() {
         match blk {
             Block::Section(title) => {
                 section += 1;
-                // \@startsection: \addpenalty\@secpenalty \addvspace{3.5ex plus 1ex minus .2ex}
+                // keep: \@startsection: \addpenalty\@secpenalty \addvspace{3.5ex plus 1ex minus .2ex}
                 if !matches!(v.last(), Some(Node::Glue(_)) | None) {
                     v.push(Node::Penalty(-300));
                 }
@@ -214,7 +213,7 @@ fn main() {
                     ex(rmf, 0, "2"),
                 )));
                 v.push(Node::glue_kind(parskip, GlueKind::ParSkip));
-                // heading: \noindent\hbox{1\quad} title, \Large\bfseries, \interlinepenalty\@M
+                // keep: heading: \noindent\hbox{1\quad} title, \Large\bfseries, \interlinepenalty\@M
                 let bff = doc.fonts.get(bf);
                 let mut hb = HListBuilder::new(&doc.fonts, bf, TextParams::default());
                 hb.glue(Glue::ZERO);
@@ -310,7 +309,6 @@ fn main() {
     let t_pdf = t3.elapsed();
     std::fs::write(outdir.join("demo.pdf"), &pdf).unwrap();
 
-    // ---- lines dump and oracle source
     let mut dump = String::new();
     for (i, ls) in lines_dump.iter().enumerate() {
         let _ = writeln!(dump, "## block {i}");

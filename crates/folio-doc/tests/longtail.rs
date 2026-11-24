@@ -168,14 +168,12 @@ $\mat{a & b \\ c & d}$
 \end{document}";
     let (_, ast, c) = build(src);
     assert!(c.iter().all(|m| !m.contains("E0111")), "{c:?}");
-    // two rows of two cells
     let mut rows = Vec::new();
     for i in 1..u32::try_from(ast.len()).unwrap() {
         if let folio_syntax::NodeKind::Row(r) = ast.kind(folio_syntax::NodeId(i)) {
             rows.push(r.cells.len());
         }
     }
-    // the substituted rows (the template's own single-cell row stays in the arena)
     assert_eq!(rows.iter().filter(|&&n| n == 2).count(), 2, "{rows:?}");
 }
 
@@ -213,7 +211,6 @@ Text.
     ] {
         assert!(t.contains(want), "`{want}` in {t}");
     }
-    // `Analytical Engines, London, UK` in small capitals: the lower case is the font's
     assert!(t.contains("London, UK"), "{t}");
     assert!(!t.contains("Current address"), "{t}");
 }
@@ -247,7 +244,6 @@ Text.
 \end{document}";
     let Some(p) = pages(src) else { return };
     let t = page_text(&p[0]);
-    // the marks are in the title and author lines, the notes at the foot
     assert!(t.starts_with("T* A"), "{t}");
     assert!(t.contains("*First.") && t.contains("Second."), "{t}");
 }

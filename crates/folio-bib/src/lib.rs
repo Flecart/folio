@@ -35,7 +35,7 @@
 //! All functions are pure: no global state, no printing, no file access except
 //! through [`Locator`].
 
-// A literal port of bibtex.web: its buffer scans index byte slices directly (bounds
+// keep: A literal port of bibtex.web: its buffer scans index byte slices directly (bounds
 // are checked by the loop conditions), keep BibTeX's short pointer names, and its
 // state has many flags.
 #![allow(

@@ -41,12 +41,12 @@ fn url(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
 fn doi(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let args = &call.cmd.args;
     let a = |i: usize| args.get(i);
-    // natbib's .bbl `\doi` (`doi: \begingroup\urlstyle{rm}\Url`): the
+    // keep: natbib's .bbl `\doi` (`doi: \begingroup\urlstyle{rm}\Url`): the
     // identifier verbatim; doi.sty links it to https://doi.org/ (SPEC §7.1)
     let u = b.arg_text(a(0)).unwrap_or_default();
     out.push(Node::Text("doi:".into()));
     out.push(Node::Space);
-    // with url.sty (or hyperref, which loads it) the `.bbl`'s `\doi` is
+    // keep: with url.sty (or hyperref, which loads it) the `.bbl`'s `\doi` is
     // `\begingroup\urlstyle{rm}\Url`: breakable like `\url`; else `doi: #1`
     let text = if b.settings.packages.contains_key("url")
         || b.settings.packages.contains_key("hyperref")
@@ -69,7 +69,7 @@ fn doi(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
 fn href(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     let args = &call.cmd.args;
     let a = |i: usize| args.get(i);
-    // `\href[opts]{url}{text}`; two arguments when a package's fallback
+    // keep: `\href[opts]{url}{text}`; two arguments when a package's fallback
     // `\def\href#1#2{{#2}}` in a branch not taken (acl.sty without hyperref) gave the
     // parser its signature
     let (ui, bi) = if args.len() == 2 { (0, 1) } else { (1, 2) };

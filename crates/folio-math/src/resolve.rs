@@ -2,7 +2,7 @@
 //! once the style is known. Each one reproduces the boxes its LaTeX
 //! definition builds (cited per function).
 
-// Variable names follow TeX: The Program and the LaTeX sources.
+// keep: Variable names follow TeX: The Program and the LaTeX sources.
 #![allow(
     clippy::many_single_char_names,
     clippy::similar_names,
@@ -37,7 +37,7 @@ impl Engine<'_, '_> {
     pub(crate) fn resolve(&mut self, d: Deferred) -> Vec<Item> {
         match d {
             Deferred::Phantom { content, h, v } => {
-                // \finph@nt: \setbox\tw@\null, copy the selected dimensions
+                // keep: \finph@nt: \setbox\tw@\null, copy the selected dimensions
                 let b = self.styled_box(content);
                 let ph = BoxNode {
                     width: if h { b.width } else { Scaled::ZERO },
@@ -63,7 +63,7 @@ impl Engine<'_, '_> {
                 left,
                 up,
             } => {
-                // amsmath's \root opens a \bgroup: the kerns and boxes are one
+                // keep: amsmath's \root opens a \bgroup: the kerns and boxes are one
                 // ord box (kept whole at a line break)
                 let l = self.root(index, radicand, left, up);
                 vec![Item::noad(NoadKind::Ord, Field::MList(l))]
@@ -92,7 +92,7 @@ impl Engine<'_, '_> {
                 vec![ord_box(Node::HList(Arc::new(b)))]
             }
             Deferred::Pmb(l) => {
-                // \setbox8\hbox{$#1{#2}$}, \pmbraise@ = wd of $#1\mkern.5mu$,
+                // keep: \setbox8\hbox{$#1{#2}$}, \pmbraise@ = wd of $#1\mkern.5mu$,
                 // \mkern-.8mu\copy8\kern-\wd8\mkern.4mu\raise\pmbraise@\copy8
                 // \kern-\wd8\mkern.4mu\box8
                 let b = self.styled_box(l);
@@ -140,7 +140,7 @@ impl Engine<'_, '_> {
     /// amsmath's `\macc@nested`/`\macc@a` for the current style.
     fn nested_accent(&mut self, codes: Vec<MathChar>, nucleus: MList) -> Vec<Item> {
         let st = self.cur_style;
-        // \macc@skewchar: \mathchar"71xx with xx the \skewchar of \textfont1
+        // keep: \macc@skewchar: \mathchar"71xx with xx the \skewchar of \textfont1
         let skew = self
             .fonts
             .font(Fam::MI, crate::Size::Text)
@@ -155,17 +155,17 @@ impl Engine<'_, '_> {
             let h = e.sub_mlist(l, StyleCode::T);
             hpack_nat(h)
         };
-        // \setbox\z@\hbox{$#1#2\@empty{}\macc@skewchar$}
+        // keep: \setbox\z@\hbox{$#1#2\@empty{}\macc@skewchar$}
         let mut l0 = nucleus.clone();
         l0.push(Item::noad(NoadKind::Ord, Field::MList(Vec::new())));
         l0.push(Item::noad(NoadKind::Ord, Field::Char(sk)));
         let b0 = hbox(self, l0);
-        // \setbox\tw@\hbox{$#1#2\@empty\macc@skewchar$}
+        // keep: \setbox\tw@\hbox{$#1#2\@empty\macc@skewchar$}
         let mut l2 = nucleus.clone();
         l2.push(Item::noad(NoadKind::Ord, Field::Char(sk)));
         let b2 = hbox(self, l2);
         let kerna = (b2.width - b0.width).mul_int(2);
-        // \setbox4\hbox{$#1#2\acc@check\@empty$}
+        // keep: \setbox4\hbox{$#1#2\acc@check\@empty$}
         let b4 = hbox(self, nucleus.clone());
         self.set_style(st);
         let b1 = BoxNode {
@@ -229,14 +229,14 @@ impl Engine<'_, '_> {
     /// \raise.6\dimen@\copy\rootbox\mkern-10mu\mkern\leftroot@ mu\boxz@`.
     fn root(&mut self, index: MList, radicand: MList, left: i32, up: i32) -> Vec<Item> {
         let st = self.cur_style;
-        // \setbox\rootbox\hbox{$\m@th\scriptscriptstyle{#1}$}
+        // keep: \setbox\rootbox\hbox{$\m@th\scriptscriptstyle{#1}$}
         let mut l = vec![Item::Style(StyleCode::SS)];
         l.push(Item::Noad(Box::new(Noad::new(
             NoadKind::Ord,
             simplify(index),
         ))));
         let rootbox = hpack_nat(self.sub_mlist(l, StyleCode::T));
-        // \setboxz@h{$\m@th#1\sqrtsign{#2}$}
+        // keep: \setboxz@h{$\m@th#1\sqrtsign{#2}$}
         let rad = Item::Noad(Box::new(Noad::new(
             NoadKind::Radical(match self.fonts.symbols.package("sqrtsign") {
                 Some(crate::setup::Entry {
@@ -256,11 +256,11 @@ impl Engine<'_, '_> {
         let box0 = hpack_nat(self.sub_mlist(vec![rad], st));
         self.set_style(st);
         let mut dimen = box0.height - box0.depth;
-        // \setbox\@ne\hbox{$\m@th#1\mskip\uproot@ mu$}\advance\dimen@ by1.667\wd\@ne
+        // keep: \setbox\@ne\hbox{$\m@th#1\mskip\uproot@ mu$}\advance\dimen@ by1.667\wd\@ne
         let w1 = crate::engine::math_glue(&Glue::fixed(Scaled(up * 65536)), self.cur_mu).width;
         dimen += times(1, frac("667"), w1);
         let mu = |n: i32| Scaled(n * 65536);
-        // amsmath: \mkern5mu\raise.6\dimen@ .. \mkern-10mu (txfonts: 6mu, .68, -9mu)
+        // keep: amsmath: \mkern5mu\raise.6\dimen@ .. \mkern-10mu (txfonts: 6mu, .68, -9mu)
         let (before, raise, after) =
             self.fonts
                 .config
@@ -287,7 +287,7 @@ impl Engine<'_, '_> {
         let save_null = self.params.null_delimiter_space;
         self.params.null_delimiter_space = Scaled::ZERO;
         let mid = if size > 0 {
-            // \big@size = 1.2\ht\Mathstrutbox@ + 1.2\dp\Mathstrutbox@
+            // keep: \big@size = 1.2\ht\Mathstrutbox@ + 1.2\dp\Mathstrutbox@
             // \resetMathstrut@: the `(` of \mathcode`\( in its \textfont
             let pc = self.fonts.symbols.mathcode('(');
             let paren = self
@@ -336,7 +336,7 @@ impl Engine<'_, '_> {
         self.set_style(st);
         let sep = Scaled::pt(3);
         let rule = Scaled::from_decimal(0, "4");
-        // \setbox\@tempboxa\hbox{\kern\fboxsep{#1}\kern\fboxsep}
+        // keep: \setbox\@tempboxa\hbox{\kern\fboxsep{#1}\kern\fboxsep}
         let mut tb = vec![
             Node::kern(sep),
             Node::HList(Arc::new(hpack_nat(inner))),
@@ -468,7 +468,7 @@ impl Engine<'_, '_> {
             w,
         );
         if under {
-            // \vtop{\ialign{##\crcr$\hfil#2#3\hfil$\crcr
+            // keep: \vtop{\ialign{##\crcr$\hfil#2#3\hfil$\crcr
             //   \noalign{\nointerlineskip\kern1.3\ex@}#1#2\crcr}}
             let ex = ex_at(self.fonts.sizes[0]);
             let first_h = row.height;
@@ -495,7 +495,7 @@ impl Engine<'_, '_> {
         let st = self.cur_style;
         let m = |n: i32| Item::MuKern(Scaled(n * 65536));
         let label = |e: &mut Self, l: &MList| -> BoxNode {
-            // \hbox{$\scriptstyle\mkern#3mu{#6}\mkern#4mu$}
+            // keep: \hbox{$\scriptstyle\mkern#3mu{#6}\mkern#4mu$}
             let v = vec![
                 Item::Style(StyleCode::S),
                 m(mu[2]),
@@ -550,7 +550,7 @@ impl Engine<'_, '_> {
             depth: b0.depth,
             ..BoxNode::default()
         };
-        // `\copy\tw@#1`: #1's scripts attach to the phantom box
+        // keep: `\copy\tw@#1`: #1's scripts attach to the phantom box
         let attach = |mut base: Noad, l: MList| -> MList {
             let mut out = Vec::new();
             for it in l {
@@ -663,9 +663,9 @@ impl Engine<'_, '_> {
             return Node::HList(Arc::new(c));
         };
         let chars: [u8; 4] = if over {
-            [0x7A, 0x7D, 0x7C, 0x7B] // braceld braceru bracelu bracerd
+            [0x7A, 0x7D, 0x7C, 0x7B] // keep: braceld braceru bracelu bracerd
         } else {
-            [0x7C, 0x7B, 0x7A, 0x7D] // bracelu bracerd braceld braceru
+            [0x7C, 0x7B, 0x7A, 0x7D] // keep: bracelu bracerd braceld braceru
         };
         let ld = self.glyph(f, 0x7A);
         let ht = match &ld {
@@ -703,7 +703,7 @@ impl Engine<'_, '_> {
             ]);
             Node::VList(Arc::new(v))
         } else {
-            // \vtop: height of the first box
+            // keep: \vtop: height of the first box
             let first_h = c.height;
             let v = vpack_nat(vec![
                 Node::HList(Arc::new(c)),
@@ -736,7 +736,7 @@ impl Engine<'_, '_> {
             vec![Item::noad(kind, Field::Char(m))]
         };
         if which == 0 {
-            // \lower.5\p@\vbox{\lineskiplimit\maxdimen\lineskip-.5\p@
+            // keep: \lower.5\p@\vbox{\lineskiplimit\maxdimen\lineskip-.5\p@
             //   \ialign{$\m@th#1\hfil##\hfil$\crcr#2\crcr=\crcr}}
             let a = sym(self, "sim", NoadKind::Rel);
             let eq = vec![Item::noad(NoadKind::Rel, Field::Char(syms.mathcode('=')))];
@@ -760,7 +760,7 @@ impl Engine<'_, '_> {
             v.shift = Scaled::from_decimal(0, "5");
             Node::VList(Arc::new(v))
         } else {
-            // \ooalign{$\hfil#1\mkern1mu/\hfil$\crcr$#1#2$}
+            // keep: \ooalign{$\hfil#1\mkern1mu/\hfil$\crcr$#1#2$}
             let slash = syms.mathcode('/');
             let mut l1 = vec![Item::MuKern(Scaled(65536))];
             l1.push(Item::noad(NoadKind::Ord, Field::Char(slash)));
@@ -773,7 +773,7 @@ impl Engine<'_, '_> {
             a.push(Node::glue(Glue::fil()));
             let r1 = hpack_to(a, w);
             let r2 = hpack_to(h2, w);
-            // \vtop{\baselineskip\z@skip \lineskip.25ex \ialign..} with
+            // keep: \vtop{\baselineskip\z@skip \lineskip.25ex \ialign..} with
             // \lineskiplimit-\maxdimen: always \baselineskip glue
             let g = Scaled::ZERO - r1.depth - r2.height;
             let first_h = r1.height;
@@ -808,8 +808,6 @@ impl Engine<'_, '_> {
         Node::VList(Arc::new(vpack_nat(v.finish())))
     }
 
-    // ---- arrays -------------------------------------------------------------
-
     /// LaTeX's `array` and amsmath's `matrix`, `smallmatrix`, `\subarray`,
     /// `aligned`, `gathered`: an `\halign` in a `\vcenter` (or `\vtop`,
     /// `\vbox`).
@@ -831,7 +829,7 @@ impl Engine<'_, '_> {
         };
         let colsep = self.params.array_col_sep;
         let quad = self.store.get(self.fonts.text_fonts[0]).quad();
-        // strut of the first column (\@arstrut / \strut@)
+        // keep: strut of the first column (\@arstrut / \strut@)
         let (strut_h, strut_d) = match spec.kind {
             ArrayKind::Array => {
                 let s = spec.stretch;
@@ -845,7 +843,6 @@ impl Engine<'_, '_> {
             }
             ArrayKind::Small | ArrayKind::Sub => (Scaled::ZERO, Scaled::ZERO),
         };
-        // typeset every cell's template contents
         let mut cells: Vec<Vec<(NodeList, Scaled, Scaled, Scaled)>> = Vec::new();
         for row in spec.rows {
             let mut r = Vec::new();
@@ -855,7 +852,7 @@ impl Engine<'_, '_> {
                 let align = col_align(k);
                 match spec.kind {
                     ArrayKind::Array => {
-                        // \hskip\arraycolsep\hfil$##$\hfil\hskip\arraycolsep
+                        // keep: \hskip\arraycolsep\hfil$##$\hfil\hskip\arraycolsep
                         match spec.seps.get(k) {
                             Some(ColSep::At(m)) if k == 0 => list.extend(m.iter().cloned()),
                             Some(ColSep::At(_)) => {}
@@ -874,7 +871,7 @@ impl Engine<'_, '_> {
                         }
                     }
                     ArrayKind::Small => {
-                        // \hfil$\scriptstyle##$\hfil&&\thickspace\hfil$..$\hfil
+                        // keep: \hfil$\scriptstyle##$\hfil&&\thickspace\hfil$..$\hfil
                         if k > 0 {
                             list.push(Node::kern(times(0, frac("2777"), quad)));
                         }
@@ -933,7 +930,7 @@ impl Engine<'_, '_> {
                 *w = Scaled::ZERO;
             }
         }
-        // tabskip between pairs of aligned columns: \minalignsep
+        // keep: tabskip between pairs of aligned columns: \minalignsep
         let tab = |k: usize| -> Scaled {
             if spec.kind == ArrayKind::Aligned && k % 2 == 1 && k + 1 < ncols {
                 Scaled::pt(10)
@@ -941,7 +938,7 @@ impl Engine<'_, '_> {
                 Scaled::ZERO
             }
         };
-        // array.sty `|`: \vline (\arrayrulewidth, \doublerulesep between doubled rules)
+        // keep: array.sty `|`: \vline (\arrayrulewidth, \doublerulesep between doubled rules)
         let rule_w = Scaled::from_decimal(0, "4");
         let dbl_sep = Scaled::pt(2);
         let vrules = |k: usize| -> NodeList {
@@ -982,7 +979,6 @@ impl Engine<'_, '_> {
                 }));
             }
         };
-        // rows
         let (bs, ls, lsl) = match spec.kind {
             ArrayKind::Array => (Scaled::ZERO, Scaled::ZERO, self.params.line_skip_limit),
             ArrayKind::Small => {
@@ -1030,7 +1026,7 @@ impl Engine<'_, '_> {
                     list.push(Node::glue(Glue::fixed(t)));
                 }
             }
-            // missing cells keep the rules aligned (\halign pads short rows)
+            // keep: missing cells keep the rules aligned (\halign pads short rows)
             for k in ncells..if spec.vrules.is_empty() { 0 } else { ncols } {
                 list.extend(vrules(k));
                 list.push(Node::kern(widths.get(k).copied().unwrap_or_default()));

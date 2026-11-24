@@ -51,8 +51,6 @@ fn filler(n: usize, tag: &str) -> String {
 
 #[test]
 fn s7_incremental_relayout_equals_a_full_layout() {
-    // page references forward and back, an index at the end and a margin note with a
-    // left text (its side is a page read in a two-sided document)
     let src = format!(
         "\\documentclass[twoside]{{article}}\n\\usepackage{{makeidx}}\\makeindex\n\
          \\begin{{document}}\n{}\\section{{One}}\\label{{one}}\nSee page~\\pageref{{two}} \
@@ -76,7 +74,6 @@ fn s7_incremental_relayout_equals_a_full_layout() {
 
 #[test]
 fn s7_incremental_relayout_without_page_reads() {
-    // nothing reads a page value: one layout, nothing recorded
     let src = format!(
         "\\documentclass{{article}}\n\\begin{{document}}\n{}\\end{{document}}\n",
         filler(30, "x")

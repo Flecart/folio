@@ -263,7 +263,7 @@ impl Plan {
         if let Some(s) = &mut self.stats {
             s.1 += 1;
         }
-        // the tails agree, so this list's tail starts `pc.tail.len()` from its end
+        // keep: the tails agree, so this list's tail starts `pc.tail.len()` from its end
         let main = &mut e.ctx[0].v.items;
         let t1 = main.len() - pc.tail.len();
         main.truncate(t1);
@@ -373,7 +373,7 @@ impl Plan {
                 self.changed.len()
             );
         }
-        // the previous history is not needed any more: freed (on another thread) before
+        // keep: the previous history is not needed any more: freed (on another thread) before
         // this one copies the list, so that no three lists are alive at once
         let prev = self.prev.take();
         let _ = std::thread::Builder::new().spawn(move || drop(prev));

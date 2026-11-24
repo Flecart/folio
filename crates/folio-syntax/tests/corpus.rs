@@ -59,7 +59,6 @@ fn p1_corpus_parses_without_panics_and_report() {
         let mut sink = DiagSink::new();
         let ex = folio_syntax::expand(&ast, &mut sink);
         diags.extend(sink.into_vec());
-        // spans in bounds
         let len = sm.file(id).text().len() as u32;
         ex.ast.walk(ex.ast.root, |n| {
             let s = ex.ast.span(n);

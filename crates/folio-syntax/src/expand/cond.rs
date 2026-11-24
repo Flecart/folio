@@ -298,7 +298,6 @@ impl Expander<'_> {
             CondKind::Csname => {
                 let mut v = Vec::new();
                 self.expand_list(test, env, false, &mut v, cx);
-                // `\thex`/`\arabic{x}` of a counter whose value is known: its digits
                 let mut name = String::new();
                 for &n in &v {
                     match self.out.kind(n) {
@@ -335,7 +334,7 @@ impl Expander<'_> {
     /// Reports a conditional the expander cannot decide (§9.3, `W0107`).
     pub(super) fn report_undecidable(&mut self, name: &str, span: Span) {
         let sym = self.sym(name);
-        // a conditional of package code (run while a package executes, or a package's
+        // keep: a conditional of package code (run while a package executes, or a package's
         // macro used in the document) is skipped like the package's other constructs
         // (§5.8): no fallback, no warning
         if !self.pkgs.is_empty() || self.in_package_source(span) {

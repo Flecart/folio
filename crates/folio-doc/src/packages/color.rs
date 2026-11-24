@@ -66,7 +66,7 @@ impl Builder<'_> {
             .arg_text(c.args.get(s))
             .filter(|x| !x.trim().is_empty())?;
         if !self.settings.colors.loaded {
-            // \color without xcolor: LaTeX errors; we still know the base colours
+            // keep: \color without xcolor: LaTeX errors; we still know the base colours
             self.settings.colors.load_options(&[]);
         }
         match self.settings.colors.eval_with(model.as_deref(), &spec) {
@@ -137,7 +137,6 @@ impl Builder<'_> {
                 });
             }
             "fcolorbox" => {
-                // \fcolorbox[model]{frame}[model]{background}{text}
                 let frame = self.color_arg(c, span, 0, 1);
                 let bg_model = match c.args.get(2).map(|a| &a.value) {
                     Some(ArgValue::Nodes(n)) if !n.is_empty() => 2,
@@ -180,7 +179,6 @@ impl Builder<'_> {
                 }
             }
             "rowcolors" => {
-                // \rowcolors[*][cmds]{start}{odd}{even}
                 let start = self
                     .arg_text(c.args.get(2))
                     .and_then(|s| s.trim().parse().ok())

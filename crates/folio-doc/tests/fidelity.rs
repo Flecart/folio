@@ -192,7 +192,7 @@ fn s6_3_floats_here_float_gets_interline_glue() {
         })
         .nth(1)
         .unwrap();
-    // After.'s baseline: \intextsep, then \baselineskip from the float's depth
+    // keep: After.'s baseline: \intextsep, then \baselineskip from the float's depth
     let after = ys[2] - (ys[1] + fig.depth);
     assert!(near(after, 12.0 + 12.0), "{after:?}");
 }
@@ -208,7 +208,6 @@ fn s5_6_display_in_vertical_mode_keeps_the_empty_line() {
         return;
     };
     let ys = baselines(text_block(&p[0]));
-    // the text, the empty line (\parskip 0 plus 1pt, \baselineskip), the display
     assert_eq!(ys.len(), 4, "{ys:?}");
     assert!(near(ys[1] - ys[0], 12.0), "{ys:?}");
 }
@@ -225,7 +224,7 @@ fn s5_8_list_after_heading_is_nbitem() {
         return;
     };
     let ys = baselines(text_block(&p[0]));
-    // pdflatex: 5.90276 (2.3ex − \parsep) + \parskip 4pt + \baselineskip glue
+    // keep: pdflatex: 5.90276 (2.3ex − \parsep) + \parskip 4pt + \baselineskip glue
     // 5.05556 + the item's height 6.94444
     assert!(near(ys[1] - ys[0], 21.90276), "{ys:?}");
 }
@@ -240,7 +239,7 @@ fn s5_8_amsthm_theorem_preskip_is_topsep() {
         return;
     };
     let ys = baselines(text_block(&p[0]));
-    // \topsep 8pt plus 2pt minus 4pt, then \baselineskip glue 12 − 1.94444 − 6.83331
+    // keep: \topsep 8pt plus 2pt minus 4pt, then \baselineskip glue 12 − 1.94444 − 6.83331
     assert!(near(ys[1] - ys[0], 8.0 + 12.0), "{ys:?}");
 }
 
@@ -398,7 +397,6 @@ fn s5_8_fancyhdr_defaults_print_the_page_number() {
         .foot
         .iter()
         .any(|(k, v)| k == "C" && format!("{v:?}").contains("Page")));
-    // `\fancyhead{}` replaces every head field
     for pos in ['L', 'C', 'R'] {
         let last = f.head.iter().rev().find(|(k, _)| k.contains(pos));
         assert!(
@@ -485,7 +483,6 @@ fn s5_8_listings_frame_and_background_fills() {
             _ => None,
         })
         .collect();
-    // Text., the top frame line, a, b, the bottom frame line
     assert_eq!(lines.len(), 5);
     let fills = |b: &folio_layout::BoxNode| {
         b.list

@@ -58,7 +58,7 @@ enum Fallback {
 }
 
 #[derive(Debug)]
-#[allow(clippy::struct_excessive_bools)] // independent command-line flags
+#[allow(clippy::struct_excessive_bools)]
 struct Args {
     input: PathBuf,
     output: Option<PathBuf>,
@@ -184,7 +184,7 @@ fn parse_args() -> Result<Args, String> {
                 data.data_dir = Some(PathBuf::from(&s["--data-dir=".len()..]));
             }
             "--no-system-texmf" => data.no_system = true,
-            // read by the pack session (folio-cli/src/packs.rs) like the variable
+            // keep: read by the pack session (folio-cli/src/packs.rs) like the variable
             "--offline" => std::env::set_var("FOLIO_OFFLINE", "1"),
             "--trace-files" => trace = TraceTo::Stderr,
             s if s.starts_with("--trace-files=") => {
@@ -203,7 +203,7 @@ fn parse_args() -> Result<Args, String> {
                     other => return Err(format!("invalid --fallback value `{other}`")),
                 };
             }
-            // pdflatex's spelling (`-synctex=1`, what editors pass) and the GNU one
+            // keep: pdflatex's spelling (`-synctex=1`, what editors pass) and the GNU one
             s if s.trim_start_matches('-') == "synctex" => synctex = true,
             s if s.trim_start_matches('-').starts_with("synctex=") => {
                 let v = &s[s.find('=').map_or(s.len(), |i| i + 1)..];
@@ -267,7 +267,7 @@ fn today() -> (i32, u32, u32) {
     civil(secs.div_euclid(86_400))
 }
 
-#[allow(clippy::many_single_char_names, clippy::similar_names)] // published algorithm
+#[allow(clippy::many_single_char_names, clippy::similar_names)] // keep: published algorithm
 fn civil(days: i64) -> (i32, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -339,7 +339,7 @@ fn run_fallback(
             .map_or(0, |d| d.subsec_nanos())
     ));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    // `\include{dir/file}` writes `dir/file.aux` into the output directory
+    // keep: `\include{dir/file}` writes `dir/file.aux` into the output directory
     mirror_dirs(dir, &out, 3);
     let r = fallback_runs(exe, dir, file, &stem, &out, texinputs.as_deref(), synctex)
         .and_then(|rep| {
@@ -431,7 +431,7 @@ fn fallback_runs(
         || exe.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    // the tools run in the output directory and find the databases, styles and index
+    // keep: the tools run in the output directory and find the databases, styles and index
     // styles next to the document (kpathsea's extra colon keeps the default)
     let docdir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let mut extra = String::new();
@@ -474,7 +474,7 @@ fn fallback_runs(
             .status();
         match st {
             Ok(s) if s.success() => latexmk::Outcome::Ok,
-            // a tool that cannot be spawned fails; an engine that cannot stops the driver
+            // keep: a tool that cannot be spawned fails; an engine that cannot stops the driver
             Err(e) if matches!(step, latexmk::Step::Engine(_)) => {
                 spawn_err = Some(format!("cannot run {name}: {e}"));
                 latexmk::Outcome::Stop
@@ -555,7 +555,7 @@ fn main() -> ExitCode {
             }
         };
     }
-    // data packs (ADR-0013): a run that misses packs returns RETRY; they are fetched
+    // keep: data packs (ADR-0013): a run that misses packs returns RETRY; they are fetched
     // and the document is compiled again
     let mut code = run(&args);
     while code == packs::RETRY {
@@ -781,7 +781,7 @@ fn run(args: &Args) -> u8 {
         }
     };
     let name = args.input.to_string_lossy().into_owned();
-    // document files: the project root (working directory), then the main file's
+    // keep: document files: the project root (working directory), then the main file's
     // directory (SPEC §5.8 "Document files"); \input/\include are spliced in before parsing
     let base_dir = folio_doc::SearchDirs::for_main_file(&args.input);
     // with --synctex: where each byte of the parsed text came from (SPEC §9.4)
@@ -816,7 +816,7 @@ fn run(args: &Args) -> u8 {
             bytes
         }
     };
-    // packages and classes without a native module run in the class-author subset
+    // keep: packages and classes without a native module run in the class-author subset
     // (§5.8). A package run that exceeds the expansion limits is dropped: first the
     // kpathsea packages, then all of them.
     // one search for the whole run: every stage shares its `ls-R` databases (SPEC §8.1)
@@ -850,9 +850,8 @@ fn run(args: &Args) -> u8 {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     let mut speculate = std::env::var_os("FOLIO_DBG_NO_BIB_GUESS").is_none();
-    // the keys a first speculative build cited, for a second one
     let mut cites_hint: Option<Vec<String>> = None;
-    // the last `.bbl` computed and its request (keys, style, databases): the attempts
+    // keep: the last `.bbl` computed and its request (keys, style, databases): the attempts
     // with fewer packages executed make the same request
     let mut memo: Option<BblMemo> = None;
     let (sm, file, ex, doc, pkg_map, notes, class_note, index_style, guessed_bbl, spec_map) = loop {
@@ -863,7 +862,6 @@ fn run(args: &Args) -> u8 {
             folio_doc::packages::SpliceMode::None,
         ];
         let mut attempt = None;
-        // the text of a discarded attempt and where its limit error stopped it
         let mut doomed: Option<(Vec<u8>, usize)> = None;
         for (mi, mode) in modes.iter().enumerate() {
             let mut s2 = pre.clone();
@@ -875,7 +873,6 @@ fn run(args: &Args) -> u8 {
                         use folio_layout::FileResolver;
                         k.find(f, folio_layout::FileKind::Tex)
                     };
-                    // the distributed file a local copy of a native class is compared with
                     // (SPEC §5.8 "Local copies of native classes")
                     let installed = |f: &str| search.find_installed(f, folio_data::FileFormat::Tex);
                     let (t, spliced, map) = folio_doc::packages::splice_packages_installed(
@@ -920,7 +917,7 @@ fn run(args: &Args) -> u8 {
                     Some((g, bbl))
                 })
             {
-                // the `.bbl` right after its `\bibliography`, which stays (it records the
+                // keep: the `.bbl` right after its `\bibliography`, which stays (it records the
                 // request the build confirms)
                 let at = g.request.span.map_or(0, |s| s.1 as usize);
                 let region = folio_doc::bib::contain(&bbl.text);
@@ -940,7 +937,7 @@ fn run(args: &Args) -> u8 {
                 guessed = Some((g, bbl));
                 tm.lap("bib");
             }
-            // an attempt with the text of the previous one up to where that one's limit
+            // keep: an attempt with the text of the previous one up to where that one's limit
             // error stopped it stops there too: it is not run again
             let discard = !text.1.is_empty() && mi + 1 < modes.len();
             if let Some((prev, at)) = &doomed {
@@ -956,7 +953,6 @@ fn run(args: &Args) -> u8 {
                 eprint!("{}", renderer.render_all(s2.diagnostics(), &sm2));
                 return 2;
             };
-            // diagnostics in package text name the package file and line (A2)
             if !text.1.is_empty() || install.is_some() {
                 if let Ok(parent) = std::str::from_utf8(&bytes) {
                     install
@@ -971,13 +967,12 @@ fn run(args: &Args) -> u8 {
                 &ast,
                 folio_syntax::ExpandOptions {
                     file_exists: oracle.clone(),
-                    // an attempt that a limit error discards stops there
                     stop_at_limit: discard,
                     ..Default::default()
                 },
                 &mut s2,
             );
-            // the parse tree is not needed any more: freed while the work goes on
+            // keep: the parse tree is not needed any more: freed while the work goes on
             let _ = std::thread::Builder::new().spawn(move || drop(ast));
             let blown = s2
                 .diagnostics()
@@ -1000,12 +995,12 @@ fn run(args: &Args) -> u8 {
         sink = s2;
         sink.extend(notes.iter().cloned());
         tm.lap("load+expand");
-        // constructs outside folio's language in the `.bbl` must not decide the fallback
+        // keep: constructs outside folio's language in the `.bbl` must not decide the fallback
         if guessed.is_some() && ex.needs_fallback && args.fallback == Fallback::Auto {
             speculate = false;
             continue;
         }
-        // plain TeX: the main file names no class (an executed class's `\LoadClass` is not
+        // keep: plain TeX: the main file names no class (an executed class's `\LoadClass` is not
         // a `\documentclass` of the spliced text)
         let main_class = folio_doc::support::named_class(&String::from_utf8_lossy(&bytes));
         let plain = main_class.is_none();
@@ -1034,7 +1029,6 @@ fn run(args: &Args) -> u8 {
                          unavailable: {why}"
                         ),
                     );
-                    // as --fallback=never: the native compile, with this warning
                     sink.emit(d.with_note(if plain {
                         "compiling natively as with --fallback=never (plain TeX is outside \
                      folio's language, SPEC §0)"
@@ -1089,7 +1083,7 @@ fn run(args: &Args) -> u8 {
             )
         });
         sink.extend(class_note.iter().cloned());
-        // the index entries' special characters: the document's `<jobname>.ist`, as its
+        // keep: the index entries' special characters: the document's `<jobname>.ist`, as its
         // makeindex run would read it (SPEC §7, D-084)
         let index_style = args
             .input
@@ -1111,7 +1105,7 @@ fn run(args: &Args) -> u8 {
         tm.lap("build");
         if let Some((g, _)) = &guessed {
             if !folio_doc::bib::confirms(g, &doc) {
-                // once more with the keys this build cited, if the rest of the request is
+                // keep: once more with the keys this build cited, if the rest of the request is
                 // the guessed one; else the usual two builds
                 speculate = cites_hint.is_none() && folio_doc::bib::confirms_but_keys(g, &doc);
                 cites_hint = Some(doc.settings.bib.cites.clone());
@@ -1134,7 +1128,7 @@ fn run(args: &Args) -> u8 {
     if let Some(o) = origins.as_mut() {
         o.push_stage(pkg_map.clone(), None);
         if let Some((m, at)) = &spec_map {
-            // the speculative `.bbl` stands for its `\bibliography`
+            // keep: the speculative `.bbl` stands for its `\bibliography`
             o.push_stage(m.clone(), Some(*at));
         }
     }
@@ -1151,7 +1145,7 @@ fn run(args: &Args) -> u8 {
     let (sm, doc, ex) = match bib {
         Some(bbl) => {
             let mut text = sm.file(file).text().to_string();
-            // the first build only located the bibliography: free it (and its AST)
+            // keep: the first build only located the bibliography: free it (and its AST)
             // before the second one, so a long document is not held twice
             drop((sm, doc, ex));
             let (a, b) = (bbl.span.0 as usize, bbl.span.1 as usize);
@@ -1171,7 +1165,7 @@ fn run(args: &Args) -> u8 {
                 bmap.copy(a + region.len(), text.len() - b, b);
                 text.replace_range(a..b, &region);
                 if let Some(o) = origins.as_mut() {
-                    // the `.bbl` stands for its `\bibliography`
+                    // keep: the `.bbl` stands for its `\bibliography`
                     o.push_stage(bmap.clone(), Some(a));
                 }
             }
@@ -1259,7 +1253,7 @@ fn run(args: &Args) -> u8 {
     tm.lap("pdf");
     packs::set_quiet(args.quiet);
     if let Some(c) = packs::after_compile(kpse.search(), &mut sink) {
-        return c; // packs to fetch first: this run's output is dropped
+        return c; // keep: packs to fetch first: this run's output is dropped
     }
     match pdf {
         Ok((bytes, sync)) => {
@@ -1347,7 +1341,7 @@ fn run(args: &Args) -> u8 {
         );
         print_timings(&tm, start);
     }
-    // the process ends after this: the OS takes back the document, its AST and the
+    // keep: the process ends after this: the OS takes back the document, its AST and the
     // layout at once, which freeing them node by node would spend a few percent on
     std::mem::forget((r, doc, ex));
     let status = sink.exit_status();

@@ -56,7 +56,6 @@ fn s5_5_label_binds_to_last_refstepped_and_d004_before_caption() {
 \begin{enumerate}\item a \item b\label{it}\end{enumerate}
 \end{document}",
     );
-    // D-004: a label before \caption binds to the float, with a warning
     assert_eq!(doc.labels["early"].value, "1");
     assert_eq!(doc.labels["early"].counter, "figure");
     assert!(sink
@@ -120,7 +119,7 @@ fn s5_3_nfss_selects_ec_and_lm_fonts() {
         .unwrap();
     assert_eq!(r.tfm, "ectt1200");
     assert_eq!(r.hyphen_char, -1);
-    // Latin Modern is the Debian package `lmodern` (CI installs it explicitly)
+    // keep: Latin Modern is the Debian package `lmodern` (CI installs it explicitly)
     let r = n
         .resolve(&k, "T1", "lmr", "bx", "n", ten)
         .expect("T1 lmr/bx/n: are t1lmr.fd and ec-lmbx10.tfm installed (lmodern)?");
@@ -129,7 +128,6 @@ fn s5_3_nfss_selects_ec_and_lm_fonts() {
         .resolve(&k, "OT1", "cmr", "m", "it", folio_layout::Scaled::pt(10).0)
         .unwrap();
     assert_eq!(r.tfm, "cmti10");
-    // a missing shape falls back (bx/sc → bx/n here, as NFSS substitutes)
     assert!(n.resolve(&k, "OT1", "cmtt", "bx", "sc", ten).is_some());
 }
 
@@ -175,8 +173,6 @@ fn s9_4_synctex_points_leave_the_pdf_unchanged() {
     let boxes: Vec<_> = sync_on.iter().flat_map(|p| &p.boxes).collect();
     let starts: Vec<u32> = boxes.iter().map(|b| b.source).collect();
     let at = |w: &str| u32::try_from(src.find(w).unwrap()).unwrap();
-    // the heading, then the paragraph line by line (the first word of a paragraph that
-    // follows a heading has no preceding space and inherits the heading's point)
     for w in ["Intro", "second", "New", "item\\end"] {
         assert!(
             boxes
@@ -185,7 +181,6 @@ fn s9_4_synctex_points_leave_the_pdf_unchanged() {
             "no point for `{w}`: {starts:?}"
         );
     }
-    // every box has a source in the document text
     assert!(
         starts.iter().all(|&s| (s as usize) < src.len()),
         "{starts:?}"

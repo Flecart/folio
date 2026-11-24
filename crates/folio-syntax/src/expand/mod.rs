@@ -138,7 +138,7 @@ pub fn expand_with(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Ex
             .spawn_scoped(scope, || {
                 expand_here(ast, opts.take().unwrap_or_default(), &mut *sink)
             });
-        // no thread (resource limits): expand on the caller's stack below
+        // keep: no thread (resource limits): expand on the caller's stack below
         spawned
             .ok()
             .map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
@@ -220,7 +220,7 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
     ex.root_stack = true;
     ex.run_stack(stack, false, &mut root);
     let stopped_at = ex.stopped.then(|| {
-        // the top-level nodes the expansion took are those before the first one left;
+        // keep: the top-level nodes the expansion took are those before the first one left;
         // the text up to the end of the one after it decides how that one parses
         let first = ex.root_left.as_ref().and_then(|l| {
             let ids: std::collections::HashSet<NodeId> = l.iter().copied().collect();
@@ -250,7 +250,7 @@ fn expand_here(ast: &Ast, options: ExpandOptions, sink: &mut DiagSink) -> Expans
     ex.out.stats.booleans = bools;
     let unsupported = ex.out.stats.unsupported.clone();
     Expansion {
-        // constructs skipped inside executed packages never need the fallback (§5.8)
+        // keep: constructs skipped inside executed packages never need the fallback (§5.8)
         needs_fallback: unsupported.iter().any(|u| u.package.is_none()),
         unsupported,
         unknown_commands: ex.out.stats.unknown_commands.clone(),
@@ -391,7 +391,7 @@ const PKG_NODES_PER_BYTE: usize = 4;
 /// See [`PKG_NODES_PER_BYTE`].
 const PKG_MACRO_MIN: usize = 50_000;
 
-#[allow(clippy::struct_excessive_bools)] // independent "reported once" flags
+#[allow(clippy::struct_excessive_bools)]
 struct Expander<'a> {
     src: &'a Ast,
     out: Ast,
@@ -499,8 +499,6 @@ fn shape_matches(kind: &ArgKind, shape: ArgShape) -> bool {
 }
 
 impl Expander<'_> {
-    // ---- scopes -----------------------------------------------------------------------
-
     fn push_scope(&mut self) {
         self.frames.push(Frame::default());
     }
@@ -572,8 +570,6 @@ impl Expander<'_> {
             f.bools.insert(name, v);
         }
     }
-
-    // ---- output -----------------------------------------------------------------------
 
     fn emit_node(&mut self, kind: NodeKind, span: Span, origin: Option<Span>) -> NodeId {
         self.budget_used += 1;
@@ -667,8 +663,6 @@ impl Expander<'_> {
         self.out.intern(s)
     }
 
-    // ---- copying (no expansion) -------------------------------------------------------
-
     fn copy_list(&mut self, ids: &[NodeId], origin: Option<Span>) -> Vec<NodeId> {
         ids.iter().map(|&i| self.copy_node(i, origin)).collect()
     }
@@ -690,7 +684,7 @@ impl Expander<'_> {
     }
 
     /// Deep copy of an input subtree into the output arena.
-    #[allow(clippy::too_many_lines)] // one arm per node kind
+    #[allow(clippy::too_many_lines)]
     fn copy_node(&mut self, id: NodeId, origin: Option<Span>) -> NodeId {
         let node = self.src.node(id);
         let span = node.span;
@@ -700,7 +694,7 @@ impl Expander<'_> {
             NodeKind::Group(c) => NodeKind::Group(self.copy_list(c, origin)),
             NodeKind::Rows(c) => NodeKind::Rows(self.copy_list(c, origin)),
             NodeKind::Cell(c) => NodeKind::Cell(self.copy_list(c, origin)),
-            // the fields spelled out: `..c.clone()` would copy the lists replaced here
+            // keep: the fields spelled out: `..c.clone()` would copy the lists replaced here
             NodeKind::Command(c) => NodeKind::Command(Box::new(Command {
                 name: c.name,
                 args: self.copy_args(&c.args, origin),
@@ -760,7 +754,7 @@ impl Expander<'_> {
                     .map(|b| self.copy_list(b, origin))
                     .collect();
                 let else_branch = self.copy_opt(c.else_branch.as_ref(), origin);
-                // the test too: ids of the source tree must not leak into the output
+                // keep: the test too: ids of the source tree must not leak into the output
                 // (they would alias unrelated output nodes, even into a cycle)
                 let test = self.copy_list(&c.test, origin);
                 NodeKind::Conditional(Box::new(Conditional {
@@ -799,8 +793,6 @@ impl Expander<'_> {
         self.emit_node(kind, span, origin)
     }
 
-    // ---- the main loop ----------------------------------------------------------------
-
     /// Expands `ids` (input nodes) in environment `env` into `out` (output nodes).
     fn expand_list(
         &mut self,
@@ -832,7 +824,7 @@ impl Expander<'_> {
         while let Some(item) = stack.pop() {
             if self.stopped {
                 if root {
-                    // the item just taken was not expanded either
+                    // keep: the item just taken was not expanded either
                     stack.push(item);
                     self.root_left = Some(
                         stack
@@ -943,7 +935,7 @@ impl Expander<'_> {
                 self.param(*number, *depth, span, env, out, cx, stack);
             }
             NodeKind::Command(c) => {
-                // package code's `\begingroup..\endgroup` scopes its `\let`s and
+                // keep: package code's `\begingroup..\endgroup` scopes its `\let`s and
                 // definitions (`\let\newcounter\@gobble` inside one stays inside)
                 if !self.pkgs.is_empty() {
                     match src.str(c.name) {
@@ -1025,7 +1017,7 @@ impl Expander<'_> {
                 out.push(self.emit_node(NodeKind::Rows(v), span, origin));
             }
             NodeKind::Row(r) => {
-                // a row terminator that a macro argument brought into a cell (`\\` in
+                // keep: a row terminator that a macro argument brought into a cell (`\\` in
                 // `\@author` inside a title tabular) ends the row there (§3.1)
                 let mut cells = Vec::new();
                 for &c in &r.cells {
@@ -1050,7 +1042,7 @@ impl Expander<'_> {
                             };
                             out.push(self.emit_node(NodeKind::Row(Box::new(row)), span, origin));
                         } else if matches!(self.out.kind(n), NodeKind::AlignMark) {
-                            // and an `&` a cell (physics' `\mqty(a & b)`)
+                            // keep: and an `&` a cell (physics' `\mqty(a & b)`)
                             let cell = std::mem::take(&mut seg);
                             cells.push(self.emit_node(NodeKind::Cell(cell), cspan, origin));
                         } else {
@@ -1092,7 +1084,7 @@ impl Expander<'_> {
                     sub,
                     ..(**s).clone()
                 };
-                // A script from a macro body (`\newcommand\inv{^{-1}}`) attaches to the
+                // keep: A script from a macro body (`\newcommand\inv{^{-1}}`) attaches to the
                 // preceding atom (§4.2).
                 if new.base.is_none() && cx.depth > 0 {
                     if let Some(&last) = out.last() {
@@ -1190,13 +1182,11 @@ impl Expander<'_> {
             }
             cur.clone_from(&b.parent);
         }
-        // Not bound: a `##n` that becomes `#n` after one level of expansion.
+        // keep: Not bound: a `##n` that becomes `#n` after one level of expansion.
         let levels = env.as_ref().map_or(0, |b| b.level + 1);
         let d = depth.saturating_sub(levels);
         out.push(self.emit_node(NodeKind::Param { number, depth: d }, span, cx.origin));
     }
-
-    // ---- definitions ------------------------------------------------------------------
 
     fn definition(&mut self, d: &Definition, env: &EnvRef) {
         let global = d.global || std::mem::take(&mut self.pending_global);
@@ -1215,7 +1205,7 @@ impl Expander<'_> {
         if !d.effective {
             return;
         }
-        // `\renewcommand\section{\@startsection..}`, `\renewcommand\small{\@setfontsize..}`:
+        // keep: `\renewcommand\section{\@startsection..}`, `\renewcommand\small{\@setfontsize..}`:
         // declarations of the native heading and size tables, not macros (§5.8)
         if crate::ast::native_redefinition(self.src, self.src.str(d.name), &d.body) {
             return;
@@ -1288,7 +1278,6 @@ impl Expander<'_> {
             let arg = if aligned {
                 it.next()
             } else {
-                // remap greedy arguments (§3.3) onto the real signature
                 let want = match spec.kind {
                     ArgKind::Mandatory | ArgKind::OptionalGroup { .. } => Some(ArgShape::Brace),
                     ArgKind::Optional { .. } => Some(ArgShape::Bracket),
@@ -1398,8 +1387,6 @@ impl Expander<'_> {
         self.diags.push(d);
     }
 
-    // ---- commands ---------------------------------------------------------------------
-
     fn arg_nodes(c: &Command, i: usize) -> Option<&[NodeId]> {
         c.args.get(i).and_then(Arg::nodes)
     }
@@ -1471,7 +1458,7 @@ impl Expander<'_> {
         let Some(echo) = self.echo.clone() else {
             return false;
         };
-        // the file an `Echo` environment's begin code wrote (D-082)
+        // keep: the file an `Echo` environment's begin code wrote (D-082)
         match self.src.str(name) {
             "verbatiminput" | "VerbatimInput" => {
                 let body = vec![self.copy_node(echo.verb, origin)];
@@ -1587,7 +1574,6 @@ impl Expander<'_> {
             }
         }
         let nm = self.src.str(name).to_owned();
-        // booleans from \newif (§4.4)
         if let Some(stem) = nm.strip_suffix("true").or_else(|| nm.strip_suffix("false")) {
             if let Some(key) = self.out.interner.find(&format!("if{stem}")) {
                 if self.lookup_bool(key).is_some() {
@@ -1773,7 +1759,7 @@ impl Expander<'_> {
                             c.args.get(1)?;
                             toks.push(T::Val(match (arg(0), arg(1)) {
                                 (Some(a), Some(b)) => a == b,
-                                // expanded material that is not plain text (math, a
+                                // keep: expanded material that is not plain text (math, a
                                 // command) never equals plain text: `\equal{#2}{}`
                                 (Some(_), None) | (None, Some(_)) => false,
                                 (None, None) => return None,
@@ -1797,7 +1783,7 @@ impl Expander<'_> {
             }
         }
         flush(&mut text, &mut toks)?;
-        // or-of-ands, with prefix \not
+        // keep: or-of-ands, with prefix \not
         let mut result = false;
         let mut acc: Option<bool> = None;
         let mut neg = false;
@@ -1910,8 +1896,6 @@ impl Expander<'_> {
         Some(self.emit_node(NodeKind::Assignment(Box::new(a)), span, cx.origin))
     }
 
-    // ---- conditionals -----------------------------------------------------------------
-
     #[allow(clippy::too_many_arguments)]
     fn conditional(
         &mut self,
@@ -1923,8 +1907,6 @@ impl Expander<'_> {
         cx: &Ctxt,
         stack: &mut Vec<Item>,
     ) {
-        // `\ifcase\m` with `\m` a known number (an xkeyval choice key's index, §4.4):
-        // that branch, else the `\else` branch
         if c.kind == CondKind::Primitive && self.src.str(c.name) == "ifcase" {
             if let Some((n, skip)) = self.decide_ifcase(c) {
                 let empty: Vec<NodeId> = Vec::new();
@@ -1937,7 +1919,7 @@ impl Expander<'_> {
                 return;
             }
         }
-        // `\ifx` operands taken from the true branch (an empty `#1`, §4.4)
+        // keep: `\ifx` operands taken from the true branch (an empty `#1`, §4.4)
         let mut skip = 0;
         let decided = match c.kind {
             CondKind::True => Some(true),
@@ -1971,7 +1953,7 @@ impl Expander<'_> {
                 b
             }
             CondKind::Primitive => None,
-            // §4.4, D-090: the mode where the conditional is expanded
+            // keep: §4.4, D-090: the mode where the conditional is expanded
             CondKind::Mode => match self.src.str(c.name) {
                 "ifmmode" => Some(math),
                 "ifhmode" => Some(!math),
@@ -1987,7 +1969,7 @@ impl Expander<'_> {
             Some(false) => {
                 Self::push_nodes(stack, c.else_branch.as_ref().unwrap_or(&empty), env, cx);
             }
-            // a skipped construct inside package code produces nothing (§5.8)
+            // keep: a skipped construct inside package code produces nothing (§5.8)
             None if !self.pkgs.is_empty() => {}
             None => {
                 let span = self.src.span(id);
@@ -2009,8 +1991,6 @@ impl Expander<'_> {
             }
         }
     }
-
-    // ---- environments -----------------------------------------------------------------
 
     #[allow(clippy::too_many_lines)]
     fn environment(
@@ -2064,7 +2044,7 @@ impl Expander<'_> {
                 })),
                 pkg: cx.pkg || self.is_package_code(&def.begin),
             };
-            // `\begin{example}..`: the begin code writes the body to a file, the end
+            // keep: `\begin{example}..`: the begin code writes the body to a file, the end
             // code reads it back (D-082); the writing is not run, the reading reads it
             let echo = match e.body.as_slice() {
                 [v, g] if matches!(self.src.kind(*v), NodeKind::VerbatimText(_)) => {
@@ -2104,7 +2084,7 @@ impl Expander<'_> {
         let mut body = Vec::new();
         let is_document = cx.depth == 0 && !self.in_document && self.src.str(e.name) == "document";
         if is_document {
-            // \AtBeginDocument code runs first (§5.8)
+            // keep: \AtBeginDocument code runs first (§5.8)
             self.in_document = true;
             self.run_hooks(false, false, &mut body);
         }
@@ -2334,7 +2314,7 @@ impl Expander<'_> {
                 _ => loose.push(n),
             }
         }
-        // loose material with row ends or `&` (the rows of `\@author` after a
+        // keep: loose material with row ends or `&` (the rows of `\@author` after a
         // `\And` that reopened the title tabular): its rows end there (§3.1)
         if new_rows.is_empty() && loose.iter().any(|&n| self.is_cell_break(n)) {
             new_rows = self.rows_of(std::mem::take(&mut loose));
@@ -2446,7 +2426,6 @@ impl Expander<'_> {
         match &mut self.out.node_mut(id).kind {
             NodeKind::Environment(e) => {
                 e.dangling = false;
-                // closed by the end code of the user environment
                 e.end_span.get_or_insert(e.begin_span);
             }
             NodeKind::Math(m) => m.dangling = false,
@@ -2463,7 +2442,6 @@ impl Expander<'_> {
     ) -> Vec<NodeId> {
         self.absorb_after_dangling(&mut prefix);
         let chain = self.dangling_chain(&prefix);
-        // split the end code at its closers
         let mut segs: Vec<Vec<NodeId>> = vec![Vec::new()];
         for n in suffix {
             if matches!(self.out.kind(n), NodeKind::Closer(_)) {

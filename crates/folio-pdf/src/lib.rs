@@ -76,7 +76,7 @@ pub struct DocInfo {
 
 /// Options of the writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(clippy::struct_excessive_bools)] // independent switches
+#[allow(clippy::struct_excessive_bools)]
 pub struct PdfOptions {
     /// zlib compression level 0–9 (0 disables compression and object
     /// streams).
@@ -222,7 +222,7 @@ fn bp_to_sp(v: f64) -> i32 {
 
 /// Recognises an image file and reads its size (SPEC §8): PNG, JPEG or a page of a
 /// PDF file. JBIG2 is not supported.
-#[allow(clippy::many_single_char_names)] // w, h, j, p as in the formats
+#[allow(clippy::many_single_char_names)]
 fn probe(
     path: &Path,
     page: u32,
@@ -340,7 +340,7 @@ impl ImageStore {
 
 /// Writes the used images: PNGs encoded natively on worker threads, JPEGs copied, PDF
 /// pages as Form `XObject`s with their resources copied (one copy per file).
-#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // one case per format
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 fn write_images(
     objs: &mut Objects,
     images: &ImageStore,
@@ -506,7 +506,6 @@ fn read_pdf_pages(
         }
     }
     let read = objects::par_map(&files, |(path, data, pages)| {
-        // the bytes the size was read from, else the file again
         let data = match data {
             Some(d) => std::sync::Arc::clone(d),
             None => std::sync::Arc::new(std::fs::read(path).map_err(|x| x.to_string())?),
@@ -554,7 +553,7 @@ fn pdf_string(s: &str) -> String {
         o.push(')');
         return o;
     }
-    // UTF-16BE with BOM, as a hex string
+    // keep: UTF-16BE with BOM, as a hex string
     let mut h = String::from("<FEFF");
     for u in s.encode_utf16() {
         let _ = write!(h, "{u:04X}");
@@ -563,9 +562,9 @@ fn pdf_string(s: &str) -> String {
     h
 }
 
-#[allow(clippy::many_single_char_names, clippy::similar_names)] // the published algorithm's names
+#[allow(clippy::many_single_char_names, clippy::similar_names)]
 fn pdf_date(epoch: i64) -> String {
-    // civil-from-days (Howard Hinnant), UTC
+    // keep: civil-from-days (Howard Hinnant), UTC
     let days = epoch.div_euclid(86_400);
     let secs = epoch.rem_euclid(86_400);
     let z = days + 719_468;
@@ -629,7 +628,7 @@ fn write_pdf_inner(
     let mut colors = color::ColorStack::default();
     let mut dests: std::collections::HashMap<String, (usize, i64, i64)> =
         std::collections::HashMap::new();
-    // the fonts are marked in page order first (their object numbers are allocated at
+    // keep: the fonts are marked in page order first (their object numbers are allocated at
     // their first use) and the colour stack is carried through the pages; then the
     // pages are written on several threads (SPEC §8)
     let mut starts = Vec::with_capacity(pages.len());
@@ -668,7 +667,7 @@ fn write_pdf_inner(
         page_annots.push(w.links);
         page_res.push((Vec::new(), imgs));
     }
-    // which fonts each page uses: scan again cheaply via the used table
+    // keep: which fonts each page uses: scan again cheaply via the used table
     // (all pages share one /Font resource dictionary, like pdfTeX's
     // per-page dictionaries contain only used fonts; sharing is valid PDF)
     let font_res_obj = objs.alloc();
@@ -723,7 +722,6 @@ fn write_pdf_inner(
         ),
     );
     fonts::write_fonts(&mut objs, &mut used, fonts, programs)?;
-    // outlines
     let mut cat = format!("<< /Type /Catalog /Pages {pages_obj} 0 R");
     // named destinations (SPEC §8): a one-node name tree, keys sorted by their bytes
     if !dests.is_empty() {
@@ -761,7 +759,6 @@ fn write_pdf_inner(
     }
     cat.push_str(" >>");
     objs.add(catalog, cat);
-    // info
     let mut inf = String::from("<< /Producer (folio)");
     for (k, v) in [
         ("Title", &opts.info.title),

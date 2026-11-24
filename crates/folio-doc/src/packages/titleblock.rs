@@ -129,7 +129,6 @@ pub(crate) const MODULE: Module = Module {
 /// group of the authors given before it.
 fn revtex_note(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
     if b.settings.class_style.title != crate::classes::TitleKind::Revtex {
-        // the other classes: an affiliation, or metadata (acmart's email line)
         return match call.name {
             "altaffiliation" => affiliation(b, call, out),
             "email" | "homepage" => metadata(b, call, out),
@@ -145,7 +144,6 @@ fn revtex_note(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> boo
     }
     let mut text = Vec::new();
     if call.name != "thanks" {
-        // the optional prefix (`\altaffiliation[Also at ]{..}`)
         if let Some(pre) = args
             .iter()
             .find(|x| matches!(x.shape, folio_syntax::ast::ArgShape::Bracket))
@@ -201,7 +199,7 @@ fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
         b.title.authors.len().saturating_sub(1)
     };
     if name == "institute" && b.class.name == "llncs" {
-        // llncs's `\institutename`: `\and` starts the next institute on a line of its
+        // keep: llncs's `\institutename`: `\and` starts the next institute on a line of its
         // own, each marked `$^{n}$\enspace` when there are several
         let ids = match arg.map(|x| &x.value) {
             Some(ArgValue::Nodes(n)) => n.clone(),
@@ -245,7 +243,7 @@ fn affiliation(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
         return true;
     }
     if name == "affiliation" && is_acm(b) {
-        // acmart: the parts are kept for the journal formats' author lines and the
+        // keep: acmart: the parts are kept for the journal formats' author lines and the
         // authors' addresses note (`address_line` records them)
         super::api::state::<AcmParts>(b).0 = Some(Vec::new());
         let nodes = b.conv_arg(arg);
@@ -292,7 +290,6 @@ fn els_keyval_address(src: &str) -> Option<String> {
     let mut cur = String::new();
     for ch in t.chars().chain(std::iter::once(',')) {
         match ch {
-            // the braces around a value are not part of it
             '{' => {
                 depth += 1;
                 if depth == 1 {
@@ -327,7 +324,7 @@ fn address_line(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bo
         if let Some(parts) = super::api::state::<AcmParts>(b).0.as_mut() {
             parts.push((call.name.to_string(), text.clone()));
         }
-        // acmart's conference formats: institution and department on lines of their own,
+        // keep: acmart's conference formats: institution and department on lines of their own,
         // city, state and country run on, joined by `, ` (`\@ACM@addtoaddress`); the
         // street address and postcode are not printed
         match call.name {
@@ -408,7 +405,7 @@ fn ieee_appendices(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) ->
     }
     if call.name == "appendices" {
         super::api::state::<IeeeAppendices>(b).0 = true;
-        return false; // the kernel resets and letters the section counter
+        return false; // keep: the kernel resets and letters the section counter
     }
     let args = &call.cmd.args;
     let star = matches!(args.first().map(|x| &x.value), Some(ArgValue::Bool(true)));
@@ -420,7 +417,6 @@ fn ieee_appendices(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) ->
     let _ = b.refstep("section", plain);
     let letter = b.counters.the("section");
     let mut head = vec![Node::Text("Appendix".into()), Node::Tie, Node::Text(letter)];
-    // the contents entry: `Appendix A: title`
     let mut entry = head.clone();
     if title.iter().any(|n| !matches!(n, Node::Space)) {
         entry.push(Node::Text(":".into()));
@@ -497,7 +493,7 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         return false;
     }
     if name == "inst" {
-        // llncs: `\unskip$^{#1}$`
+        // keep: llncs: `\unskip$^{#1}$`
         while matches!(out.last(), Some(Node::Space)) {
             out.pop();
         }
@@ -508,7 +504,6 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         });
     }
     if name == "IEEEmembership" {
-        // `, Member, IEEE` after the name: italic
         let t = b.conv_arg(a(0));
         out.push(Node::Group(
             std::iter::once(Node::Font(FontDecl::Shape(Shape::Italic)))
@@ -517,7 +512,7 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         ));
     }
     if name == "journal" {
-        // elsarticle's footer: Preprint submitted to <journal>
+        // keep: elsarticle's footer: Preprint submitted to <journal>
         let j = b.arg_text(a(0)).unwrap_or_default();
         b.settings
             .names
@@ -533,7 +528,7 @@ fn metadata(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
         b.title.acm_year = b.arg_text(a(0));
     }
     if name == "email" && is_acm(b) && !b.title.authors.is_empty() {
-        // acmart's conference formats: the address on a line of its own below the
+        // keep: acmart's conference formats: the address on a line of its own below the
         // affiliation (`\nolinkurl`, in the class's `\urlstyle{rm}`)
         let e = b.arg_text(args.last()).unwrap_or_default();
         let who = b.title.authors.len() - 1;
@@ -581,7 +576,6 @@ fn acm_metadata(b: &mut Builder<'_>, call: &Call<'_>) {
                 .and_then(|o| b.arg_text(Some(o))?.trim().parse().ok())
                 .unwrap_or(100);
             let body = b.conv_arg(last);
-            // `General~Specific`
             let cut = body.iter().position(|n| matches!(n, Node::Tie));
             let (general, specific) = match cut {
                 Some(i) => (body[..i].to_vec(), body[i + 1..].to_vec()),
@@ -600,7 +594,7 @@ fn acm_metadata(b: &mut Builder<'_>, call: &Call<'_>) {
         "acmBooktitle" => b.title.acm.booktitle = Some(b.conv_arg(last)),
         "authorsaddresses" => b.title.acm.authors_addresses = Some(b.conv_arg(last)),
         "acmConference" => {
-            // `\acmConference[short]{name}{date}{venue}`: the short name defaults to the
+            // keep: `\acmConference[short]{name}{date}{venue}`: the short name defaults to the
             // name
             let m: Vec<_> = args
                 .iter()
@@ -650,7 +644,6 @@ fn one_author(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> boo
     )) {
         return false;
     }
-    // one \author per author (acmart, revtex, elsarticle)
     let nodes = b.conv_arg(a(1));
     if is_acm(b) {
         b.title
@@ -669,10 +662,10 @@ fn keywords_env(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) ->
     if b.settings.class_style.abstract_kind == crate::classes::AbstractKind::InTitle {
         b.title.keywords = Some(body);
     } else {
-        // IEEEtran: \small\bfseries\textit{Index Terms}---; transmag's after
+        // keep: IEEEtran: \small\bfseries\textit{Index Terms}---; transmag's after
         // \vspace{1\baselineskip} and indented by its \parindent (1em)
         if b.class.options.iter().any(|o| o == "transmag") {
-            // the environment is \small throughout: its \baselineskip (10pt) is the
+            // keep: the environment is \small throughout: its \baselineskip (10pt) is the
             // paragraph's and the \vspace's
             out.push(Node::ParBreak);
             out.push(Node::Font(FontDecl::Size(Size::Small)));
@@ -717,10 +710,10 @@ fn ccsxml(_b: &mut Builder<'_>, _call: &EnvCall<'_>, _out: &mut Vec<Node>) -> bo
 /// elsarticle: the title block is set at the end of the front matter.
 fn frontmatter(b: &mut Builder<'_>, call: &EnvCall<'_>, out: &mut Vec<Node>) -> bool {
     let e = call.env;
-    // elsarticle: the title block is set at the end of the front matter
+    // keep: elsarticle: the title block is set at the end of the front matter
     let mut body = Vec::new();
     b.list(&e.body, &mut body);
-    // the graphical abstract and highlights pages come first
+    // keep: the graphical abstract and highlights pages come first
     for page in std::mem::take(&mut super::api::state::<ElsPages>(b).0) {
         out.extend(page);
     }
@@ -763,7 +756,6 @@ fn els_page(b: &mut Builder<'_>, call: &EnvCall<'_>, _out: &mut Vec<Node>) -> bo
         page.push(Node::ParBreak);
     }
     if highlights {
-        // \item-separated lines as an itemize
         let ast = b.ast;
         let mut segs: Vec<Vec<folio_syntax::NodeId>> = Vec::new();
         for &id in ids {

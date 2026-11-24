@@ -962,7 +962,6 @@ pub type CiteNotes = (Option<Vec<Node>>, Option<Vec<Node>>);
 /// One node of the document tree.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
-    // ---- inline (§5.2)
     /// Text (Unicode; ligatures and encoding are applied at layout).
     Text(String),
     /// A logo (`\TeX`, `\LaTeX`).
@@ -1151,7 +1150,6 @@ pub enum Node {
         den: Vec<Node>,
     },
 
-    // ---- block (§5.1)
     /// A heading (`\section` etc.).
     Heading(Box<Heading>),
     /// `\vspace{..}` (star: kept at page tops) and `\smallskip` etc.
@@ -1872,7 +1870,7 @@ fn dump_node(n: &Node, depth: usize, out: &mut String) {
             }
         },
         Node::TitleBlock(t) => {
-            // the class-module fields only when set (older dumps stay as they were)
+            // keep: the class-module fields only when set (older dumps stay as they were)
             let base = format!(
                 "TitleData {{ title: {:?}, authors: {:?}, date: {:?}, thanks: {:?}",
                 t.title, t.authors, t.date, t.thanks

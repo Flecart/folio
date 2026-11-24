@@ -130,7 +130,7 @@ pub(crate) fn geometry(c: &ClassInfo) -> Geometry {
         text_height: bs.mul_int(lines),
         odd_left: left,
         even_left: left,
-        // `top` is the top of the running head: the text starts at `top=` below
+        // keep: `top` is the top of the running head: the text starts at `top=` below
         top: top - bs - bs.mul_int(2),
         head_height: bs,
         head_sep: bs.mul_int(2),
@@ -189,7 +189,7 @@ pub(crate) fn class_setup(b: &mut Builder<'_>, span: Span) {
     for p in ["mathpazo", "helvet"] {
         b.load_package(p, Vec::new(), span);
     }
-    // `\RequirePackage[usenames,dvipsnames,svgnames]{xcolor}`
+    // keep: `\RequirePackage[usenames,dvipsnames,svgnames]{xcolor}`
     b.load_package(
         "xcolor",
         vec!["usenames".into(), "dvipsnames".into(), "svgnames".into()],
@@ -229,7 +229,7 @@ fn side(b: &mut Builder<'_>, mark: Option<String>, body: Vec<Node>, out: &mut Ve
         b.counters.the("footnote")
     });
     out.push(Node::FootnoteMark(mark.clone()));
-    // \@makefntext: \textsuperscript{\tiny n}\,text in \footnotesize, ragged right
+    // keep: \@makefntext: \textsuperscript{\tiny n}\,text in \footnotesize, ragged right
     let mut note = margin_style();
     note.push(Node::Box {
         kind: BoxKind::Sup,
@@ -404,7 +404,7 @@ fn maketitle(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool 
         || b.class.name == "book"
         || b.class.options.iter().any(|o| o == "titlepage");
     if !page {
-        // \LARGE\itshape title, \Large\itshape author and date, \parskip 4pt
+        // keep: \LARGE\itshape title, \Large\itshape author and date, \parskip 4pt
         out.push(Node::ParBreak);
         for (size, body) in [
             (Size::Large3, title),

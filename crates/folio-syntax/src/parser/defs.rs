@@ -76,7 +76,6 @@ impl Parser<'_> {
             TokenKind::ControlSymbol(c) => c.to_string(),
             _ => {
                 if braced {
-                    // skip to the closing brace
                     self.brace_depth += 1;
                     let mut junk = Vec::new();
                     let stop =
@@ -154,7 +153,6 @@ impl Parser<'_> {
         self.skip_spaces();
         if self.eat_char(']').is_none() {
             self.invalid_def(o, "expected `[n]` with a number of arguments 0..9");
-            // recover: skip to `]`
             let mut junk = Vec::new();
             let stop = self.parse_seq(
                 Ctx {
@@ -211,9 +209,8 @@ impl Parser<'_> {
         let math = matches!(kind, TemplateKind::Command { math: true });
         let ctx = Ctx::mode(math, false);
         if self.peek().kind != TokenKind::BeginGroup {
-            // at the end of an enclosing macro body the body follows the use (TeX)
+            // keep: at the end of an enclosing macro body the body follows the use (TeX)
             let deferred = self.at_template_top() && self.peek().kind == TokenKind::EndGroup;
-            // single-item body (`\newcommand\x y`)
             self.template.push(TemplateFrame {
                 env_base: self.envs.len(),
                 brace_base: self.brace_depth,
@@ -322,7 +319,7 @@ impl Parser<'_> {
             if &*c.name == "\\[" {
                 ctx = ctx.with(Ctx::BRACKET_MATH);
             }
-            // `\end{..}` for the current virtual container must reach this loop
+            // keep: `\end{..}` for the current virtual container must reach this loop
             let current = self.envs.len().saturating_sub(1);
             if let Some(f) = self.template.last_mut() {
                 f.env_base = current;
@@ -408,7 +405,7 @@ impl Parser<'_> {
             format!("`\\{name}`")
         };
         match form.existence() {
-            // which option code runs is decided when the package is expanded (§5.8)
+            // keep: which option code runs is decided when the package is expanded (§5.8)
             // in a conditional branch: the other branch may define it instead (§4.1)
             Existence::MustNotExist if !self.pkgs.is_empty() || self.in_branch > 0 => true,
             Existence::MustNotExist => {
@@ -428,12 +425,12 @@ impl Parser<'_> {
                 true
             }
             Existence::MustExist => {
-                // counter representations (`\thetheorem`, hyperref's `\theHsection`) and
+                // keep: counter representations (`\thetheorem`, hyperref's `\theHsection`) and
                 // internal macros (`\@makefntext`) come from code folio does not run as
                 // TeX (\newtheorem, native classes and packages): their redefinition is
                 // no error (§4.1)
                 let internal = ns == Ns::Command && (name.starts_with("the") || name.contains('@'));
-                // inside a macro body the redefinition runs when the macro is used, by
+                // keep: inside a macro body the redefinition runs when the macro is used, by
                 // which time the name may exist (Inkscape's `\providecommand\transparent
                 // [1]{..\renewcommand\transparent[1]{}}`)
                 if existing.is_none() && !internal && !self.in_template() {
@@ -569,7 +566,7 @@ impl Parser<'_> {
             return None;
         };
         let given = c.args.iter().any(|a| match &a.value {
-            // a written `{}` is given; an argument missing at the end of the body is not
+            // keep: a written `{}` is given; an argument missing at the end of the body is not
             ArgValue::Nodes(v) => !v.is_empty() || a.span.is_some(),
             ArgValue::Verbatim(_) | ArgValue::Bool(true) => true,
             ArgValue::Absent | ArgValue::Bool(false) => false,
@@ -598,7 +595,7 @@ impl Parser<'_> {
         math_modes: &[u8; 9],
     ) {
         let mut e = Entry::command(sig, Origin::User(span));
-        // An argument whose parameter is only ever used in math (in both the text and the
+        // keep: An argument whose parameter is only ever used in math (in both the text and the
         // math parse of the body) is parsed in math mode, and vice versa; one used only in
         // label or key-value arguments (`\ref{#1}`), or in an alignment body, is lenient
         // (§4.2).
@@ -608,14 +605,14 @@ impl Parser<'_> {
             } else if tm & 3 == 1 && mm & 3 == 1 {
                 e.text_args |= 1 << i;
             }
-            // one used in an alignment body holds cells: its `&` and `\\` are the
+            // keep: one used in an alignment body holds cells: its `&` and `\\` are the
             // alignment's (physics' `\mqty(a & b)`)
             if (tm & 12 == 4 && mm & 12 == 4) || (tm | mm) & 16 != 0 {
                 e.lenient_args |= 1 << i;
             }
         }
         if crate::ast::native_redefinition(&self.ast, name, &t.nodes) || self.is_structural(name) {
-            // keeps the built-in signature (§5.8; structural built-ins, §4.1)
+            // keep: keeps the built-in signature (§5.8; structural built-ins, §4.1)
             return;
         }
         if let Some(a) = self.alias_entry(name, &e.sig, &t.nodes, span) {
@@ -623,7 +620,7 @@ impl Parser<'_> {
                 .define(Ns::Command, name, Some(Arc::new(a)), global);
             return;
         }
-        // A body that only opens environments (`\newcommand\be{\begin{equation}}`) or only
+        // keep: A body that only opens environments (`\newcommand\be{\begin{equation}}`) or only
         // closes them (`\ee`): the use opens a region that the closer's use ends (D-002).
         match (t.dangling.as_slice(), t.closers.is_empty()) {
             ([], true) => {}
@@ -816,7 +813,7 @@ impl Parser<'_> {
         out.push(self.def_node(d, span.start, t.end));
     }
 
-    #[allow(clippy::too_many_lines)] // the begin/end templates of three definition families
+    #[allow(clippy::too_many_lines)]
     fn parse_newenv(
         &mut self,
         form: DefForm,
@@ -856,7 +853,7 @@ impl Parser<'_> {
                 *slot = Some(nodes);
             }
             if environ {
-                // `\BODY` is one more argument: the environment's body (§4.1)
+                // keep: `\BODY` is one more argument: the environment's body (§4.1)
                 sig.args.push(crate::signature::ArgSpec {
                     kind: crate::signature::ArgKind::Body,
                     long: true,
@@ -868,7 +865,6 @@ impl Parser<'_> {
         let n = sig.len().min(9) as u8;
         let begin = self.parse_template(n, &TemplateKind::EnvBegin, span);
         let end = if environ {
-            // `\NewEnviron{name}[n][default]{code}[final code]`
             let ids = begin.nodes.clone();
             self.replace_body(&ids, n, 0);
             let nodes = self.parse_default().map(|d| d.0).unwrap_or_default();
@@ -915,14 +911,14 @@ impl Parser<'_> {
                 };
             }
             e.opens = begin.dangling.iter().map(|d| d.name.clone()).collect();
-            // `\newenvironment{x}{..\verbatim}{\endverbatim..}`: the body is read raw, as
+            // keep: `\newenvironment{x}{..\verbatim}{\endverbatim..}`: the body is read raw, as
             // the `verbatim` environment's (§2.5)
             if self.calls_verbatim(&begin.nodes) {
                 e.verbatim = Some(crate::sigtable::VerbatimKind::Raw);
             } else if self.calls(&begin.nodes, &["verbatim@start"])
                 && self.calls(&begin.nodes, &["openout"])
             {
-                // the body goes to a file that the end code reads back (D-082)
+                // keep: the body goes to a file that the end code reads back (D-082)
                 e.verbatim = Some(crate::sigtable::VerbatimKind::Echo);
             }
             self.table.define(Ns::Env, &name, Some(Arc::new(e)), global);
@@ -947,7 +943,7 @@ impl Parser<'_> {
         out.push(self.def_node(d, span.start, end.end));
     }
 
-    #[allow(clippy::too_many_lines)] // parameter text, shapes, body, registration
+    #[allow(clippy::too_many_lines)]
     fn parse_def(
         &mut self,
         form: DefForm,
@@ -976,7 +972,6 @@ impl Parser<'_> {
             self.bump();
             (name, self.tok_span(&t))
         };
-        // parameter text up to `{`
         let ptext_start = self.raw_pos().0;
         let own_hashes = 1u32 << self.template.len().min(7);
         let mut count = 0u8;
@@ -987,13 +982,13 @@ impl Parser<'_> {
                 break;
             }
             match p.kind {
-                // `}`: no body here (`\def\@pnumwidth}` in a macro body takes its body
+                // keep: `}`: no body here (`\def\@pnumwidth}` in a macro body takes its body
                 // from the text after the use); a blank line ends the parameter text too
                 TokenKind::BeginGroup
                 | TokenKind::Eof
                 | TokenKind::EndGroup
                 | TokenKind::ParBreak => break,
-                // inside a macro body the parameters of a nested `\def` are `##1`..
+                // keep: inside a macro body the parameters of a nested `\def` are `##1`..
                 TokenKind::Param {
                     hashes,
                     digit: Some(d),
@@ -1031,7 +1026,7 @@ impl Parser<'_> {
             None
         };
         if delimited && shaped.is_none() {
-            // in a macro body it is reported at the definition node when expanded
+            // keep: in a macro body it is reported at the definition node when expanded
             let at = if self.in_template() { span } else { nspan };
             self.report_unsupported(Unsupported::DelimitedDef, &name, at);
         }
@@ -1131,7 +1126,7 @@ impl Parser<'_> {
         }
         let tt = self.peek();
         if tt.kind == TokenKind::EndGroup && self.at_template_top() {
-            // `\let\x= }` at the end of a macro body (enumerate's space trick): the target
+            // keep: `\let\x= }` at the end of a macro body (enumerate's space trick): the target
             // is the token after the use, which folio does not model; the `}` ends the body
             return;
         }
@@ -1492,7 +1487,7 @@ impl Parser<'_> {
     }
 
     /// Parses `\if.. branches \fi` (§4.4); the `\if..` token is consumed.
-    #[allow(clippy::too_many_lines)] // test, branches, recovery
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn parse_conditional(
         &mut self,
         name: &str,
@@ -1507,7 +1502,7 @@ impl Parser<'_> {
             return;
         }
         let test = self.conditional_test(kind, ctx);
-        // `\expandafter\ifx\csname x\endcsname\relax`: "x is undefined" (§4.4)
+        // keep: `\expandafter\ifx\csname x\endcsname\relax`: "x is undefined" (§4.4)
         let negated = self.idiom.take() == Some(super::Idiom::IfxCsname);
         if negated {
             self.skip_spaces();
@@ -1628,7 +1623,7 @@ impl Parser<'_> {
     /// `\expandafter\def\csname name\endcsname` (and `\let`, `\newcommand`, ...)
     /// with a literal name, and `\expandafter\def\expandafter\x\expandafter{\x ..}`
     /// (appending to `\x`, as `\appto`). `false`: not an idiom, nothing consumed.
-    #[allow(clippy::too_many_lines)] // one arm per idiom
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn expandafter_idiom(&mut self, ctx: Ctx, out: &mut Vec<NodeId>) -> bool {
         let (pos, _) = self.raw_pos();
         let limit = self.lexer.end();
@@ -1678,7 +1673,6 @@ impl Parser<'_> {
                 true
             }
             "def" | "gdef" => {
-                // `\expandafter\def\expandafter\x\expandafter{\x ..}`
                 let Some(("expandafter", a)) = control_word(after) else {
                     return false;
                 };
@@ -1803,7 +1797,7 @@ struct Saved {
 /// lead (`ArgKind::Until`). `hashes` is the number of `#` of one parameter here (2 in a
 /// macro body). `None` for anything else (no parameter, a lead before an undelimited
 /// parameter, `#{`).
-#[allow(clippy::too_many_lines)] // tokenizing the parameter text, then mapping it
+#[allow(clippy::too_many_lines)]
 pub(crate) fn delimited_signature(ptext: &str, hashes: u32, count: u8) -> Option<Signature> {
     use crate::signature::{ArgKind, ArgSpec};
     enum P {
@@ -1859,7 +1853,7 @@ pub(crate) fn delimited_signature(ptext: &str, hashes: u32, count: u8) -> Option
                 }
                 i = j;
             }
-            // an end of line delimits only under \obeylines (a catcode trick): §9.3
+            // keep: an end of line delimits only under \obeylines (a catcode trick): §9.3
             b'\n' if matches!(pieces.last(), Some(P::Param)) => return None,
             c if c.is_ascii_whitespace() => {
                 if !matches!(pieces.last(), Some(P::Lit(s)) if s.ends_with(' ')) {

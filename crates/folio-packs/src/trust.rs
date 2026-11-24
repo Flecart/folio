@@ -25,7 +25,7 @@ pub fn trusted_keys(pin: &Pin, env: Option<&str>) -> Vec<String> {
         k.extend(
             e.split([',', ' ', '\n'])
                 .map(str::trim)
-                .filter(|s| s.len() > 40 && !s.starts_with("untrusted")) // a key line
+                .filter(|s| s.len() > 40 && !s.starts_with("untrusted")) // keep: a key line
                 .map(str::to_string),
         );
     }
@@ -67,7 +67,7 @@ pub fn verify_index(
         };
         match pk.verify(index, &sig, false) {
             Ok(()) => {
-                // the trusted comment names the version: a signature cannot be moved to
+                // keep: the trusted comment names the version: a signature cannot be moved to
                 // another index version
                 let tc = sig.trusted_comment();
                 if tc.split_whitespace().any(|w| w == version) {

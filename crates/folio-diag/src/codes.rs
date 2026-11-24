@@ -42,7 +42,6 @@ macro_rules! codes {
 }
 
 codes! {
-    // ---- E00xx: input and lexical errors -------------------------------------------
     /// SPEC §2.1: the source is not valid UTF-8.
     INVALID_UTF8 = ("E0001", Error, "invalid UTF-8",
         "Folio sources must be UTF-8 (SPEC §2.1). Each invalid byte is replaced by `?` \
@@ -65,7 +64,6 @@ codes! {
     BAD_VERB_DELIMITER = ("E0006", Error, "invalid verbatim delimiter",
         "The delimiter of `\\verb` must be a non-letter, non-space character (SPEC §2.5).");
 
-    // ---- E01xx: syntax errors --------------------------------------------------------
     /// SPEC §2.2: `}` without a matching `{`.
     UNMATCHED_CLOSE_BRACE = ("E0101", Error, "unmatched `}`",
         "Braces must balance within a file (SPEC §2.2). This `}` closes nothing; it is ignored.");
@@ -151,7 +149,6 @@ codes! {
          preamble still open there (a group, a definition body, a conditional) ends at it, \
          so the document body is never swallowed by a preamble error.");
 
-    // ---- E02xx: macro / expansion errors ---------------------------------------------
     /// SPEC §4.1: `\newcommand` of an existing command.
     ALREADY_DEFINED = ("E0201", Error, "command already defined",
         "`\\newcommand` and `\\newenvironment` fail if the name is already defined \
@@ -172,7 +169,6 @@ codes! {
         "The end code of an environment definition must close, innermost first, the \
          environments its begin code leaves open (SPEC §4.1, D-002).");
 
-    // ---- W00xx: syntax warnings ------------------------------------------------------
     /// SPEC §3.3: unknown command.
     UNKNOWN_COMMAND = ("W0001", Warning, "unknown command",
         "The command has no known signature. Following `[..]` and `{..}` groups are taken \
@@ -413,7 +409,6 @@ codes! {
          (it comes with TeX Live: `apt install texlive-binaries biber \
          texlive-latex-extra`).");
 
-    // ---- E09xx: internal errors (folio bugs, never the document's fault) -----------
     /// SPEC §10: an internal inconsistency, e.g. a stage reported a code that is not
     /// registered here. The message is kept, not dropped.
     INTERNAL = ("E0901", Error, "internal error",

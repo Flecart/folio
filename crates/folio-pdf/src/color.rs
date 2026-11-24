@@ -83,7 +83,7 @@ pub(crate) fn component(v: u32) -> String {
         let mut delta: i64 = 10;
         loop {
             if delta > 65_536 {
-                f = f + 0o100_000 - 50_000; // round the last digit
+                f = f + 0o100_000 - 50_000; // keep: round the last digit
             }
             s.push(char::from(b'0' + (f / 65_536) as u8));
             f = 10 * (f % 65_536);
@@ -98,7 +98,7 @@ pub(crate) fn component(v: u32) -> String {
 
 /// Fill and stroke operators for a colour (`rg RG`, `k K`, `g G`), as
 /// xcolor's pdftex driver writes them.
-#[allow(clippy::many_single_char_names)] // colour components
+#[allow(clippy::many_single_char_names)]
 pub(crate) fn operators(c: Color) -> String {
     let mut s = String::new();
     match c {
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(component(65_536), "1");
         assert_eq!(component(32_768), "0.5");
         assert_eq!(component(16_384), "0.25");
-        // 0.3 as TeX reads it (19661sp) prints back as 0.3
+        // keep: 0.3 as TeX reads it (19661sp) prints back as 0.3
         assert_eq!(component(19_661), "0.3");
         assert_eq!(component(1), "0.00002");
     }
@@ -159,7 +159,7 @@ mod tests {
     fn s6_6_stack_survives_pages_and_restore() {
         let red = Color::Rgb(65_536, 0, 0);
         let mut s = ColorStack::default();
-        assert_eq!(s.sync(), None); // black is the default
+        assert_eq!(s.sync(), None);
         s.apply(ColorOp::Push(red));
         assert_eq!(s.sync().as_deref(), Some("1 0 0 rg 1 0 0 RG"));
         assert_eq!(s.sync(), None);
@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(s.sync(), None, "Q brought the stream back to red");
         s.apply(ColorOp::Pop);
         assert_eq!(s.sync().as_deref(), Some("0 g 0 G"));
-        s.apply(ColorOp::Pop); // unbalanced pop is ignored
+        s.apply(ColorOp::Pop); // keep: unbalanced pop is ignored
         assert_eq!(s.current(), Color::BLACK);
     }
 }
