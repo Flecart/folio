@@ -27,9 +27,28 @@
    `cargo xtask spec-coverage` lists the spec sections that have no tests; ci fails
    below the threshold recorded in the ROADMAP decisions log.
    Also in ci: `cargo xtask deny` (licences compatible with GPL-2.0-or-later, `deny.toml`).
+   Also in ci: the `comments` gate, the comment rule below (`cargo xtask lint --no-clippy`).
 5. Conformance (slower, not in pre-commit): `cargo xtask conform` runs the corpus
    against the oracle and reports the A/B/C levels from SPEC §9.2. Results are stored
    in `tests/conformance/history.jsonl`, so regressions show up as diffs.
+
+## Tests and lint
+```sh
+cargo test --workspace                 # unit, golden and CLI tests (ci adds FOLIO_REQUIRE_TEXLIVE=1)
+cargo xtask lint                       # clippy tiers + comment rule; non-zero on a mandatory finding
+cargo xtask lint --fix-comments        # delete refused comments (only when syn sees identical code)
+cargo xtask lint --list-comments       # every plain comment with its verdict
+```
+- **Mandatory** in the core crates (every `crates/*` except `folio-testkit`): clippy with
+  `-D warnings` over the workspace lints, pedantic included, and the comment rule.
+- **Warnings only** in `folio-testkit`, `xtask` and `fuzz/` (the ci clippy gate still holds the
+  whole workspace to `-D warnings`).
+- **Comment rule:** plain `//` and `/* */` comments are refused; explanations belong in doc
+  comments (`///`, `//!`), which always stay. Also allowed: any comment mentioning `SPEC §x.y` (read by
+  spec-coverage), `// SAFETY:`, `// TODO(name):`, SPDX/licence headers, `// @generated`, and
+  `// keep:` for a load-bearing comment: a security reason, a non-obvious invariant, an
+  attribution, or a constraint from an external system (TeX, a package, the PDF format). In a
+  block of consecutive `//` lines, the marker on the first line covers the block.
 
 ## Testing
 - **Unit and spec tests** go next to the code, with snapshot tests (`insta`) for ASTs,

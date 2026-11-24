@@ -17,6 +17,7 @@ Read these in order before changing anything substantial:
 - **slimtex is unrelated now.** folio no longer depends on it (ADR-0011); don't modify `~/slimtex`, and don't port code from it or from pdfTeX/kpathsea: new backend code is clean-room, from specifications (ADR-0007, ADR-0012).
 - **Golden snapshots** (`crates/folio-doc/tests/golden/`, 113 files) are deliberately brittle. Regenerate them only for intended behaviour changes, and explain each changed doc in the commit message. Review with `cargo insta review`, or with `INSTA_FORCE_PASS=1`; see CONTRIBUTING.md.
 - **The IR contract (ADR-0006):** every match on `folio_layout::Node` or `Whatsit` is exhaustive, with no `_ =>`. New variants must be layout *primitives*, never package-specific. When you add one, extend the contract test in `crates/folio-pdf/tests/pdf.rs`. Vector graphics go through `Whatsit::Fill` (a filled path of lines and Bézier curves in its own colour; tcolorbox frames, TikZ fills) and `Whatsit::Stroke` (the same path stroked with a width, caps, joins and dashes; ADR-0015).
+- **Comments:** explain in doc comments (`///`, `//!`). A plain `//` comment fails the `comments` gate unless it starts with `keep:` (load-bearing: a security reason, a non-obvious invariant, an attribution, or a constraint from TeX, a package or the PDF format), `SAFETY:` or `TODO(name):`, or mentions `SPEC §`. Don't add narration or section banners.
 - **Lints:** `unsafe` is forbidden; clippy pedantic runs with `-D warnings`; MSRV is **1.86**, pinned in `rust-toolchain.toml`. Pin new dependencies to versions that build on 1.86, and keep them licence-compatible: `cargo xtask deny` checks this against `deny.toml`.
 - **Hermetic libraries (ADR-0005):** no hidden caches or subprocesses by default. Only the CLI opts in.
 - **No network in tests or gates (ADR-0013):** the CLI fetches data packs on demand by default. Anything that runs the `folio` binary in a test, `dist check` or a harness sets `FOLIO_PACKS=never` (or `FOLIO_OFFLINE=1` with a prepared cache, as `crates/folio-cli/tests/packs.rs` does). Never publish packs or indexes; RELEASING.md "Data packs" is the maintainer's step.
@@ -27,7 +28,8 @@ Read these in order before changing anything substantial:
 
 ## Commands
 ```sh
-cargo xtask ci                 # all gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1), doc, fuzz check, spec-coverage, codemap, deny
+cargo xtask ci                 # all gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1), doc, fuzz check, spec-coverage, codemap, comments, deny
+cargo xtask lint [--fix-comments|--list-comments]  # clippy tiers + the comment rule (ENGINEERING.md "Tests and lint")
 cargo xtask goal [--refresh] [--json]  # the project goal (docs/GOAL.md): gates G1-G6 PASS/FAIL/BLOCKED with what is failing
 cargo xtask ci-deps            # Debian packages the tests and dist check read from vs ci.yml's apt list (fails on a missing one)
 cargo xtask codemap            # regenerate docs/CODEMAP.md after changing a file header or adding a file

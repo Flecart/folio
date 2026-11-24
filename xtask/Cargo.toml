@@ -22,3 +22,9 @@ miniz_oxide = "0.8"
 # client so that the two cannot disagree (ADR-0013); without the `net` feature
 folio-packs.workspace = true
 folio-data.workspace = true
+# `lint`'s comment rule: rustc's own lexer finds comments (raw strings, lifetimes and nested
+# block comments defeat a regex), and syn proves --fix-comments changed no code (equal token
+# streams). Tooling only: no compiler crate depends on them.
+ra-ap-rustc_lexer = "0.186.0"
+syn = { version = "2", default-features = false, features = ["full", "parsing", "printing"] }
+quote = { version = "1", default-features = false }

@@ -18,6 +18,7 @@ mod bisect;
 mod ci;
 mod cideps;
 mod codemap;
+mod comments;
 mod conform;
 mod corpus;
 mod deny;
@@ -26,6 +27,7 @@ mod dist;
 mod fuzz;
 mod goal;
 mod hooks;
+mod lint;
 mod package;
 mod spec_coverage;
 mod util;
@@ -37,7 +39,11 @@ cargo xtask <command> [options]
 
 Commands:
   ci                     all quality gates: fmt, clippy, test (FOLIO_REQUIRE_TEXLIVE=1),
-                         doc, spec-coverage (--fail-under), codemap --check, deny
+                         doc, spec-coverage (--fail-under), codemap --check, comments, deny
+  lint                   clippy tiers (core crates -D warnings, folio-testkit/xtask warn) and
+                         the comment rule (plain comments need keep:, SAFETY:, TODO(name):,
+                         SPEC §; doc comments always stay)
+        [--fix-comments] [--list-comments] [--no-clippy]
   ci-deps [-v]           Debian packages whose TeX files the tests and `dist check` read
                          (traced golden/corpus/dist documents + dist/manifest.tsv core tier,
                          `dpkg -S`) vs the apt-get list of .github/workflows/ci.yml; fails
@@ -116,6 +122,7 @@ fn main() -> ExitCode {
         "ci-deps" => cideps::main(&args),
         "spec-coverage" => spec_coverage::main(&args),
         "codemap" => codemap::main(&args),
+        "lint" => lint::main(&args),
         "conform" => conform::main(&args),
         "corpus" => corpus::main(&args),
         "bisect-package" => bisect::main(&args),

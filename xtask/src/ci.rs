@@ -176,9 +176,15 @@ pub fn ci(args: &[String]) -> Result<()> {
     let cov = || crate::spec_coverage::main(&["--fail-under".into(), SPEC_COVERAGE_MIN.into()]);
     let deny = crate::deny::gate;
     let map = || crate::codemap::main(&["--check".into()]);
+    let comments = crate::lint::comments_gate;
     run_gates(
         gates,
-        &[("spec-coverage", &cov), ("codemap", &map), ("deny", &deny)],
+        &[
+            ("spec-coverage", &cov),
+            ("codemap", &map),
+            ("comments", &comments),
+            ("deny", &deny),
+        ],
     )
 }
 
