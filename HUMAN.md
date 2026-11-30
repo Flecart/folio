@@ -21,6 +21,11 @@ AGENTS.md; this file is the human's queue.)
 - [ ] **Release 0.1.0-alpha.2.** When the tree is green: cache the gpg passphrase in a real
       terminal (`export GPG_TTY=$(tty); echo test | gpg --clearsign -u B894610BF670F51C24A645CB5480C67127C874E8`),
       then the signed tag `v0.1.0-alpha.2` and `~/folio-apt/publish.sh '0.1.0~alpha2' <dir>`.
+- [ ] **Project page (after making the repository public).** The page is `site/index.html`
+      and `.github/workflows/pages.yml` deploys it (skipped while the repository is private).
+      Settings → Pages → Source: "GitHub Actions", then `gh workflow run pages`; it is served at
+      <https://flecart.github.io/folio/>. Refresh its numbers first (`cargo xtask goal --corpus`;
+      the page's figures are from 2026-11-30).
 - [ ] **CI secret.** `SLIMTEX_TOKEN` is no longer used (slimtex was removed in alpha.2); you
       can delete it from the GitHub repository secrets.
 

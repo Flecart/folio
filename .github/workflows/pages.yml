@@ -1,0 +1,38 @@
+# GitHub Pages: publishes site/ (the project page) to https://flecart.github.io/folio/.
+# Runs when site/ or this file changes on main, or by hand. While the repository is
+# private the deploy job is skipped (Pages for private repositories needs a paid plan,
+# and the page would be public anyway). One-time setup after making the repository
+# public: Settings → Pages → Source: "GitHub Actions", then run this workflow
+# (HUMAN.md, "Publishing and keys").
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
