@@ -49,7 +49,7 @@ const gaps = [
 >
   <header class="top">
     <nav class="wrap nav" aria-label="Main">
-      <a class="logo" href="#">folio<span class="pill">alpha</span></a>
+      <a class="logo" href="#"><svg class="mark" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2563eb"/><g fill="none" stroke-linecap="round"><path d="M9 27h9M6 34h11M11 41h6" stroke="#9cc0ff" stroke-width="3.4"/><path d="M25.5 53 31.6 22.4C33 15.6 37.6 12.6 45.5 14" stroke="#fff" stroke-width="6.2" stroke-linejoin="round"/><path d="M23.5 30.5h18" stroke="#fff" stroke-width="5.4"/></g></svg>folio<span class="pill">alpha</span></a>
       <ul>
         <li><a href="#how">How it works</a></li>
         <li><a href="#speed">Speed</a></li>
@@ -265,6 +265,7 @@ const gaps = [
   .top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--theme) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px)); padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px)); padding-top: env(safe-area-inset-top, 0px); }
   .nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; min-height: 60px; padding-block: 8px; }
   .logo { font-size: 24px; font-weight: 700; color: var(--primary); text-decoration: none; letter-spacing: -0.02em; display: inline-flex; align-items: center; gap: 10px; }
+  .mark { flex: none; border-radius: 7px; }
   .pill { font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 3px 9px; letter-spacing: 0; }
   .nav ul { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 22px; margin: 0; padding: 0; }
   .nav ul a { color: var(--primary); text-decoration: none; font-size: 16px; }
