@@ -24,7 +24,7 @@ Read these in order before changing anything substantial:
 - **Private data:** the maintainer's real test papers live outside the repo. Never copy a private paper, its `.bib` files, or anything derived from one (text, names, titles) into the repo, its tests, or a release artifact. The public source tarball is built from the repo.
 - **Commits:** follow conventional commits, and make no Claude co-author or "Generated with" trailers. The pre-commit hook (`.githooks/pre-commit`, installed by `cargo xtask install-hooks`) runs the gates. When several agents work in parallel, the coordinating session commits; agents don't.
 - **A test that needs a new TeX package:** add the Debian package to the `apt-get install` list in `.github/workflows/ci.yml`; `cargo xtask ci-deps` checks it (the pre-commit hook runs it when test documents, `dist/manifest.tsv` or the workflow change). Under `FOLIO_REQUIRE_TEXLIVE=1` a test that misses a TeX input fails naming the file and its package, not with a snapshot diff.
-- **HUMAN.md is the maintainer's queue.** Anything only a person can do (keys, publishing, a decision, a review) goes there as a checkbox item, not in a report that scrolls away.
+- **HUMAN.md is the maintainer's queue.** Anything only a person can do (keys, publishing, a decision, a review) goes there as a checkbox item, not in a report that scrolls away. It lives in `private/HUMAN.md`, which is gitignored and exists only on the maintainer's machine (as do notes about unpublished papers, `private/paper-target.md`); mentions of "HUMAN.md" in the docs refer to it. Never commit anything from `private/`.
 
 ## Commands
 ```sh
