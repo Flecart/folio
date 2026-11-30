@@ -33,36 +33,6 @@ macro-level design is not worth reproducing exactly.
 | P6 | Phase-2 packages (microtype, listings, beamer, fontspec/OpenType); fallback mode | Measured on an arXiv sample |
 | P7 | tikz subset | Native subset (SPEC §5.11) 2026-11-06; pgfplots open |
 
-## Paper target: NeurIPS 2026 paper (user-provided)
-The source is a private, unpublished paper on the maintainer's machine; the path is in the maintainer's local notes. It is **not** copied into the repo, and neither is anything derived from it.
-Run it from a scratch copy in which the body directory sits next to main.tex.
-
-**pdflatex baseline:** 49 pages, 12.4 s per run, 100 MB peak RSS. A full 3-run+bibtex build takes 42 s.
-**folio on 2026-11-05:** 1 page in 0.05 s and 14 MB. It aborts on `no font for T1/cmtt/m/n`.
-
-Gaps, by priority:
-1. **Fonts:**
-   - T1/EC (cm-super) TFMs.
-   - Virtual fonts (VF), needed by `ptm` Times, which neurips_2026.sty sets as `\rmdefault`.
-   - `phv` for sans; pifont `\ding` (Zapf Dingbats); bbm; fontawesome.
-   - NFSS substitution that never aborts.
-2. **Local .sty execution:** neurips_2026.sty uses LaTeX2e class-author macros:
-   - `\DeclareOption`/`\ProcessOptions`, `\newif`
-   - `\@setfontsize`, `\renewcommand\normalsize`
-   - `\@maketitle` redefinition
-   - geometry, natbib, lineno, environ.
-
-   This needs a supported "class-author subset" in the expander. It is a spec decision.
-3. **Bibliography:** natbib (`\citep`/`\citet`), `\bibliographystyle{abbrvnat}`. The folio-bib crate (a .bst interpreter) is in progress.
-4. **Colour and tables:**
-   - xcolor (dvipsnames, `\definecolor`, `blue!100`), `[table]` / colortbl `\cellcolor` (628 uses)
-   - multirow, tabularx, booktabs `\cmidrule`, `\arraystretch`
-   - adjustbox around tables.
-5. **Boxes and floats:** tcolorbox (`\newtcolorbox` subset), wrapfig, subfigure, caption (`\captionsetup`), algorithm float, minipage, figure*/table*.
-6. **Cross-references and links:** hyperref (links and outlines), cleveref (`\cref`), amsthm (`\newtheorem` with shared counters, `\theoremstyle`), enumitem.
-7. **Images:** 37 PNG and 1 PDF via `\includegraphics` (native PNG; PDF pages as Form XObjects).
-8. **No-ops or approximations:** microtype (no-op at first; this is a layout delta), comment, nicefrac, url `[hyphens]`, tikz loaded but unused (`\usetikzlibrary` should be accepted).
-
 ## Open questions (decide as we go; record decisions here)
 - Q1 (decided, ADR-0001): Should line and page breaking match pdflatex exactly, which needs TeX's
   exact parameters and algorithms (tempting, because the visual check then becomes nearly
@@ -178,7 +148,7 @@ Gaps, by priority:
   - Corpus: A 10, ≥B 13/28; geomean 10.8x faster than pdflatex; geomean RSS ratio 0.22.
   - Paper: 65 pages natively vs 49 in the reference; the layout stage takes 0.36 s and the pdf stage 8.9 s (images).
   - Launched P5b (fonts: VF/Times/Type1), P5c (expander gaps, class-author subset for local .sty), P5d (image fast path, colour IR, xcolor/colortbl, hyperref) and P5e (tcolorbox, adjustbox, wrapfig, subfigure, caption, amsthm, tables, float order). P5a (bib) is still running.
-- **2026-11-05:** The user gave a real NeurIPS paper as the target (see "Paper target"). Snapshot of P3 committed as 85e14fd. P5a (folio-bib .bst interpreter) launched. P3 was told to prioritise font fallback, T1, nested \\input and greedy unknown environments.
+- **2026-11-05:** The user gave a real, unpublished conference paper as the target (its notes are kept privately, outside the repository). Snapshot of P3 committed as 85e14fd. P5a (folio-bib .bst interpreter) launched. P3 was told to prioritise font fallback, T1, nested \\input and greedy unknown environments.
 - **2026-11-05:** P4a committed (714ccc0): folio-math matches pdflatex on 203/203 formulas and 29/29 displays to the sp, at 8.7 µs per formula. Follow-ups: fix the folio-syntax .sig files (`\genfrac` takes 6 args, `\sideset` takes 3, and `\\` should split rows in `\substack`); fleqn; leqno shifting in align; `\shoveleft`/`\shoveright`. P4b (tables) is still open.
 - **2026-11-05:** P1 committed (111 tests; corpus parses; 25 ms for the stress doc) and P2 committed (100% line-break agreement, 198/198 paragraphs). Conformance harness with speed and RSS. Launched P3 (folio-doc + folio-cli) and P4a (folio-math, Appendix G) in parallel.
 - **2026-11-05:** ADRs 0001–0003, ENGINEERING.md (quality gates), and the workspace scaffold. Agents launched for P1 (syntax), P2 (layout+pdf) and infra (xtask, CI, conformance harness).

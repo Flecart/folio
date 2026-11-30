@@ -13,3 +13,7 @@ crates/folio-bib/tests/oracle/paper.keys
 # Python bytecode (crates/folio-math/tools)
 __pycache__/
 *.pyc
+
+# The maintainer's private notes: HUMAN.md (the to-do queue) and notes about
+# unpublished papers. Never committed.
+/private/

@@ -1291,9 +1291,14 @@ fn scaffold_check(logs: &Path) -> std::result::Result<(), String> {
     )
 }
 
-/// The unchecked items of HUMAN.md's "Publishing and keys" section.
+/// The unchecked items of HUMAN.md's "Publishing and keys" section. HUMAN.md is the
+/// maintainer's private queue in the gitignored `private/` directory (a top-level
+/// `HUMAN.md` is read when that is missing); without either, nothing is blocked.
 fn publishing_items() -> Vec<String> {
-    let text = std::fs::read_to_string(util::root().join("HUMAN.md")).unwrap_or_default();
+    let root = util::root();
+    let text = std::fs::read_to_string(root.join("private/HUMAN.md"))
+        .or_else(|_| std::fs::read_to_string(root.join("HUMAN.md")))
+        .unwrap_or_default();
     let mut on = false;
     let mut out = Vec::new();
     for l in text.lines() {

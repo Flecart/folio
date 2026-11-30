@@ -96,7 +96,7 @@ module shadows a kernel name, signatures generated); (2) `cargo xtask new-packag
 run in a scratch copy of the tree, the scaffolded package builds and passes the registry
 tests; (3) `cargo xtask ci-deps` passes (skipped without dpkg); (4) the data-pack tests
 pass (`xtask` `dist::packs`, `folio-packs`, `folio-cli --test packs`). The unchecked items
-of HUMAN.md's "Publishing and keys" section are listed as *blocked on the maintainer*:
+of HUMAN.md's "Publishing and keys" section (the maintainer's private queue, `private/HUMAN.md`) are listed as *blocked on the maintainer*:
 with every check passing the gate is BLOCKED, not FAIL, until they are done.
 
 **G6: engineering.** The latest completed GitHub Actions `ci.yml` run on `main` succeeded
