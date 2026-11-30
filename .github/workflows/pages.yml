@@ -1,38 +1,63 @@
-# GitHub Pages: publishes site/ (the project page) to https://flecart.github.io/folio/.
-# Runs when site/ or this file changes on main, or by hand. While the repository is
-# private the deploy job is skipped (Pages for private repositories needs a paid plan,
-# and the page would be public anyway). One-time setup after making the repository
-# public: Settings → Pages → Source: "GitHub Actions", then run this workflow
-# (HUMAN.md, "Publishing and keys").
+# GitHub Pages: builds the project page in site/ (Astro, one self-contained
+# index.html) and publishes it to https://flecart.github.io/folio/.
+# - build: on pull requests and pushes that touch site/ or this file, so a broken
+#   page shows up before it is merged.
+# - deploy: only from main, and skipped while the repository is private (Pages for
+#   private repositories needs a paid plan, and the page would be public anyway).
+# One-time setup after making the repository public: Settings → Pages → Source:
+# "GitHub Actions", then `gh workflow run pages` (HUMAN.md, "Publishing and keys").
 name: pages
 
 on:
   push:
     branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
+  pull_request:
+    paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ASTRO_TELEMETRY_DISABLED: "1"
 
 jobs:
-  deploy:
-    if: ${{ !github.event.repository.private }}
+  build:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: The build is one self-contained page
+        run: test "$(find dist -type f | wc -l)" -eq 1 && test -f dist/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v4

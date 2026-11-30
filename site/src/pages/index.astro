@@ -1,0 +1,369 @@
+---
+import Base from "../layouts/Base.astro";
+import Race from "../components/Race.astro";
+import InstallTabs from "../components/InstallTabs.astro";
+import { measured, papers, paperSpeedupGeomean, fullBuild, parbreak, corpus, difftest, pkg } from "../data/measurements";
+
+const latexSource = String.raw`<span class="k">\documentclass</span>{article}
+<span class="k">\usepackage</span>{amsmath,natbib,hyperref}
+<span class="k">\title</span>{Breaking paragraphs into lines}
+<span class="k">\begin</span>{document}
+<span class="k">\maketitle</span>
+<span class="k">\section</span>{Badness}<span class="k">\label</span>{sec:b}
+As in <span class="k">\citet</span>{knuth81}, a line's badness is
+<span class="k">\begin</span>{equation}<span class="k">\label</span>{eq:b}
+  b = 100<span class="k">\,</span>r^3,
+<span class="k">\end</span>{equation}
+see <span class="k">\eqref</span>{eq:b} in Section~<span class="k">\ref</span>{sec:b}.
+<span class="k">\bibliographystyle</span>{plainnat}
+<span class="k">\bibliography</span>{refs}
+<span class="k">\end</span>{document}`;
+const maxSecs = Math.ceil(Math.max(...papers.map((p) => p.pdflatex)));
+const ticks = Array.from({ length: maxSecs / 2 + 1 }, (_, i) => i * 2).filter((t) => t <= maxSecs);
+const fullBuildX = Math.round(fullBuild.pdflatexSecs / papers[0].folio);
+
+const same = [
+  "Your .tex, .sty, .bib and image files, unchanged.",
+  "TeX's own algorithms: Knuth–Plass line breaking, TeX's math layout, its hyphenation patterns and parameters.",
+  "Computer Modern, Latin Modern, cm-super, Times, Helvetica, Courier and the AMS fonts.",
+  "The packages papers use: amsmath, natbib, hyperref, cleveref, graphicx, booktabs, siunitx, listings, tcolorbox, beamer, a TikZ subset, and more.",
+  "Classes as written by publishers: IEEEtran, acmart, llncs, elsarticle, revtex, memoir, KOMA-Script.",
+];
+const changes = [
+  ["One run", "References, citations, BibTeX, the index and glossaries are resolved inside one invocation. No .aux files, no reruns."],
+  ["Errors don't stop the build", "An undefined command or a broken package becomes a warning with a location, and the rest of the document still compiles."],
+  ["Fixed character categories", "Category codes don't change at run time, except for \\makeatletter and verbatim. Documents that rely on catcode tricks need the pdflatex fallback."],
+  ["Close, not bit-identical", `Layout uses TeX's rules, so pages match pdflatex's closely: ${parbreak.min}–${parbreak.max}% of paragraphs break at the same words on the test papers.`],
+];
+const gaps = [
+  ["pgfplots and forest", "TikZ is a native subset that covers common pictures, not every pgf library."],
+  ["XeLaTeX and LuaLaTeX", "No fontspec, unicode-math or OpenType fonts yet: folio targets pdfLaTeX documents."],
+  ["biber", "folio reads an existing biblatex .bbl but doesn't run biber itself."],
+  ["Packages outside the bundle", "They need TeX Live installed next to folio. On-demand downloads are built but not switched on yet."],
+  ["Smaller gaps", "\\qedhere, soul's \\hl and \\ul, filecontents, box register sizes, xy-pic beyond \\xymatrix."],
+];
+---
+<Base
+  title="folio: LaTeX documents, compiled in one run"
+  description={`folio compiles LaTeX documents to PDF in a single run, ${paperSpeedupGeomean}× faster than one pdflatex run on real papers, without a TeX Live installation. Alpha.`}
+>
+  <header class="top">
+    <nav class="wrap nav" aria-label="Main">
+      <a class="logo" href="#">folio<span class="pill">alpha</span></a>
+      <ul>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#speed">Speed</a></li>
+        <li><a href="#switch">From pdflatex</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="https://github.com/Flecart/folio">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <section class="band hero">
+      <div class="wrap hero-grid">
+        <div class="hero-text">
+          <h1>Compile LaTeX papers in under a second.</h1>
+          <p class="lead">folio is a LaTeX compiler written in Rust. One run gives you the final PDF, with references, citations and bibliography resolved. On real papers it is {paperSpeedupGeomean}× faster than a single pdflatex run, and it needs no TeX Live.</p>
+          <div class="ctas">
+            <a class="btn primary" href="#install">Install folio</a>
+            <a class="btn ghost" href="https://github.com/Flecart/folio">Source on GitHub</a>
+          </div>
+          <InstallTabs id="hero" compact />
+        </div>
+        <div class="hero-pic"><Race /></div>
+      </div>
+    </section>
+
+    <section class="band" id="how">
+      <div class="wrap">
+        <h2>How does it work?</h2>
+        <p class="lead">Write LaTeX as you always have. folio reads the document once, settles every cross-reference and citation internally, and writes the PDF.</p>
+        <div class="how">
+          <div class="src">
+            <div class="file">paper.tex</div>
+<pre set:html={latexSource}></pre>
+            <div class="run-line"><span class="prompt">$</span> folio paper.tex <span class="ok">✓ paper.pdf in 0.09 s</span></div>
+          </div>
+          <div class="arrow" aria-hidden="true">
+            <svg viewBox="0 0 48 24" width="48" height="24"><path d="M2 12h40m-8-8 8 8-8 8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="page" aria-label="The compiled page">
+            <div class="pt">Breaking paragraphs into lines</div>
+            <div class="pa">A. Author</div>
+            <div class="pd">November 30, 2026</div>
+            <div class="ph"><span>1</span>Badness</div>
+            <p>As in <a>Knuth and Plass [1981]</a>, a line’s badness is</p>
+            <div class="eq"><i>b</i> = 100 <i>r</i><sup>3</sup>,<span>(1)</span></div>
+            <p>see <a>(1)</a> in Section <a>1</a>.</p>
+            <div class="ph refs">References</div>
+            <p class="bib">Donald E. Knuth and Michael F. Plass. Breaking paragraphs into lines. <i>Software: Practice and Experience</i>, 11(11):1119–1184, 1981.</p>
+          </div>
+        </div>
+        <div class="cards">
+          <div class="card"><h3>One run, final output</h3><p>No .aux round-trips, no separate bibtex, makeindex or makeglossaries passes. Every number and citation is final the first time.</p></div>
+          <div class="card"><h3>Batteries included</h3><p>One {pkg.installedMB} MB package with its own fonts, hyphenation for 12 languages and BibTeX styles. TeX Live is optional.</p></div>
+          <div class="card"><h3>Keeps going</h3><p>Mistakes are warnings with a file and line, not a stopped build. You get a PDF and a list of what to fix.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band soft" id="speed">
+      <div class="wrap">
+        <h2>{paperSpeedupGeomean}× faster than one pdflatex run</h2>
+        <p class="lead">Six real conference papers of 33 to 49 pages, compiled by folio and by pdflatex. Against a full pdflatex build (three runs plus BibTeX), {papers[0].name} is about {fullBuildX}× faster.</p>
+        <div class="speed">
+          <figure class="chart">
+            <div class="rows">
+              {papers.map((p) => (
+                <div class="row">
+                  <div class="lab"><b>{p.name}</b><span>{p.pages} pp · {(p.pdflatex / p.folio).toFixed(1)}×</span></div>
+                  <div class="bars">
+                    <div class="b"><div class="fill fast" style={`width:${(100 * p.folio) / maxSecs}%`}></div><span>{p.folio.toFixed(2)} s</span></div>
+                    <div class="b"><div class="fill slow" style={`width:${(100 * p.pdflatex) / maxSecs}%`}></div><span>{p.pdflatex.toFixed(1)} s</span></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div class="axis">{ticks.map((t) => <span style={`left:${(100 * t) / maxSecs}%`}>{t}{t === ticks[ticks.length - 1] ? " s" : ""}</span>)}</div>
+            <figcaption><span class="key"><i class="fast"></i>folio</span><span class="key"><i class="slow"></i>pdflatex, one run</span> Wall-clock seconds, minimum of 3 warm runs each, Intel i7-1280P.</figcaption>
+          </figure>
+          <div class="stats">
+            <div class="stat"><b>~{fullBuildX}×</b><span>faster than a full pdflatex build of {papers[0].name}: 0.70 s against {fullBuild.pdflatexSecs} s.</span></div>
+            <div class="stat"><b>{corpus.speedupGeomean}×</b><span>geometric mean over a {corpus.documents}-document corpus of papers, books, theses and slides. {corpus.atLeast5x} of the {corpus.documents} are at least 5× faster.</span></div>
+            <div class="stat"><b>{corpus.rssRatioGeomean}×</b><span>pdflatex's peak memory, geometric mean over the corpus. Long books use more: {corpus.bigBook.folioMB} MB against {corpus.bigBook.pdflatexMB} MB for a {corpus.bigBook.pages}-page book.</span></div>
+            <div class="stat"><b>{pkg.installedMB} MB</b><span>installed, fonts and data included. A TeX Live installation is usually several GB.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="switch">
+      <div class="wrap">
+        <h2>Switching from pdflatex</h2>
+        <p class="lead">folio is not a TeX emulator. It accepts the LaTeX you write, with a few consistent rules of its own, and every deliberate difference is documented.</p>
+        <div class="switch">
+          <div class="col">
+            <h3>What stays the same</h3>
+            <ul class="checks">{same.map((s) => <li>{s}</li>)}</ul>
+          </div>
+          <div class="col">
+            <h3>What changes</h3>
+            <dl class="changes">{changes.map(([t, d]) => <div><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
+          </div>
+        </div>
+        <div class="fidelity">
+          <div><b>{corpus.withinOnePage} / {corpus.compared}</b><span>corpus documents within one page of pdflatex</span></div>
+          <div><b>{parbreak.min}–{parbreak.max}%</b><span>of paragraphs break at the same words on six papers</span></div>
+          <div><b>≤ {difftest.maxMismatchPct}%</b><span>layout mismatches over {difftest.documents.toLocaleString("en")} generated test documents</span></div>
+          <div><b>{corpus.unsupportedRoutedToPdflatex} / {corpus.unsupportedRoutedToPdflatex}</b><span>unsupported documents built through the pdflatex fallback</span></div>
+        </div>
+        <p class="small muted">Corpus: {corpus.documents} public documents. {corpus.compared} are compared page by page; {corpus.unsupportedRoutedToPdflatex} use classes folio has no module for and go to pdflatex with <code>--fallback=auto</code> when TeX Live is installed; {corpus.referenceErrors} are left out because pdflatex itself reports errors on them.</p>
+
+        <h3 class="gaps-h">Not supported yet</h3>
+        <div class="gaps">{gaps.map(([t, d]) => <div class="gap"><b>{t}</b><span>{d}</span></div>)}</div>
+      </div>
+    </section>
+
+    <section class="band soft" id="install">
+      <div class="wrap install-grid">
+        <div>
+          <h2>Install</h2>
+          <p class="lead">Three lines on Debian and Ubuntu. The repository and every release are signed.</p>
+          <p class="small">Signing key fingerprint:<br /><code class="fpr">B894 610B F670 F51C 24A6 45CB 5480 C671 27C8 74E8</code></p>
+          <p class="small">Then run <code>folio paper.tex</code> to write <code>paper.pdf</code>, and <code>folio doctor</code> to see which fonts and data folio uses. If TeX Live is installed, folio uses it for files missing from its bundle.</p>
+          <p class="small muted">The <code>folio</code> package is a {pkg.downloadMB} MB download. Optional: <code>folio-fonts-extra</code> for Palatino, Bookman, rare cm-super shapes and more.</p>
+        </div>
+        <InstallTabs id="main" />
+      </div>
+    </section>
+
+    <section class="band cta">
+      <div class="wrap cta-inner">
+        <h2>Try folio on your next paper.</h2>
+        <p class="lead">It's an alpha: it already compiles most papers, theses and slides, and every report of a document it gets wrong helps.</p>
+        <div class="ctas center">
+          <a class="btn primary" href="#install">Install folio</a>
+          <a class="btn ghost" href="https://github.com/Flecart/folio/issues">Report a document</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="band foot">
+    <div class="wrap foot-inner">
+      <span>folio {measured.version} is free software under GPL-2.0-or-later. Bundled TeX data keeps its own licences (LPPL, GPL, OFL, GUST, Knuth). Measurements from {measured.date}, commit {measured.commit}.</span>
+      <span class="links"><a href="https://github.com/Flecart/folio">Source</a><a href="https://github.com/Flecart/folio-apt/releases">Releases</a><a href="https://flecart.github.io/">Made by Xuanqiang Angelo Huang</a></span>
+    </div>
+  </footer>
+
+  <script is:inline>
+    {
+      // Tabs (one group per [data-tabs]); arrow keys move between tabs.
+      document.querySelectorAll("[data-tabs]").forEach((group) => {
+        const tabs = [...group.querySelectorAll('[role="tab"]')];
+        const select = (tab) => {
+          tabs.forEach((t) => {
+            const on = t === tab;
+            t.setAttribute("aria-selected", on ? "true" : "false");
+            t.tabIndex = on ? 0 : -1;
+            document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+          });
+        };
+        tabs.forEach((t, i) => {
+          t.addEventListener("click", () => select(t));
+          t.addEventListener("keydown", (e) => {
+            const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            if (!d) return;
+            const next = tabs[(i + d + tabs.length) % tabs.length];
+            select(next);
+            next.focus();
+          });
+        });
+      });
+      // Copy buttons.
+      document.querySelectorAll("[data-copy]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const text = document.getElementById(btn.dataset.copy).textContent;
+          try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; }
+          catch (e) { btn.textContent = "Select to copy"; }
+          setTimeout(() => { btn.textContent = "Copy"; }, 1800);
+        });
+      });
+      // The race: replays both compiles in real time.
+      document.querySelectorAll("[data-race]").forEach((race) => {
+        const runs = [...race.querySelectorAll(".run")].map((el) => ({
+          el, secs: parseFloat(el.dataset.secs), fill: el.querySelector(".fill"), t: el.querySelector(".t"),
+        }));
+        const max = Math.max(...runs.map((r) => r.secs));
+        const btn = race.querySelector(".replay");
+        btn.addEventListener("click", () => {
+          btn.disabled = true;
+          const start = performance.now();
+          runs.forEach((r) => r.el.classList.add("running"));
+          const tick = (now) => {
+            const s = (now - start) / 1000;
+            let busy = false;
+            runs.forEach((r) => {
+              const cur = Math.min(s, r.secs);
+              r.fill.style.width = (100 * cur) / max + "%";
+              r.t.textContent = cur.toFixed(2) + " s";
+              if (cur < r.secs) busy = true; else r.el.classList.remove("running");
+            });
+            if (busy) requestAnimationFrame(tick);
+            else { btn.disabled = false; btn.textContent = "Replay in real time"; }
+          };
+          requestAnimationFrame(tick);
+        });
+      });
+    }
+  </script>
+</Base>
+
+<style>
+  .top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--theme) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px)); padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+  .nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px; min-height: 60px; padding-block: 8px; }
+  .logo { font-size: 24px; font-weight: 700; color: var(--primary); text-decoration: none; letter-spacing: -0.02em; display: inline-flex; align-items: center; gap: 10px; }
+  .pill { font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 3px 9px; letter-spacing: 0; }
+  .nav ul { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 22px; margin: 0; padding: 0; }
+  .nav ul a { color: var(--primary); text-decoration: none; font-size: 16px; }
+  .nav ul a:hover { color: var(--accent); }
+  @media (max-width: 640px) { .nav ul { gap: 2px 16px; } .nav ul li:nth-child(3), .nav ul li:nth-child(1) { display: none; } }
+
+  .hero { padding-top: clamp(40px, 6vw, 88px); }
+  .hero-grid { display: grid; gap: clamp(32px, 5vw, 64px); grid-template-columns: minmax(0, 1fr); align-items: center; }
+  @media (min-width: 980px) { .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); } }
+  h1 { font-size: clamp(40px, 5.6vw, 66px); line-height: 1.03; font-weight: 800; letter-spacing: -0.035em; margin: 0 0 20px; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
+  .ctas.center { justify-content: center; margin-bottom: 0; }
+  /* Phone and narrow panes: title, lead, the race, then the buttons and install box. */
+  @media (max-width: 979px) {
+    .hero-grid { gap: 22px; }
+    .hero-text { display: contents; }
+    .hero-text > :global(*) { order: 3; margin-bottom: 0; }
+    .hero-text > h1 { order: 0; margin-bottom: 0; }
+    .hero-text > .lead { order: 1; }
+    .hero-pic { order: 2; }
+  }
+
+  .how { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: center; margin-bottom: 36px; }
+  @media (min-width: 900px) { .how { grid-template-columns: minmax(0, 1fr) 48px minmax(0, 0.9fr); } }
+  .src { background: var(--code-block); color: var(--code-ink); border-radius: 12px; overflow: hidden; }
+  .file { font-size: 13px; color: #a9abb3; padding: 10px 16px; background: rgba(255, 255, 255, 0.05); }
+  .src pre { margin: 0; padding: 16px; overflow-x: auto; font-size: 14px; line-height: 1.6; }
+  .src .k { color: #7fb0ff; }
+  .run-line { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; padding: 12px 16px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .prompt { color: #6b6e78; }
+  .ok { color: #7ee2a0; margin-left: 10px; }
+  .arrow { color: var(--accent); display: flex; justify-content: center; }
+  @media (max-width: 899px) { .arrow svg { transform: rotate(90deg); } }
+  .page { background: #fff; color: #111; border-radius: 4px; padding: clamp(22px, 4vw, 40px) clamp(20px, 4vw, 44px); box-shadow: 0 0 0 1px var(--border), 0 20px 40px -26px rgba(15, 23, 42, 0.5); font: 15px/1.45 "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif; }
+  .page .pt { font-size: 21px; text-align: center; margin-bottom: 8px; }
+  .page .pa, .page .pd { text-align: center; font-size: 14px; }
+  .page .pd { margin-bottom: 20px; }
+  .page .ph { font-weight: 700; font-size: 17px; margin: 14px 0 6px; }
+  .page .ph span { margin-right: 14px; }
+  .page p { margin: 0 0 4px; text-align: justify; }
+  .page a { color: #111; box-shadow: inset 0 0 0 1px #2b8a3e; padding: 0 1px; }
+  .page .eq { display: flex; justify-content: center; position: relative; margin: 8px 0; }
+  .page .eq span { position: absolute; right: 0; }
+  .page .bib { font-size: 13.5px; padding-left: 1.2em; text-indent: -1.2em; text-align: left; }
+
+  .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr)); }
+  .card { background: var(--soft); border-radius: 12px; padding: 22px 22px 18px; }
+  .card p { margin: 0; color: var(--secondary); font-size: 16px; }
+
+  .speed { display: grid; gap: clamp(28px, 4vw, 48px); grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 980px) { .speed { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } }
+  .chart { margin: 0; background: var(--entry); border-radius: 12px; padding: 22px 22px 16px; border: 1px solid var(--border); }
+  .rows { display: grid; gap: 14px; }
+  .row { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 12px; align-items: center; }
+  .lab { font-size: 15px; line-height: 1.25; }
+  .lab span { display: block; color: var(--secondary); font-size: 13px; }
+  .bars { display: grid; gap: 4px; margin-right: 3.6em; }
+  .b { display: flex; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .fill { height: 13px; border-radius: 3px; flex: none; }
+  .fill.fast { background: var(--accent); min-width: 4px; }
+  .fill.slow { background: var(--slow); }
+  .axis { position: relative; height: 20px; margin: 8px 3.6em 0 calc(6.5em + 12px); border-top: 1px solid var(--border); font-size: 12px; color: var(--secondary); }
+  .axis span { position: absolute; top: 3px; transform: translateX(-50%); }
+  .chart figcaption { margin-top: 12px; font-size: 13px; color: var(--secondary); display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+  .key i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .key i.fast { background: var(--accent); }
+  .key i.slow { background: var(--slow); }
+  .stats { display: grid; gap: 22px; align-content: start; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); }
+  .stat b { display: block; font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .stat span { display: block; font-size: 15px; color: var(--secondary); margin-top: 4px; }
+
+  .switch { display: grid; gap: clamp(24px, 4vw, 56px); grid-template-columns: minmax(0, 1fr); margin-bottom: 36px; }
+  @media (min-width: 900px) { .switch { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  .checks { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+  .checks li { padding-left: 30px; position: relative; font-size: 16px; }
+  .checks li::before { content: ""; position: absolute; left: 0; top: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+  .checks li::after { content: ""; position: absolute; left: 6px; top: 8px; width: 6px; height: 9px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .changes { margin: 12px 0 0; display: grid; gap: 14px; }
+  .changes dt { font-weight: 700; font-size: 16px; }
+  .changes dd { margin: 2px 0 0; font-size: 16px; color: var(--secondary); }
+  .fidelity { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); background: var(--soft); border-radius: 12px; padding: 22px; margin-bottom: 12px; }
+  .fidelity b { display: block; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .fidelity span { font-size: 15px; color: var(--secondary); }
+  .gaps-h { margin-top: 40px; }
+  .gaps { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); margin-top: 12px; }
+  .gap { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .gap b { display: block; font-size: 16px; }
+  .gap span { font-size: 15px; color: var(--secondary); }
+
+  .install-grid { display: grid; gap: clamp(24px, 4vw, 56px); grid-template-columns: minmax(0, 1fr); align-items: start; }
+  @media (min-width: 980px) { .install-grid { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); } }
+  .fpr { overflow-wrap: anywhere; }
+
+  .cta { text-align: center; }
+  .cta-inner { max-width: 760px; }
+  .cta .lead { margin-left: auto; margin-right: auto; }
+  .foot { padding-block: 28px; border-top: 1px solid var(--border); font-size: 14px; color: var(--secondary); }
+  .foot-inner { display: flex; flex-wrap: wrap; gap: 10px 32px; justify-content: space-between; }
+  .foot .links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .foot a { color: var(--secondary); }
+  .foot a:hover { color: var(--accent); }
+</style>

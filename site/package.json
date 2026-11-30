@@ -1,0 +1,17 @@
+{
+  "name": "folio-site",
+  "private": true,
+  "type": "module",
+  "description": "folio's project page (GitHub Pages). Built by .github/workflows/pages.yml.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "7.4.12"
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  }
+}
