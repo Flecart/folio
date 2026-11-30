@@ -1,4 +1,16 @@
-# folio
+<p align="center">
+  <img src="docs/assets/folio-logo.svg" width="96" height="96" alt="folio logo">
+</p>
+
+<h1 align="center">folio</h1>
+
+<p align="center">
+  <a href="https://github.com/Flecart/folio/actions/workflows/ci.yml"><img src="https://github.com/Flecart/folio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Flecart/folio-apt/releases"><img src="https://img.shields.io/github/v/release/Flecart/folio-apt?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/Flecart/folio-apt"><img src="https://img.shields.io/badge/apt-Debian%2012%2B%20%7C%20Ubuntu%2022.04%2B-a81d33" alt="APT: Debian 12+, Ubuntu 22.04+"></a>
+  <a href="COPYING"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="Licence: GPL-2.0-or-later"></a>
+  <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/rust-1.86-orange" alt="Rust 1.86"></a>
+</p>
 
 folio is a LaTeX-document compiler written in Rust. It reads the LaTeX you already
 write and produces the PDF in **one run**: cross-references, citations, the BibTeX
