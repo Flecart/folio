@@ -1,0 +1,59 @@
+---
+// The hero picture: Paper A compiled by folio and by one pdflatex run, drawn at
+// true scale. It shows the finished state at load; "Replay" re-runs both in real time.
+import { papers, fullBuild } from "../data/measurements";
+const p = papers[0];
+const max = p.pdflatex;
+const rows = [
+  { key: "folio", cmd: "folio paper.tex", secs: p.folio, cls: "fast" },
+  { key: "pdflatex", cmd: "pdflatex paper.tex", secs: p.pdflatex, cls: "slow" },
+];
+---
+<figure class="race" data-race>
+  <div class="bar-top">
+    <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="title">{p.name}: {p.pages} pages with figures, tables and a bibliography</span>
+  </div>
+  <div class="body">
+    {rows.map((r) => (
+      <div class={`run ${r.cls}`} data-secs={r.secs}>
+        <div class="cmd"><span class="prompt">$</span> {r.cmd}</div>
+        <div class="track" role="img" aria-label={`${r.cmd}: ${r.secs.toFixed(2)} seconds`}>
+          <div class="fill" style={`width:${(100 * r.secs) / max}%`}></div>
+        </div>
+        <div class="out"><span class="t" data-final={`${r.secs.toFixed(2)} s`}>{r.secs.toFixed(2)} s</span><span class="done">paper.pdf</span></div>
+      </div>
+    ))}
+    <div class="foot">
+      <button type="button" class="replay">Replay in real time</button>
+      <span class="muted-ink">pdflatex needs three runs plus BibTeX for final references: {fullBuild.pdflatexSecs} s for this paper.</span>
+    </div>
+  </div>
+</figure>
+
+<style>
+  .race { margin: 0; border-radius: 12px; background: var(--code-block); color: var(--code-ink); overflow: hidden; box-shadow: 0 1px 0 var(--border), 0 18px 40px -24px rgba(15, 23, 42, 0.45); }
+  .bar-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: rgba(255, 255, 255, 0.05); font-size: 14px; color: #a9abb3; }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 11px; height: 11px; border-radius: 50%; background: #3a3c44; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .body { padding: 22px 20px 18px; display: grid; gap: 22px; }
+  .run { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "cmd out" "track track"; gap: 8px 16px; align-items: baseline; }
+  .cmd { grid-area: cmd; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prompt { color: #6b6e78; }
+  .out { grid-area: out; display: flex; gap: 10px; align-items: baseline; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .t { font-weight: 700; font-size: 22px; letter-spacing: -0.01em; }
+  .fast .t { color: #7fb0ff; }
+  .done { font-size: 13px; color: #7ee2a0; }
+  .done::before { content: "✓ "; }
+  .track { grid-area: track; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+  .fill { height: 100%; border-radius: 6px; }
+  .fast .fill { background: #3b82f6; min-width: 6px; }
+  .slow .fill { background: #6b6e78; }
+  .running .done { visibility: hidden; }
+  .foot { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding-top: 2px; }
+  .replay { font: 600 14px/1 inherit; font-family: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; padding: 10px 14px; cursor: pointer; min-height: 40px; }
+  .replay:hover { background: rgba(255, 255, 255, 0.18); }
+  .replay:disabled { opacity: 0.55; cursor: default; }
+  .muted-ink { font-size: 14px; color: #a9abb3; flex: 1 1 16em; }
+</style>

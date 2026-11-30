@@ -1,0 +1,66 @@
+---
+// The install commands. Each snippet was run verbatim in clean ubuntu:22.04,
+// debian:12 and ubuntu:24.04 containers (2026-11-30) before it was put here.
+import { measured } from "../data/measurements";
+interface Props { id: string; compact?: boolean }
+const { id, compact = false } = Astro.props;
+const semver = measured.version;
+const deb = semver.replace(/-(alpha|beta|rc)\.(\d+)/, "~$1$2");
+const tabs = [
+  {
+    key: "apt",
+    label: "Debian / Ubuntu",
+    code: `curl -fsSL https://flecart.github.io/folio-apt/folio-archive-keyring.gpg | sudo tee /etc/apt/keyrings/folio.gpg >/dev/null
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/folio.gpg] https://flecart.github.io/folio-apt alpha main" | sudo tee /etc/apt/sources.list.d/folio.list
+sudo apt update && sudo apt install folio`,
+    note: "Debian 12+ and Ubuntu 22.04+, amd64. Updates arrive with apt upgrade.",
+  },
+  {
+    key: "tar",
+    label: "Other Linux",
+    code: `curl -fsSL https://github.com/Flecart/folio-apt/releases/download/v${semver}/folio-${semver}-x86_64-linux.tar.zst | tar --zstd -x
+./folio-${deb}-x86_64-linux/bin/folio paper.tex`,
+    note: "Any x86-64 Linux with glibc 2.35 or newer. Needs zstd. The binary finds its data next to itself.",
+  },
+  {
+    key: "src",
+    label: "From source",
+    code: `curl -fsSLO https://github.com/Flecart/folio-apt/releases/download/v${semver}/folio-${semver}-source.tar.zst
+tar --zstd -xf folio-${semver}-source.tar.zst && cd folio-${deb}
+cargo build --release --offline`,
+    note: "The source tarball vendors every dependency and builds offline with Rust 1.86.",
+  },
+];
+---
+<div class={`install${compact ? " compact" : ""}`} data-tabs>
+  <div class="tabs" role="tablist" aria-label="Install method">
+    {tabs.map((t, i) => (
+      <button type="button" role="tab" id={`${id}-tab-${t.key}`} aria-controls={`${id}-panel-${t.key}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>{t.label}</button>
+    ))}
+  </div>
+  {tabs.map((t, i) => (
+    <div class="panel" role="tabpanel" id={`${id}-panel-${t.key}`} aria-labelledby={`${id}-tab-${t.key}`} hidden={i !== 0}>
+      <div class="code">
+        <pre id={`${id}-code-${t.key}`}>{t.code}</pre>
+      </div>
+      <div class="foot">
+        <p class="note">{t.note}</p>
+        <button type="button" class="copy" data-copy={`${id}-code-${t.key}`}>Copy</button>
+      </div>
+    </div>
+  ))}
+</div>
+
+<style>
+  .install { border-radius: var(--radius); background: var(--code-block); color: var(--code-ink); overflow: hidden; border: 1px solid color-mix(in srgb, var(--code-block) 70%, var(--tertiary)); }
+  .tabs { display: flex; gap: 2px; padding: 6px 6px 0; overflow-x: auto; }
+  .tabs button { font: 600 14px/1 inherit; font-family: inherit; color: #a9abb3; background: transparent; border: 0; border-radius: 6px 6px 0 0; padding: 11px 14px; cursor: pointer; white-space: nowrap; min-height: 40px; }
+  .tabs button[aria-selected="true"] { color: #fff; background: rgba(255, 255, 255, 0.08); }
+  .code { background: rgba(255, 255, 255, 0.04); }
+  pre { margin: 0; padding: 16px; overflow-x: auto; font-size: 14px; line-height: 1.65; color: var(--code-ink); white-space: pre; }
+  .foot { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px 12px 16px; }
+  .copy { flex: none; font: 600 13px/1 inherit; font-family: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+  .copy:hover { background: rgba(255, 255, 255, 0.18); }
+  .note { margin: 0; font-size: 14px; color: #a9abb3; }
+  .compact pre { font-size: 13px; }
+</style>
