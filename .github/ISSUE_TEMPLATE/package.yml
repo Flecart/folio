@@ -1,0 +1,29 @@
+name: Unsupported package or class
+description: A package or document class folio drops, ignores or sends to the pdflatex fallback
+labels: [package]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Package or class
+      placeholder: e.g. moderncv, pgfplots
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: The diagnostic folio gives (W0113, W0114, W0001, ...) and what is missing from the PDF.
+    validations:
+      required: true
+  - type: textarea
+    id: document
+    attributes:
+      label: Minimal document
+      description: A short document using the package the way real documents do.
+      render: latex
+  - type: textarea
+    id: why
+    attributes:
+      label: How common is it
+      description: Templates, journals or conferences that require it, if you know any.
