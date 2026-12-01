@@ -22,6 +22,13 @@ pub fn root() -> PathBuf {
 }
 
 /// A `cargo` command using the same cargo binary that runs xtask.
+/// `$CARGO_TARGET_DIR`, else `target/` under the workspace root.
+pub fn target_dir() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .filter(|d| !d.is_empty())
+        .map_or_else(|| root().join("target"), PathBuf::from)
+}
+
 pub fn cargo() -> Command {
     let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cmd.current_dir(root());

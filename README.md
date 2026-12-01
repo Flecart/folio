@@ -31,6 +31,7 @@ Intel i7-1280P (method: [docs/GOAL.md](docs/GOAL.md)).
 | Six conference papers (33–49 pages), one run | 0.6–0.9 s | 10.6–12.9 s (**16.5×** slower, geometric mean) |
 | 49-page paper, final references | 0.70 s, one run | 42 s: three runs plus BibTeX (**~60×**) |
 | 99-document corpus (papers, books, theses, slides) | **9.6×** faster, geometric mean | |
+| Parallel throughput, complete builds of the six papers (14 cores) | **~190 papers/min** at 4 jobs, ~350 MB in all | ~9–11/min at 12 jobs, ~1.2 GB (3 runs each, BibTeX not counted) |
 | Peak memory, corpus geometric mean | **0.52×** pdflatex's | long books use more |
 | Install size | 56 MB, fonts and data included | TeX Live: several GB |
 
