@@ -1,32 +1,44 @@
 ---
-// The hero picture: Paper A compiled by folio and by one pdflatex run, drawn at
-// true scale. It shows the finished state at load; "Replay" re-runs both in real time.
+// The hero picture: Paper A compiled by folio and by pdflatex, drawn at true scale.
+// It shows the finished state without JavaScript; with it, the race plays once in
+// real time when it first scrolls into view (not under prefers-reduced-motion), and
+// the toggle switches pdflatex between one run and a build with final references.
 import { papers, fullBuild } from "../data/measurements";
 const p = papers[0];
-const max = p.pdflatex;
-const rows = [
-  { key: "folio", cmd: "folio paper.tex", secs: p.folio, cls: "fast" },
-  { key: "pdflatex", cmd: "pdflatex paper.tex", secs: p.pdflatex, cls: "slow" },
+const modes = [
+  { key: "one", label: "One pdflatex run", pdflatex: p.pdflatex, cmd: "pdflatex paper.tex" },
+  { key: "full", label: "Final references", pdflatex: fullBuild.pdflatexSecs, cmd: "pdflatex ×3 + bibtex" },
 ];
+const max = modes[0].pdflatex;
 ---
-<figure class="race" data-race>
+<figure class="race" data-race data-modes={JSON.stringify(modes)}>
   <div class="bar-top">
     <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
     <span class="title">{p.name}: {p.pages} pages with figures, tables and a bibliography</span>
   </div>
   <div class="body">
-    {rows.map((r) => (
-      <div class={`run ${r.cls}`} data-secs={r.secs}>
-        <div class="cmd"><span class="prompt">$</span> {r.cmd}</div>
-        <div class="track" role="img" aria-label={`${r.cmd}: ${r.secs.toFixed(2)} seconds`}>
-          <div class="fill" style={`width:${(100 * r.secs) / max}%`}></div>
-        </div>
-        <div class="out"><span class="t" data-final={`${r.secs.toFixed(2)} s`}>{r.secs.toFixed(2)} s</span><span class="done">paper.pdf</span></div>
+    <div class="modes" role="group" aria-label="What pdflatex has to do">
+      {modes.map((m, i) => (
+        <button type="button" data-mode={m.key} aria-pressed={i === 0 ? "true" : "false"}>{m.label}</button>
+      ))}
+    </div>
+    <div class="run fast" data-secs={p.folio}>
+      <div class="cmd"><span class="prompt">$</span> folio paper.tex</div>
+      <div class="track" role="img" aria-label={`folio: ${p.folio.toFixed(2)} seconds`}>
+        <div class="fill" style={`width:${(100 * p.folio) / max}%`}></div>
       </div>
-    ))}
+      <div class="out"><span class="t">{p.folio.toFixed(2)} s</span><span class="done">paper.pdf</span></div>
+    </div>
+    <div class="run slow" data-secs={modes[0].pdflatex}>
+      <div class="cmd"><span class="prompt">$</span> <span class="pcmd">{modes[0].cmd}</span></div>
+      <div class="track" role="img" aria-label={`pdflatex: ${modes[0].pdflatex.toFixed(2)} seconds`}>
+        <div class="fill" style="width:100%"></div>
+      </div>
+      <div class="out"><span class="t">{modes[0].pdflatex.toFixed(2)} s</span><span class="done">paper.pdf</span></div>
+    </div>
     <div class="foot">
       <button type="button" class="replay">Replay in real time</button>
-      <span class="muted-ink">pdflatex needs three runs plus BibTeX for final references: {fullBuild.pdflatexSecs} s for this paper.</span>
+      <span class="muted-ink" aria-live="polite" data-status>folio's one run already has the final references.</span>
     </div>
   </div>
 </figure>
@@ -37,7 +49,10 @@ const rows = [
   .dots { display: flex; gap: 6px; }
   .dots i { width: 11px; height: 11px; border-radius: 50%; background: #3a3c44; }
   .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .body { padding: 22px 20px 18px; display: grid; gap: 22px; }
+  .body { padding: 18px 20px; display: grid; gap: 20px; }
+  .modes { display: inline-flex; justify-self: start; gap: 2px; padding: 3px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
+  .modes button { font: 600 13px/1 inherit; font-family: inherit; color: #a9abb3; background: transparent; border: 0; border-radius: 6px; padding: 9px 12px; cursor: pointer; min-height: 36px; }
+  .modes button[aria-pressed="true"] { color: #fff; background: rgba(255, 255, 255, 0.14); }
   .run { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "cmd out" "track track"; gap: 8px 16px; align-items: baseline; }
   .cmd { grid-area: cmd; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .prompt { color: #6b6e78; }
@@ -51,9 +66,66 @@ const rows = [
   .fast .fill { background: #3b82f6; min-width: 6px; }
   .slow .fill { background: #6b6e78; }
   .running .done { visibility: hidden; }
+  .running.slow .fill { background: repeating-linear-gradient(-45deg, #6b6e78 0 8px, #5b5e68 8px 16px); }
   .foot { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding-top: 2px; }
   .replay { font: 600 14px/1 inherit; font-family: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 6px; padding: 10px 14px; cursor: pointer; min-height: 40px; }
   .replay:hover { background: rgba(255, 255, 255, 0.18); }
-  .replay:disabled { opacity: 0.55; cursor: default; }
   .muted-ink { font-size: 14px; color: #a9abb3; flex: 1 1 16em; }
 </style>
+
+<script is:inline>
+  {
+    document.querySelectorAll("[data-race]").forEach((race) => {
+      const modes = JSON.parse(race.dataset.modes);
+      const [fast, slow] = [...race.querySelectorAll(".run")].map((el) => ({
+        el, fill: el.querySelector(".fill"), t: el.querySelector(".t"), secs: parseFloat(el.dataset.secs),
+      }));
+      const pcmd = race.querySelector(".pcmd");
+      const status = race.querySelector("[data-status]");
+      const btn = race.querySelector(".replay");
+      let frame = 0;
+      const show = (s) => {
+        [fast, slow].forEach((r) => {
+          const cur = Math.min(s, r.secs);
+          r.fill.style.width = (100 * cur) / slow.secs + "%";
+          r.t.textContent = cur.toFixed(2) + " s";
+          r.el.classList.toggle("running", cur < r.secs);
+        });
+      };
+      const play = () => {
+        cancelAnimationFrame(frame);
+        const start = performance.now();
+        status.textContent = "Compiling…";
+        let fastDone = false;
+        const tick = (now) => {
+          const s = (now - start) / 1000;
+          show(s);
+          if (!fastDone && s >= fast.secs) {
+            fastDone = true;
+            status.textContent = "folio is done. pdflatex is still running…";
+          }
+          if (s < slow.secs) frame = requestAnimationFrame(tick);
+          else status.textContent = `folio finished ${Math.round(slow.secs / fast.secs)}× sooner.`;
+        };
+        frame = requestAnimationFrame(tick);
+      };
+      btn.addEventListener("click", play);
+      race.querySelectorAll("[data-mode]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const m = modes.find((x) => x.key === b.dataset.mode);
+          race.querySelectorAll("[data-mode]").forEach((o) => o.setAttribute("aria-pressed", o === b ? "true" : "false"));
+          slow.secs = m.pdflatex;
+          pcmd.textContent = m.cmd;
+          play();
+        });
+      });
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!calm && "IntersectionObserver" in window) {
+        const io = new IntersectionObserver((es) => {
+          if (es.some((e) => e.isIntersecting)) { io.disconnect(); play(); }
+        }, { threshold: 0.5 });
+        io.observe(race);
+      }
+    });
+  }
+</script>

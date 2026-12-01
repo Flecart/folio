@@ -1,0 +1,76 @@
+---
+// "How long do you wait?": compiles per day (slider) × Paper A's measured times,
+// folio against one pdflatex run or a build with final references. Works out the
+// waiting per working week (5 days) and per working year (240 days).
+import { papers, fullBuild } from "../data/measurements";
+const p = papers[0];
+const init = 30;
+const fmt = (secs: number) => (secs < 60 ? `${Math.round(secs)} s` : secs < 3600 ? `${Math.round(secs / 60)} min` : `${(secs / 3600).toFixed(1)} h`);
+---
+<div class="saved" data-saved data-folio={p.folio} data-one={p.pdflatex} data-full={fullBuild.pdflatexSecs}>
+  <div class="controls">
+    <label for="compiles">How often do you compile a day? <output id="compiles-out" for="compiles">{init}×</output></label>
+    <input id="compiles" type="range" min="1" max="150" value={init} />
+    <div class="modes" role="group" aria-label="pdflatex build">
+      <button type="button" data-m="one" aria-pressed="true">One pdflatex run</button>
+      <button type="button" data-m="full">Final references (3 runs + BibTeX)</button>
+    </div>
+  </div>
+  <div class="result">
+    <div class="row slow"><span class="who">pdflatex</span><span class="bar"><i style="width:100%"></i></span><span class="v" data-v="pdf">{fmt(init * p.pdflatex * 5)}</span></div>
+    <div class="row fast"><span class="who">folio</span><span class="bar"><i style={`width:${(100 * p.folio) / p.pdflatex}%`}></i></span><span class="v" data-v="folio">{fmt(init * p.folio * 5)}</span></div>
+    <p class="sum">of waiting per working week. Over a year of 240 working days, folio gives you back <b data-v="year">{((init * (p.pdflatex - p.folio) * 240) / 3600).toFixed(0)} hours</b>.</p>
+    <p class="note">Measured on {p.name} ({p.pages} pages): {p.folio.toFixed(2)} s with folio, {p.pdflatex.toFixed(1)} s for one pdflatex run, {fullBuild.pdflatexSecs} s for three runs plus BibTeX.</p>
+  </div>
+</div>
+
+<style>
+  .saved { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); background: var(--entry); border: 1px solid var(--border); border-radius: 12px; padding: 22px; margin-top: clamp(28px, 4vw, 48px); }
+  @media (min-width: 900px) { .saved { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: center; } }
+  label { display: block; font-weight: 700; font-size: 19px; margin-bottom: 12px; }
+  output { color: var(--accent); font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px; }
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .modes button { font: 600 14px/1.2 inherit; font-family: inherit; color: var(--primary); background: transparent; border: 1px solid var(--tertiary); border-radius: 6px; padding: 8px 12px; cursor: pointer; min-height: 40px; }
+  .modes button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .row { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) 4.5em; gap: 12px; align-items: center; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .who { font-weight: 600; font-size: 15px; }
+  .bar { height: 14px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px; transition: width 0.25s ease; min-width: 4px; }
+  .slow .bar i { background: var(--slow); }
+  .fast .bar i { background: var(--accent); }
+  .v { font-weight: 700; text-align: right; }
+  .sum { margin: 6px 0 4px; font-size: 16px; color: var(--secondary); }
+  .sum b { color: var(--primary); font-size: 20px; }
+  .note { margin: 0; font-size: 13px; color: var(--secondary); }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+
+<script is:inline>
+  {
+    document.querySelectorAll("[data-saved]").forEach((box) => {
+      const folio = parseFloat(box.dataset.folio);
+      const per = { one: parseFloat(box.dataset.one), full: parseFloat(box.dataset.full) };
+      let mode = "one";
+      const range = box.querySelector("input");
+      const out = box.querySelector("output");
+      const v = (k) => box.querySelector(`[data-v="${k}"]`);
+      const fmt = (s) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+      const update = () => {
+        const n = +range.value;
+        const pdf = per[mode];
+        out.textContent = `${n}×`;
+        v("pdf").textContent = fmt(n * pdf * 5);
+        v("folio").textContent = fmt(n * folio * 5);
+        box.querySelector(".fast .bar i").style.width = `${(100 * folio) / pdf}%`;
+        v("year").textContent = `${((n * (pdf - folio) * 240) / 3600).toFixed(0)} hours`;
+      };
+      range.addEventListener("input", update);
+      box.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => {
+        mode = b.dataset.m;
+        box.querySelectorAll("[data-m]").forEach((o) => o.setAttribute("aria-pressed", o === b ? "true" : "false"));
+        update();
+      }));
+    });
+  }
+</script>

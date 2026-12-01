@@ -37,3 +37,18 @@ export const corpus = {
 export const difftest = { documents: 1500, maxMismatchPct: 2 };
 
 export const pkg = { downloadMB: 39, installedMB: 56 };
+
+/**
+ * Parallel throughput on the six papers, `cargo xtask throughput --pdflatex` on
+ * 2026-12-02 (same machine, 14 cores, not pinned). folio's jobs are complete builds;
+ * pdflatex's are single runs, and a complete build is three of them plus BibTeX.
+ */
+export const throughput = {
+  date: "2026-12-02",
+  cores: 14,
+  folio: { perMin: 190, jobs: 4, totalMB: 350, jobMB: 75 },
+  pdflatex: { runsPerMin: 37, jobs: 12, totalMB: 1200, jobMB: 97, buildsPerMin: 11 },
+};
+
+/** Lightleaf, the self-hosted editor that uses folio by default (its README). */
+export const lightleaf = { url: "https://github.com/Flecart/lightleaf", binaryMB: 10, idleMB: "30–50" };
