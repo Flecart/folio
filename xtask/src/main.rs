@@ -30,6 +30,7 @@ mod hooks;
 mod lint;
 mod package;
 mod spec_coverage;
+mod throughput;
 mod util;
 
 use std::process::ExitCode;
@@ -90,6 +91,9 @@ Commands:
   fuzz <target> [ARGS..] run a cargo-fuzz target (lex, parse, pipeline) on nightly
         [--list] [--time SECS]   (extra args are passed to libFuzzer)
   bench [ARGS..]         run criterion benches, store + diff a summary
+  throughput             papers per minute with N compiles in parallel, folio vs pdflatex
+        [--jobs 1,2,4,8] [--reps N] [--pdflatex] [--pdflatex-jobs L] [--doc FILE]..
+        [--runs-per-build R] [--bin F|--no-build]  G1 papers config or --doc files
   dist [build]           the self-contained distribution (ADR-0010): release binary + the
         [--no-build] [--bin FILE] [--formats tar,deb] [--tiers core,extra]
         [--texmf-root DIR].. [--map FILE] [--allow-drift]
@@ -132,6 +136,7 @@ fn main() -> ExitCode {
         "fuzz" => fuzz::main(&args),
         "goal" => goal::main(&args),
         "bench" => bench::main(&args),
+        "throughput" => throughput::main(&args),
         "dist" => dist::main(&args),
         "install-hooks" => hooks::install(),
         "new-package" => package::new_package(&args),

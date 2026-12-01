@@ -329,4 +329,5 @@ Test-only helpers shared by folio's test suites (maintainability item R5). Many 
 | `main.rs` | `cargo xtask`: folio's repository automation. Every quality gate from `ENGINEERING.md` is a subcommand here, so CI, the pre-commit hook and humans all run exactly the same thing. Run `cargo xtask help` for usage. |
 | `package.rs` | `cargo xtask new-package <name>` and `cargo xtask package-check <name>`: the package-author workflow (ADR-0016, `docs/PACKAGES.md`). |
 | `spec_coverage.rs` | `cargo xtask spec-coverage`: which SPEC.md sections have tests. Sections come from `spec/SPEC.md`: `## §n Title` / `### §n.m Title` headings and `**§n.m Title.**` markers. A test traces to a section by either * its name: `fn s2_4_blank_lines_make_parbreak` (→ … |
+| `throughput.rs` | `cargo xtask throughput`: documents per minute when many compiles run in parallel, folio against pdflatex (a build server's view; G6 times one run at a time). |
 | `util.rs` | Small helpers shared by the subcommands: process execution, paths, hashing, time. |

@@ -40,6 +40,7 @@ cargo xtask corpus compare REF.pdf FOLIO.pdf --src DIR  # metrics + paragraph li
 cargo xtask bisect-package NAME [--doc FILE]  # the lines of NAME.sty that make folio drop or skip it (W0113)
 cargo xtask difftest AREA [--n N] [--seed S] [--reduce]  # generated documents vs pdflatex (areas floats, vspace, chapters, paragraphs, math): mismatch classes, reduced documents
 cargo xtask corpus all all      # real-document corpus: sets arxiv/books/beamer/journals/templates (tests/corpus-sets/*.toml, sources cached in ~/.cache/folio/corpus/<set>) -> target/corpus/report.md; `cargo xtask arxiv <cmd>` = `corpus arxiv <cmd>`
+cargo xtask throughput [--pdflatex]  # papers per minute with N parallel compiles, folio vs pdflatex (G1 papers config or --doc): -> target/throughput/latest.json
 cargo xtask dist check         # the corpus compiles from the folio data tree alone (no TeX Live)
 cargo xtask dist               # build the .deb/.tar.zst packages -> target/dist/
 cargo xtask dist release       # reproducible release build -> target/release-artifacts/<ver>/ (see RELEASING.md)
