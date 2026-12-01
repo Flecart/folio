@@ -41,8 +41,8 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: The build is one self-contained page
-        run: test "$(find dist -type f | wc -l)" -eq 1 && test -f dist/index.html
+      - name: The build is one self-contained page plus its link-preview image
+        run: test "$(find dist -type f | wc -l)" -eq 2 && test -f dist/index.html && test -f dist/og.png
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist

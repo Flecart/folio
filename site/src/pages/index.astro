@@ -2,6 +2,8 @@
 import Base from "../layouts/Base.astro";
 import Race from "../components/Race.astro";
 import InstallTabs from "../components/InstallTabs.astro";
+import TimeSaved from "../components/TimeSaved.astro";
+import SelfHost from "../components/SelfHost.astro";
 import { measured, papers, paperSpeedupGeomean, fullBuild, parbreak, corpus, difftest, pkg } from "../data/measurements";
 
 const latexSource = String.raw`<span class="k">\documentclass</span>{article}
@@ -53,6 +55,7 @@ const gaps = [
       <ul>
         <li><a href="#how">How it works</a></li>
         <li><a href="#speed">Speed</a></li>
+        <li><a href="#selfhost">Self-host</a></li>
         <li><a href="#switch">From pdflatex</a></li>
         <li><a href="#install">Install</a></li>
         <li><a href="https://github.com/Flecart/folio">GitHub</a></li>
@@ -71,6 +74,7 @@ const gaps = [
             <a class="btn ghost" href="https://github.com/Flecart/folio">Source on GitHub</a>
           </div>
           <InstallTabs id="hero" compact />
+          <p class="alpha"><span class="pill">alpha</span> folio {measured.version} compiles most papers, theses and slides. Expect rough edges and changes between releases, and <a href="https://github.com/Flecart/folio/issues">tell us</a> about documents it gets wrong.</p>
         </div>
         <div class="hero-pic"><Race /></div>
       </div>
@@ -136,10 +140,15 @@ const gaps = [
             <div class="stat"><b>{pkg.installedMB} MB</b><span>installed, fonts and data included. A TeX Live installation is usually several GB.</span></div>
           </div>
         </div>
+        <TimeSaved />
       </div>
     </section>
 
-    <section class="band" id="switch">
+    <section class="band" id="selfhost">
+      <div class="wrap"><SelfHost /></div>
+    </section>
+
+    <section class="band soft" id="switch">
       <div class="wrap">
         <h2>Switching from pdflatex</h2>
         <p class="lead">folio is not a TeX emulator. It accepts the LaTeX you write, with a few consistent rules of its own, and every deliberate difference is documented.</p>
@@ -166,11 +175,12 @@ const gaps = [
       </div>
     </section>
 
-    <section class="band soft" id="install">
+    <section class="band" id="install">
       <div class="wrap install-grid">
         <div>
           <h2>Install</h2>
           <p class="lead">Three lines on Debian and Ubuntu. The repository and every release are signed.</p>
+          <div class="alpha-box"><b>This is an alpha.</b> Releases come from the <code>alpha</code> APT suite and can change behaviour between versions. Keep pdflatex around for deadlines: with TeX Live installed, <code>folio --fallback=auto</code> hands it the documents folio cannot handle yet.</div>
           <p class="small">Signing key fingerprint:<br /><code class="fpr">B894 610B F670 F51C 24A6 45CB 5480 C671 27C8 74E8</code></p>
           <p class="small">Then run <code>folio paper.tex</code> to write <code>paper.pdf</code>, and <code>folio doctor</code> to see which fonts and data folio uses. If TeX Live is installed, folio uses it for files missing from its bundle.</p>
           <p class="small muted">The <code>folio</code> package is a {pkg.downloadMB} MB download. Optional: <code>folio-fonts-extra</code> for Palatino, Bookman, rare cm-super shapes and more.</p>
@@ -179,7 +189,7 @@ const gaps = [
       </div>
     </section>
 
-    <section class="band cta">
+    <section class="band cta soft">
       <div class="wrap cta-inner">
         <h2>Try folio on your next paper.</h2>
         <p class="lead">It's an alpha: it already compiles most papers, theses and slides, and every report of a document it gets wrong helps.</p>
@@ -231,32 +241,6 @@ const gaps = [
           setTimeout(() => { btn.textContent = "Copy"; }, 1800);
         });
       });
-      // The race: replays both compiles in real time.
-      document.querySelectorAll("[data-race]").forEach((race) => {
-        const runs = [...race.querySelectorAll(".run")].map((el) => ({
-          el, secs: parseFloat(el.dataset.secs), fill: el.querySelector(".fill"), t: el.querySelector(".t"),
-        }));
-        const max = Math.max(...runs.map((r) => r.secs));
-        const btn = race.querySelector(".replay");
-        btn.addEventListener("click", () => {
-          btn.disabled = true;
-          const start = performance.now();
-          runs.forEach((r) => r.el.classList.add("running"));
-          const tick = (now) => {
-            const s = (now - start) / 1000;
-            let busy = false;
-            runs.forEach((r) => {
-              const cur = Math.min(s, r.secs);
-              r.fill.style.width = (100 * cur) / max + "%";
-              r.t.textContent = cur.toFixed(2) + " s";
-              if (cur < r.secs) busy = true; else r.el.classList.remove("running");
-            });
-            if (busy) requestAnimationFrame(tick);
-            else { btn.disabled = false; btn.textContent = "Replay in real time"; }
-          };
-          requestAnimationFrame(tick);
-        });
-      });
     }
   </script>
 </Base>
@@ -270,7 +254,7 @@ const gaps = [
   .nav ul { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 22px; margin: 0; padding: 0; }
   .nav ul a { color: var(--primary); text-decoration: none; font-size: 16px; }
   .nav ul a:hover { color: var(--accent); }
-  @media (max-width: 640px) { .nav ul { gap: 2px 16px; } .nav ul li:nth-child(3), .nav ul li:nth-child(1) { display: none; } }
+  @media (max-width: 640px) { .nav ul { gap: 2px 16px; } .nav ul li:nth-child(1), .nav ul li:nth-child(3), .nav ul li:nth-child(4) { display: none; } }
 
   .hero { padding-top: clamp(40px, 6vw, 88px); }
   .hero-grid { display: grid; gap: clamp(32px, 5vw, 64px); grid-template-columns: minmax(0, 1fr); align-items: center; }
@@ -346,18 +330,21 @@ const gaps = [
   .changes { margin: 12px 0 0; display: grid; gap: 14px; }
   .changes dt { font-weight: 700; font-size: 16px; }
   .changes dd { margin: 2px 0 0; font-size: 16px; color: var(--secondary); }
-  .fidelity { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); background: var(--soft); border-radius: 12px; padding: 22px; margin-bottom: 12px; }
+  .fidelity { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); background: var(--entry); border: 1px solid var(--border); border-radius: 12px; padding: 22px; margin-bottom: 12px; }
   .fidelity b { display: block; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .fidelity span { font-size: 15px; color: var(--secondary); }
   .gaps-h { margin-top: 40px; }
   .gaps { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); margin-top: 12px; }
-  .gap { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .gap { border: 1px solid var(--border); background: var(--entry); border-radius: var(--radius); padding: 14px 16px; }
   .gap b { display: block; font-size: 16px; }
   .gap span { font-size: 15px; color: var(--secondary); }
 
   .install-grid { display: grid; gap: clamp(24px, 4vw, 56px); grid-template-columns: minmax(0, 1fr); align-items: start; }
   @media (min-width: 980px) { .install-grid { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); } }
   .fpr { overflow-wrap: anywhere; }
+  .alpha { font-size: 15px; color: var(--secondary); margin: 16px 0 0; }
+  .alpha .pill { margin-right: 6px; }
+  .alpha-box { border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--radius) var(--radius) 0; padding: 12px 16px; font-size: 15px; margin-bottom: 18px; }
 
   .cta { text-align: center; }
   .cta-inner { max-width: 760px; }

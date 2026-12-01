@@ -1,0 +1,74 @@
+---
+// Self-hosting with lightleaf: what the editor is, and how many people one server
+// keeps in live preview. Capacity = measured compiles per minute × the recompile
+// interval / 60 (cargo xtask throughput, the six papers, 14 cores). pdflatex is
+// counted at one run per preview, which leaves its references unresolved.
+import { throughput as tp, lightleaf, papers } from "../data/measurements";
+const init = 15;
+const users = (perMin: number, every: number) => Math.floor((perMin * every) / 60);
+---
+<div class="self">
+  <div class="text">
+    <p class="kicker">Self-hosted editing</p>
+    <h2>A fast pair: folio and lightleaf</h2>
+    <p class="lead"><a href={lightleaf.url}>lightleaf</a> is a self-hosted, collaborative LaTeX and Typst editor in the spirit of Overleaf: file tree, live PDF preview, real-time collaboration and real git. It ships as one ~{lightleaf.binaryMB} MB Rust binary, idles at {lightleaf.idleMB} MB, and uses folio as its default LaTeX engine.</p>
+    <ul class="checks">
+      <li>Preview after every edit: a {papers[0].pages}-page paper recompiles in {papers[0].folio.toFixed(1)} s, final references included.</li>
+      <li>SyncTeX jumps between source and PDF both ways, also for documents folio hands to pdflatex.</li>
+      <li>A small VPS is enough: one folio compile takes about {tp.folio.jobMB} MB and frees it when it ends.</li>
+    </ul>
+    <div class="ctas">
+      <a class="btn primary" href={lightleaf.url}>lightleaf on GitHub</a>
+    </div>
+  </div>
+  <div class="cap" data-cap data-folio={tp.folio.perMin} data-pdf={tp.pdflatex.runsPerMin}>
+    <label for="every">Each writer recompiles every <output id="every-out" for="every">{init} s</output></label>
+    <input id="every" type="range" min="2" max="60" value={init} />
+    <p class="q">Writers one {tp.cores}-core server keeps in live preview:</p>
+    <div class="row fast"><span class="who">folio</span><span class="bar"><i style="width:100%"></i></span><b data-u="folio">{users(tp.folio.perMin, init)}</b></div>
+    <div class="row slow"><span class="who">pdflatex</span><span class="bar"><i style={`width:${(100 * tp.pdflatex.runsPerMin) / tp.folio.perMin}%`}></i></span><b data-u="pdf">{users(tp.pdflatex.runsPerMin, init)}</b></div>
+    <p class="note">Measured with <code>cargo xtask throughput</code> on six papers of 33–49 pages ({tp.date}, Intel i7-1280P): folio peaks at {tp.folio.perMin} complete builds a minute with {tp.folio.jobs} parallel jobs in about {tp.folio.totalMB} MB; pdflatex at {tp.pdflatex.runsPerMin} single runs a minute with {tp.pdflatex.jobs} jobs in about {(tp.pdflatex.totalMB / 1000).toFixed(1)} GB, without final references (with them, {tp.pdflatex.buildsPerMin} builds a minute).</p>
+  </div>
+</div>
+
+<style>
+  .self { display: grid; gap: clamp(28px, 4vw, 56px); grid-template-columns: minmax(0, 1fr); align-items: center; }
+  @media (min-width: 980px) { .self { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  .kicker { margin: 0 0 8px; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+  .checks { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 10px; }
+  .checks li { padding-left: 30px; position: relative; font-size: 16px; }
+  .checks li::before { content: ""; position: absolute; left: 0; top: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+  .checks li::after { content: ""; position: absolute; left: 6px; top: 8px; width: 6px; height: 9px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+  .cap { background: var(--entry); border: 1px solid var(--border); border-radius: 12px; padding: 22px; }
+  label { display: block; font-weight: 700; font-size: 19px; margin-bottom: 12px; }
+  output { color: var(--accent); font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); min-height: 32px; }
+  .q { margin: 14px 0 10px; color: var(--secondary); font-size: 16px; }
+  .row { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) 3.5em; gap: 12px; align-items: center; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .who { font-weight: 600; font-size: 15px; }
+  .bar { height: 14px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px; min-width: 4px; }
+  .fast .bar i { background: var(--accent); }
+  .slow .bar i { background: var(--slow); }
+  .row b { font-size: 22px; text-align: right; }
+  .note { margin: 12px 0 0; font-size: 13px; color: var(--secondary); }
+</style>
+
+<script is:inline>
+  {
+    document.querySelectorAll("[data-cap]").forEach((box) => {
+      const f = parseFloat(box.dataset.folio);
+      const p = parseFloat(box.dataset.pdf);
+      const range = box.querySelector("input");
+      const out = box.querySelector("output");
+      const update = () => {
+        const s = +range.value;
+        out.textContent = `${s} s`;
+        box.querySelector('[data-u="folio"]').textContent = Math.floor((f * s) / 60);
+        box.querySelector('[data-u="pdf"]').textContent = Math.floor((p * s) / 60);
+      };
+      range.addEventListener("input", update);
+    });
+  }
+</script>

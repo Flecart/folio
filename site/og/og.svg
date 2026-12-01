@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <!-- folio's link-preview image (og:image). Render: inkscape og/og.svg -o public/og.png -->
+  <rect width="1200" height="630" fill="#141518"/>
+  <rect x="0" y="0" width="1200" height="6" fill="#2563eb"/>
+  <g transform="translate(72 64)">
+    <rect width="64" height="64" rx="14" fill="#2563eb"/>
+    <g fill="none" stroke-linecap="round"><path d="M9 27h9M6 34h11M11 41h6" stroke="#9cc0ff" stroke-width="3.4"/><path d="M25.5 53 31.6 22.4C33 15.6 37.6 12.6 45.5 14" stroke="#fff" stroke-width="6.2" stroke-linejoin="round"/><path d="M23.5 30.5h18" stroke="#fff" stroke-width="5.4"/></g>
+    <text x="84" y="47" font-family="Inter" font-weight="700" font-size="44" fill="#ffffff" letter-spacing="-1">folio</text>
+    <rect x="208" y="16" width="86" height="34" rx="17" fill="#1c2740"/>
+    <text x="251" y="40" text-anchor="middle" font-family="Inter" font-weight="700" font-size="18" fill="#60a5fa">alpha</text>
+  </g>
+  <text x="72" y="222" font-family="Inter Display, Inter" font-weight="800" font-size="66" fill="#ffffff" letter-spacing="-2">Compile LaTeX papers</text>
+  <text x="72" y="296" font-family="Inter Display, Inter" font-weight="800" font-size="66" fill="#ffffff" letter-spacing="-2">in under a second.</text>
+  <g font-family="DejaVu Sans Mono" font-size="24">
+    <text x="72" y="376" fill="#e6e6e6"><tspan fill="#6b6e78">$&#160;</tspan>folio paper.tex</text>
+    <text x="1128" y="376" text-anchor="end" font-family="Inter" font-weight="700" font-size="30" fill="#7fb0ff">0.70 s</text>
+    <rect x="72" y="392" width="1056" height="16" rx="8" fill="#26282e"/>
+    <rect x="72" y="392" width="60" height="16" rx="8" fill="#3b82f6"/>
+    <text x="72" y="462" fill="#e6e6e6"><tspan fill="#6b6e78">$&#160;</tspan>pdflatex paper.tex</text>
+    <text x="1128" y="462" text-anchor="end" font-family="Inter" font-weight="700" font-size="30" fill="#c9cbd1">12.4 s</text>
+    <rect x="72" y="478" width="1056" height="16" rx="8" fill="#6b6e78"/>
+  </g>
+  <text x="72" y="566" font-family="Inter" font-size="24" fill="#a9abb3">Written in Rust · final references in one run · no TeX Live needed</text>
+  <text x="1128" y="566" text-anchor="end" font-family="Inter" font-weight="600" font-size="24" fill="#60a5fa">flecart.github.io/folio</text>
+</svg>
