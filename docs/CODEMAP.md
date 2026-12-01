@@ -182,7 +182,7 @@ The layout stage of Folio (SPEC §6): a box-and-glue IR in fixed-point arithmeti
 | file | owns |
 |---|---|
 | `dump.rs` | Text dumps of boxes in the style of TeX's `\showbox` (§173–§198). Used by snapshot tests and for debugging. Glyphs are shown as `\cmr10 a`; ligatures as `\cmr10 ^^[ (ligature ff)`. |
-| `font.rs` | Loaded fonts and the font store (SPEC §6.4). |
+| `font.rs` | Loaded fonts and the font store (SPEC §6.4). Licence: GPL-2.0-or-later, not folio's MIT OR Apache-2.0: its font-expansion helpers follow pdftex.web (NOTICE.md, ADR-0003). |
 | `glue.rs` | Glue specifications and glue setting (SPEC §6.1). |
 | `hyph.rs` | Liang hyphenation patterns (SPEC §6.2; TeX: The Program §919–§965). Patterns and exceptions are read from the standard TeX pattern files (`hyphen.tex`, `hyph-*.tex`): the contents of `\patterns{...}` and `\hyphenation{...}` are parsed directly, without … |
 | `hyphenate.rs` | Hyphenating the words of a paragraph (TeX: The Program §891–§918). Before the second line-breaking pass every word that follows a glue node is looked up in the hyphenation patterns, and the nodes of the word are rebuilt with discretionary hyphens. Ligatures … |

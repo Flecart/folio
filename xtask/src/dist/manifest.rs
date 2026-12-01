@@ -37,8 +37,8 @@ pub struct License {
     pub note: String,
 }
 
-/// Licences a bundled file may have (redistributable, GPL-2.0-or-later compatible to
-/// aggregate). Anything else fails `dist manifest`.
+/// Licences a bundled file may have (redistributable, and allowed to be aggregated with
+/// folio in one package). Anything else fails `dist manifest`.
 pub const ALLOWED: &[&str] = &[
     "GPL-2+",
     "LGPL-2.1+",

@@ -6,7 +6,7 @@ members = ["crates/*", "xtask"]
 version = "0.1.0-alpha.2"
 edition = "2021"
 rust-version = "1.86"
-license = "GPL-2.0-or-later"  # see docs/adr/0003
+license = "MIT OR Apache-2.0"  # see docs/adr/0003; folio-layout, folio-pdf, folio-bib override it
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

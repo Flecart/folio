@@ -10,6 +10,9 @@
 //!
 //! The parser follows pdfTeX's `do_vf` (pdftex.web §707ff) and never panics: any
 //! malformed input is a [`VfError`].
+//!
+//! Licence: GPL-2.0-or-later, not folio's MIT OR Apache-2.0: this file follows
+//! pdftex.web's `do_vf` (NOTICE.md, ADR-0003).
 
 use crate::font::FontId;
 use crate::scaled::Scaled;

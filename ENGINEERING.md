@@ -26,7 +26,7 @@
    `#[test] fn s2_4_blank_lines_make_parbreak()` or a `// SPEC §2.4` comment.
    `cargo xtask spec-coverage` lists the spec sections that have no tests; ci fails
    below the threshold recorded in the ROADMAP decisions log.
-   Also in ci: `cargo xtask deny` (licences compatible with GPL-2.0-or-later, `deny.toml`).
+   Also in ci: `cargo xtask deny` (permissive dependency licences only, ADR-0003, `deny.toml`).
    Also in ci: the `comments` gate, the comment rule below (`cargo xtask lint --no-clippy`).
 5. Conformance (slower, not in pre-commit): `cargo xtask conform` runs the corpus
    against the oracle and reports the A/B/C levels from SPEC §9.2. Results are stored

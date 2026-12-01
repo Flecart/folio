@@ -351,7 +351,11 @@ pub fn copyright(
         s.push_str(
             "\nFiles: *\n\
              Copyright: 2026 The folio authors\n\
-             License: GPL-2+\n",
+             License: (Expat or Apache-2.0) and GPL-2+\n\
+             Comment: folio is MIT OR Apache-2.0; the files that follow GPL sources \
+             (pdfTeX's microtype and virtual-font code, web2c's bibtex.ch) are \
+             GPL-2.0-or-later, so the folio binary as a whole is under the GPL-2+ \
+             (NOTICE.md and docs/adr/0003-license.md in the source).\n",
         );
     }
     // one paragraph per package
@@ -441,6 +445,27 @@ pub fn copyright(
             "\nLicense: GPL-2+\n See /usr/share/common-licenses/GPL-2."
         );
     }
+    if tier == Tier::Core {
+        s.push_str(&folio_licenses());
+    }
+    s
+}
+
+/// The `License:` paragraphs of folio's own licences in the core package's copyright
+/// file: the MIT licence (Debian's `Expat`) from `LICENSE-MIT` without its title and
+/// copyright line, and Apache-2.0 by reference to Debian's common licences.
+fn folio_licenses() -> String {
+    let mit = include_str!("../../../LICENSE-MIT");
+    let body = mit.find("Permission").map_or(mit, |i| &mit[i..]);
+    let mut s = String::from("\nLicense: Expat");
+    for l in body.trim_end().lines() {
+        if l.trim().is_empty() {
+            s.push_str("\n .");
+        } else {
+            let _ = write!(s, "\n {l}");
+        }
+    }
+    s.push_str("\n\nLicense: Apache-2.0\n See /usr/share/common-licenses/Apache-2.0.\n");
     s
 }
 
@@ -486,6 +511,18 @@ mod tests {
             catalogue: "-".into(),
             generated: "-".into(),
         }
+    }
+
+    #[test]
+    fn folio_licence_paragraphs_are_debian_continuation_lines() {
+        let s = folio_licenses();
+        assert!(s.starts_with("\nLicense: Expat\n Permission is hereby granted"));
+        assert!(s.contains("\n .\n THE SOFTWARE IS PROVIDED"));
+        assert!(s.contains("License: Apache-2.0\n See /usr/share/common-licenses/Apache-2.0."));
+        assert!(s
+            .lines()
+            .skip(1)
+            .all(|l| l.is_empty() || l.starts_with(' ') || l.starts_with("License:")));
     }
 
     #[test]

@@ -16,9 +16,12 @@ beamer is
 
 and may be distributed and/or modified under the LaTeX Project Public License
 and/or the GNU General Public License (beamer's `LICENSE.md`). folio uses these
-files under the **GNU General Public License, version 2 or later**, the licence
-of folio itself (`COPYING`). The changes are folio's own and are under the same
-licence.
+files under the **LaTeX Project Public License, version 1.3c or later**
+(`dist/licenses/LPPL-1.3c+.txt`; <https://www.latex-project.org/lppl/>). They are
+modified works in the sense of LPPL clause 6: the files have other names than
+beamer's `beamer*theme*.sty`, this notice records that and how they were changed,
+and the unmodified originals are available from the source below.
+They are not under folio's own licence (MIT OR Apache-2.0, `NOTICE.md` at the root).
 
 beamer's source: <https://github.com/josephwright/beamer>, and on CTAN at
 <https://ctan.org/pkg/beamer>.

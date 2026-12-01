@@ -3,7 +3,8 @@ name = "folio-pdf"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Some files of this crate are GPL-derived: NOTICE.md, docs/adr/0003-license.md.
+license = "(MIT OR Apache-2.0) AND GPL-2.0-or-later"
 description = "Folio PDF writer: object streams, xref streams, Type 1 font embedding, content streams (SPEC §8)"
 
 [lints]

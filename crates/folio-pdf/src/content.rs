@@ -1,5 +1,8 @@
 //! Page content streams: TeX's `hlist_out`/`vlist_out` (§619–§640) writing
 //! PDF text (`TJ` with kerning compression) and rules.
+//!
+//! Licence: GPL-2.0-or-later, not folio's MIT OR Apache-2.0: its virtual-font
+//! packets follow pdftex.web's `do_vf` (NOTICE.md, ADR-0003).
 
 use crate::fonts::{width_units, FontTable, UsedFonts};
 use crate::objects::Objects;

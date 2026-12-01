@@ -9,6 +9,9 @@
 //! This is a literal port, including BibTeX's use of shared global state (the brace
 //! level and the token-separator array survive between calls), so that even odd
 //! inputs give BibTeX's results.
+//!
+//! Licence: GPL-2.0-or-later, not folio's MIT OR Apache-2.0: this file follows
+//! web2c's `bibtex.ch`, whose terms are not settled (NOTICE.md, ADR-0003).
 
 use crate::chars::{is_white, lex, special, Lex, Special};
 use crate::interp::{Interp, Lit};

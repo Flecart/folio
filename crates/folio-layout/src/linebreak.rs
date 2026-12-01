@@ -9,6 +9,10 @@
 //! the widths come from prefix sums over the list (`Totals`), which gives
 //! the same integers; the active list is a `Vec` kept in TeX's order, so
 //! ties are resolved exactly as in TeX.
+//!
+//! Licence: GPL-2.0-or-later, not folio's MIT OR Apache-2.0: its protrusion and
+//! expansion parts (`total_pw`, margin kerns, `hpack` with `subst_ex_font`) follow
+//! pdftex.web (NOTICE.md, ADR-0003).
 
 // keep: Variable names follow TeX: The Program (b, d, l, r, pi, ...) so the code
 // can be checked against the WEB source section by section.

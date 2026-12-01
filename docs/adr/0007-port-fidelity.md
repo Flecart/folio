@@ -9,7 +9,7 @@ Each component that mirrors an existing program records which approach it takes 
 | folio-math engine | Faithful to Appendix G | tex.web §719–767 (+ eTeX `\middle`) |
 | folio-math builder | Hand translation of the LaTeX macros | fontmath.ltx, amsmath.sty, amssymb.sty (TL2023 versions) |
 | folio-layout line breaking | Same algorithm and results; delta nodes replaced by prefix sums | tex.web §813–890 |
-| folio-layout VF | Follows pdfTeX `do_vf` | pdftex.web 1.40.25 |
+| folio-layout VF | Follows pdfTeX `do_vf` (GPL-derived; ADR-0003) | pdftex.web 1.40.25 |
 | folio-layout microtype | Port of pdfTeX's protrusion/expansion (GPL-derived; ADR-0003) | pdftex.web 1.40.25 |
 | folio-data lookup | Clean-room reimplementation of documented behaviour (ADR-0011) | kpathsea manual (texmf.cnf, ls-R, path expansion, PK glyph lookup) |
 | folio-fonts | Clean-room, from the format specifications (ADR-0012) | Adobe Type 1 spec, TN #5014, Glyph List spec; pdfTeX manual (map files); pktype.web (PK format) |

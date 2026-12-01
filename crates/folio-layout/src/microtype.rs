@@ -4,6 +4,9 @@
 //! Port citations are to pdftex.web 1.40.25 (TeX Live 2023): `char_stretch`,
 //! `char_shrink`, `kern_stretch`, `kern_shrink`, `do_subst_font`, `char_pw`,
 //! `find_protchar_left`/`right`, `total_pw`, `fix_expand_value`, `divide_scaled`.
+//!
+//! Licence: GPL-2.0-or-later, not folio's MIT OR Apache-2.0: this file follows
+//! pdftex.web (NOTICE.md, ADR-0003).
 
 use crate::font::{FontId, FontStore};
 use crate::node::{GlueKind, KernKind, Node};

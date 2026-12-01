@@ -108,7 +108,7 @@ fn data_note(m: &super::manifest::Manifest, v: &str) -> String {
          FOLIO-DATA and the bbm PK fonts (METAFONT + gftopk at SOURCE_DATE_EPOCH).\n\n\
          They are not part of this tarball:\n\
          - They are separate works (fonts, metrics, patterns, BibTeX styles) aggregated\n\
-         \x20 with folio, not part of the GPL-2.0-or-later program.\n\
+         \x20 with folio, not part of the folio program.\n\
          - Each file is shipped verbatim, in the form its authors distribute it, so the\n\
          \x20 packages themselves carry it in its preferred form for modification. They are\n\
          \x20 published from the same place as this tarball (the GitHub release and the APT\n\
@@ -217,8 +217,9 @@ fn third_party(src: &Path, v: &str) -> Result<String> {
     let mut s = format!(
         "\nFiles: usr/bin/folio\n\
          Copyright: 2026 The folio authors, and the authors of the Rust crates below\n\
-         License: GPL-2+\n\
-         Comment: The folio binary statically links the following {} Rust crates. Their \
+         License: (Expat or Apache-2.0) and GPL-2+\n\
+         Comment: folio is MIT OR Apache-2.0 except for its GPL-derived files (NOTICE.md), \
+         so the binary as a whole is under the GPL-2+. It statically links the following {} Rust crates. Their \
          complete source is in folio-{v}-source.tar.zst (vendor/); their licence notices \
          follow.\n .\n{list}",
         crates.len()
@@ -359,6 +360,9 @@ pub fn release(o: &Opts) -> Result<()> {
     let src = sbase.join(&src_name);
     for need in [
         "COPYING",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
+        "NOTICE.md",
         "Cargo.lock",
         "dist/manifest.tsv",
         "dist/selection.txt",

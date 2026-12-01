@@ -3,7 +3,8 @@ name = "folio-bib"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Some files of this crate are GPL-derived: NOTICE.md, docs/adr/0003-license.md.
+license = "(MIT OR Apache-2.0) AND GPL-2.0-or-later"
 description = "Folio's in-process BibTeX: a .bib parser, a BibTeX 0.99d-exact .bst interpreter and a typed .bbl reader (SPEC §7.1)"
 
 [lints]

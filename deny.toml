@@ -9,15 +9,13 @@
 all-features = true
 
 [licenses]
-# folio is GPL-2.0-or-later (ADR-0003). Every licence below can be combined with it:
-# - permissive (MIT, BSD, ISC, Zlib, 0BSD, Unlicense, Unicode-3.0);
-# - Apache-2.0 is compatible with GPLv3 only. folio is "or later", so a binary that
-#   links Apache-2.0-only code is distributable under GPLv3. Today every Apache-2.0-only
-#   crate is a dev-dependency (insta, similar, ciborium via criterion), which is not
-#   distributed at all. Revisit if folio ever moves to GPL-2.0-only.
-# - LGPL-2.1-or-later and GPL-2.0-or-later (folio itself; see the note below).
-# Licences that are NOT allowed: GPL-2.0-only-incompatible copyleft (e.g. GPL-3.0-only
-# would force GPLv3, AGPL, SSPL), and anything non-free.
+# folio is MIT OR Apache-2.0 (ADR-0003). Dependencies must be permissive, so that every
+# crate that does not contain GPL-derived files stays usable under those terms. Not
+# allowed: copyleft of any kind (GPL, LGPL, AGPL, MPL, SSPL) and anything non-free.
+# While the `folio` binary links folio's GPL-2.0-or-later files, an Apache-2.0
+# dependency in it (`ring`, through the pack fetcher) is compatible with GPLv3 only, so
+# the binary as a whole is distributable under GPLv3 or later. Never add a GPL-2.0-only
+# dependency.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -32,15 +30,17 @@ allow = [
     # webpki-roots (the Mozilla CA list compiled into the pack fetcher, ADR-0013): a
     # permissive data licence (no copyleft, attribution only)
     "CDLA-Permissive-2.0",
-    # cargo-deny takes the bare GNU id; it matches `-only` and `-or-later` alike. Check
-    # by hand that a new GPL dependency is `-or-later`: GPL-2.0-only code cannot be
-    # combined with the Apache-2.0 crates above.
-    "LGPL-2.1",
-    "GPL-2.0",
 ]
 confidence-threshold = 0.9
 # The allowlist is policy, not inventory: entries may be unused today.
 unused-allowed-license = "allow"
+# folio's own crates with GPL-derived files (NOTICE.md, ADR-0003):
+# `(MIT OR Apache-2.0) AND GPL-2.0-or-later`.
+exceptions = [
+    { allow = ["GPL-2.0"], crate = "folio-layout" },
+    { allow = ["GPL-2.0"], crate = "folio-pdf" },
+    { allow = ["GPL-2.0"], crate = "folio-bib" },
+]
 
 [bans]
 multiple-versions = "allow"

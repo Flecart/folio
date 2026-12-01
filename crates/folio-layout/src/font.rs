@@ -1,4 +1,7 @@
 //! Loaded fonts and the font store (SPEC §6.4).
+//!
+//! Licence: GPL-2.0-or-later, not folio's MIT OR Apache-2.0: its font-expansion
+//! helpers follow pdftex.web (NOTICE.md, ADR-0003).
 
 use crate::scaled::Scaled;
 use crate::tfm::{parse_tfm, FontSize, TfmError};

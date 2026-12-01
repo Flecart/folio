@@ -55,7 +55,8 @@ The steps:
      (GPL-2.0-or-later) at the pinned revision, in `vendor/slimtex-*`;
    - a `.cargo/config.toml` with `[net] offline = true`, the vendored-source replacement
      and `FOLIO_GIT_COMMIT`;
-   - `COPYING` (GPL-2);
+   - `LICENSE-MIT`, `LICENSE-APACHE` and `NOTICE.md` (folio's licence, ADR-0003), and
+     `COPYING` (GPL-2: the GPL-derived files listed in `NOTICE.md`);
    - the dist manifest and the licences in `dist/`;
    - `TEXLIVE-DATA.txt`.
 
@@ -100,8 +101,9 @@ The packages ship unmodified TeX Live 2023 files (fonts, metrics, `.fd`, pattern
 plus files that folio's xtask generates from them: the cut `pdftex.map`, `ls-R`,
 `FOLIO-DATA` and the bbm PK fonts.
 - **GPL corresponding source** means the preferred form for modification of the GPL
-  *program*: folio, plus slimtex while it is a dependency. That source is entirely in the
-  tarball.
+  *program*: the `folio` binary is under the GPL as a whole because a few of its files are
+  GPL-derived (`NOTICE.md`; the rest is MIT OR Apache-2.0), plus slimtex while it was a
+  dependency. That source is entirely in the tarball.
 - The data files are separate works, aggregated with the program.
 - The GPL-licensed data files, such as cm-super and the URW fonts, are shipped verbatim,
   in the form their authors distribute them. The `.deb` and `.tar.zst` packages published

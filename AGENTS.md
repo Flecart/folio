@@ -13,6 +13,7 @@ Read these in order before changing anything substantial:
 
 ## Hard rules
 - **Spec first.** A behaviour change updates `spec/SPEC.md` (and `DEVIATIONS.md` if it departs from LaTeX) in the same commit. Tests are spec-traced: test names start with `s<sec>_<sub>_`, or carry a `SPEC §x.y` comment. `cargo xtask spec-coverage` enforces this.
+- **Licence (ADR-0003):** folio is MIT OR Apache-2.0. Never port GPL code; the few files still derived from GPL sources are GPL-2.0-or-later, say so in their `//!` header and are listed in `NOTICE.md` (their crates folio-layout, folio-pdf, folio-bib declare both). Dependencies must have permissive licences (`deny.toml`).
 - **Format only what you changed:** `rustfmt <file>`, or `cargo xtask ci` (its fmt gate passes `-p` per member). Avoid a bare `cargo fmt`: in a shared working tree it reformats other agents' files. There are no path or git dependencies (ADR-0011).
 - **slimtex is unrelated now.** folio no longer depends on it (ADR-0011); don't modify `~/slimtex`, and don't port code from it or from pdfTeX/kpathsea: new backend code is clean-room, from specifications (ADR-0007, ADR-0012).
 - **Golden snapshots** (`crates/folio-doc/tests/golden/`, 113 files) are deliberately brittle. Regenerate them only for intended behaviour changes, and explain each changed doc in the commit message. Review with `cargo insta review`, or with `INSTA_FORCE_PASS=1`; see CONTRIBUTING.md.

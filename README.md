@@ -8,7 +8,7 @@
   <a href="https://github.com/Flecart/folio/actions/workflows/ci.yml"><img src="https://github.com/Flecart/folio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/Flecart/folio-apt/releases"><img src="https://img.shields.io/github/v/release/Flecart/folio-apt?include_prereleases&label=release" alt="Latest release"></a>
   <a href="https://github.com/Flecart/folio-apt"><img src="https://img.shields.io/badge/apt-Debian%2012%2B%20%7C%20Ubuntu%2022.04%2B-a81d33" alt="APT: Debian 12+, Ubuntu 22.04+"></a>
-  <a href="COPYING"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="Licence: GPL-2.0-or-later"></a>
+  <a href="NOTICE.md"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="Licence: MIT OR Apache-2.0"></a>
   <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/rust-1.86-orange" alt="Rust 1.86"></a>
 </p>
 
@@ -95,9 +95,17 @@ privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
-folio is free software under the **GNU General Public License, version 2 or later**
-([COPYING](COPYING)). The TeX data files bundled in the release packages are
-unmodified TeX Live 2023 files under their own licences (LPPL, GPL, OFL, GUST, Knuth
-and others), listed in `dist/manifest.tsv` and `dist/licenses.tsv`. The beamer theme
-files in `crates/folio-doc/src/packages/beamer/themes/` are derived from beamer's
-(GPL-2.0-or-later / LPPL; see the `NOTICE.md` there).
+folio is licensed under either of the **MIT licence** ([LICENSE-MIT](LICENSE-MIT)) or
+the **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE)), at your option.
+A few files still follow GPL sources (pdfTeX's microtype and virtual-font code, web2c's
+`bibtex.ch`) and stay under the GNU General Public License, version 2 or later
+([COPYING](COPYING)) until they are rewritten, so the `folio` binary as a whole is
+distributed under the GPL; [NOTICE.md](NOTICE.md) lists them. The TeX data files bundled
+in the release packages are unmodified TeX Live 2023 files under their own licences
+(LPPL, GPL, OFL, GUST, Knuth and others), listed in `dist/manifest.tsv` and
+`dist/licenses.tsv`. The beamer theme files in
+`crates/folio-doc/src/packages/beamer/themes/` are derived from beamer's and are under
+the LPPL (see the `NOTICE.md` there).
+
+Unless you state otherwise, a contribution you submit for inclusion in folio is
+dual-licensed as above, with no additional terms or conditions.
