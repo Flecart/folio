@@ -14,7 +14,7 @@ installs it automatically. The conformance suite also needs `pdftotext` (poppler
 `mutool` (mupdf-tools) and TeX Live's `pdflatex`, the oracle (plus `bibtex`, `biber`,
 `makeindex` for some corpus docs). `cargo xtask ci` needs
 TeX Live with cm-super, the recommended/extra font and LaTeX collections, and the
-`bbm10` PK file (see "Writing tests"); the Forgejo workflow lists the Debian packages.
+`bbm10` PK file (see "Writing tests"); `.github/workflows/ci.yml` lists the Debian packages.
 
 ## Dependencies
 

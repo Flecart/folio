@@ -90,6 +90,9 @@ hard rules, where code lives). The behaviour is specified in
 package module is described in [docs/PACKAGES.md](docs/PACKAGES.md); releases in
 [RELEASING.md](RELEASING.md).
 
+Report bugs and package requests with the issue templates; report security problems
+privately, as [SECURITY.md](SECURITY.md) describes.
+
 ## Licence
 
 folio is free software under the **GNU General Public License, version 2 or later**

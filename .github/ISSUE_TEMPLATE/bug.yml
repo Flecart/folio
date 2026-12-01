@@ -1,0 +1,39 @@
+name: Wrong output or crash
+description: folio crashes, rejects a document, or its PDF differs from pdflatex's
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A document folio cannot yet handle is often a known gap
+        (README "Not supported yet", spec/DEVIATIONS.md): please check those first.
+        Never attach a document you may not share publicly.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What folio did, and what pdflatex does with the same document.
+    validations:
+      required: true
+  - type: textarea
+    id: document
+    attributes:
+      label: Minimal document
+      description: The smallest `.tex` that shows the problem (reduce it as far as you can).
+      render: latex
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: folio's output
+      description: The diagnostics folio printed. For a layout problem, a screenshot of both PDFs helps.
+      render: text
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Output of `folio --version` and `folio doctor`; how you installed folio (APT, release tarball, source).
+      render: text
+    validations:
+      required: true
