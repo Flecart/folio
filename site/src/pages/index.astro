@@ -4,7 +4,7 @@ import Race from "../components/Race.astro";
 import InstallTabs from "../components/InstallTabs.astro";
 import TimeSaved from "../components/TimeSaved.astro";
 import SelfHost from "../components/SelfHost.astro";
-import { measured, papers, paperSpeedupGeomean, fullBuild, parbreak, corpus, difftest, pkg } from "../data/measurements";
+import { measured, papers, paperSpeedupGeomean, fullBuild, parbreak, corpus, difftest, pkg, throughput as tp } from "../data/measurements";
 
 const latexSource = String.raw`<span class="k">\documentclass</span>{article}
 <span class="k">\usepackage</span>{amsmath,natbib,hyperref}
@@ -137,6 +137,7 @@ const gaps = [
             <div class="stat"><b>~{fullBuildX}×</b><span>faster than a full pdflatex build of {papers[0].name}: 0.70 s against {fullBuild.pdflatexSecs} s.</span></div>
             <div class="stat"><b>{corpus.speedupGeomean}×</b><span>geometric mean over a {corpus.documents}-document corpus of papers, books, theses and slides. {corpus.atLeast5x} of the {corpus.documents} are at least 5× faster.</span></div>
             <div class="stat"><b>{corpus.rssRatioGeomean}×</b><span>pdflatex's peak memory, geometric mean over the corpus. Long books use more: {corpus.bigBook.folioMB} MB against {corpus.bigBook.pdflatexMB} MB for a {corpus.bigBook.pages}-page book.</span></div>
+            <div class="stat"><b>{tp.folio.perMin} / min</b><span>complete paper builds on one {tp.cores}-core machine with {tp.folio.jobs} jobs in parallel, in about {tp.folio.totalMB} MB. pdflatex manages about {tp.pdflatex.buildsPerMin} a minute in {(tp.pdflatex.totalMB / 1000).toFixed(1)} GB.</span></div>
             <div class="stat"><b>{pkg.installedMB} MB</b><span>installed, fonts and data included. A TeX Live installation is usually several GB.</span></div>
           </div>
         </div>
