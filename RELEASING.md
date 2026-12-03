@@ -11,7 +11,7 @@ its `gh-pages` branch, served at <https://flecart.github.io/folio-apt>.
 | git tag (folio and folio-apt) | `v` + semver | `v0.1.0-alpha.1` |
 | Debian version, artifact names, `publish.sh` argument | Debian | `0.1.0~alpha1` |
 | GitHub release asset names | semver | `folio_0.1.0-alpha.1_amd64.deb` |
-| PyPI wheels (`folio-tex`) | PEP 440 | `folio_tex-0.1.0a1-py3-none-manylinux_2_34_x86_64.whl` |
+| PyPI wheels (`folio-tex`) | PEP 440 | `folio_tex-0.1.0a1-py3-none-manylinux_2_35_x86_64.whl` |
 
 The mapping is implemented once, in `xtask/src/dist/version.rs`, and its tests check the
 order with `dpkg --compare-versions`. `~` sorts before everything, so
@@ -64,7 +64,7 @@ The steps:
    Anyone can build it with `cargo build --release --offline`.
 2. **Binary:** the tarball is unpacked and built in `docker.io/library/rust:1.86-bookworm`
    with `--network=none`. This build is also the proof that the tarball builds offline.
-   - glibc is 2.36, and the binary needs only `GLIBC_2.34`, so it runs on Debian 12+ and
+   - glibc is 2.36, and the binary needs only `GLIBC_2.35`, so it runs on Debian 12+ and
      Ubuntu 22.04+. The command fails if the binary needs more than 2.35.
    - `RUSTUP_TOOLCHAIN` pins the image's 1.86.0, overriding `rust-toolchain.toml`.
    - `--remap-path-prefix` keeps build paths out of the binary.
@@ -158,7 +158,7 @@ Python code in them:
   core data tree in `.data/data/share/folio/texmf`, which the CLI finds beside its
   canonical executable. This means pip in a venv, `pip install --user`, pipx and
   `uv tool` all work. The platform tag is `manylinux_2_<N>_<arch>`, from the highest
-  `GLIBC_2.N` the binary needs (2.34 for the container build).
+  `GLIBC_2.N` the binary needs (2.35 for the container build).
 - `folio-tex-fonts-extra`: the extra tree as `share/folio/texmf-extra`, `py3-none-any`.
   `folio-tex` always requires it (`==` the same version); it stays a separate file so
   that each wheel is well under PyPI's 100 MB per-file limit and future platform wheels

@@ -48,7 +48,7 @@ sudo apt update && sudo apt install folio
 
 Signing key fingerprint: `B894 610B F670 F51C 24A6 45CB 5480 C671 27C8 74E8`.
 
-Or from PyPI, on any x86-64 Linux with glibc 2.34+. The wheel carries the binary and
+Or from PyPI, on any x86-64 Linux with glibc 2.35+. The wheel carries the binary and
 its data and pulls in the extra fonts (`folio-tex-fonts-extra`); `pip install --no-deps
 folio-tex` skips them, and files a document needs are then fetched on demand:
 

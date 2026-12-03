@@ -60,7 +60,7 @@ that the core tree lacks are then fetched on demand as signed data packs.
 
 > **Alpha.** Expect rough edges and breaking changes between alpha releases.
 
-Linux only for now (x86_64, glibc 2.34+). Other ways to install, the source and the
+Linux only for now (x86_64, glibc 2.35+). Other ways to install, the source and the
 licences: <https://github.com/Flecart/folio-apt>.
 ";
 
