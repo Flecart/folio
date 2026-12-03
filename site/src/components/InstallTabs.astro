@@ -1,8 +1,7 @@
 ---
 // The install commands. Each snippet was run verbatim in clean ubuntu:22.04,
 // debian:12 and ubuntu:24.04 containers (2026-11-30) before it was put here. The PyPI
-// alternative (`alt`) was tried from locally built wheels in a venv (2026-12-03); rerun
-// it against PyPI once folio-tex is uploaded.
+// alternative (`alt`) was installed from PyPI with pip and `uv tool` (2026-12-03).
 import { measured } from "../data/measurements";
 interface Props { id: string; compact?: boolean }
 const { id, compact = false } = Astro.props;
