@@ -1,2 +1,2 @@
-# `TikZ` is a name, not code, in doc comments
-doc-valid-idents = ["TikZ", ".."]
+# `TikZ` and `PyPI` are names, not code, in doc comments
+doc-valid-idents = ["TikZ", "PyPI", ".."]

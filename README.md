@@ -8,6 +8,7 @@
   <a href="https://github.com/Flecart/folio/actions/workflows/ci.yml"><img src="https://github.com/Flecart/folio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/Flecart/folio-apt/releases"><img src="https://img.shields.io/github/v/release/Flecart/folio-apt?include_prereleases&label=release" alt="Latest release"></a>
   <a href="https://github.com/Flecart/folio-apt"><img src="https://img.shields.io/badge/apt-Debian%2012%2B%20%7C%20Ubuntu%2022.04%2B-a81d33" alt="APT: Debian 12+, Ubuntu 22.04+"></a>
+  <a href="https://pypi.org/project/folio-tex/"><img src="https://img.shields.io/pypi/v/folio-tex?include_prereleases&label=pypi%20folio-tex&color=3775a9" alt="PyPI: folio-tex"></a>
   <a href="NOTICE.md"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" alt="Licence: MIT OR Apache-2.0"></a>
   <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/rust-1.86-orange" alt="Rust 1.86"></a>
 </p>
@@ -46,6 +47,15 @@ sudo apt update && sudo apt install folio
 ```
 
 Signing key fingerprint: `B894 610B F670 F51C 24A6 45CB 5480 C671 27C8 74E8`.
+
+Or from PyPI, on any x86-64 Linux with glibc 2.34+. The wheel carries the binary and
+its data and pulls in the extra fonts (`folio-tex-fonts-extra`); `pip install --no-deps
+folio-tex` skips them, and files a document needs are then fetched on demand:
+
+```sh
+pipx install --pip-args=--pre folio-tex      # or: uv tool install --prerelease=allow folio-tex
+```
+
 Other Linux distributions, the source tarball and signed checksums are on the
 [releases page](https://github.com/Flecart/folio-apt/releases). More in the
 [APT repository's README](https://github.com/Flecart/folio-apt).

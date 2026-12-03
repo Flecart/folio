@@ -1,6 +1,7 @@
 //! Release versions: the one place where folio's semver version (`Cargo.toml`,
 //! `0.1.0-alpha.1`) is mapped to the Debian version (`0.1.0~alpha1`), the git tag
-//! (`v0.1.0-alpha.1`) and the APT suite (RELEASING.md).
+//! (`v0.1.0-alpha.1`), the APT suite and the PEP 440 version of the PyPI wheels
+//! (`0.1.0a1`; RELEASING.md).
 //!
 //! Debian sorts `~` before everything, even the end of the string, so
 //! `0.1.0~alpha1 < 0.1.0~beta1 < 0.1.0~rc1 < 0.1.0`: the final release supersedes every
@@ -118,6 +119,26 @@ impl Version {
         self.render('~', "")
     }
 
+    /// The PEP 440 form used by the wheels (`0.1.0a1+dirty`). PEP 440 sorts
+    /// `0.1.0a1 < 0.1.0b1 < 0.1.0rc1 < 0.1.0` and calls `+dirty` a local version,
+    /// which PyPI refuses: a dirty build cannot be uploaded.
+    pub fn pep440(&self) -> String {
+        let mut s = self.core.clone();
+        if let Some((c, n)) = self.pre {
+            let tag = match c {
+                Channel::Alpha => "a",
+                Channel::Beta => "b",
+                Channel::Rc => "rc",
+                Channel::Stable => unreachable!("not a pre-release"),
+            };
+            s = format!("{s}{tag}{n}");
+        }
+        if let Some(b) = &self.build {
+            s = format!("{s}+{b}");
+        }
+        s
+    }
+
     /// The git tag (`v0.1.0-alpha.1`); build metadata is not part of it.
     pub fn tag(&self) -> String {
         let mut v = self.clone();
@@ -161,6 +182,56 @@ mod tests {
             "v0.1.0",
         ] {
             assert!(Version::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn maps_to_pep440() {
+        for (sem, pep) in [
+            ("0.1.0-alpha.2", "0.1.0a2"),
+            ("0.1.0-beta.1", "0.1.0b1"),
+            ("0.1.0-rc.10", "0.1.0rc10"),
+            ("0.1.0", "0.1.0"),
+            ("0.1.0-alpha.1+dirty", "0.1.0a1+dirty"),
+        ] {
+            assert_eq!(Version::parse(sem).expect(sem).pep440(), pep);
+        }
+    }
+
+    /// The PEP 440 versions sort in release order (checked with Python's `packaging`
+    /// when it is installed).
+    #[test]
+    fn pep440_versions_sort_in_release_order() {
+        let order = [
+            "0.1.0-alpha.1",
+            "0.1.0-alpha.2",
+            "0.1.0-alpha.10",
+            "0.1.0-beta.1",
+            "0.1.0-rc.1",
+            "0.1.0",
+            "0.1.1-alpha.1",
+            "0.2.0",
+        ];
+        let peps: Vec<String> = order
+            .iter()
+            .map(|s| Version::parse(s).expect(s).pep440())
+            .collect();
+        let script = "import sys\ntry:\n from packaging.version import Version as V\n\
+                      except ImportError:\n sys.exit(3)\n\
+                      a = [V(x) for x in sys.argv[1:]]\n\
+                      sys.exit(0 if a == sorted(a) and len(set(a)) == len(a) else 1)";
+        let Ok(st) = std::process::Command::new("python3")
+            .args(["-I", "-c", script])
+            .args(&peps)
+            .status()
+        else {
+            eprintln!("python3 not installed; PEP 440 order not confirmed");
+            return;
+        };
+        match st.code() {
+            Some(0) => {}
+            Some(3) => eprintln!("python `packaging` not installed; PEP 440 order not confirmed"),
+            _ => panic!("PEP 440 order wrong: {peps:?}"),
         }
     }
 

@@ -2,7 +2,8 @@
 
 const ID: [u8; 3] = [0x1f, 0x8b, 8];
 
-fn crc32(data: &[u8]) -> u32 {
+/// The CRC-32 of `data` (ISO-HDLC, as gzip and zip use it).
+pub fn crc32(data: &[u8]) -> u32 {
     static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
     let t = TABLE.get_or_init(|| {
         let mut t = [0u32; 256];

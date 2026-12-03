@@ -1,9 +1,11 @@
 //! Package formats (ADR-0010). Each format turns a staged install tree into one file in
-//! `target/dist`; adding one (rpm, a Homebrew tarball) is a new module implementing
+//! `target/dist`: a relocatable tarball (`tar.rs`), Debian packages (`deb.rs`) and PyPI
+//! wheels (`wheel.rs`); adding one (rpm, a Homebrew tarball) is a new module implementing
 //! [`Format`] and a line in [`all`].
 
 mod deb;
 mod tar;
+mod wheel;
 
 use super::select::Tier;
 use crate::util::Result;
@@ -14,6 +16,8 @@ use std::path::{Path, PathBuf};
 pub struct Payload<'a> {
     pub tier: Tier,
     pub version: &'a str,
+    /// The PEP 440 version (`0.1.0a2`), for the wheels.
+    pub pep440: &'a str,
     /// The release binary (core tier only).
     pub binary: Option<&'a Path>,
     /// The assembled data tree of the tier.
@@ -38,7 +42,11 @@ pub trait Format {
 
 /// Every known format.
 pub fn all() -> Vec<Box<dyn Format>> {
-    vec![Box::new(tar::Tar), Box::new(deb::Deb)]
+    vec![
+        Box::new(tar::Tar),
+        Box::new(deb::Deb),
+        Box::new(wheel::Wheel),
+    ]
 }
 
 /// The machine name used in file names (`x86_64`) and Debian's (`amd64`).
@@ -48,6 +56,23 @@ pub fn arch() -> (&'static str, &'static str) {
         "x86" => ("i686", "i386"),
         other => (other, if other == "x86_64" { "amd64" } else { other }),
     }
+}
+
+/// The highest `GLIBC_x.y` of the binary.
+pub fn glibc_of(bin: &Path) -> Result<Vec<u32>> {
+    let out = crate::util::capture(std::process::Command::new("objdump").arg("-T").arg(bin))
+        .ok_or("`objdump -T` failed (binutils)")?;
+    let mut best = vec![0];
+    for tok in out.split_whitespace() {
+        let t = tok.trim_start_matches('(').trim_end_matches(')');
+        if let Some(v) = t.strip_prefix("GLIBC_") {
+            let p: Vec<u32> = v.split('.').filter_map(|x| x.parse().ok()).collect();
+            if !p.is_empty() && p > best {
+                best = p;
+            }
+        }
+    }
+    Ok(best)
 }
 
 /// Copies a directory tree.

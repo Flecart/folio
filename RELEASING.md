@@ -11,6 +11,7 @@ its `gh-pages` branch, served at <https://flecart.github.io/folio-apt>.
 | git tag (folio and folio-apt) | `v` + semver | `v0.1.0-alpha.1` |
 | Debian version, artifact names, `publish.sh` argument | Debian | `0.1.0~alpha1` |
 | GitHub release asset names | semver | `folio_0.1.0-alpha.1_amd64.deb` |
+| PyPI wheels (`folio-tex`) | PEP 440 | `folio_tex-0.1.0a1-py3-none-manylinux_2_34_x86_64.whl` |
 
 The mapping is implemented once, in `xtask/src/dist/version.rs`, and its tests check the
 order with `dpkg --compare-versions`. `~` sorts before everything, so
@@ -92,6 +93,8 @@ The output goes to `target/release-artifacts/<debian-version>/`:
 folio_<v>_amd64.deb             folio-fonts-extra_<v>_all.deb
 folio-<v>-x86_64-linux.tar.zst  folio-fonts-extra-<v>.tar.zst
 folio-<v>-source.tar.zst        folio-<v>.buildinfo
+folio_tex-<pep440>-py3-none-manylinux_2_<N>_x86_64.whl
+folio_tex_fonts_extra-<pep440>-py3-none-any.whl
 ```
 
 The command ends by printing the exact `publish.sh` command.
@@ -147,6 +150,37 @@ DRY_RUN=1 FOLIO_APT_KEY=<test-fpr> FOLIO_APT_SITE=/tmp/site ~/folio-apt/publish.
 
 To try the site with apt, serve `/tmp/site` (`python3 -m http.server --bind 0.0.0.0`; without `--bind`, Python may listen on IPv6 only inside a container) and add
 `deb [signed-by=/tmp/site/folio-archive-keyring.gpg] http://<host>:8000 alpha main`.
+
+## 4. PyPI: `folio-tex`
+`dist release` also writes two wheels (`xtask/src/dist/formats/wheel.rs`), with no
+Python code in them:
+- `folio-tex`: the binary in `.data/scripts/` (installed as `<prefix>/bin/folio`) and the
+  core data tree in `.data/data/share/folio/texmf`, which the CLI finds beside its
+  canonical executable. This means pip in a venv, `pip install --user`, pipx and
+  `uv tool` all work. The platform tag is `manylinux_2_<N>_<arch>`, from the highest
+  `GLIBC_2.N` the binary needs (2.34 for the container build).
+- `folio-tex-fonts-extra`: the extra tree as `share/folio/texmf-extra`, `py3-none-any`.
+  `folio-tex` always requires it (`==` the same version); it stays a separate file so
+  that each wheel is well under PyPI's 100 MB per-file limit and future platform wheels
+  share it. `pip install --no-deps folio-tex` is the lean install.
+
+There is no sdist: building needs TeX Live 2023's files. The wheels' metadata points
+to the release page, where the source tarball is (the GPL source offer, as for the
+`.deb`). The version is PEP 440 (`0.1.0a2`, `version.rs`). pip installs it only with
+`--pre` or an exact `==`. A `+dirty` build has a local version, which PyPI refuses.
+
+Upload after `publish.sh` (the wheels name the release page as their source):
+
+```sh
+twine check target/release-artifacts/<v>/*.whl
+twine upload --repository testpypi target/release-artifacts/<v>/*.whl  # try it first
+pipx install --index-url https://test.pypi.org/simple/ --pip-args=--pre folio-tex
+twine upload target/release-artifacts/<v>/*.whl
+```
+
+PyPI files are immutable: a version cannot be re-uploaded, even after it is deleted.
+The one-time setup (the project, an API token in `~/.pypirc`, or trusted publishing
+from Flecart/folio-apt) is a HUMAN.md item.
 
 ## Signing key
 - The archive and `SHA256SUMS` are signed with the maintainer's ed25519 key

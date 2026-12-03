@@ -11,12 +11,61 @@
 //! when nothing else about it differs (files TeX Live read beyond it must still be in
 //! the data tree: without the pending file the document runs another way, a virtual
 //! font's fallback); every other difference still fails.
+//! With `--wheels DIR` the binary and the data tree are the ones `pip` installs from
+//! the `folio-tex` wheel in `DIR` into a fresh venv ([`install_wheel`]), and `folio
+//! doctor` must find the tree beside the executable, as a pip, pipx or uv install does.
 
 use crate::util::{self, Result};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
+
+/// Installs the `folio-tex` wheel from `dir` into a fresh venv under `work` (`python3
+/// -m venv`, `pip --no-index`: no network) and checks that `folio doctor`, with no
+/// `FOLIO_DATA`, finds the data tree at `<exe>/../share/folio/texmf`. Returns the
+/// installed binary and data tree.
+pub fn install_wheel(dir: &Path, work: &Path) -> Result<(PathBuf, PathBuf)> {
+    if util::which("python3").is_none() {
+        return Err("`--wheels` needs python3 (with venv and pip)".into());
+    }
+    let venv = work.join("venv");
+    let _ = std::fs::remove_dir_all(&venv);
+    util::run(
+        Command::new("python3")
+            .args(["-I", "-m", "venv"])
+            .arg(&venv),
+    )?;
+    util::run(
+        Command::new(venv.join("bin/pip"))
+            .args(["install", "--quiet", "--no-index", "--pre", "--find-links"])
+            .arg(dir)
+            .arg("folio-tex"),
+    )?;
+    let bin = venv.join("bin/folio");
+    let tree = venv.join("share/folio/texmf");
+    let out = Command::new(&bin)
+        .arg("doctor")
+        .env_remove("FOLIO_DATA")
+        .env("FOLIO_PACKS", "never")
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", bin.display()))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("data tree:"))
+        .unwrap_or_default();
+    let canon = tree
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", tree.display()))?;
+    if !line.contains(&*canon.to_string_lossy()) || !line.contains("<exe>/../share/folio/texmf") {
+        return Err(format!(
+            "the wheel's folio did not find its data tree beside itself:\n{text}"
+        ));
+    }
+    println!("wheel: {} installed in {}", util::rel(dir), venv.display());
+    Ok((bin, canon))
+}
 
 #[derive(Debug, Default)]
 pub struct CheckOptions {

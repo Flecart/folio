@@ -1,15 +1,18 @@
 //! `cargo xtask dist`: the self-contained folio distribution (ADR-0010).
 //!
 //! ```text
-//! cargo xtask dist [--no-build] [--bin FILE] [--formats tar,deb] [--tiers core,extra]
+//! cargo xtask dist [--no-build] [--bin FILE] [--formats tar,deb,wheel] [--tiers core,extra]
 //!                  [--texmf-root DIR].. [--map FILE] [--allow-drift]
 //!     builds the release binary, assembles the data trees from dist/manifest.tsv
-//!     (copying from the local TeX Live), and writes the packages to target/dist
+//!     (copying from the local TeX Live), and writes the packages to target/dist:
+//!     tarballs, .deb files and PyPI wheels (folio-tex, folio-tex-fonts-extra)
 //! cargo xtask dist manifest [--tlpdb FILE] [--texmf-root DIR]..
 //!     regenerates dist/manifest.tsv from dist/selection.txt, dist/licenses.tsv and
 //!     the TeX Live package database
-//! cargo xtask dist check [--data-dir DIR] [--bin FILE] [--doc FILE].. [--[no-]compare] [--strace]
-//!     compiles the corpus and tests/dist against the data tree only (the CI gate);
+//! cargo xtask dist check [--data-dir DIR] [--bin FILE] [--wheels DIR] [--doc FILE]..
+//!                        [--[no-]compare] [--strace]
+//!     compiles the corpus and tests/dist against the data tree only (the CI gate;
+//!     with --wheels, the binary and tree pip installs from the folio-tex wheel);
 //!     with TeX Live installed (or --compare) also against TeX Live: every file found
 //!     there must be in the data tree, and the PDFs are compared
 //! cargo xtask dist packs [--tlpdb FILE] [--texmf-root DIR].. [--index-version V] [--split MIB]
@@ -116,6 +119,7 @@ struct Opts {
     allow_drift: bool,
     tlpdb: Option<PathBuf>,
     data_dir: Option<PathBuf>,
+    wheels: Option<PathBuf>,
     docs: Vec<PathBuf>,
     compare: Option<bool>,
     strace: bool,
@@ -145,6 +149,7 @@ fn parse(args: &[String]) -> Result<Opts> {
             "--map" => o.map = Some(path(it.next(), a)?),
             "--tlpdb" => o.tlpdb = Some(path(it.next(), a)?),
             "--data-dir" => o.data_dir = Some(path(it.next(), a)?),
+            "--wheels" => o.wheels = Some(path(it.next(), a)?),
             "--texmf-root" => o.roots.push(path(it.next(), a)?),
             "--doc" => o.docs.push(path(it.next(), a)?),
             "--formats" => {
@@ -288,6 +293,7 @@ fn build_cmd(o: &Opts) -> Result<()> {
         tiers: o.tiers.clone().unwrap_or_else(|| Tier::ALL.to_vec()),
         formats: o.formats.clone(),
         version: version(),
+        pep440: version::Version::parse(env!("CARGO_PKG_VERSION"))?.pep440(),
         epoch: epoch(),
         out: out_dir(),
         work: out_dir(),
@@ -304,6 +310,8 @@ struct PackageSpec {
     formats: Option<Vec<String>>,
     /// The Debian version.
     version: String,
+    /// The PEP 440 version (wheels).
+    pep440: String,
     epoch: u64,
     /// Where the packages go.
     out: PathBuf,
@@ -350,6 +358,7 @@ fn package(o: &Opts, bin: &Path, spec: &PackageSpec) -> Result<Vec<PathBuf>> {
         let payload = formats::Payload {
             tier: *t,
             version,
+            pep440: &spec.pep440,
             binary: (*t == Tier::Core).then_some(bin),
             tree,
             copyright: &copyright,
@@ -374,21 +383,29 @@ fn package(o: &Opts, bin: &Path, spec: &PackageSpec) -> Result<Vec<PathBuf>> {
     Ok(built)
 }
 
+/// The data tree `dist check` tests: `--data-dir`, else the core tree staged alone (no
+/// folio-fonts-extra next to it).
+fn check_data_dir(o: &Opts) -> Result<PathBuf> {
+    if let Some(d) = &o.data_dir {
+        return d
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", d.display()));
+    }
+    let (_, trees) = stage(
+        o,
+        &[Tier::Core],
+        &out_dir().join("check-stage"),
+        &version(),
+        epoch(),
+    )?;
+    Ok(trees[0].1.clone())
+}
+
 fn check_cmd(o: &Opts) -> Result<()> {
-    let bin = binary(o)?;
-    let data_dir = if let Some(d) = &o.data_dir {
-        d.canonicalize()
-            .map_err(|e| format!("{}: {e}", d.display()))?
+    let (bin, data_dir) = if let Some(w) = &o.wheels {
+        check::install_wheel(w, &out_dir().join("check-wheel"))?
     } else {
-        // the core tree alone (no folio-fonts-extra next to it)
-        let (_, trees) = stage(
-            o,
-            &[Tier::Core],
-            &out_dir().join("check-stage"),
-            &version(),
-            epoch(),
-        )?;
-        trees[0].1.clone()
+        (binary(o)?, check_data_dir(o)?)
     };
     let mut docs = check::default_docs();
     docs.extend(o.docs.iter().cloned());

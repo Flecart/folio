@@ -132,23 +132,6 @@ fn data_note(m: &super::manifest::Manifest, v: &str) -> String {
     )
 }
 
-/// Size and highest `GLIBC_x.y` of the binary.
-fn glibc_of(bin: &Path) -> Result<Vec<u32>> {
-    let out = util::capture(Command::new("objdump").arg("-T").arg(bin))
-        .ok_or("`objdump -T` failed (binutils)")?;
-    let mut best = vec![0];
-    for tok in out.split_whitespace() {
-        let t = tok.trim_start_matches('(').trim_end_matches(')');
-        if let Some(v) = t.strip_prefix("GLIBC_") {
-            let p: Vec<u32> = v.split('.').filter_map(|x| x.parse().ok()).collect();
-            if !p.is_empty() && p > best {
-                best = p;
-            }
-        }
-    }
-    Ok(best)
-}
-
 /// The non-workspace crates linked into `folio` (`cargo tree`, offline against the
 /// vendored source) and a copyright paragraph with their licence notices.
 fn third_party(src: &Path, v: &str) -> Result<String> {
@@ -466,7 +449,7 @@ pub fn release(o: &Opts) -> Result<()> {
             .args(["sh", "-c", script]),
     )?;
     let bin = target.join("folio");
-    let glibc = glibc_of(&bin)?;
+    let glibc = formats::glibc_of(&bin)?;
     if glibc.as_slice() > MAX_GLIBC.as_slice() {
         return Err(format!(
             "the binary needs GLIBC_{glibc:?}, newer than {MAX_GLIBC:?} (Ubuntu 22.04)"
@@ -480,6 +463,7 @@ pub fn release(o: &Opts) -> Result<()> {
         tiers: Tier::ALL.to_vec(),
         formats: None,
         version: debv.clone(),
+        pep440: v.pep440(),
         epoch,
         out: art.clone(),
         work: work.join("pkg"),
@@ -487,12 +471,18 @@ pub fn release(o: &Opts) -> Result<()> {
     };
     let built = package(o, &bin, &spec)?;
     let (machine, _) = formats::arch();
+    let pep = v.pep440();
     let expected = [
         format!("folio_{debv}_amd64.deb"),
         format!("folio-fonts-extra_{debv}_all.deb"),
         format!("folio-{debv}-{machine}-linux.tar.zst"),
         format!("folio-fonts-extra-{debv}.tar.zst"),
         format!("folio-{debv}-source.tar.zst"),
+        format!(
+            "folio_tex-{pep}-py3-none-manylinux_2_{}_{machine}.whl",
+            glibc.get(1).copied().unwrap_or(0)
+        ),
+        format!("folio_tex_fonts_extra-{pep}-py3-none-any.whl"),
     ];
     for e in &expected {
         if !art.join(e).is_file() {
@@ -547,6 +537,12 @@ pub fn release(o: &Opts) -> Result<()> {
         "dry run:\n  DRY_RUN=1 ~/folio-apt/publish.sh '{debv}' '{}'",
         art.display()
     );
+    if !dirty {
+        println!(
+            "PyPI (RELEASING.md \"PyPI\"; TestPyPI first):\n  twine upload --repository testpypi {0}/*.whl\n  twine upload {0}/*.whl",
+            art.display()
+        );
+    }
     Ok(())
 }
 
