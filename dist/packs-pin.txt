@@ -1,11 +1,13 @@
 # The data-pack index this source tree pins (ADR-0013). Compiled into folio-packs, and
 # printed by `folio --version`. Written by `cargo xtask dist packs --pin`; review the diff.
 #
-# status: candidate (built from the local Debian TeX Live 2023; not published, unsigned)
+# status: published 2026-12-09 in Flecart/folio-data (built from the frozen TeX Live 2023
+# tlnet-final containers, signed with the key below)
 index tl2023.1
-sha256 1cfa1a171bfef9adfd8c6780c74aba8cf3ff3602e3e088bde8925e93ba8b0590
+sha256 c59b9f5bb1a3f4561130f37d65e5082bb3cc850d0bdfefd1ef6519bf9a120df2
 # mirrors, tried in order (FOLIO_PACKS_URL overrides): <url>/<index>/index.fpi.gz and
 # <url>/<index>-<first hex digit of the pack hash>/<sha256>.tar.gz
 url https://github.com/Flecart/folio-data/releases/download
-# trusted Minisign public keys (the base64 line of `minisign.pub`), newest first. None
-# yet: the maintainer adds the release key here (RELEASING.md, "Data packs").
+# trusted Minisign public keys (the base64 line of `minisign.pub`), newest first: key ID
+# 5682876AC95C5001, cross-signed with GPG B894…74E8 in folio-apt (RELEASING.md, "Data packs").
+key RWQBUFzJaoeCVnsHBLNphnklI19KDtk4mfxzJR03T2zQGIgrOQyUe1Rn

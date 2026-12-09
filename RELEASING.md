@@ -223,8 +223,10 @@ The on-demand data packs and their signed index are published separately from th
 binary releases, in the public repository **`Flecart/folio-data`** (GitHub release
 assets; a Cloudflare R2 bucket can mirror it). An index version (`tl2023.1`) is
 immutable: build, sign and upload it once; later folio releases keep pinning it until a
-new TeX Live snapshot gets a new version. Nothing below has been done yet: the tree pins a
-*candidate* index signed with a throwaway key.
+new TeX Live snapshot gets a new version. Done for `tl2023.1` on 2026-12-09: the signing key
+is minisign `5682876AC95C5001` (`~/.minisign/folio-packs.key`, public key and GPG
+cross-signature in `folio-apt`), the packs are in `Flecart/folio-data`. Releases from
+0.1.0-alpha.3 trust it; alpha.2 pins an older unsigned candidate and cannot fetch.
 
 ### One-time setup
 1. `apt install minisign`. Make the pack-signing key, with a password, and keep the secret
@@ -251,7 +253,8 @@ new TeX Live snapshot gets a new version. Nothing below has been done yet: the t
    for p in $(awk '/^name /{n=$2} /^runfiles/{print n}' ~/texlive.tlpdb | grep -v '\.'); do
      [ -s $p.tar.xz ] || curl -sSfL -o $p.tar.xz $T/archive/$p.tar.xz; done
    ```
-2. Build, sign and pin (the key's password is asked by minisign):
+2. Build, sign and pin (the key's password is asked by minisign, at the end of a build
+   of about an hour; or build without `--minisign-key` and sign by hand, step 3):
 
    ```sh
    cargo xtask dist packs --tlpdb ~/texlive.tlpdb --tlnet ~/.cache/folio/tlnet-2023 \
@@ -289,3 +292,29 @@ for the bucket). Then check, in a clean container with the new `.deb`:
 core package as `/usr/share/folio/packs/<version>.fpi`, from `target/packs/<version>/`;
 the build warns and leaves it out when that index is not built (the package then fetches
 it on first use). `folio --version` prints the pinned version and hash.
+
+## Container image
+`ghcr.io/flecart/folio:<version>` (and `latest`) is Debian 12 slim with folio, its core
+data tree and `folio-fonts-extra` under `/usr`, the paths of the `.deb` packages. It is
+built from the release artifacts, never from the source tree, so it is the released
+binary; other images take folio from it in one line:
+
+```dockerfile
+COPY --from=ghcr.io/flecart/folio:0.1.0-alpha.3 /usr/ /usr/
+```
+
+The binary needs glibc 2.35+ (no musl or distroless-static base); its TLS roots are built
+in, so the target image needs no `ca-certificates` for data packs. Build and push after
+`dist release` (podman; `docker` needs root here):
+
+```sh
+podman login ghcr.io -u Flecart        # a token with write:packages
+dist/docker/build.sh target/release-artifacts/<debian-version> --push --latest
+```
+
+Without `--push` it builds the manifest list locally (`ghcr.io/flecart/folio:<version>`
+in podman's storage) to test: a `FROM debian:bookworm-slim` + the `COPY` above compiles
+with `--network=none`. The script builds one image per `folio-<v>-<arch>-linux.tar.zst`
+it finds (x86_64 → amd64, aarch64 → arm64): there is no aarch64 release build yet, so
+the image is amd64 only. The first push creates a private package; make it public once
+in the package settings on GitHub.

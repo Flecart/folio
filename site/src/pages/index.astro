@@ -41,7 +41,7 @@ const gaps = [
   ["pgfplots and forest", "TikZ is a native subset that covers common pictures, not every pgf library."],
   ["XeLaTeX and LuaLaTeX", "No fontspec, unicode-math or OpenType fonts yet: folio targets pdfLaTeX documents."],
   ["biber", "folio reads an existing biblatex .bbl but doesn't run biber itself."],
-  ["Packages outside the bundle", "They need TeX Live installed next to folio. On-demand downloads are built but not switched on yet."],
+  ["Packages outside the bundle", "From 0.1.0-alpha.3 folio downloads them on demand, from signed data packs, and caches them. Older releases need TeX Live installed next to folio."],
   ["Smaller gaps", "\\qedhere, soul's \\hl and \\ul, filecontents, box register sizes, xy-pic beyond \\xymatrix."],
 ];
 ---
