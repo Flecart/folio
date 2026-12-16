@@ -160,7 +160,9 @@ Details:
   `\limits`/`\nolimits` attach to the preceding atom.
 - In an alignment environment (`tabular`, `array`, `align`, `matrix`, ...: signature flag
   `@align`) the body is a list of rows; `&` separates cells and the row terminators `\\`,
-  `\tabularnewline` and `\cr` (with their own arguments, e.g. `\\[2pt]`) end a row. Only
+  `\tabularnewline` and `\cr` (with their own arguments, e.g. `\\[2pt]`) end a row; outside
+  math, blanks before the `[` are skipped (array's `\@arraycr` looks for it with
+  `\@ifnextchar`: `\\ [3pt]`), in math alignments not (amsmath's `\new@ifnextchar`). Only
   `&`/terminators at the top level of the body count; nested groups and environments have
   their own content. In a column specification `*{n}{cols}` and `*n{cols}` (an unbraced
   count) repeat `cols` n times. A command argument whose signature flag is `@alignarg` (amsmath's
@@ -677,7 +679,8 @@ by `\setcounter`/`\stepcounter` are global). The classes
 add LaTeX's counters (`report`/`book`: sections, figures, tables and equations within
 chapters; `footnote` reset per chapter but printed arabic). Theorems from `\newtheorem`
 (shared and `within` counters), enumerate items (enumitem `label=` templates with
-`\arabic*` etc., `start=`; `\setlist[name,level]{keys}` and the older
+`\arabic*` etc., `start=`; `after=code` runs at the end of the last item, in its paragraph,
+as enumitem's `\enit@after` before `\endlist`; `\setlist[name,level]{keys}` and the older
 `\setitemize[level]{keys}`, `\setenumerate`, `\setdescription` set a list's defaults; with the `enumerate` package, or enumitem's `shortlabels`, an
 optional argument that is no key is a short label: its first `1`, `a`, `A`, `i` or `I`
 is the number, `[(i)]` is `label=(\roman*)`), equations (per row in `align`/`gather`, `\tag`, `\notag`,
@@ -1238,7 +1241,11 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
 - The `geometry` package computes the layout from `paper`, `margin`, `left`/`right`/
   `top`/`bottom`, `textwidth`/`textheight`, `headheight`, `headsep`, `footskip` and
   `bindingoffset` (mirrored on even pages with `twoside`), `paperwidth`/`paperheight`/
-  `papersize`; without layout options its default is a 0.7 scale, and a direction
+  `papersize`, `hscale`/`vscale`/`scale` (the total body as that fraction of the paper,
+  TeX's ⟨decimal⟩⟨dimen⟩ product; `includehead`/`includefoot` take their part out of the
+  text height), `hmarginratio`/`vmarginratio`/`marginratio` (`a:b`: how the room the body
+  leaves is shared out, after the binding offset); without layout options its default is
+  a 0.7 scale, and a direction
   without options takes geometry's defaults for it (`hscale`/`vscale` 0.7, margins
   1:1 horizontally or 2:3 with `twoside`, 2:3 vertically; also when only the text size
   is given). `\setlength{\pdfpagewidth}`/`{\pdfpageheight}` set the paper and the media
@@ -1349,7 +1356,14 @@ Details (P3):
   a starred chapter has no label and no `sep`. Other chapter shapes are accepted and keep
   the class's head (D-290). For `\section`..`\subparagraph`,
   `\titleformat{\section}[shape]{format}{label}{sep}{before}[after]` replaces the class's
-  heading font by `format` (colour included), prints the number when `label` is not
+  heading font by `format` (colour and size included: the format starts from
+  `\normalfont\normalsize`); every shape but `runin` ends the title with
+  a `\strut` of the format's font (`\kern\z@\ttl@strut`; none with the `nostruts` option)
+  and runs the `after` code in vertical mode under it, after `\nobreak` (a paragraph it
+  starts has no indent and begins with that strut), where
+  `\titlerule[h]` (`.4pt`) is a rule across the line with no interline glue around it;
+  after a `\titlespacing` without its star the next paragraph is indented;
+  it prints the number when `label` is not
   empty, `sep` after it, `before`/`after` around the title; shapes `hang` (default: the
   title hangs after the number), `block` (no hang), `display` (the number on a line of
   its own, `sep` above the title) and `leftmargin` (the number in the margin, `sep` from
@@ -1861,8 +1875,14 @@ Details (P3):
     the template of its spec (its own rules and separations) and, when wider than
     them, widens the last spanned column (TeX §801, shorter spans first); a row that
     ends early leaves the other columns, and their rules, empty. `tabularx` gives each
-    `X` (target − the other templates)/(number of `X`), truncated; `tabular*` spreads
-    the excess over the boundaries. `l`, `c`, `r` cells are hboxes; `p{w}`, `m{w}`,
+    `X` (target − the other templates)/(number of `X`), truncated, and an `X` in a
+    `\multicolumn` spec the same width; without `X` templates, a `\multicolumn`'s `X` is
+    as wide as makes the narrowest such cell's row the target width (tabularx's trials
+    converge there), and a `tabularx` with no `X` at all keeps its natural width.
+    `tabular*` spreads the excess over the boundaries. `l`, `c`, `r` cells are hboxes
+    set in the template's box: infinite glue in the cell (`\hfill`) competes with the
+    template's `\hfil` (`\hfill 2026` in an `l` cell goes to the column's right edge);
+    `p{w}`, `m{w}`,
     `b{w}` and `X` cells are paragraphs of width w with `\@arrayparboxrestore`
     (justified, `\sloppy`, hyphenated) whose first line starts with a strut of
     `\ht\@arstrutbox` (`\everypar`) and whose last line ends with `\unskip`,
@@ -2374,7 +2394,9 @@ results are deterministic across platforms. Normative details:
 
 `\rlap{x}` and `\llap{x}` are `\hbox to\z@{x\hss}` and `\hbox to\z@{\hss x}`; the glue
 that `\makebox[w][pos]` adds is `\hss` (it shrinks too, so a box narrower than its content
-lets it stick out). Verbatim text (`\verb`, `verbatim`) never breaks at a space (LaTeX's
+lets it stick out). `\strut` is `\unhcopy\strutbox`: a rule of no width, .7 of the
+`\baselineskip` in effect high and .3 deep (in vertical mode it starts a paragraph).
+Verbatim text (`\verb`, `verbatim`) never breaks at a space (LaTeX's
 `\@xobeysp` is `\nobreakspace`). `trivlist` is a list of the current level with zero
 `\leftmargin`, `\labelwidth` and `\itemindent`; an explicit `\leftmargin` never makes
 `\labelwidth` negative. A list that starts while an item's label is still waiting (`\item

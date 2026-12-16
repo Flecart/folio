@@ -422,7 +422,15 @@ impl Engine<'_> {
         // keep: tabularx: X = (target - the other templates) / (number of X columns)
         let is_x = |j: usize| t.columns.get(j).is_some_and(|c| c.align == ColAlign::X);
         let nx = (0..ncols).filter(|&j| is_x(j)).count();
-        if let (Some(tw), true) = (target, nx > 0) {
+        let span_x = |cell: &Cell| {
+            cell.spec
+                .as_ref()
+                .and_then(|s| s.0.first())
+                .is_some_and(|c| c.align == ColAlign::X && c.width.is_none())
+        };
+        let has_span_x = t.rows.iter().any(|r| r.cells.iter().any(span_x));
+        let mut span_xw: Option<Scaled> = None;
+        if let (Some(tw), true) = (target, nx > 0 || has_span_x) {
             let mut nat = vec![Scaled::ZERO; ncols];
             for r in &t.rows {
                 let mut ci = 0;
@@ -445,11 +453,34 @@ impl Engine<'_> {
                     others += pw[j].unwrap_or(nat[j]);
                 }
             }
-            let xw = (tw - others).div_int(nx as i32);
-            for (j, w) in pw.iter_mut().enumerate() {
-                if is_x(j) {
-                    *w = Some(xw.max(Scaled::pt(1)));
+            if nx > 0 {
+                let xw = (tw - others).div_int(nx as i32).max(Scaled::pt(1));
+                for (j, w) in pw.iter_mut().enumerate() {
+                    if is_x(j) {
+                        *w = Some(xw);
+                    }
                 }
+                span_xw = Some(xw);
+            } else {
+                // keep: tabularx counts the X of a \multicolumn too and iterates until the
+                // table is \TX@target wide: without X templates the widest such cell fills it
+                let mut best: Option<Scaled> = None;
+                for r in &t.rows {
+                    let mut ci = 0;
+                    for cell in &r.cells {
+                        if let (true, Some(spec)) = (span_x(cell), &cell.spec) {
+                            let (l, rr) = self.multicolumn_sides(spec, tabcolsep, drs);
+                            let end = (ci + cell.span).min(ncols);
+                            let outside = (0..ncols)
+                                .filter(|&j| j < ci || j >= end)
+                                .fold(Scaled::ZERO, |a, j| a + side_w[j] + pw[j].unwrap_or(nat[j]));
+                            let w = tw - outside - bits_width(&l, arw) - bits_width(&rr, arw);
+                            best = Some(best.map_or(w, |b: Scaled| b.min(w)));
+                        }
+                        ci += cell.span;
+                    }
+                }
+                span_xw = best.map(|w| w.max(Scaled::pt(1)));
             }
         }
         let mut typed: Vec<Vec<Typed>> = Vec::new();
@@ -461,7 +492,11 @@ impl Engine<'_> {
                     let col = spec.0.first().cloned();
                     let (l, rr) = self.multicolumn_sides(spec, tabcolsep, drs);
                     let c = col.clone().unwrap_or_else(|| default_col.clone());
-                    let w = c.width.as_ref().map(|w| self.dimen_of(&w.0));
+                    let w = match c.width.as_ref() {
+                        Some(w) => Some(self.dimen_of(&w.0)),
+                        None if c.align == ColAlign::X => span_xw,
+                        None => None,
+                    };
                     let b = self.cell_box(&c, cell, w, ar);
                     row.push(Typed {
                         b,
@@ -527,7 +562,7 @@ impl Engine<'_> {
         }
         let natural = natural_of(&widths);
         let extra = match (t.kind, target, nx) {
-            (TabularKind::Wide, Some(tw), 0) if tw > natural && ncols > 1 => {
+            (TabularKind::Wide, Some(tw), 0) if t.spread && tw > natural && ncols > 1 => {
                 (tw - natural).div_int(ncols as i32 - 1)
             }
             _ => Scaled::ZERO,
@@ -856,6 +891,24 @@ impl Engine<'_> {
 
 fn aligned(b: BoxNode, align: ColAlign, w: Scaled) -> BoxNode {
     let fil = Glue::fil();
+    // keep: an `l`/`c`/`r` cell is set in the template's own hbox (`\hskip..#\hfil`): infinite
+    // glue in the cell (`\hfill`, `\hfil`) competes with the template's `\hfil`
+    let infinite = |n: &LNode| matches!(n, LNode::Glue(g) if g.spec.stretch_order != folio_layout::Order::Normal);
+    if matches!(align, ColAlign::Left | ColAlign::Right | ColAlign::Center)
+        && b.shift == Scaled::ZERO
+        && b.list.iter().any(infinite)
+    {
+        let mut list = b.list;
+        match align {
+            ColAlign::Right => list.insert(0, LNode::glue(fil)),
+            ColAlign::Center => {
+                list.insert(0, LNode::glue(fil));
+                list.push(LNode::glue(fil));
+            }
+            _ => list.push(LNode::glue(fil)),
+        }
+        return hbox_to(list, w);
+    }
     match align {
         ColAlign::Left
         | ColAlign::Para

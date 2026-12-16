@@ -609,3 +609,104 @@ fn s6_3_onecolumngrid_continues_the_page() {
         "P1q→W3q {g:.3}bp, pdflatex 47.82bp"
     );
 }
+
+/// SPEC §5.8 (tables): an `X` in a `\multicolumn` takes tabularx's width (with no `X`
+/// template, the width that makes its row the target), `\hfill` in an `l` cell beats
+/// the template's `\hfil`, a tabularx without `X` keeps its natural width, and
+/// `\\ [len]` in a tabular takes its argument after the space.
+#[test]
+fn s5_8_tabularx_multicolumn_x_and_cells() {
+    let name = "tabularx_multicolumn_x.tex";
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    for (a, b, g) in [
+        ("H1q", "Z4q", 35.865),
+        ("H5q", "Z8q", 35.865),
+        ("B12q", "C13q", 21.918),
+    ] {
+        let x = gap(&p, a, b);
+        assert!((x - g).abs() < 0.05, "{a}→{b} {x:.3}bp, pdflatex {g:.3}bp");
+    }
+    for (m, x) in [("R2q", 459.906), ("L9q", 264.515), ("N11q", 173.356)] {
+        assert_x(&p, name, m, x);
+    }
+}
+
+/// SPEC §5.8 (titlesec, enumitem), §6: titlesec ends the title with a `\strut` and sets
+/// `\titlerule` under it with no interline glue, and an unstarred `\titlespacing` indents
+/// the next paragraph; enumitem's `after=\strut` deepens the last item's line; `\strut`
+/// is .7/.3 of the `\baselineskip`.
+#[test]
+fn s5_8_titlesec_struts_rule_and_list_after() {
+    let name = "titlesec_strut_rule.tex";
+    for (a, b, g) in [
+        ("P1q", "V3q", 58.929),
+        ("B5q", "T7q", 55.741),
+        ("I8q", "N9q", 15.442),
+        ("I11q", "N12q", 15.442),
+    ] {
+        assert_gap(name, a, b, g);
+    }
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    for m in ["V3q", "T7q"] {
+        assert_x(&p, name, m, 120.443);
+    }
+}
+
+/// SPEC §5.8 (titlesec), §6: a titlesec format starts from `\normalsize` (the class's
+/// `\large` subsection is not kept), the default format's title strut, an `after` code
+/// with `\vspace` and `\rule` (a paragraph without indent, beginning with the title's
+/// strut), and `\strut` in a fraction, at a paragraph's start and after `\large`.
+#[test]
+fn s5_8_titlesec_after_code_and_struts() {
+    let name = "titlesec_after_code.tex";
+    for (a, b, g) in [
+        ("P1q", "T2q", 57.556),
+        ("P4q", "P5q", 50.512),
+        ("P5q", "M6q", 17.977),
+        ("M6q", "V7q", 11.955),
+        ("V7q", "W8q", 14.346),
+    ] {
+        assert_gap(name, a, b, g);
+    }
+}
+
+/// SPEC §6.2: geometry's `scale=0.90` makes the text block 0.9 of the paper, centred.
+#[test]
+fn s6_2_geometry_scale() {
+    let name = "geometry_scale.tex";
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    assert_x(&p, name, "L1q", 29.766);
+    let g = gap(&p, "L1q", "Z2q");
+    assert!(
+        (g - 28.892).abs() < 0.05,
+        "L1q→Z2q {g:.3}bp, pdflatex 28.892bp"
+    );
+}
+
+/// SPEC §6.2: geometry's `hmarginratio`/`vmarginratio` (1:1) with `scale` and
+/// `bindingoffset`: the text block of a two-sided report where pdflatex puts it (the
+/// first baseline is 1in + `\topmargin` -3.63913pt + 12pt + 25pt + `\topskip` 10pt).
+#[test]
+fn s6_2_geometry_margin_ratios() {
+    let name = "geometry_ratio.tex";
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    assert_x(&p, name, "L1q", 86.811);
+    let (_, y) = marker(&p, "L1q");
+    assert!(
+        (y - 115.631).abs() < 0.05,
+        "L1q baseline {y:.3}pt, pdflatex 115.631pt"
+    );
+    let g = gap(&p, "L1q", "Z2q");
+    assert!(
+        (g - 23.910).abs() < 0.05,
+        "L1q→Z2q {g:.3}bp, pdflatex 23.910bp"
+    );
+}

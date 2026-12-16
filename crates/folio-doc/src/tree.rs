@@ -429,6 +429,10 @@ pub struct Tabular {
     /// Index of the row that ends `\endfirsthead` etc. (longtable): rows before
     /// `head_end` are the first head.
     pub head_rows: usize,
+    /// The target width is reached by spreading the room left between the columns
+    /// (`tabular*`, as with `\extracolsep{\fill}`); `tabularx` and `tabulary` reach it only
+    /// through their own column types and are otherwise of natural width.
+    pub spread: bool,
 }
 
 /// A `tcolorbox` with its options (SPEC §5.8). Lengths are expressions evaluated at
@@ -891,6 +895,8 @@ pub struct HeadingFormat {
     pub after: Vec<Node>,
     /// `\titlespacing`: left indent, space before and after.
     pub spacing: Option<(LengthExpr, LengthExpr, LengthExpr)>,
+    /// `\titlespacing` without its star: the paragraph after the heading is indented.
+    pub indent_after: bool,
     /// The number hangs into the left margin (`\makebox[0pt][r]{\thesection\hspace*{10pt}}`),
     /// this far from the title.
     pub margin_number: Option<LengthExpr>,

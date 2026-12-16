@@ -1041,7 +1041,9 @@ impl Engine<'_> {
         }
         if let Some(f) = &fmt {
             if f.reset {
+                // keep: titlesec's format replaces the class's heading font, size included
                 self.font_decl(FontDecl::Normal);
+                self.font_decl(FontDecl::Size(Size::Normal));
             }
             self.nodes(&f.format);
         }
@@ -1215,8 +1217,18 @@ impl Engine<'_> {
         } else {
             self.nodes(title);
         }
-        if let Some(f) = &fmt {
-            self.nodes(&f.after);
+        // keep: titlesec's `\kern\z@\ttl@strut\@@par`: every shape but run-in ends the title
+        // with a `\strut` of its font (option `nostruts`: none), so the heading line is at
+        // least that high and deep
+        let titlesec_struts = self
+            .doc
+            .settings
+            .packages
+            .get("titlesec")
+            .is_some_and(|o| !o.iter().any(|x| x == "nostruts"));
+        if titlesec_struts {
+            self.push_node(LNode::kern(Scaled::ZERO));
+            self.titlesec_strut();
         }
         self.par_override = Some(ParOverride {
             inter_line: 10_000,
@@ -1224,6 +1236,27 @@ impl Engine<'_> {
             hang: Some(numbox_w),
         });
         self.par_end();
+        // keep: titlesec's `\@@par \nobreak #5\@@par`: the `after` code runs in vertical mode
+        // under the title, in its format (`\titlerule` is a rule there)
+        // (`\everypar{\setbox\z@\lastbox\ttl@strut}`: a paragraph it starts has no indent
+        // and begins with the title's strut)
+        if let Some(f) = fmt.as_ref().filter(|f| !f.after.is_empty()) {
+            self.vpush(LNode::Penalty(10_000));
+            let bs = self.baselineskip().width;
+            if let Some(c) = self.ctx.last_mut() {
+                c.no_indent_next = true;
+                c.runin = Some(vec![super::HItem::Node(LNode::Rule(Rule {
+                    width: Some(Scaled::ZERO),
+                    height: Some(bs.xn_over_d(7, 10)),
+                    depth: Some(bs.xn_over_d(3, 10)),
+                }))]);
+            }
+            self.nodes(&f.after);
+            self.par_end();
+            if let Some(c) = self.ctx.last_mut() {
+                c.runin = None;
+            }
+        }
         self.pop_state();
         if let Some(m) = heading_mark {
             self.node(&m);
@@ -1235,9 +1268,10 @@ impl Engine<'_> {
             None => exg(style.after, style.natural_sp.map(|n| n.1)),
         };
         self.vskip(add(after, neg(parskip_adj)));
+        let indent_after = style.indent_after || fmt.as_ref().is_some_and(|f| f.indent_after);
         if let Some(c) = self.ctx.last_mut() {
             c.nobreak = true;
-            c.no_indent_next = !style.indent_after;
+            c.no_indent_next = !indent_after;
             c.club_next = true;
         }
     }

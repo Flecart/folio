@@ -5,7 +5,9 @@
 //! `Settings::heading_formats` (D-300), set by `typeset/blocks.rs::heading`: shapes
 //! `hang`, `block`, `display`, `leftmargin` (`runin` and the others: the class's
 //! shape with the format), the label's number, `sep`, `before`/`after`, and
-//! `\titlespacing{left}{before}{after}`.
+//! `\titlespacing{left}{before}{after}` (unstarred: the next paragraph is indented).
+//! `\titlerule[h]` is a vertical rule (in a format's `after` code, which `heading` runs
+//! under the title, after the title's closing strut).
 
 use super::{Call, Module};
 use crate::build::Builder;
@@ -18,6 +20,7 @@ pub(crate) const MODULE: Module = Module {
     commands: &[
         (&["titleformat"], titleformat),
         (&["titlespacing"], titlespacing),
+        (&["titlerule"], titlerule),
     ],
     ..Module::EMPTY
 };
@@ -149,6 +152,32 @@ fn titleformat(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bo
     true
 }
 
+/// `\titlerule[h]` (`.4pt`): in vertical mode, as in a format's `after` code, `\titleline`
+/// of `\leaders\hrule height h\hfill`: a rule across the line with no interline glue
+/// around it. The starred form (a row of material) is not handled.
+fn titlerule(b: &mut Builder<'_>, call: &Call<'_>, out: &mut Vec<Node>) -> bool {
+    if call.cmd.args.iter().any(|a| {
+        a.shape == ArgShape::Star && matches!(a.value, folio_syntax::ast::ArgValue::Bool(true))
+    }) {
+        return false;
+    }
+    let h = call
+        .cmd
+        .args
+        .iter()
+        .find(|a| a.shape == ArgShape::Bracket)
+        .and_then(|a| b.arg_src(Some(a)))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "0.4pt".into());
+    out.push(Node::Rule {
+        raise: None,
+        width: LengthExpr(String::new()),
+        height: LengthExpr(h),
+    });
+    true
+}
+
 /// `\titlespacing*{\chapter}{left}{before}{after}`: the skips around the chapter head.
 fn titlespacing(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> bool {
     let (m, _) = split(call);
@@ -157,7 +186,12 @@ fn titlespacing(b: &mut Builder<'_>, call: &Call<'_>, _out: &mut Vec<Node>) -> b
             LengthExpr(star_skip(b.arg_text(Some(m[i])).unwrap_or_default().trim()))
         };
         let sp = (t(b, 1), t(b, 2), t(b, 3));
-        b.settings.heading_formats.entry(lv).or_default().spacing = Some(sp);
+        let star = call.cmd.args.iter().any(|a| {
+            a.shape == ArgShape::Star && matches!(a.value, folio_syntax::ast::ArgValue::Bool(true))
+        });
+        let f = b.settings.heading_formats.entry(lv).or_default();
+        f.spacing = Some(sp);
+        f.indent_after = !star;
         return true;
     }
     if m.len() < 4 || !is_chapter(b, m.first().copied()) {

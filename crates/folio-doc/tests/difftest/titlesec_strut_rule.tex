@@ -1,0 +1,36 @@
+\documentclass[a4paper,12pt]{article}
+\usepackage{tabularx}
+\usepackage{titlesec}
+\titleformat{\section}{\Large\scshape\raggedright}{}{0em}{}[\titlerule]
+\titlespacing{\section}{0pt}{10pt}{10pt}
+\usepackage{enumitem}
+\begin{document}
+P1q line
+\section{S2q}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+ V3q \\
+ M4q \\
+ B5q \\
+\end{tabularx}
+
+\section{S6q}
+T7q
+
+\begin{minipage}[t]{\linewidth}
+\begin{itemize}[nosep,after=\strut]
+\item I8q
+\end{itemize}
+\end{minipage}
+
+\begin{tabular}{l}
+N9q \\ Q10q
+\end{tabular}
+
+\begin{minipage}[t]{\linewidth}
+Plain I11q.\strut
+\end{minipage}
+
+\begin{tabular}{l}
+N12q \\ Q13q
+\end{tabular}
+\end{document}

@@ -227,6 +227,13 @@ pub fn apply_geometry(
     let mut has_layout = false;
     let (mut paper_w, mut paper_h) = (None, None);
     let (mut include_head, mut include_foot) = (false, false);
+    let (mut hscale, mut vscale) = (None, None);
+    let (mut hratio, mut vratio) = (None, None);
+    let ratio = |v: &str| -> Option<(i32, i32)> {
+        let (a, b) = v.trim().split_once(':')?;
+        let (a, b) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+        (a >= 0 && b >= 0 && a + b > 0).then_some((a, b))
+    };
     for (k, v) in opts {
         let val = || eval(v);
         match k.as_str() {
@@ -305,6 +312,25 @@ pub fn apply_geometry(
                 include_head = true;
                 include_foot = true;
             }
+            "scale" => {
+                hscale = crate::keyval::parse_factor(v);
+                vscale = hscale;
+                has_layout = true;
+            }
+            "hscale" => {
+                hscale = crate::keyval::parse_factor(v);
+                has_layout = true;
+            }
+            "vscale" => {
+                vscale = crate::keyval::parse_factor(v);
+                has_layout = true;
+            }
+            "hmarginratio" => hratio = ratio(v),
+            "vmarginratio" => vratio = ratio(v),
+            "marginratio" => {
+                hratio = ratio(v);
+                vratio = hratio;
+            }
             "landscape" => {}
             _ => {}
         }
@@ -322,16 +348,39 @@ pub fn apply_geometry(
     }
     let pw = out.paper_width - binding;
     let ph = out.paper_height;
+    // keep: geometry's `hscale`/`vscale`: the total body is that fraction of the paper
+    // (`\Gm@width = \Gm@hscale\Gm@layoutwidth`), like `width`/`totalheight`
+    let times = |d: Scaled, f: i32| d.mul_int(f >> 16) + d.xn_over_d(f & 0xFFFF, 65_536);
+    if let (Some(f), None) = (hscale, tw) {
+        tw = Some(times(pw, f));
+    }
+    let head_foot = |ih: bool, ifo: bool| {
+        (if ih {
+            out.head_height + out.head_sep
+        } else {
+            Scaled::ZERO
+        }) + if ifo { out.foot_skip } else { Scaled::ZERO }
+    };
+    if let (Some(f), None) = (vscale, th) {
+        th = Some(times(ph, f) - head_foot(include_head, include_foot));
+    }
+    // keep: geometry's `hmarginratio` (left:right; default 1:1, two-sided 2:3) and
+    // `vmarginratio` (top:bottom, default 2:3) share out what the body leaves
+    let hpart = |room: Scaled| match hratio {
+        Some((a, b)) => room.xn_over_d(a, a + b),
+        None if twoside => room.xn_over_d(2, 5),
+        None => room.div_int(2),
+    };
+    let vpart = |room: Scaled| {
+        let (a, b) = vratio.unwrap_or((2, 3));
+        room.xn_over_d(a, a + b)
+    };
     if !has_layout {
         // keep: geometry's default layout: scale 0.7, centred (marginratio 1:1 / 2:3 twoside)
         let w = pw.xn_over_d(7, 10);
         let h = ph.xn_over_d(7, 10);
-        let lm = if twoside {
-            (pw - w).xn_over_d(2, 5)
-        } else {
-            (pw - w).div_int(2)
-        };
-        let tm = (ph - h).xn_over_d(2, 5);
+        let lm = hpart(pw - w);
+        let tm = vpart(ph - h);
         left = Some(lm);
         right = Some(pw - w - lm);
         top = Some(tm);
@@ -341,20 +390,13 @@ pub fn apply_geometry(
         (Some(l), Some(w), _) => (l, w),
         (Some(l), None, Some(r)) => (l, pw - l - r),
         (None, Some(w), Some(r)) => (pw - w - r, w),
-        // keep: geometry's hmarginratio: 1:1, two-sided 2:3
-        (None, Some(w), None) if twoside => ((pw - w).xn_over_d(2, 5), w),
-        (None, Some(w), None) => ((pw - w).div_int(2), w),
+        (None, Some(w), None) => (hpart(pw - w), w),
         (Some(l), None, None) => (l, pw - l.mul_int(2)),
         (None, None, Some(r)) => (r, pw - r.mul_int(2)),
         // keep: only vertical dimensions given: geometry's default hscale 0.7
         (None, None, None) if has_layout => {
             let w = pw.xn_over_d(7, 10);
-            let l = if twoside {
-                (pw - w).xn_over_d(2, 5)
-            } else {
-                (pw - w).div_int(2)
-            };
-            (l, w)
+            (hpart(pw - w), w)
         }
         (None, None, None) => (out.odd_left, out.text_width),
     };
@@ -375,14 +417,13 @@ pub fn apply_geometry(
         (Some(t), Some(h), _) => (t + head, h),
         (Some(t), None, Some(b)) => (t + head, ph - t - b - extra),
         (None, Some(h), Some(b)) => (ph - h - b - foot, h),
-        // keep: geometry's vmarginratio 2:3
-        (None, Some(h), None) => ((ph - h - extra).xn_over_d(2, 5) + head, h),
+        (None, Some(h), None) => (vpart(ph - h - extra) + head, h),
         (Some(t), None, None) => (t + head, ph - t.mul_int(2) - extra),
         (None, None, Some(b)) => (b + head, ph - b.mul_int(2) - extra),
         // keep: only horizontal dimensions given: geometry's default vscale 0.7
         (None, None, None) if has_layout => {
             let total = ph.xn_over_d(7, 10);
-            ((ph - total).xn_over_d(2, 5) + head, total - extra)
+            (vpart(ph - total) + head, total - extra)
         }
         (None, None, None) => (out.top + out.head_height + out.head_sep, out.text_height),
     };

@@ -10,3 +10,4 @@
 \defbibheading  m o m @targ=all
 \DeclareLanguageMapping  m m @targ=all
 \DefineBibliographyStrings  m m @targ=all
+\bibitemsep \bibnamesep \bibinitsep \bibparsep \biblabelsep

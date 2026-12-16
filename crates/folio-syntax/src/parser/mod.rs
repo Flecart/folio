@@ -3119,7 +3119,15 @@ impl<'s> Parser<'s> {
                             _ => "\\".to_owned(),
                         };
                         let end = match self.table.command(&name).cloned() {
-                            Some(e) => self.normal_command(&name, span, &e, ctx.inner()),
+                            Some(mut e) => {
+                                // keep: array's `\@arraycr` looks for `[` with `\@ifnextchar`,
+                                // which skips spaces (`\\ [3pt]`); amsmath's math rows use
+                                // `\new@ifnextchar`, which does not
+                                if !ctx.math() {
+                                    std::sync::Arc::make_mut(&mut e).opt_space = true;
+                                }
+                                self.normal_command(&name, span, &e, ctx.inner())
+                            }
                             None => self.command_node(&name, Vec::new(), true, false, span),
                         };
                         let rspan = row_start.to(self.ast.span(end));

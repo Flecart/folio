@@ -2529,6 +2529,13 @@ impl Builder<'_> {
                     height: LengthExpr(h),
                 });
             }
+            // keep: `\strut` is `\unhcopy\strutbox`: a rule of no width, .7 and .3 of the
+            // `\baselineskip` in effect above and below the baseline
+            "strut" => out.push(Node::Rule {
+                raise: Some(Box::new(LengthExpr("-.3\\baselineskip".into()))),
+                width: LengthExpr("0pt".into()),
+                height: LengthExpr("\\baselineskip".into()),
+            }),
             "rule" => {
                 let raise = self
                     .arg_src(a(0))
@@ -2595,7 +2602,6 @@ impl Builder<'_> {
             | "ignorespaces"
             | "unskip"
             | "null"
-            | "strut"
             | "typeout"
             | "message"
             | "setkeys"
@@ -3679,9 +3685,11 @@ impl Builder<'_> {
             ..ListOpts::default()
         };
         let mut start: Option<i64> = None;
+        let mut after: Option<String> = None;
         for (k, v) in &keys {
             match k.as_str() {
                 "label" => label_tpl = Some(v.clone()),
+                "after" => after = Some(v.clone()),
                 "start" => start = v.parse().ok(),
                 "noitemsep" => opts.no_item_sep = true,
                 "nosep" => {
@@ -3829,6 +3837,14 @@ impl Builder<'_> {
             &mut pre_decls,
         );
         self.beamer_list(None, false);
+        // keep: enumitem's `after` code runs before `\endlist`, in the last item's paragraph
+        // (`after=\strut` deepens its last line)
+        if let Some(a) = after.filter(|a| !a.trim().is_empty()) {
+            let nodes = self.label_nodes(a.trim());
+            if let Some(it) = items.last_mut() {
+                it.body.extend(nodes);
+            }
+        }
         if !pre_decls.is_empty() {
             let label_decls: Vec<Node> = pre_decls
                 .iter()
@@ -4524,6 +4540,7 @@ impl Builder<'_> {
                 rows,
                 caption,
                 head_rows,
+                spread: name == "tabular*",
             },
             seps,
         ))
