@@ -162,7 +162,7 @@ An error degrades locally; it never discards the document. The parser enforces t
 - Guarded by `crates/folio-cli/tests/containment.rs` (pipeline invariant: pages + body words; add a fixture to `tests/containment/` for every new error class) and the `s10_*` proptests in `folio-syntax/tests/props.rs`.
 
 ## Current state (keep this section short; details live in ROADMAP.md)
-- **Released:** `0.1.0-alpha.1` (2026-11-05). It is installable via APT from https://flecart.github.io/folio-apt (suite `alpha`). The workspace version is `0.1.0-alpha.2` (unreleased).
+- **Released:** `0.1.0-alpha.3` (2026-12-16; alpha.1 2026-11-05, alpha.2 2026-11-30). It is installable via APT from https://flecart.github.io/folio-apt (suite `alpha`) and from PyPI (`folio-tex`).
 - **Conformance:**
   - The corpus is 28 docs, graded A 12 / B 2 / C 14 / F 0. Geomean about 20x faster than pdflatex, at about 0.24x its RSS.
   - The maintainer's NeurIPS paper comes out at 49 of 49 pages, with word similarity 0.988, in about 1 s against pdflatex's 12.4 s per run.
