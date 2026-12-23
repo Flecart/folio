@@ -40,22 +40,22 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "folio-bib"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "folio-data",
 ]
 
 [[package]]
 name = "folio-data"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "folio-diag"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "folio-doc"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "folio-bib",
  "folio-diag",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "folio-fonts"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "folio-fuzz"
@@ -83,14 +83,14 @@ dependencies = [
 
 [[package]]
 name = "folio-layout"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "folio-data",
 ]
 
 [[package]]
 name = "folio-math"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "folio-diag",
  "folio-layout",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "folio-pdf"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "folio-data",
  "folio-fonts",
@@ -109,14 +109,14 @@ dependencies = [
 
 [[package]]
 name = "folio-syntax"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "folio-diag",
 ]
 
 [[package]]
 name = "folio-testkit"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "getrandom"
