@@ -609,11 +609,14 @@ sym cdotp d c 209C
 sym cdots r c 235 inner
 sym centerdot d c 209C
 sym check d a 718A
+sym checkmark r c 288
+sym checkmarkmath d c 288
 sym chi d c 11F
 sym circ d c 22FD
 sym circeq d c 3268
 sym circlearrowleft d c 3409
 sym circlearrowright d c 3408
+sym circledR d c 472
 sym circledS d c 473
 sym circledast d c 21E8
 sym circledcirc d c 21E7
@@ -768,6 +771,7 @@ sym lrcorner d l 5479479
 sym ltimes d c 220F
 sym lvert d l 43F03F3
 sym lvertneqq d c 3500
+sym maltese d c 47A
 sym mapsto d c 3250
 sym mapstochar d c 3237
 sym mathdollar d c 3E
@@ -1001,6 +1005,7 @@ sym widetilde d a 019B
 sym wp d c 27D
 sym wr d c 20F1
 sym xi d c 118
+sym yen d c 455
 sym zeta d c 110
 sym | d l 03F13F4
 joinrel -3

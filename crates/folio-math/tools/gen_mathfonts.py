@@ -86,7 +86,9 @@ PARAMS = ["thinmuskip", "medmuskip", "thickmuskip", "scriptspace", "nulldelimite
 LIMITS = {"kp@slimits": "normal", "kp@ilimits": "nolimits", "slimits@": "normal", "displaylimits": "normal", "ilimits@": "nolimits",
           "nolimits": "nolimits", "limits": "limits", "nmlimits@": "normal"}
 WRAPPERS = {"kp@slimits", "kp@ilimits", "DOTSB", "DOTSI", "DOTSX", "slimits@", "ilimits@", "nolimits",
-            "limits", "displaylimits", "protect", "relax", "nmlimits@"}
+            "limits", "displaylimits", "protect", "relax", "nmlimits@",
+            # keep: libertinust1math: \checkmark is \ensuremath{\checkmarkmath}
+            "ensuremath"}
 
 
 def base_names():
@@ -190,6 +192,9 @@ PRIM = [
     ("a", re.compile(r'^(?:\\long )?macro:#1->\\mathaccent\s*' + NUM + r'\s*\{#1\}\s*$')),
     ("l", re.compile(r'^\\delimiter\s*' + NUM + r'\s*$')),
 ]
+# amsfonts' \checkmark, \maltese, \yen, \circledR: `\mathhexbox{F}CC`, an \hbox of
+# `$\mathchar"FCC$` (an ordinary symbol in a formula)
+HEXBOX = re.compile(r'^(?:\\protected )?macro:->\\mathhexbox\s*\{?([0-9A-F])\}?\s*([0-9A-F]{2})\s*$')
 ACCV = re.compile(r'^(?:\\long )?macro:->\\mathaccentV\s*\{[A-Za-z]+\}([0-9A-F]{3})\s*$')
 DELIMPRIM = re.compile(r'^\\delimiter\s*"([0-9A-F]+)\s*$')
 
@@ -205,6 +210,9 @@ def prim(meaning):
     g = ACCV.match(m)
     if g:
         return "a", "7" + g.group(1)
+    g = HEXBOX.match(m)
+    if g:
+        return "c", g.group(1) + g.group(2)
     g = DELIMPRIM.match(m)
     if g:
         return "l", g.group(1)
@@ -368,7 +376,7 @@ def generate(name):
             for cs, _ch in toks:
                 if cs in LIMITS and not limits:
                     limits = " " + LIMITS[cs]
-            rest = [cs for cs, ch in toks if not (cs and cs in WRAPPERS)]
+            rest = [cs for cs, ch in toks if not (cs and cs in WRAPPERS) and not (not cs and ch in "{}")]
             if len(rest) != 1 or not rest[0] or rest[0] in seen_names:
                 break
             seen_names.add(cur)

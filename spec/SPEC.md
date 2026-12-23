@@ -778,8 +778,10 @@ Normative details (implemented by `folio-math`):
   is `\boldsymbol`; `\ensuremath{x}` is `x`; the text-mode boxes `\fbox`, `\framebox`,
   `\raisebox`, `\parbox`, `\rule`, `\resizebox`, `\scalebox`, `\rotatebox`, `\colorbox`,
   `\fcolorbox` are ord atoms holding the box the document layer typesets, as `\mbox`;
-  revtex's `\agt`/`\alt` are amssymb's `\gtrsim`/`\lesssim`; `\qedhere` is accepted and
-  the QED mark stays at the end of the proof (D-041).
+  revtex's `\agt`/`\alt` are amssymb's `\gtrsim`/`\lesssim`; amsfonts' `\checkmark`,
+  `\maltese`, `\yen` and `\circledR` (`\mathhexbox`, or a math font package's own
+  definition) are ord symbols in a formula and, in text, a one-symbol formula;
+  `\qedhere` is accepted and the QED mark stays at the end of the proof (D-041).
 - Mathcodes and delcodes are the `\DeclareMathSymbol`/`\DeclareMathDelimiter`/
   `\DeclareMathAccent`/`\DeclareMathRadical` values of those files (generated tables);
   class-7 characters take the family of `\mathrm`, `\mathbf`, ... when one is active.
@@ -1041,7 +1043,9 @@ Normative details (P3, `crates/folio-doc/src/class.rs`, `typeset/blocks.rs`):
   - *captions*: IEEEtran (figures `Fig. 1.~~text` in `\footnotesize`; tables `TABLE I`
     and the text in small capitals, centred, above), llncs (`\small`, bold `Fig. 1.`),
     elsarticle (`\footnotesize`), revtex (`\small`, `FIG. 1.`); acmart uses the caption
-    package settings;
+    package settings. Every caption starts at `\normalsize` (`\@caption`), so a size
+    declared in the float body (`\footnotesize` before a `tabular`) does not reach it; the
+    class's or caption package's size applies over that;
   - *bibliography* in the class's size (IEEEtran `\footnotesize`), IEEEtran's citations
     `[1], [2]`; the bibliography styles (`IEEEtran`, `ACM-Reference-Format`, `splncs04`,
     `elsarticle-num`, `apsrev4-2`) run in folio-bib (§7.1), and the `.bbl` setup lines that

@@ -1743,6 +1743,15 @@ impl Builder<'_> {
             self.push_text(out, t);
             return;
         }
+        if matches!(name.as_str(), "checkmark" | "maltese" | "yen" | "circledR") {
+            // keep: amsfonts' `\mathhexbox`: in text an \hbox{$\mathchar..$}, the same symbol
+            // as in a formula (SPEC §5.6)
+            out.push(Node::Math {
+                body: vec![id],
+                display: false,
+            });
+            return;
+        }
         if let Some(ctr) = name.strip_prefix("the") {
             if self.counters.exists(ctr) && ctr != "page" {
                 let v = self.counters.the(ctr);

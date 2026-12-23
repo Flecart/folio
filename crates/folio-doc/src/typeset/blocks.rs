@@ -3413,6 +3413,9 @@ impl Engine<'_> {
             std::mem::swap(&mut above, &mut below);
         }
         self.push_state();
+        // keep: \@caption runs \normalsize before \@makecaption (with or without caption.sty),
+        // so a size declared in the float body does not reach the caption
+        self.font_decl(FontDecl::Size(Size::Normal));
         for d in &copts.font {
             self.font_decl(*d);
         }

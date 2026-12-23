@@ -64,6 +64,9 @@ DELIM = re.compile(r"\\(?:ams@)?DeclareMathDelimiter" + WS + r"(\{[^{}]*\}|\\@ba
 ACCENT = re.compile(r"\\DeclareMathAccent" + WS + G + WS + G + WS + G + WS + G)
 RADICAL = re.compile(r"\\DeclareMathRadical" + WS + G + WS + G + WS + G + WS + G + WS + G)
 LET = re.compile(r"\\(?:global\\)?let\\([A-Za-z]+)\\([A-Za-z]+)")
+# amsfonts' text-or-math symbols: `\edef\checkmark{\noexpand\mathhexbox{\hexnumber@\symAMSa}58}`
+# is `\hbox{$\mathchar"0458$}`, an ordinary symbol in a formula.
+HEXBOX = re.compile(r"\\edef\\([A-Za-z]+)\{\\noexpand\\mathhexbox\{\\hexnumber@\\sym(\w+)\}([0-9A-Fa-f]{2})\}")
 
 
 def name_of(s):
@@ -92,6 +95,8 @@ def parse(path, cmds, chars, skip=()):
         events.append((m.start(), "radical", m.groups()))
     for m in LET.finditer(text):
         events.append((m.start(), "let", m.groups()))
+    for m in HEXBOX.finditer(text):
+        events.append((m.start(), "sym", ("\\" + m.group(1), "\\mathord", m.group(2), '"' + m.group(3))))
     events.sort()
     for _, kind, g in events:
         if kind == "let":

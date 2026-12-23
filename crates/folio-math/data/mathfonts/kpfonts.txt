@@ -735,6 +735,7 @@ sym cdot d c 2201
 sym cdotp d c 6201
 sym centerdot d c 2405
 sym check d a 7014
+sym checkmark d c 458
 sym chi d c 11F
 sym chisl d c 11F
 sym chiup d c 61F
@@ -742,6 +743,7 @@ sym circ d c 220E
 sym circeq d c 3424
 sym circlearrowleft d c 3409
 sym circlearrowright d c 3408
+sym circledR d c 472
 sym circledS d c 473
 sym circledast d c 247E
 sym circledbar d c 2756
@@ -934,6 +936,7 @@ sym lrtimes d c 375C
 sym ltimes d c 256E
 sym lvert d l 426A30C
 sym lvertneqq d c 3500
+sym maltese d c 47A
 sym mappedfromchar d c 3700
 sym mapstochar d c 3237
 sym mathdollar d c 24
@@ -1339,6 +1342,7 @@ sym wr d c 226F
 sym xi d c 118
 sym xisl d c 118
 sym xiup d c 618
+sym yen d c 455
 sym zeta d c 110
 sym zetasl d c 110
 sym zetaup d c 610

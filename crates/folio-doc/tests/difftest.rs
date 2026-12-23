@@ -710,3 +710,19 @@ fn s6_2_geometry_margin_ratios() {
         "L1q→Z2q {g:.3}bp, pdflatex 23.910bp"
     );
 }
+
+/// SPEC §5.6, §5.7: a caption is set at `\normalsize` whatever size the float body
+/// declared (`\@caption`), and amsfonts' `\checkmark` is a symbol in a formula and in
+/// text (`\mathhexbox`), so its column has the symbol's width.
+#[test]
+fn s5_7_caption_resets_size_and_checkmark() {
+    let name = "caption_size_checkmark.tex";
+    for (a, b, g) in [("R2q", "R4q", 9.465), ("C6q", "E7q", 23.910)] {
+        assert_gap(name, a, b, g);
+    }
+    let Some(p) = pages(&fixture(name)) else {
+        return;
+    };
+    assert_x(&p, name, "X3q", 320.843);
+    assert_x(&p, name, "X5q", 320.843);
+}

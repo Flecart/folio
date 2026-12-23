@@ -1,0 +1,15 @@
+\documentclass{article}
+\usepackage{amssymb}
+\begin{document}
+P1q text before the table.
+\begin{table}[h]
+\centering\footnotesize
+\begin{tabular}{@{}lcc@{}}
+R2q & $\checkmark$ & X3q \\
+R4q & \checkmark & X5q \\
+\end{tabular}
+\caption{C6q The caption of a table whose body is set in footnote size takes the
+normal size again, because the kernel's caption code declares it before it sets
+the label and the text, so these lines are as far apart as the text lines E7q.}
+\end{table}
+\end{document}

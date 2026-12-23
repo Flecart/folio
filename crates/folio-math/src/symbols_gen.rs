@@ -282,9 +282,11 @@ pub(crate) const AMS: &[(&str, Def)] = &[
     ("boxtimes", Def::Sym(mc(2, 4, 0x02))),
     ("bumpeq", Def::Sym(mc(3, 4, 0x6C))),
     ("centerdot", Def::Sym(mc(2, 4, 0x05))),
+    ("checkmark", Def::Sym(mc(0, 4, 0x58))),
     ("circeq", Def::Sym(mc(3, 4, 0x24))),
     ("circlearrowleft", Def::Sym(mc(3, 4, 0x09))),
     ("circlearrowright", Def::Sym(mc(3, 4, 0x08))),
+    ("circledR", Def::Sym(mc(0, 4, 0x72))),
     ("circledS", Def::Sym(mc(0, 4, 0x73))),
     ("circledast", Def::Sym(mc(2, 4, 0x7E))),
     ("circledcirc", Def::Sym(mc(2, 4, 0x7D))),
@@ -364,6 +366,7 @@ pub(crate) const AMS: &[(&str, Def)] = &[
     ("lrcorner", Def::Delim(dc(5, 4, 0x79, 4, 0x79))),
     ("ltimes", Def::Sym(mc(2, 5, 0x6E))),
     ("lvertneqq", Def::Sym(mc(3, 5, 0x00))),
+    ("maltese", Def::Sym(mc(0, 4, 0x7A))),
     ("measuredangle", Def::Sym(mc(0, 4, 0x5D))),
     ("mho", Def::Sym(mc(0, 5, 0x66))),
     ("multimap", Def::Sym(mc(3, 4, 0x28))),
@@ -470,6 +473,7 @@ pub(crate) const AMS: &[(&str, Def)] = &[
     ("vartriangleleft", Def::Sym(mc(3, 4, 0x43))),
     ("vartriangleright", Def::Sym(mc(3, 4, 0x42))),
     ("veebar", Def::Sym(mc(2, 4, 0x59))),
+    ("yen", Def::Sym(mc(0, 4, 0x55))),
 ];
 
 /// Mathcodes (and delcodes) of characters from `fontmath.ltx`, sorted.
