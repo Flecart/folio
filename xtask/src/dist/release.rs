@@ -426,9 +426,18 @@ pub fn release(o: &Opts) -> Result<()> {
     let script = "set -eu; cargo build --release --locked --offline -p folio-cli; \
                   strip -o /target/folio /target/release/folio; \
                   rustc --version > /target/rustc-version";
+    let mut podman = Command::new("podman");
+    podman.args(["run", "--rm", "--network=none"]);
+    // keep: parallelism and the memory cap change no output byte (codegen units are fixed
+    // by the profile); a machine with little RAM sets them to keep the build from OOM
+    if let Ok(jobs) = std::env::var("CARGO_BUILD_JOBS") {
+        podman.args(["-e", &format!("CARGO_BUILD_JOBS={jobs}")]);
+    }
+    if let Ok(mem) = std::env::var("FOLIO_RELEASE_MEMORY") {
+        podman.arg(format!("--memory={mem}"));
+    }
     util::run(
-        Command::new("podman")
-            .args(["run", "--rm", "--network=none"])
+        podman
             .arg("-v")
             .arg(format!("{}:/src:ro", bbase.join(&src_name).display()))
             .arg("-v")

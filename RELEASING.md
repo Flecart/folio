@@ -68,6 +68,8 @@ The steps:
      Ubuntu 22.04+. The command fails if the binary needs more than 2.35.
    - `RUSTUP_TOOLCHAIN` pins the image's 1.86.0, overriding `rust-toolchain.toml`.
    - `--remap-path-prefix` keeps build paths out of the binary.
+   - On a machine with little RAM, `CARGO_BUILD_JOBS=2` and `FOLIO_RELEASE_MEMORY=2g`
+     (podman's `--memory`) limit the container build; neither changes the artifacts.
 3. **Packages:** the data trees come from the local TeX Live and are checked against
    `dist/manifest.tsv`. The command then builds the `.deb` files and the `.tar.zst`
    tarballs for both tiers.
