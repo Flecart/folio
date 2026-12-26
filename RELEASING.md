@@ -125,6 +125,16 @@ gives every file's path, size, hash, TeX Live package and licence, and
 rebuild the trees (`cargo xtask dist --texmf-root ...`).
 
 ## 3. Publish: `~/folio-apt/publish.sh`
+
+**In one command:** once the release commit is pushed, CI has passed on it and the artifacts are
+built, `dist/release-publish.sh 0.1.0-alpha.N` does steps 3 and 4 and the Lightleaf upgrade. It
+asks for the key's passphrase once, makes and pushes the signed tag (`git tag -u <fpr>`: the
+key's user id is not the git e-mail, so a plain `-s` finds no key), commits
+`notes/<deb>.md` in folio-apt, runs `publish.sh`, uploads the wheels to PyPI (token from
+`TWINE_PASSWORD` or `$PYPY`) and runs `make upgrade-folio` in `$FOLIO_LIGHTLEAF_DIR`
+(default `~/infra/lightleaf`). It skips every step that is already done, so rerun it
+after a failure. The steps by hand:
+
 ```sh
 ~/folio-apt/publish.sh 0.1.0~alpha1 ~/folio/target/release-artifacts/0.1.0~alpha1
 ```
